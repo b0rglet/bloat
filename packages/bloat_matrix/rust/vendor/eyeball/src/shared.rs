@@ -1,3 +1,7 @@
+// Modified for Bloat from eyeball 0.8.8.
+// See the crate-root BLOAT-PATCH.md for the changes.
+// SPDX-License-Identifier: MPL-2.0
+
 //! This module defines a [`SharedObservable`] type that is clonable, requires
 //! only `&` access to update its inner value but doesn't dereference to the
 //! inner value.

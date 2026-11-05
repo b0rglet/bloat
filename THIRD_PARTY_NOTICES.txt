@@ -1,0 +1,39 @@
+Bloat third-party notices
+=========================
+
+Bloat's original code uses the MIT license in LICENSE. Third-party code and
+assets retain their own licenses and copyright notices.
+
+About Bloat → Licenses displays the full notices for Flutter, Dart packages,
+native libraries and copied assets. Native and asset notices are also readable
+in apps/bloat/assets/licenses/notices.json. Identical texts are shared between
+packages; the original attribution and license wording are preserved.
+
+Modified sources
+----------------
+The vendored Matrix SDK crates retain Apache-2.0; eyeball retains MPL-2.0.
+Changed files carry modification notices, and BLOAT-PATCH.md and rust/patches
+record the changes. Original licenses and copyright notices remain in place.
+
+The Licenses pane offers "Save MPL source…". Its bundled mpl-sources.zip contains
+the covered dependencies' exact source, including the modified eyeball files,
+and their license information. Those sources remain under their MPL terms.
+Recipients can obtain them offline, without an account or repository access.
+This source requirement concerns the covered components; it does not require
+publishing the whole application's source or making this repository public.
+
+Assets and provenance
+---------------------
+Stock app/showcase icons use Flutter template images under BSD-3-Clause.
+licenses/source-assets records their original notices and provenance.
+licenses/native records the dependency inventory and supplemental notices.
+The oauth2-reqwest and decancer supplements explicitly record their published
+sibling/historical sources because the current crate archives omit the texts.
+These notices do not grant rights to third-party trademarks.
+
+Separate development tools
+--------------------------
+Test homeservers and other fixture installations are separate tools, excluded
+from the app. Their own licenses apply if those tools are distributed.
+
+See docs/development.md, "Licensing", for updating the bundled notices.

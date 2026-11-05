@@ -1,6 +1,9 @@
 # Unified patch context prefixes precede empty lines and tab-indented source.
 *.patch whitespace=-blank-at-eol,-space-before-tab
 
+# License texts retain original line endings and spacing for checksum checks.
+licenses/native/supplements/*.txt -text whitespace=-blank-at-eol,-blank-at-eof
+
 # Preserve these upstream files byte-for-byte. The offline SDK patch check
 # verifies their contents against the hash-pinned crates.io archive.
 packages/bloat_matrix/rust/vendor/matrix-sdk/src/event_cache/redecryptor.rs whitespace=-blank-at-eol

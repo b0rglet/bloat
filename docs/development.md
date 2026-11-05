@@ -36,6 +36,41 @@ locally cached, hash-pinned upstream archives plus their patches. Use the
 [native build workflow](native-ffi.md#source-only-dnix) when changing native
 inputs; a successful compile alone does not replace hash verification.
 
+## Licensing
+
+Bloat's own code uses MIT. Dependencies and copied assets retain their original
+licenses; see [third-party notices](../THIRD_PARTY_NOTICES.txt). Keep the original
+licenses and modification notices with vendored source.
+
+**About Bloat → Licenses** displays Flutter/Dart notices together with the native
+and asset notices bundled in `apps/bloat/assets/licenses/notices.json`.
+The pane is available before signing in. Its **Save MPL source…** action exports
+`mpl-sources.zip`, containing the exact covered sources, including our changes.
+This provides source access offline without a public repository or a separate
+whole-application source export. The source requirement applies to MPL-covered
+components; see [MPL sections 3.1–3.3](https://www.mozilla.org/en-US/MPL/2.0/).
+
+When changing dependencies, vendored source or asset attribution, update and
+check the two bundled assets from the pinned sources:
+
+```sh
+dart tool/native_licenses.dart --generate
+dart tool/native_licenses.dart
+```
+
+Review and commit the generated assets with the source change. The normal check
+suite also detects stale licensing assets. The inventory and supplemental
+provenance in `licenses/native` record where the notices came from; they are
+maintainer reference material, not an additional app distribution workflow.
+Native source changes still require the pinned rebuild and independent hash
+verification described in [native-ffi.md](native-ffi.md#source-only-dnix).
+
+Public source distribution retains these notices and original licenses. Binary
+distribution includes the notices and covered-source ZIP as ordinary Flutter
+assets. Preparing either does not change repository visibility or publish it.
+The current native inventory covers Apple Silicon macOS; review dependency
+coverage when adding another supported platform.
+
 ## Quit latency (2026-11-03)
 
 The target for Cmd+Q and application-menu Quit is 300 ms. Both use

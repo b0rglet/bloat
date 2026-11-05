@@ -1,3 +1,7 @@
+// Modified for Bloat from eyeball 0.8.8.
+// See the crate-root BLOAT-PATCH.md for the changes.
+// SPDX-License-Identifier: MPL-2.0
+
 //! Details of observable [`Subscriber`]s.
 //!
 //! Usually, you don't need to interact with this module at all, since its most

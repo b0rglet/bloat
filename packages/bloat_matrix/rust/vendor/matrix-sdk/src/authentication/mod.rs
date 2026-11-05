@@ -1,3 +1,7 @@
+// Modified for Bloat from matrix-sdk 0.19.1.
+// See the crate-root BLOAT-PATCH.md for the changes.
+// SPDX-License-Identifier: Apache-2.0
+
 // Copyright 2023 Kévin Commaille
 //
 // Licensed under the Apache License, Version 2.0 (the "License");

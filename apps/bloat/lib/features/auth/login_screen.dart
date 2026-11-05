@@ -9,6 +9,7 @@ import 'dart:async';
 import '../../core/chat_backend.dart';
 import '../../core/models.dart';
 import '../../core/native_backend.dart';
+import '../about/licenses_panel.dart';
 
 typedef SignIn = Future<ChatBackend> Function({
   required String homeserver,
@@ -22,10 +23,12 @@ class LoginScreen extends StatefulWidget {
     required this.signIn,
     required this.onSignedIn,
     this.browserAttempt,
+    this.onAbout,
   });
   final SignIn signIn;
   final BrowserLoginAttempt Function()? browserAttempt;
   final ValueChanged<ChatBackend> onSignedIn;
+  final VoidCallback? onAbout;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -140,9 +143,21 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Align(
-                          alignment: Alignment.centerLeft,
-                          child: BloatMark(size: 56),
+                        Row(
+                          children: [
+                            const BloatMark(size: 56),
+                            const Spacer(),
+                            BloatIconButton(
+                              tooltip: 'About Bloat',
+                              onPressed:
+                                  widget.onAbout ??
+                                  () => unawaited(showLicensesPanel(context)),
+                              icon: const Icon(
+                                CupertinoIcons.info_circle,
+                                size: 18,
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 30),
                         Text(

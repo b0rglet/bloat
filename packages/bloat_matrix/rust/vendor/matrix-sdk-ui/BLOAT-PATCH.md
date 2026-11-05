@@ -38,4 +38,7 @@ The independent upstream test workspace has its own lock and uses the same
 private SDK/common/observer patches. tool/check.sh runs these regressions
 with build outputs outside vendor/. Root Cargo.lock retains the existing runtime
 versions. All source files remain pinned dnix native inputs with mandatory hash
-verification. Keep this patch private; no GitHub interaction is authorized.
+verification. Modified upstream files carry Bloat modification notices and keep
+their original copyright notices and Apache-2.0 terms. Publication is a separate
+repository action requiring authorization; that maintenance policy adds no
+restriction to the Apache-2.0 license grants.

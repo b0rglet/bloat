@@ -20,6 +20,7 @@ import '../core/models.dart';
 import '../core/account_backend.dart';
 import '../core/notification_coordinator.dart';
 import '../features/account/account_panel.dart';
+import '../features/about/licenses_panel.dart';
 import '../features/rooms/room_sidebar.dart';
 import '../features/rooms/spaces_rail.dart';
 import '../features/rooms/room_dialogs.dart';
@@ -36,6 +37,7 @@ class DesktopShell extends StatefulWidget {
     this.notifications,
     this.appearance = const AppearancePreferences(),
     this.onAppearanceChanged,
+    this.onAbout,
   });
   final ChatController controller;
   final Future<void> Function() onLogout;
@@ -43,6 +45,7 @@ class DesktopShell extends StatefulWidget {
   final NotificationCoordinator? notifications;
   final AppearancePreferences appearance;
   final ValueChanged<AppearancePreferences>? onAppearanceChanged;
+  final VoidCallback? onAbout;
 
   @override
   State<DesktopShell> createState() => _DesktopShellState();
@@ -161,6 +164,19 @@ class _DesktopShellState extends State<DesktopShell> {
       ),
     );
     reveal();
+  }
+
+  Future<void> _about() async {
+    if (widget.onAbout case final callback?) {
+      callback();
+      return;
+    }
+    final reveal = widget.controller.obscureConversation();
+    try {
+      await showLicensesPanel(context);
+    } finally {
+      reveal();
+    }
   }
 
   void _newDirectMessage() {
@@ -296,6 +312,7 @@ class _DesktopShellState extends State<DesktopShell> {
                             : _appearanceSettings,
                         onSignOut: _signOut,
                         onAccountSettings: _accountSettings,
+                        onAbout: _about,
                         onNewDirectMessage: widget.controller.canManageRooms
                             ? _newDirectMessage
                             : null,

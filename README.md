@@ -207,4 +207,8 @@ Run `bash tool/test_matrix.sh` for encrypted-core and process-crash tests,
 `bash tool/test_matrix.sh all` for both plus unit checks. Tests use disposable
 servers, private credential namespaces, and isolated application data.
 
-Licensed under [MIT](LICENSE).
+Bloat's original code is licensed under [MIT](LICENSE). Third-party code and
+assets retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.txt)
+and **About Bloat → Licenses** in the app. The pane also lets you save the bundled
+source for MPL-covered dependencies, including our changes, without signing in
+or accessing this repository. See [maintaining the notices](docs/development.md#licensing).

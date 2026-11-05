@@ -22,6 +22,7 @@ class RoomSidebar extends StatefulWidget {
     this.onJoinRoom,
     this.onCreateRoom,
     this.onOpenMessageLink,
+    this.onAbout,
   });
   final ChatController controller;
   final VoidCallback onSwitchRoom, onToggleTheme, onSignOut;
@@ -30,7 +31,8 @@ class RoomSidebar extends StatefulWidget {
       onNewDirectMessage,
       onJoinRoom,
       onCreateRoom,
-      onOpenMessageLink;
+      onOpenMessageLink,
+      onAbout;
   @override
   State<RoomSidebar> createState() => _RoomSidebarState();
 }
@@ -500,6 +502,11 @@ class _RoomSidebarState extends State<RoomSidebar> {
                       BloatSymbol.appearance,
                       size: 16,
                     ),
+                  ),
+                  BloatIconButton(
+                    tooltip: 'About Bloat',
+                    onPressed: widget.onAbout,
+                    icon: const BloatSymbolIcon(BloatSymbol.info, size: 16),
                   ),
                   BloatIconButton(
                     tooltip: 'Sign out',

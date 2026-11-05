@@ -1,3 +1,6 @@
+// Bloat regression coverage for this crate.
+// SPDX-License-Identifier: MPL-2.0
+
 use crate::{Observable, Subscriber};
 use futures_core::Stream;
 use std::{

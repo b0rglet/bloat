@@ -1,3 +1,7 @@
+// Modified for Bloat from eyeball 0.8.8.
+// See the crate-root BLOAT-PATCH.md for the changes.
+// SPDX-License-Identifier: MPL-2.0
+
 use std::{
     fmt,
     future::{poll_fn, Future},

@@ -17,6 +17,8 @@ import '../core/preview_backend.dart';
 import '../core/notification_coordinator.dart';
 import '../core/read_coordinator.dart';
 import '../features/auth/login_screen.dart';
+import '../features/about/licenses_panel.dart';
+import '../platform/about_menu.dart';
 import '../platform/desktop_services.dart';
 import '../platform/quit_presentation.dart';
 import 'desktop_shell.dart';
@@ -64,6 +66,25 @@ class _BloatAppState extends State<BloatApp> {
   Future<void>? _restoration;
   ChatBackend? _pendingBackend;
   bool _exitApproved = false;
+  bool _aboutOpen = false;
+  VoidCallback? _revealAbout;
+  final _aboutMenu = AboutMenu();
+
+  bool _requestAbout() {
+    final context = _navigator.currentContext;
+    if (!mounted || _exitPending || context == null) return false;
+    if (_aboutOpen) return true;
+    _aboutOpen = true;
+    _revealAbout = _controller?.obscureConversation();
+    unawaited(
+      showLicensesPanel(context).whenComplete(() {
+        _aboutOpen = false;
+        _revealAbout?.call();
+        _revealAbout = null;
+      }),
+    );
+    return true;
+  }
 
   Future<AppExitResponse> _requestExit() {
     if (_exiting != null) return _exiting!;
@@ -203,6 +224,7 @@ class _BloatAppState extends State<BloatApp> {
     _syncWindowAppearance();
     _lifecycle = AppLifecycleListener(onExitRequested: _requestExit);
     widget.quitPresentation.attach(_reopenDuringQuit);
+    _aboutMenu.attach(_requestAbout);
     if (widget.initialBackend != null) {
       _attach(widget.initialBackend!);
     } else if (const bool.fromEnvironment('BLOAT_PREVIEW')) {
@@ -225,6 +247,12 @@ class _BloatAppState extends State<BloatApp> {
     }
     final controller = ChatController(backend);
     _controller = controller;
+    if (_aboutOpen) {
+      // A restore or sign-in may finish while About is covering the window.
+      // Transfer its visibility hold before starting reads and notifications.
+      _revealAbout?.call();
+      _revealAbout = controller.obscureConversation();
+    }
     _bindAttachmentDrops(controller);
     _appearance = controller.workspace.appearance;
     _syncWindowAppearance();
@@ -375,6 +403,7 @@ class _BloatAppState extends State<BloatApp> {
   void dispose() {
     _closePendingBackend();
     widget.quitPresentation.dispose();
+    _aboutMenu.dispose();
     _unbindAttachmentDrops();
     _lifecycle.dispose();
     unawaited(_reads?.dispose().catchError((Object _, StackTrace _) {}));
@@ -499,6 +528,7 @@ class _BloatAppState extends State<BloatApp> {
               : _controller != null
               ? DesktopShell(
                   controller: _controller!,
+                  onAbout: _requestAbout,
                   notifications: _notifications,
                   onLogout: _logout,
                   appearance: _appearance,
@@ -512,6 +542,7 @@ class _BloatAppState extends State<BloatApp> {
                   ),
                 )
               : LoginScreen(
+                  onAbout: _requestAbout,
                   browserAttempt: widget.browserAttempt,
                   signIn: widget.signIn ?? NativeBackend.login,
                   onSignedIn: (backend) => setState(() => _attach(backend)),

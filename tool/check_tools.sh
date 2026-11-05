@@ -23,6 +23,7 @@ exec dart test --reporter expanded \
   tool/test_matrix_fixture.dart \
   tool/test_run_launcher.dart \
   tool/test_release_signing.dart \
+  tool/test_native_licenses.dart \
   tool/test_sdk_patches.dart \
   tool/test_desktop_acceptance.dart \
   packages/bloat_matrix/tool/test_audit_bundle.dart

@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "ruma": {
+    "license_file": "licenses/native/supplements/ruma-LICENSE.txt",
+    "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE",
+    "source_distribution": "Debian rust-ruma-common 0.17.2+ds-1",
+    "source_distribution_metadata": "https://sources.debian.org/api/src/rust-ruma-common/0.17.2%2Bds-1/",
+    "verification": "Original upstream repository LICENSE reproduced unchanged from the versioned source distribution. All nine packaged crate manifests identify the exact versions resolved in Bloat Cargo.lock. The upstream LICENSE contains no copyright line; none has been invented or prepended. Debian packaging files and their separate license are not copied.",
+    "manifests": [
+      {
+        "package": "ruma@0.17.2",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma/Cargo.toml",
+        "sha256": "5089fc5e84cbb2d11b9d159331b57be0d5ffea670d8dd86d838f9e96b904877d"
+      },
+      {
+        "package": "ruma-html@0.9.0",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma-html/Cargo.toml",
+        "sha256": "337512e4cb4ef1369bfc121da04f9b9832ac58ba66eb2bf02dea40b53392725b"
+      },
+      {
+        "package": "ruma-federation-api@0.16.1",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma-federation-api/Cargo.toml",
+        "sha256": "e4c84cb17c432d5cb5d70ce0dc4a4ab9c3d24b6c8606387485ae01158847d027"
+      },
+      {
+        "package": "ruma-signatures@0.22.1",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma-signatures/Cargo.toml",
+        "sha256": "7263008509aff0f8533ec5d5133e3bcca4e10af6f79cf926cb5d5897362e8495"
+      },
+      {
+        "package": "ruma-macros@0.20.2",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma-macros/Cargo.toml",
+        "sha256": "8a323f4d052ebe3a125a4fe8b6992d9d9b1c9eb9970d2ca1864747571a5482c5"
+      },
+      {
+        "package": "ruma-identifiers-validation@0.14.0",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma-identifiers-validation/Cargo.toml",
+        "sha256": "075ac9e384184083ab62f6366985da872e24d093ff6269d0307f53d0903fa498"
+      },
+      {
+        "package": "ruma-common@0.20.2",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma-common/Cargo.toml",
+        "sha256": "cf527db04c6690b2544b55021fd4c592cac1070c75700ccd2954bf8ec42dc59f"
+      },
+      {
+        "package": "ruma-client-api@0.25.2",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma-client-api/Cargo.toml",
+        "sha256": "44683796b583cb8a8b849ff96f5ad6b7243263dbacd00f9075695d8aa74624ca"
+      },
+      {
+        "package": "ruma-events@0.35.2",
+        "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/crates/ruma-events/Cargo.toml",
+        "sha256": "e7a5135ac286c1f5100a39f11f9f3889058158aacc7c4e7e68dba17e2be44ab0"
+      }
+    ]
+  },
+  "oauth2-reqwest": {
+    "package": "oauth2-reqwest@0.1.0-alpha.3",
+    "license_file": "licenses/native/supplements/oauth2-LICENSE-MIT.txt",
+    "provenance": "Original MIT license from same-project sibling oauth2 5.0.0. oauth2-reqwest 0.1.0-alpha.3 declares MIT and a sibling path dependency on ../oauth2 version 5; its reqwest client implementation is adapted from oauth2 5.0.0 src/reqwest_client.rs. The supplemental text preserves the original copyright notice. This is sibling-source provenance, not verification of the current Git repository LICENSE.",
+    "source_url": "https://static.crates.io/crates/oauth2/oauth2-5.0.0.crate",
+    "source_archive_sha256": "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d",
+    "source_archive_path": "oauth2-5.0.0/LICENSE-MIT",
+    "current_manifest_url": "https://docs.rs/crate/oauth2-reqwest/0.1.0-alpha.3/source/Cargo.toml.orig",
+    "current_manifest_sha256": "db64ca968b7c871d6b6a6b86b42ca37417f6179ca1b50367dad432be1e819932",
+    "source_comparison": {
+      "original_url": "https://docs.rs/crate/oauth2/5.0.0/source/src/reqwest_client.rs",
+      "original_sha256": "a5c96e2a7608f3cab349876f50fe78aaaf03fc048ce7f8bed3d562101b839bec",
+      "current_url": "https://docs.rs/crate/oauth2-reqwest/0.1.0-alpha.3/source/src/lib.rs",
+      "current_sha256": "8ce505be52fbdd5943242bf78af2d9aee67ee0832c45e77e456c19f2fe1b249a"
+    }
+  },
+  "decancer": {
+    "package": "decancer@3.3.3",
+    "license_file": "licenses/native/supplements/decancer-LICENSE.txt",
+    "provenance": "Original MIT license published in decancer npm 1.0.0, preserved unchanged. decancer 3.3.3 Cargo.toml declares MIT and author null; both npm releases are from the same decancer package and maintainer vierofernando. The current Rust and npm archives omit LICENSE. This is historical upstream provenance, not verification of the current Git repository LICENSE.",
+    "source_url": "https://registry.npmjs.org/decancer/-/decancer-1.0.0.tgz",
+    "source_archive_sha256": "1be5cb3246cab58a4e6f1a7f9ee4ff66bcb133f7a9d6a673c257a439858bac5a",
+    "source_archive_integrity": "sha512-obO9SsX2gy4m2ICe2qDPvFZaW21eTX4mKz8jCymi+mK2DvrHZ99lIGM2Adeb7B6yJ0dd4oDAxIxZpcZiAyVZXg==",
+    "source_archive_path": "package/LICENSE",
+    "source_registry_metadata": "https://registry.npmjs.org/decancer/1.0.0",
+    "source_registry_maintainers": [
+      {
+        "name": "vierofernando",
+        "email": "vierofernando9@gmail.com"
+      }
+    ],
+    "current_registry_metadata": "https://registry.npmjs.org/decancer/3.3.3",
+    "current_registry_maintainers": [
+      {
+        "name": "vierofernando",
+        "email": "vierofernando9@gmail.com"
+      }
+    ],
+    "current_manifest_url": "https://docs.rs/crate/decancer/3.3.3/source/Cargo.toml.orig",
+    "current_manifest_sha256": "c84e563b1d8efbbc013e24b9a5435fd8f6e3df6b1d9133d48c2db04a622881fc"
+  }
+}

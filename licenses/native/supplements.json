@@ -1,0 +1,137 @@
+{
+  "eyeball-im@0.9.1": [
+    {
+      "path": "licenses/native/supplements/MPL-2.0.txt",
+      "sha256": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
+      "source_url": "https://www.mozilla.org/en-US/MPL/2.0/"
+    }
+  ],
+  "matrix-sdk-base@0.19.1": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+    }
+  ],
+  "matrix-sdk-store-encryption@0.19.1": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+    }
+  ],
+  "matrix-sdk-crypto@0.19.1": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+    }
+  ],
+  "matrix-pickle@0.2.3": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+    }
+  ],
+  "matrix-pickle-derive@0.2.3": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+    }
+  ],
+  "readlock-tokio@0.1.6": [
+    {
+      "path": "licenses/native/supplements/MPL-2.0.txt",
+      "sha256": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
+      "source_url": "https://www.mozilla.org/en-US/MPL/2.0/"
+    }
+  ],
+  "readlock@0.1.11": [
+    {
+      "path": "licenses/native/supplements/MPL-2.0.txt",
+      "sha256": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
+      "source_url": "https://www.mozilla.org/en-US/MPL/2.0/"
+    }
+  ],
+  "eyeball-im-util@0.11.0": [
+    {
+      "path": "licenses/native/supplements/MPL-2.0.txt",
+      "sha256": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
+      "source_url": "https://www.mozilla.org/en-US/MPL/2.0/"
+    }
+  ],
+  "ruma@0.17.2": [
+    {
+      "path": "licenses/native/supplements/ruma-LICENSE.txt",
+      "sha256": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+      "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE",
+      "provenance": "Exact upstream repository LICENSE from Debian source distribution rust-ruma-common 0.17.2+ds-1. All nine crate versions were verified against that distribution; the original LICENSE contains no copyright line. Source: https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE; license SHA-256: 89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e. Detailed manifest evidence is in licenses/native/supplement-provenance.json."
+    }
+  ],
+  "ruma-html@0.9.0": [
+    {
+      "path": "licenses/native/supplements/ruma-LICENSE.txt",
+      "sha256": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+      "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE",
+      "provenance": "Exact upstream repository LICENSE from Debian source distribution rust-ruma-common 0.17.2+ds-1. All nine crate versions were verified against that distribution; the original LICENSE contains no copyright line. Source: https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE; license SHA-256: 89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e. Detailed manifest evidence is in licenses/native/supplement-provenance.json."
+    }
+  ],
+  "ruma-macros@0.20.2": [
+    {
+      "path": "licenses/native/supplements/ruma-LICENSE.txt",
+      "sha256": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+      "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE",
+      "provenance": "Exact upstream repository LICENSE from Debian source distribution rust-ruma-common 0.17.2+ds-1. All nine crate versions were verified against that distribution; the original LICENSE contains no copyright line. Source: https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE; license SHA-256: 89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e. Detailed manifest evidence is in licenses/native/supplement-provenance.json."
+    }
+  ],
+  "ruma-identifiers-validation@0.14.0": [
+    {
+      "path": "licenses/native/supplements/ruma-LICENSE.txt",
+      "sha256": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+      "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE",
+      "provenance": "Exact upstream repository LICENSE from Debian source distribution rust-ruma-common 0.17.2+ds-1. All nine crate versions were verified against that distribution; the original LICENSE contains no copyright line. Source: https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE; license SHA-256: 89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e. Detailed manifest evidence is in licenses/native/supplement-provenance.json."
+    }
+  ],
+  "ruma-common@0.20.2": [
+    {
+      "path": "licenses/native/supplements/ruma-LICENSE.txt",
+      "sha256": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+      "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE",
+      "provenance": "Exact upstream repository LICENSE from Debian source distribution rust-ruma-common 0.17.2+ds-1. All nine crate versions were verified against that distribution; the original LICENSE contains no copyright line. Source: https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE; license SHA-256: 89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e. Detailed manifest evidence is in licenses/native/supplement-provenance.json."
+    }
+  ],
+  "ruma-client-api@0.25.2": [
+    {
+      "path": "licenses/native/supplements/ruma-LICENSE.txt",
+      "sha256": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+      "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE",
+      "provenance": "Exact upstream repository LICENSE from Debian source distribution rust-ruma-common 0.17.2+ds-1. All nine crate versions were verified against that distribution; the original LICENSE contains no copyright line. Source: https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE; license SHA-256: 89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e. Detailed manifest evidence is in licenses/native/supplement-provenance.json."
+    }
+  ],
+  "ruma-events@0.35.2": [
+    {
+      "path": "licenses/native/supplements/ruma-LICENSE.txt",
+      "sha256": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+      "source_url": "https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE",
+      "provenance": "Exact upstream repository LICENSE from Debian source distribution rust-ruma-common 0.17.2+ds-1. All nine crate versions were verified against that distribution; the original LICENSE contains no copyright line. Source: https://sources.debian.org/data/main/r/rust-ruma-common/0.17.2%2Bds-1/LICENSE; license SHA-256: 89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e. Detailed manifest evidence is in licenses/native/supplement-provenance.json."
+    }
+  ],
+  "oauth2-reqwest@0.1.0-alpha.3": [
+    {
+      "path": "licenses/native/supplements/oauth2-LICENSE-MIT.txt",
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+      "source_url": "https://docs.rs/crate/oauth2/5.0.0/source/LICENSE-MIT",
+      "provenance": "Original MIT license from same-project sibling oauth2 5.0.0. oauth2-reqwest 0.1.0-alpha.3 declares MIT and a sibling path dependency on ../oauth2 version 5; its reqwest client implementation is adapted from oauth2 5.0.0 src/reqwest_client.rs. The supplemental text preserves the original copyright notice. This is sibling-source provenance, not verification of the current Git repository LICENSE. Source archive: https://static.crates.io/crates/oauth2/oauth2-5.0.0.crate; SHA-256: 51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d; archive path: oauth2-5.0.0/LICENSE-MIT."
+    }
+  ],
+  "decancer@3.3.3": [
+    {
+      "path": "licenses/native/supplements/decancer-LICENSE.txt",
+      "sha256": "a8ea93b2d0ac0aff3f18b31e5a6b4e6d2af3db30a4185aec5fe6f71c178e0db9",
+      "source_url": "https://registry.npmjs.org/decancer/-/decancer-1.0.0.tgz",
+      "provenance": "Original MIT license published in decancer npm 1.0.0, preserved unchanged. decancer 3.3.3 Cargo.toml declares MIT and author null; both npm releases are from the same decancer package and maintainer vierofernando. The current Rust and npm archives omit LICENSE. This is historical upstream provenance, not verification of the current Git repository LICENSE. Source archive: https://registry.npmjs.org/decancer/-/decancer-1.0.0.tgz; SHA-256: 1be5cb3246cab58a4e6f1a7f9ee4ff66bcb133f7a9d6a673c257a439858bac5a; archive path: package/LICENSE."
+    }
+  ]
+}

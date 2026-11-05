@@ -4,7 +4,10 @@ Base: the published `eyeball` **0.8.8** crate, crates.io archive SHA-256
 `d93bd0ebf93d61d6332d3c09a96e97975968a44e19a64c947bde06e6baff383f`.
 Original package metadata, `Cargo.toml.orig`, source and tests are preserved.
 The original MPL-2.0 license applies; its text is included in `LICENSE`.
-No upstream repository interaction, issue or publication was performed.
+Modified files explicitly retain MPL-2.0. No upstream repository interaction,
+issue or publication was performed. Repository publication remains a separate
+authorized action; that maintenance policy adds no restriction to MPL-2.0
+rights in this source or its modifications.
 
 The published observable stores a fresh strong task waker for every pending
 poll. Those wakers are drained only when its value changes or closes. Dropping

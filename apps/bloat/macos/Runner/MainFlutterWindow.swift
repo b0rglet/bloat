@@ -18,6 +18,8 @@ class MainFlutterWindow: NSWindow {
     desktopPreferences = DesktopPreferences(controller: flutterViewController)
     (NSApp.delegate as? AppDelegate)?.quitPresentation.attach(
       flutterViewController.engine.binaryMessenger, window: self)
+    (NSApp.delegate as? AppDelegate)?.attachAboutMenu(
+      flutterViewController.engine.binaryMessenger)
     self.isReleasedWhenClosed = false
 
     super.awakeFromNib()

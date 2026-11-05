@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "flutter-template-images",
+      "version": "5.0.0",
+      "source_url": "https://pub.dev/packages/flutter_template_images/versions/5.0.0",
+      "source_archive_url": "https://pub.dev/api/archives/flutter_template_images-5.0.0.tar.gz",
+      "license": "BSD-3-Clause",
+      "license_file": "licenses/source-assets/flutter-template-images.txt",
+      "license_sha256": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
+      "files": [
+        {
+          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
+          "sha256": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313"
+        },
+        {
+          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png",
+          "sha256": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400"
+        },
+        {
+          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png",
+          "sha256": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0"
+        },
+        {
+          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png",
+          "sha256": "416efd77cde932d42ef34168da24dd428a495b1f4f34bbbd125a18d2add186a2"
+        },
+        {
+          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png",
+          "sha256": "ae8c4458e41f1e28b1e851ed87d3268d4a0351ceea427fa2a84cc94ddfb6d4c5"
+        },
+        {
+          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png",
+          "sha256": "0a91c6c1bf242e54ee179e34629e9ef3e8a6d286c0fce01e302280a8be9277e6"
+        },
+        {
+          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png",
+          "sha256": "6ad229623498e5f1277800db3ab7cb11faf85eb2569e1213f7d8e55003c07b42"
+        },
+        {
+          "path": "apps/bloat/windows/runner/resources/app_icon.ico",
+          "upstream_path": "templates/app/windows.tmpl/runner/resources/app_icon.ico",
+          "sha256": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8"
+        },
+        {
+          "path": "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
+          "sha256": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313"
+        },
+        {
+          "path": "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png",
+          "sha256": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400"
+        },
+        {
+          "path": "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png",
+          "sha256": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0"
+        },
+        {
+          "path": "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png",
+          "sha256": "416efd77cde932d42ef34168da24dd428a495b1f4f34bbbd125a18d2add186a2"
+        },
+        {
+          "path": "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png",
+          "sha256": "ae8c4458e41f1e28b1e851ed87d3268d4a0351ceea427fa2a84cc94ddfb6d4c5"
+        },
+        {
+          "path": "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png",
+          "sha256": "0a91c6c1bf242e54ee179e34629e9ef3e8a6d286c0fce01e302280a8be9277e6"
+        },
+        {
+          "path": "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png",
+          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png",
+          "sha256": "6ad229623498e5f1277800db3ab7cb11faf85eb2569e1213f7d8e55003c07b42"
+        },
+        {
+          "path": "packages/glass/example/web/icons/Icon-maskable-192.png",
+          "upstream_path": "templates/app/web/icons/Icon-maskable-192.png",
+          "sha256": "d2c842e22a9f4ec9d996b23373a905c88d9a203b220c5c151885ad621f974b5c"
+        },
+        {
+          "path": "packages/glass/example/web/icons/Icon-maskable-512.png",
+          "upstream_path": "templates/app/web/icons/Icon-maskable-512.png",
+          "sha256": "6aee06cdcab6b2aef74b1734c4778f4421d2da100b0ff9e52b21b55240202929"
+        },
+        {
+          "path": "packages/glass/example/windows/runner/resources/app_icon.ico",
+          "upstream_path": "templates/app/windows.tmpl/runner/resources/app_icon.ico",
+          "sha256": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8"
+        }
+      ]
+    },
+    {
+      "id": "flutter-sdk-template-assets",
+      "version": "d3b14c876900e553bc736ca19295fc09e3853e8e",
+      "source_url": "https://github.com/flutter/flutter/tree/d3b14c876900e553bc736ca19295fc09e3853e8e/packages/flutter_tools/templates/app/web",
+      "license": "BSD-3-Clause",
+      "license_file": "licenses/source-assets/flutter-sdk-template-assets.txt",
+      "license_sha256": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
+      "files": [
+        {
+          "path": "packages/glass/example/web/favicon.png",
+          "upstream_path": "packages/flutter_tools/templates/app/web/favicon.png.copy.tmpl",
+          "sha256": "7ab2525f4b86b65d3e4c70358a17e5a1aaf6f437f99cbcc046dad73d59bb9015"
+        },
+        {
+          "path": "packages/glass/example/web/icons/Icon-192.png",
+          "upstream_path": "packages/flutter_tools/templates/app/web/icons/Icon-192.png.copy.tmpl",
+          "sha256": "3dce99077602f70421c1c6b2a240bc9b83d64d86681d45f2154143310c980be3"
+        },
+        {
+          "path": "packages/glass/example/web/icons/Icon-512.png",
+          "upstream_path": "packages/flutter_tools/templates/app/web/icons/Icon-512.png.copy.tmpl",
+          "sha256": "baccb205ae45f0b421be1657259b4943ac40c95094ab877f3bcbe12cd544dcbe"
+        }
+      ]
+    }
+  ]
+}

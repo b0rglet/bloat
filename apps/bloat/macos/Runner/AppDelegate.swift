@@ -4,6 +4,20 @@ import FlutterMacOS
 @main
 class AppDelegate: FlutterAppDelegate {
   let quitPresentation = AppQuitPresentation()
+  private var aboutChannel: FlutterMethodChannel?
+
+  func attachAboutMenu(_ messenger: FlutterBinaryMessenger) {
+    aboutChannel = FlutterMethodChannel(name: "dev.slopbot.bloat/about", binaryMessenger: messenger)
+  }
+
+  @objc func showBloatAbout(_ sender: Any?) {
+    aboutChannel?.invokeMethod("show", arguments: nil) { [weak self] result in
+      guard let self = self, result as? Bool == true,
+            !self.quitPresentation.isWithdrawn else { return }
+      self.quitPresentation.showMainWindow()
+      NSApp.activate(ignoringOtherApps: true)
+    }
+  }
 
   @objc func requestUserQuit(_ sender: Any?) {
     quitPresentation.requestUserQuit(sender)

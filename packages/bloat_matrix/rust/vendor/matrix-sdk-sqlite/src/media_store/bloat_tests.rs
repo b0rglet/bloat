@@ -1,3 +1,6 @@
+// Bloat regression coverage for this crate.
+// SPDX-License-Identifier: Apache-2.0
+
 use super::*;
 use matrix_sdk_base::media::MediaFormat;
 use matrix_sdk_test::async_test;

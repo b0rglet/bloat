@@ -40,6 +40,9 @@ A real delayed HTTP OAuth regression in Bloat cancels the original caller,
 verifies the final rotated record, resumes after simulated save failure, and
 checks committed shutdown cannot rotate again.
 
-Keep this patch private. No GitHub issue, pull request, push or upload is part
-of this change. Re-evaluate the ordering and controlled regressions when updating
-the pinned SDK rather than carrying the patch blindly.
+Files changed from the published crate carry Bloat modification notices. Their
+upstream copyright notices and Apache-2.0 terms remain in force; this local
+maintenance policy adds no restriction to those license grants. Publication is
+a separate repository action requiring authorization. Re-evaluate the ordering
+and controlled regressions when updating the pinned SDK rather than carrying
+the patch blindly.

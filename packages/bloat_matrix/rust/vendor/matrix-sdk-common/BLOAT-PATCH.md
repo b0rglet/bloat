@@ -22,7 +22,10 @@ The published package omits its workspace-only test-macro crate. A native
 `cfg(test)` alias to Tokio's test attribute enables these tests without another
 runtime or macro dependency. The other upstream source is unchanged.
 
-Keep this patch local. No issue, pull request, push or artifact upload is part
-of this work. Re-evaluate it when updating the pinned SDK; do not carry a patch
-without its cancellation and registration-race checks. Native source inputs
-include this whole directory and are still hash-verified through dnix.
+Modified upstream files carry Bloat modification notices and keep their
+original copyright notices and Apache-2.0 terms. Publication is a separate
+repository action requiring authorization; that maintenance policy adds no
+restriction to the license grants. Re-evaluate this patch when updating the
+pinned SDK; do not carry it without its cancellation and registration-race
+checks. Native source inputs include this whole directory and are still
+hash-verified through dnix.
