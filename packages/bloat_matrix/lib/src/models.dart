@@ -387,11 +387,6 @@ class AccountDevice {
   final String? lastSeenIp;
 }
 
-class DeviceRemoval {
-  const DeviceRemoval({required this.passwordRequired});
-  final bool passwordRequired;
-}
-
 class CachedSearchResult {
   const CachedSearchResult({
     this.authenticity = MessageAuthenticity.unknown,

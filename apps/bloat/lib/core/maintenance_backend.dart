@@ -27,8 +27,17 @@ abstract interface class MaintenanceBackend {
   Future<MediaStorageInfo> clearDownloadedMedia();
   Future<List<AccountDeviceInfo>> accountDevices();
 
-  /// True means the server requires a password before it will remove the device.
-  Future<bool> removeAccountDevice(String id, {String? password});
+  /// Null means removal completed without a password. Otherwise the caller
+  /// owns the returned attempt until submission, cancellation or disposal.
+  Future<DeviceRemovalAttempt?> beginDeviceRemoval(String id);
+}
+
+/// One device-removal challenge, with protocol state kept inside the backend.
+abstract interface class DeviceRemovalAttempt {
+  Future<void> submitPassword(String password);
+
+  /// Release this attempt, including an abandoned password prompt. Idempotent.
+  void dispose();
 }
 
 class CachedMessageMatch {

@@ -1,0 +1,89 @@
+{
+  "date": "2026-11-05",
+  "source_parent": "919328e28ce5b2d1a8ae735a707d2dbb56d915f6",
+  "finding": "A6",
+  "behavior": "Device-removal challenges belong to one owned attempt. Submission consumes the challenge before validation or network work. Success, failure, cancellation and panel disposal release it; retry starts a fresh unauthenticated SDK request. The five-minute cache and account-level challenge map are removed.",
+  "native": {
+    "abi": 17,
+    "target": "aarch64-apple-darwin",
+    "release": "f401eac74ed8",
+    "sha256": "81c7dde5f997826de34cdf2e8a549f0dde3edf4b9d4841a9793b387923bb5a35",
+    "reference_build": "pass",
+    "independent_build": "pass; hash matches dnix.lock"
+  },
+  "checks": {
+    "dart_analyze": "pass",
+    "flutter_analyze": "pass",
+    "rust_format": "pass",
+    "rust_clippy_all_targets_warnings_denied": "pass",
+    "license_inventory": "pass",
+    "rust_tests": {
+      "passed": 84,
+      "ignored_live_server": 2
+    },
+    "rust_device_regressions": 9,
+    "rust_handle_lifecycle_regressions": 2,
+    "tooling_tests": 131,
+    "review": "Root plus independent Rust, FFI/Dart and app reviews; no remaining blockers found in this change.",
+    "package_tests": 26,
+    "device_removal_transport_regressions": 9,
+    "device_removal_real_server_probe": "pass; current-device guard, prompt cancellation, wrong-password consumption and fresh retry, duplicate-submit isolation, actual session revocation, parent disposal, isolate exit and subsequent fresh removal",
+    "app_tests": 438,
+    "app_new_lifecycle_regressions": 7,
+    "maintenance_real_server_probe": "pass; member/room management, encrypted cached search/edit/redaction, current-device guard, media controls, paused cancellation and isolate teardown",
+    "normal_arm64_release_build": "pass"
+  },
+  "coverage_limits": [
+    "A retained raw C-ABI attempt after parent release is unusable immediately; its nonce clears on submit/cancel/drop. Normal Dart parent disposal explicitly releases live attempts immediately.",
+    "The real-server isolate check establishes exit without revocation and successful subsequent removal, not by itself absence of leaked resources. Separate Rust handle tests verify actual resource drop.",
+    "Device-removal submit errors retain their existing authentication-oriented mapping; broader error classification is outside A6.",
+    "Unchanged Glass, desktop-plugin and vendored-SDK suites are separate from this A6 validation. No foreground GUI, real user account or OS-vault acceptance is claimed."
+  ],
+  "source_sha256": {
+    "packages/bloat_matrix/rust/src/api/devices.rs": "6e6808e7416c06af25c745711a959487a87a5170c434e15c76e9e276e6bbc79e",
+    "packages/bloat_matrix/rust/src/api/devices_tests.rs": "6aa33ebd676d666ef00436d2c897d7e7ac82a1065e4f9662231926559383b487",
+    "packages/bloat_matrix/rust/src/api/session.rs": "b242eea339609980de2abab85bb2b2e577d3d243816ae6df3c7540ea17946b0f",
+    "packages/bloat_matrix/rust/src/ffi.rs": "d146eb7ba721db360d19c6a5824be1ae08285f408a786203e65b0131f57fd8bf",
+    "packages/bloat_matrix/lib/src/client.dart": "cae981af8e498e5a55c089761f0682b07aa2fe750e01025627a7875dc919b2e4",
+    "packages/bloat_matrix/test/device_removal_transport_test.dart": "8f17d9545d0b7f1e309542e306b4624ed6d93386b57d3d5de8761dc2467ea467",
+    "apps/bloat/lib/features/account/maintenance_panel.dart": "aad7715b94bd83345603267a813ed176dd27bdb659cf19f3edbc6c19225d4da3",
+    "apps/bloat/lib/core/maintenance_backend.dart": "91a58c01873479a46881b3a00277aef9d4fef0ee2cdcc87b36acfc20ddaaf3e4",
+    "apps/bloat/test/maintenance_widget_test.dart": "945d805c446375c757feabf9599cc72c36f065724079e65be27bb3f39cd7824a",
+    "packages/bloat_matrix/tool/device_removal_probe.dart": "c2af582ba5db7bd623e84fa6311cbcd2c8ff6aae69f171f3691b99d149530745",
+    "packages/bloat_matrix/dnix.lock": "7a6fc2154cec3d5b6486afaf51238c1cdb10c1cef076c79800e9180f3e152d48"
+  },
+  "completed": true,
+  "release_audit": {
+    "bundle_identifier": "dev.slopbot.bloat",
+    "version": "0.1.0",
+    "build": "1",
+    "minimum_macos": "12.0",
+    "native_abi": 17,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "5a2e248c2b0c190d0cb0a3b7a0a5be1fdb9c61a65aca6b48abe95e23d26b536b"
+    },
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "cb071b13b5464978d740c267afab0e31f81a9f9a165eaa7d88ebc58ceac6faa1"
+    },
+    "native_external_build_paths_absent": true,
+    "main_sha256": "af2579d19a04338f9ba3ee45d32f4c2417ee1f1100d7c46039316e526dfcd5a6",
+    "native_bundled_sha256": "3d488c3ad8bc076dfacbc03beb201c5f7289840dd92433b1c79b6c9dc78478c8",
+    "hardened_runtime_verified": true,
+    "debugger_access_absent": true,
+    "library_validation_enabled": false,
+    "local_adhoc_library_validation_exception": true,
+    "signature_verified": true,
+    "fixture_entrypoints_absent": true
+  },
+  "commands": {
+    "environment": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer for Cargo, native hooks and macOS builds",
+    "rust": "cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml -- --check; cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked; cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --all-targets -- -D warnings",
+    "dart": "dart analyze; flutter analyze --no-pub (apps/bloat); flutter test --no-pub --reporter expanded (apps/bloat); dart test --reporter expanded (packages/bloat_matrix); bash tool/check_tools.sh",
+    "native_builds": "dart tool/update_native_lock.dart aarch64-apple-darwin; dart tool/verify_native.dart aarch64-apple-darwin (packages/bloat_matrix)",
+    "integration": "dart tool/test_device_removal.dart; dart tool/test_matrix_maintenance.dart",
+    "release": "FLUTTER_MACOS_ARM64_ONLY=true flutter build macos --release --no-pub (apps/bloat); bash tool/finalize_macos_app.sh apps/bloat/build/macos/Build/Products/Release/Bloat.app; dart tool/package_alpha.dart --audit-app apps/bloat/build/macos/Build/Products/Release/Bloat.app"
+  }
+}

@@ -489,13 +489,11 @@ class NativeBackend
     ),
   );
   @override
-  Future<bool> removeAccountDevice(String id, {String? password}) =>
-      _securityCall(
-        () async => (await _session.removeAccountDevice(
-          id,
-          password: password,
-        )).passwordRequired,
-      );
+  Future<DeviceRemovalAttempt?> beginDeviceRemoval(String id) =>
+      _securityCall(() async {
+        final attempt = await _session.beginDeviceRemoval(id);
+        return attempt == null ? null : _NativeDeviceRemovalAttempt(attempt);
+      });
   @override
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
@@ -1214,6 +1212,23 @@ class NativeBackend
       _session.dispose();
     }
   }
+}
+
+class _NativeDeviceRemovalAttempt implements DeviceRemovalAttempt {
+  _NativeDeviceRemovalAttempt(this._attempt);
+  final matrix.DeviceRemovalAttempt _attempt;
+
+  @override
+  Future<void> submitPassword(String password) async {
+    try {
+      await _attempt.submitPassword(password);
+    } on matrix.CoreError catch (error) {
+      throw chatFailure(error);
+    }
+  }
+
+  @override
+  void dispose() => _attempt.dispose();
 }
 
 class _NativeVerification implements VerificationSession {

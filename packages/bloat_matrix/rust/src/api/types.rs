@@ -301,10 +301,6 @@ pub struct AccountDevice {
     pub last_seen_ip: Option<String>,
 }
 #[derive(Clone, Debug)]
-pub struct DeviceRemoval {
-    pub password_required: bool,
-}
-#[derive(Clone, Debug)]
 pub struct CachedSearchResult {
     pub room_id: String,
     pub room_name: String,

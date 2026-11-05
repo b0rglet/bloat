@@ -1060,6 +1060,21 @@ loopback and process-suspension cases do not establish WAN, federation or
 whole-machine sleep behavior on physical hardware.
 
 
+## Device-removal authentication
+
+The Devices panel's “Sign out device” action requests a fresh authentication
+challenge for each attempt. The returned native attempt belongs to that one
+password dialog; submission consumes it, and cancellation, errors or panel
+teardown release it. A failed password does not retain a reusable challenge.
+The former five-minute cache is removed. Immediate server approval still works
+without displaying a password prompt, and current-device removal stays blocked.
+
+`dart tool/test_device_removal.dart` exercises this flow through the public ABI
+against a disposable local Tuwunel server: prompt cancellation, wrong-password
+rejection followed by a fresh retry, actual session revocation, parent disposal
+and isolate teardown. Flutter widget tests cover dialog and panel lifetimes;
+Rust loopback fixtures cover bounded failures and concurrent submissions.
+
 ## Search, Spaces and historical media reliability
 
 The media gallery reports skipped items when one candidate has an oversized

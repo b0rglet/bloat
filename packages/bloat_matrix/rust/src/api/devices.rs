@@ -1,18 +1,16 @@
-use super::{session::ChatSession, types::*};
+use super::{runtime_value::RuntimeValue, session::ChatSession, types::*};
 use matrix_sdk::{
+    Client,
     encryption::VerificationState,
     ruma::{
         OwnedDeviceId,
         api::client::uiaa::{self, AuthType},
     },
 };
-use std::{
-    collections::HashMap,
-    time::{Duration, Instant},
-};
-use tokio::sync::Mutex;
+use std::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
 
-pub(super) type DeviceRemovalChallenges = Mutex<HashMap<String, (Instant, uiaa::UiaaInfo)>>;
 fn failed() -> CoreError {
     CoreError::new(
         CoreErrorKind::Network,
@@ -30,6 +28,84 @@ fn device_id(value: &str) -> Result<OwnedDeviceId, CoreError> {
     }
     Ok(value.into())
 }
+
+fn inactive_attempt() -> CoreError {
+    CoreError::new(
+        CoreErrorKind::Closed,
+        "This device-removal attempt is no longer active. Start a new attempt.",
+        false,
+    )
+}
+
+struct PendingRemoval {
+    device: OwnedDeviceId,
+    session: Option<String>,
+}
+
+/// One password challenge for one device. It never retains a password or shares
+/// challenge state with another attempt, including a retry for the same device.
+pub struct DeviceRemovalAttempt {
+    client: RuntimeValue<Client>,
+    pending: Mutex<Option<PendingRemoval>>,
+    stop: CancellationToken,
+}
+
+impl DeviceRemovalAttempt {
+    pub async fn submit_password(&self, password: String) -> Result<(), CoreError> {
+        // Consume before validation or await. A rejected password, failed
+        // request, concurrent submit or dropped future cannot reuse this UIAA
+        // session; retry starts with a new unauthenticated delete request.
+        let password = Zeroizing::new(password);
+        let pending = self
+            .pending
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or_else(inactive_attempt)?;
+        if self.stop.is_cancelled() {
+            return Err(inactive_attempt());
+        }
+        if password.is_empty() || password.len() > 32000 {
+            return Err(CoreError::new(
+                CoreErrorKind::InvalidInput,
+                "Enter your account password.",
+                false,
+            ));
+        }
+        let own = self.client.user_id().ok_or_else(failed)?;
+        let mut auth = uiaa::Password::new(
+            uiaa::UserIdentifier::Matrix(uiaa::MatrixUserIdentifier::new(own.to_string())),
+            password.to_string(),
+        );
+        auth.session = pending.session;
+        let devices = [pending.device];
+        tokio::select! {
+            biased;
+            _ = self.stop.cancelled() => Err(inactive_attempt()),
+            result = self.client.delete_devices(&devices, Some(uiaa::AuthData::Password(auth))) => {
+                result.map(|_| ()).map_err(|_| CoreError::new(
+                    CoreErrorKind::Authentication,
+                    "Could not authenticate device removal. Check your password and try again.",
+                    true,
+                ))
+            }
+        }
+    }
+
+    /// Local cancellation only: no server request is needed to abandon a UIAA
+    /// challenge. If a request was already sent, cancellation cannot undo it.
+    pub fn cancel(&self) {
+        self.stop.cancel();
+        self.pending.lock().unwrap().take();
+    }
+}
+
+impl Drop for DeviceRemovalAttempt {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
 impl ChatSession {
     pub async fn account_devices(&self) -> Result<Vec<AccountDevice>, CoreError> {
         self.ensure_open()?;
@@ -87,11 +163,10 @@ impl ChatSession {
         });
         Ok(output)
     }
-    pub async fn remove_account_device(
+    pub async fn begin_device_removal(
         &self,
         id: String,
-        password: Option<String>,
-    ) -> Result<DeviceRemoval, CoreError> {
+    ) -> Result<Option<DeviceRemovalAttempt>, CoreError> {
         self.ensure_open()?;
         let parsed = device_id(&id)?;
         if self.client.device_id() == Some(parsed.as_ref()) {
@@ -101,38 +176,16 @@ impl ChatSession {
                 false,
             ));
         }
-        if password
-            .as_ref()
-            .is_some_and(|p| p.is_empty() || p.len() > 32000)
-        {
-            return Err(CoreError::new(
-                CoreErrorKind::InvalidInput,
-                "Enter your account password.",
-                false,
-            ));
-        }
-        let challenge = {
-            let mut pending = self.device_removals.lock().await;
-            pending.retain(|_, (created, _)| created.elapsed() < Duration::from_secs(300));
-            pending.get(&id).map(|(_, value)| value.clone())
+        let stop = self.stop.child_token();
+        let response = tokio::select! {
+            biased;
+            _ = stop.cancelled() => return Err(inactive_attempt()),
+            result = self.client.delete_devices(std::slice::from_ref(&parsed), None) => result,
         };
-        let challenge = if let (Some(challenge), Some(_)) = (challenge.as_ref(), password.as_ref())
-        {
-            challenge.clone()
-        } else {
-            match self
-                .client
-                .delete_devices(std::slice::from_ref(&parsed), None)
-                .await
-            {
-                Ok(_) => {
-                    self.device_removals.lock().await.remove(&id);
-                    return Ok(DeviceRemoval {
-                        password_required: false,
-                    });
-                }
-                Err(error) => error.as_uiaa_response().cloned().ok_or_else(failed)?,
-            }
+        self.ensure_open()?;
+        let challenge = match response {
+            Ok(_) => return Ok(None),
+            Err(error) => error.as_uiaa_response().cloned().ok_or_else(failed)?,
         };
         if !challenge.flows.iter().any(|flow| {
             flow.stages.contains(&AuthType::Password)
@@ -146,42 +199,17 @@ impl ChatSession {
                 false,
             ));
         }
-        if let Some(password) = password {
-            let own = self.client.user_id().ok_or_else(failed)?;
-            let mut auth = uiaa::Password::new(
-                uiaa::UserIdentifier::Matrix(uiaa::MatrixUserIdentifier::new(own.to_string())),
-                password,
-            );
-            auth.session = challenge.session;
-            self.client
-                .delete_devices(&[parsed], Some(uiaa::AuthData::Password(auth)))
-                .await
-                .map_err(|_| {
-                    CoreError::new(
-                        CoreErrorKind::Authentication,
-                        "Could not authenticate device removal. Check your password and try again.",
-                        true,
-                    )
-                })?;
-            self.device_removals.lock().await.remove(&id);
-            Ok(DeviceRemoval {
-                password_required: false,
-            })
-        } else {
-            let mut pending = self.device_removals.lock().await;
-            if pending.len() >= 8
-                && !pending.contains_key(&id)
-                && let Some(oldest) = pending
-                    .iter()
-                    .min_by_key(|(_, entry)| entry.0)
-                    .map(|(id, _)| id.clone())
-            {
-                pending.remove(&oldest);
-            }
-            pending.insert(id, (Instant::now(), challenge));
-            Ok(DeviceRemoval {
-                password_required: true,
-            })
-        }
+        Ok(Some(DeviceRemovalAttempt {
+            client: RuntimeValue::new((*self.client).clone()),
+            pending: Mutex::new(Some(PendingRemoval {
+                device: parsed,
+                session: challenge.session,
+            })),
+            stop,
+        }))
     }
 }
+
+#[cfg(test)]
+#[path = "devices_tests.rs"]
+pub(crate) mod tests;

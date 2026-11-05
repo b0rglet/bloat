@@ -1,7 +1,9 @@
 # Native build and ABI
 
-Current review remediation uses **ABI 16**, adding a skipped-item count to room
-media pages so one invalid attachment revision does not block other items.
+Current review remediation uses **ABI 17**, making device-removal authentication
+an owned, single-use attempt instead of a timed challenge cache.
+Version 16 added a skipped-item count to room media pages so one invalid
+attachment revision does not block other items.
 Version 15 added an optional thread root to incoming notifications so visibility
 checks distinguish a thread from its room.
 Version 14 added opaque attachment revisions, revision-bound downloads and
@@ -71,7 +73,8 @@ upstream dnix; cross-build Windows on Linux.
 
 The native library is `bloat_core`, the package is `bloat_matrix`, and the
 exported C symbols use the prefix `bloat_`. The wire schema
-is version 16, adding skipped-item counts to room media pages. Version 15 added
+is version 17, adding owned device-removal attempts. Version 16 added
+skipped-item counts to room media pages. Version 15 added
 thread scope to incoming notifications. Version 14 added
 attachment revisions and the shutdown preparation/cancel operations. Version 13 added SDK authenticity metadata to messages, previews,
 search, media and notifications. Version 12 added SDK-decrypted room-media pages,
@@ -213,9 +216,9 @@ unclaimed resource when messages are dropped during isolate shutdown. Failed
 posts reclaim their buffers immediately. Input buffers have separate ownership:
 `request` always consumes them, including on rejection.
 
-## Wire schema v16
+## Wire schema v17
 
-The exported ABI version and reply frame-version byte are `16`; request arguments have no prefix.
+The exported ABI version and reply frame-version byte are `17`; request arguments have no prefix.
 Integers are little endian. Boolean and enum tags are u32. Strings are u32 UTF-8
 byte length followed by bytes; lists are u32 element count followed by elements;
 options are u32 tag 0/1 and an optional value. Request/resource IDs are u64;
@@ -224,6 +227,22 @@ decimals are u16. Record field order is
 explicit in `rust/src/wire.rs` and `lib/src/ffi/wire.dart`. Readers reject invalid
 tags, truncated data, oversized lists, malformed UTF-8, and trailing bytes.
 Core failures use the public typed `CoreError`; panic details are not exported.
+
+Operation 78 takes a device ID and starts a fresh SDK removal request. Its u64
+reply is zero when removal succeeds without authentication, or an owned
+`DeviceRemovalAttempt` handle when a password is required. Operation 92 takes
+that handle and a password and returns unit. A submission consumes its challenge
+before validation or network work; every retry starts operation 78 again.
+The former `DeviceRemoval.password_required` record and optional-password input
+are removed. The nullable handle is decoded directly so existing reply-buffer
+claiming and isolate finalizers retain ownership correctly.
+
+Cancelling the dialog releases the attempt locally, without another server
+request. The app also releases it on failure, success and unmount. Releasing the
+parent session invalidates its attempts; releasing an attempt clears pending
+authentication state immediately. There is no challenge TTL or account-level
+challenge cache. A cancelled request already received by the server cannot be
+undone by local disposal.
 
 `RoomMediaPage` appends a u32 `skipped_items` after `missing_keys` (Dart:
 `skippedItems` after `missingKeys`). It counts candidates whose attachment
@@ -477,9 +496,10 @@ are outside this first scope. Missing keys cannot produce plaintext results.
 
 The device list combines server sessions with SDK trust, retaining an explicit
 unknown state. Current-device removal is rejected in Rust as well as the UI.
-Other-device removal uses SDK deletion and password UIA when offered. Pending
-UIA challenges stay in Rust, bounded to eight for five minutes. Passwords are
-never persisted or logged. Servers requiring unsupported UIA methods receive
+Other-device removal uses SDK deletion and password UIA when offered. Current
+ABI 17 keeps each pending challenge in one owned Rust attempt, consumed by a
+password submission or released when the dialog closes. The earlier five-minute
+cache has been removed. Passwords are never persisted or logged. Servers requiring unsupported UIA methods receive
 an actionable account-management error instead of a successful-removal claim.
 
 ## ABI v8: room members, mentions and room management

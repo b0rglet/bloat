@@ -218,7 +218,7 @@ void main() {
     await File('${package.path}/rust/include/bloat_matrix.h')
         .create(recursive: true);
     await File('${package.path}/rust/include/bloat_matrix.h')
-        .writeAsString('Desktop ABI v16');
+        .writeAsString('Desktop ABI v17');
     await File('${package.path}/dnix.lock').writeAsString('{"files":{}}');
     final binary = File(
       '${root.path}/Bloat.app/Contents/Frameworks/bloat_core.framework/Versions/A/bloat_core',
@@ -240,7 +240,7 @@ void main() {
         },
         loadAbi: (_) {
           loaded = true;
-          return 16;
+          return 17;
         },
       ),
       fails('architecture count'),
@@ -256,7 +256,7 @@ void main() {
         actual = library(installName: '@rpath/bloat_core.framework/bloat_core');
     final header = File('${package.path}/rust/include/bloat_matrix.h');
     await header.create(recursive: true);
-    await header.writeAsString('Desktop ABI v16');
+    await header.writeAsString('Desktop ABI v17');
     await File('${package.path}/dnix.lock').writeAsString(
       jsonEncode({
         'files': {'aarch64-apple-darwin/libbloat_core.dylib': digest(source)},
@@ -285,12 +285,12 @@ void main() {
       },
       loadAbi: (_) {
         calls.add('load');
-        return 16;
+        return 17;
       },
     );
     expect(calls, ['dependencies', 'signature', 'load']);
-    expect(result['abi'], 16);
-    for (final mismatched in [15, 17]) {
+    expect(result['abi'], 17);
+    for (final mismatched in [16, 18]) {
       calls.clear();
       await expectLater(
         auditBundle(

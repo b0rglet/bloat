@@ -121,7 +121,19 @@ impl Worker {
                 let devices=session.account_devices().await.map_err(core)?;
                 Ok(json!(devices.into_iter().map(|d|json!({"id":d.id,"name":d.name,"current":d.current,"trust":d.trust})).collect::<Vec<_>>()))
             }
-            "remove_device" => session.remove_account_device(text(args,"device")?.to_owned(),args["password"].as_str().map(str::to_owned)).await.map(|r|json!({"password_required":r.password_required})).map_err(core),
+            "remove_device" => {
+                // This worker's convenience command starts a fresh attempt on
+                // every call. No challenge is retained between pipe commands.
+                let attempt = session.begin_device_removal(text(args,"device")?.to_owned()).await.map_err(core)?;
+                if let Some(attempt) = attempt {
+                    if let Some(password) = args["password"].as_str() {
+                        attempt.submit_password(password.to_owned()).await.map_err(core)?;
+                    } else {
+                        return Ok(json!({"password_required":true}));
+                    }
+                }
+                Ok(json!({"password_required":false}))
+            },
             "search_cache" => {
                 let query=text(args,"query")?.trim().to_lowercase();
                 let room=args["room"].as_str().map(RoomId::parse).transpose().map_err(|_|"Bad room")?;

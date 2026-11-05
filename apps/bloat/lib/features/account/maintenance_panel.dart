@@ -139,11 +139,19 @@ class DevicesPanel extends StatefulWidget {
 class _DevicesPanelState extends State<DevicesPanel> {
   List<AccountDeviceInfo>? _devices;
   String? _error;
-  bool _busy = false, _waitingForPassword = false;
+  bool _busy = false, _waitingForInput = false;
+  DeviceRemovalAttempt? _removalAttempt;
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _removalAttempt?.dispose();
+    _removalAttempt = null;
+    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -157,60 +165,62 @@ class _DevicesPanelState extends State<DevicesPanel> {
 
   Future<void> _remove(AccountDeviceInfo device) async {
     if (device.current || _busy) return;
-    final confirmed = await showBloatDialog<bool>(
-      context: context,
-      builder: (context) => BloatDialog(
-        title: const Text('Sign out this device?'),
-        content: SizedBox(
-          width: 400,
-          child: Text(
-            'The session on ${device.name.isEmpty ? device.id : device.name} will end. This Bloat session stays signed in.',
-          ),
-        ),
-        actions: [
-          BloatTextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          BloatButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Sign out device'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    // Reserve the flow before confirmation so another click cannot start a
+    // second prompt and overwrite the attempt owned by this panel.
     setState(() {
       _busy = true;
+      _waitingForInput = true;
       _error = null;
     });
+    DeviceRemovalAttempt? attempt;
     try {
-      final needsPassword = await widget.backend.removeAccountDevice(device.id);
-      if (needsPassword && mounted) {
-        setState(() => _waitingForPassword = true);
+      final confirmed = await showBloatDialog<bool>(
+        context: context,
+        builder: (context) => BloatDialog(
+          title: const Text('Sign out this device?'),
+          content: SizedBox(
+            width: 400,
+            child: Text(
+              'The session on ${device.name.isEmpty ? device.id : device.name} will end. This Bloat session stays signed in.',
+            ),
+          ),
+          actions: [
+            BloatTextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            BloatButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Sign out device'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      setState(() => _waitingForInput = false);
+      attempt = await widget.backend.beginDeviceRemoval(device.id);
+      if (!mounted) return;
+      _removalAttempt = attempt;
+      if (attempt != null) {
+        setState(() => _waitingForInput = true);
         final password = await showBloatDialog<String>(
           context: context,
           builder: (_) => const _DevicePasswordDialog(),
         );
-        if (mounted) setState(() => _waitingForPassword = false);
+        if (mounted) setState(() => _waitingForInput = false);
         if (password == null || !mounted) return;
-        if (await widget.backend.removeAccountDevice(
-          device.id,
-          password: password,
-        )) {
-          throw const ChatFailure(
-            'Device removal still requires authentication. Try again.',
-          );
-        }
+        await attempt.submitPassword(password);
       }
       await _refresh();
     } catch (error) {
       if (mounted) setState(() => _error = _message(error));
     } finally {
+      if (identical(_removalAttempt, attempt)) _removalAttempt = null;
+      attempt?.dispose();
       if (mounted) {
         setState(() {
           _busy = false;
-          _waitingForPassword = false;
+          _waitingForInput = false;
         });
       }
     }
@@ -299,7 +309,7 @@ class _DevicesPanelState extends State<DevicesPanel> {
                 'Showing up to 512 devices.',
                 style: TextStyle(fontSize: 12),
               ),
-            if (_busy && !_waitingForPassword) const BloatProgress(),
+            if (_busy && !_waitingForInput) const BloatProgress(),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

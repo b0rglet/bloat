@@ -1,8 +1,8 @@
 //! Small desktop C ABI. Wire schema is explicit; no SDK pointer crosses it.
 use crate::{
     api::{
-        auth::BrowserSignIn, benchmark, security::DeviceVerification, session::ChatSession,
-        types::*,
+        auth::BrowserSignIn, benchmark, devices::DeviceRemovalAttempt,
+        security::DeviceVerification, session::ChatSession, types::*,
     },
     wire::Wire,
 };
@@ -66,7 +66,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 16;
+const ABI_VERSION: u32 = 17;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -81,6 +81,7 @@ enum Resource {
     Session(Arc<ChatSession>),
     Browser(Arc<BrowserSignIn>),
     Verification(Arc<DeviceVerification>),
+    DeviceRemoval(Arc<DeviceRemovalAttempt>),
 }
 fn error(message: &str) -> CoreError {
     CoreError::new(CoreErrorKind::InvalidInput, message, false)
@@ -123,9 +124,23 @@ fn verification(id: u64) -> Result<Arc<DeviceVerification>, CoreError> {
         _ => Err(closed()),
     }
 }
+fn device_removal(id: u64) -> Result<Arc<DeviceRemovalAttempt>, CoreError> {
+    match resource(id)? {
+        Resource::DeviceRemoval(value) => Ok(value),
+        _ => Err(closed()),
+    }
+}
+
 fn release(id: u64) {
     let value = handles().lock().unwrap().remove(&id);
     if let Some(value) = value {
+        // Releasing ownership is immediate even if asynchronous SDK teardown
+        // subsequently waits for an in-flight session refresh.
+        match &value {
+            Resource::Session(session) => session.stop.cancel(),
+            Resource::DeviceRemoval(attempt) => attempt.cancel(),
+            _ => {}
+        }
         runtime().spawn(async move {
             match &value {
                 Resource::Session(s) => s.shutdown().await,
@@ -134,6 +149,7 @@ fn release(id: u64) {
                     v.stop.cancel();
                     let _ = v.cancel(false).await;
                 }
+                Resource::DeviceRemoval(_) => {}
             }
             drop(value);
         });
@@ -599,8 +615,15 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
         77 => reply!(session(handle)?.account_devices().await?),
         78 => {
             let id = r.string()?;
-            let password = r.optional()?;
-            reply!(session(handle)?.remove_account_device(id, password).await?);
+            r.end()?;
+            match session(handle)?.begin_device_removal(id).await? {
+                Some(attempt) => flow.handle(Resource::DeviceRemoval(Arc::new(attempt))),
+                None => flow.result(0u64),
+            }
+        }
+        92 => {
+            let password = r.string()?;
+            reply!(device_removal(handle)?.submit_password(password).await?);
         }
         81 => {
             let room = r.string()?;
@@ -844,11 +867,106 @@ pub unsafe extern "C" fn bloat_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::devices::tests::{fixture_session, has_pending_challenge};
+
+    async fn wait_for_resource_drop<T>(weak: std::sync::Weak<T>) {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while weak.upgrade().is_some() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("released resource was retained after asynchronous teardown");
+    }
+
+    #[tokio::test]
+    async fn session_release_cancels_children_before_waiting_for_refresh() {
+        let (_fixture, session, client) = fixture_session().await;
+        let session = Arc::new(session);
+        let attempt = session
+            .begin_device_removal("OTHER".into())
+            .await
+            .unwrap()
+            .unwrap();
+        let refresh = client.lock_session_refresh().await;
+        let weak = Arc::downgrade(&session);
+        let id = insert(Resource::Session(session.clone()));
+
+        release(id);
+
+        assert!(resource(id).is_err());
+        assert!(session.stop.is_cancelled());
+        assert_eq!(
+            attempt
+                .submit_password("synthetic-password".into())
+                .await
+                .unwrap_err()
+                .kind,
+            CoreErrorKind::Closed
+        );
+        assert!(!has_pending_challenge(&attempt));
+        drop(refresh);
+        drop(session);
+        wait_for_resource_drop(weak).await;
+    }
+
+    #[tokio::test]
+    async fn device_removal_release_and_unclaimed_replies_clear_owned_challenges() {
+        unsafe extern "C" fn closed_port(_: i64, _: *mut CObject) -> bool {
+            false
+        }
+        let (_fixture, session, _client) = fixture_session().await;
+        for route in ["release", "unclaimed", "closed port"] {
+            let attempt = Arc::new(
+                session
+                    .begin_device_removal("OTHER".into())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            );
+            let weak = Arc::downgrade(&attempt);
+            assert!(has_pending_challenge(&attempt));
+            if route == "closed port" {
+                let flow = Flow {
+                    id: 1,
+                    port: 1,
+                    post: closed_port,
+                    cancel: CancellationToken::new(),
+                    capacity: Arc::new(Semaphore::new(1)),
+                };
+                flow.handle(Resource::DeviceRemoval(attempt.clone()));
+                assert!(flow.cancel.is_cancelled());
+            } else {
+                let id = insert(Resource::DeviceRemoval(attempt.clone()));
+                if route == "unclaimed" {
+                    let mut buffer = Buffer::new(vec![ABI_VERSION as u8]);
+                    *buffer.handle.get_mut().unwrap() = Some(id);
+                    drop(buffer);
+                } else {
+                    release(id);
+                }
+                assert!(resource(id).is_err());
+            }
+            assert!(!has_pending_challenge(&attempt), "{route}");
+            assert_eq!(
+                attempt
+                    .submit_password("synthetic-password".into())
+                    .await
+                    .unwrap_err()
+                    .kind,
+                CoreErrorKind::Closed,
+                "{route}"
+            );
+            drop(attempt);
+            wait_for_resource_drop(weak).await;
+        }
+        session.shutdown().await;
+    }
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 16);
-        assert!(include_str!("../include/bloat_matrix.h").contains("Desktop ABI v16;"));
+        assert_eq!(bloat_abi_version(), 17);
+        assert!(include_str!("../include/bloat_matrix.h").contains("Desktop ABI v17;"));
     }
 
     #[test]

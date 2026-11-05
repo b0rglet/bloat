@@ -1,14 +1,22 @@
+import 'dart:async';
+
 import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/maintenance_backend.dart';
+import 'package:bloat/core/models.dart';
 import 'package:bloat/features/account/maintenance_panel.dart';
 import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/app/glass_widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glass/glass.dart';
 
 class MaintenanceFake implements MaintenanceBackend {
   int clears = 0;
-  final removals = <({String id, String? password})>[];
+  final begins = <String>[];
+  final attempts = <RemovalFake>[];
   bool passwordRequired = true;
+  bool removed = false;
+  Object? beginError, submitError;
+  Completer<void>? beginGate, submitGate;
   @override
   Future<MediaStorageInfo> mediaStorageUsage() async =>
       const MediaStorageInfo(bytes: 10485760, known: true);
@@ -26,7 +34,7 @@ class MaintenanceFake implements MaintenanceBackend {
       current: true,
       trust: 'verified',
     ),
-    if (!removals.any((r) => r.password != null) || passwordRequired)
+    if (!removed)
       const AccountDeviceInfo(
         id: 'OTHER',
         name: 'Other Mac',
@@ -35,13 +43,43 @@ class MaintenanceFake implements MaintenanceBackend {
       ),
   ];
   @override
-  Future<bool> removeAccountDevice(String id, {String? password}) async {
-    removals.add((id: id, password: password));
-    if (password != null) {
-      passwordRequired = false;
-      return false;
+  Future<DeviceRemovalAttempt?> beginDeviceRemoval(String id) async {
+    begins.add(id);
+    await beginGate?.future;
+    if (beginError case final error?) throw error;
+    if (!passwordRequired) {
+      removed = true;
+      return null;
     }
-    return passwordRequired;
+    final attempt = RemovalFake(this);
+    attempts.add(attempt);
+    return attempt;
+  }
+}
+
+class RemovalFake implements DeviceRemovalAttempt {
+  RemovalFake(this.backend);
+  final MaintenanceFake backend;
+  final passwords = <String>[];
+  bool consumed = false, disposed = false;
+  int disposals = 0;
+
+  @override
+  Future<void> submitPassword(String password) async {
+    if (consumed || disposed) throw StateError('Attempt already ended');
+    consumed = true;
+    passwords.add(password);
+    await backend.submitGate?.future;
+    if (disposed) throw const ChatFailure('Attempt was disposed');
+    if (backend.submitError case final error?) throw error;
+    backend.removed = true;
+  }
+
+  @override
+  void dispose() {
+    if (disposed) return;
+    disposed = true;
+    disposals++;
   }
 }
 
@@ -65,6 +103,22 @@ Future<void> open(WidgetTester tester, Widget child) async {
       ),
     ),
   );
+  await frames(tester);
+}
+
+Future<void> beginRemoval(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('remove-device-OTHER')));
+  await frames(tester);
+  await tester.tap(find.text('Sign out device'));
+  await frames(tester);
+}
+
+Future<void> submitPassword(WidgetTester tester) async {
+  await tester.enterText(
+    find.byKey(const ValueKey('device-removal-password')),
+    'fixture-password',
+  );
+  await tester.tap(find.text('Sign out device'));
   await frames(tester);
 }
 
@@ -100,10 +154,11 @@ void main() {
       expect(find.text('Verified'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('remove-device-OTHER')));
       await frames(tester);
-      expect(backend.removals, isEmpty);
+      expect(backend.begins, isEmpty);
       await tester.tap(find.text('Sign out device'));
       await frames(tester);
-      expect(backend.removals.single.password, isNull);
+      expect(backend.begins, ['OTHER']);
+      expect(backend.attempts.single.passwords, isEmpty);
       final input = find.byKey(const ValueKey('device-removal-password'));
       expect(tester.widget<BloatTextField>(input).obscureText, isTrue);
       expect(
@@ -114,10 +169,8 @@ void main() {
       await tester.enterText(input, 'fixture-password');
       await tester.tap(find.text('Sign out device'));
       await frames(tester);
-      expect(backend.removals.last, (
-        id: 'OTHER',
-        password: 'fixture-password',
-      ));
+      expect(backend.attempts.single.passwords, ['fixture-password']);
+      expect(backend.attempts.single.disposals, 1);
       expect(find.text('Other Mac'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -131,7 +184,154 @@ void main() {
     await frames(tester);
     await tester.tap(find.text('Cancel'));
     await frames(tester);
-    expect(backend.removals.length, 1);
+    expect(backend.begins, ['OTHER']);
+    expect(backend.attempts.single.passwords, isEmpty);
+    expect(backend.attempts.single.disposals, 1);
     expect(find.text('Other Mac'), findsOneWidget);
   });
+
+  testWidgets('removal without a password completes without an attempt', (
+    tester,
+  ) async {
+    final backend = MaintenanceFake()..passwordRequired = false;
+    await open(tester, DevicesPanel(backend: backend));
+    await beginRemoval(tester);
+    expect(backend.begins, ['OTHER']);
+    expect(backend.attempts, isEmpty);
+    expect(find.text('Confirm your password'), findsNothing);
+    expect(find.text('Other Mac'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'failed password releases its attempt and retry begins a new one',
+    (tester) async {
+      final backend = MaintenanceFake()
+        ..submitError = const ChatFailure('Synthetic password rejection');
+      await open(tester, DevicesPanel(backend: backend));
+      await beginRemoval(tester);
+      final failed = backend.attempts.single;
+      await submitPassword(tester);
+      expect(find.text('Synthetic password rejection'), findsOneWidget);
+      expect(find.text('Other Mac'), findsOneWidget);
+      expect(failed.disposals, 1);
+
+      backend.submitError = null;
+      await beginRemoval(tester);
+      expect(backend.begins, ['OTHER', 'OTHER']);
+      expect(backend.attempts, hasLength(2));
+      expect(backend.attempts.last, isNot(same(failed)));
+      await submitPassword(tester);
+      expect(failed.passwords, ['fixture-password']);
+      expect(backend.attempts.last.passwords, ['fixture-password']);
+      expect(backend.attempts.last.disposals, 1);
+      expect(find.text('Other Mac'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('unmount releases an attempt while its password prompt is open', (
+    tester,
+  ) async {
+    final backend = MaintenanceFake();
+    await open(tester, DevicesPanel(backend: backend));
+    await beginRemoval(tester);
+    final attempt = backend.attempts.single;
+    expect(attempt.disposed, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    expect(attempt.disposals, 1);
+    expect(attempt.passwords, isEmpty);
+    await frames(tester);
+    expect(attempt.disposals, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an attempt returned after unmount is immediately released', (
+    tester,
+  ) async {
+    final backend = MaintenanceFake()..beginGate = Completer<void>();
+    await open(tester, DevicesPanel(backend: backend));
+    await beginRemoval(tester);
+    expect(backend.begins, ['OTHER']);
+    expect(backend.attempts, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    backend.beginGate!.complete();
+    await frames(tester);
+    expect(backend.attempts.single.disposals, 1);
+    expect(backend.attempts.single.passwords, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'unmount releases an in-flight password attempt without an uncaught error',
+    (tester) async {
+      final backend = MaintenanceFake()..submitGate = Completer<void>();
+      await open(tester, DevicesPanel(backend: backend));
+      await beginRemoval(tester);
+      await submitPassword(tester);
+      final attempt = backend.attempts.single;
+      expect(attempt.passwords, ['fixture-password']);
+      await tester.pumpWidget(const SizedBox());
+      expect(attempt.disposals, 1);
+      backend.submitGate!.complete();
+      await frames(tester);
+      expect(attempt.disposals, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'begin and submit exceptions leave removal usable and release ownership',
+    (tester) async {
+      final backend = MaintenanceFake()
+        ..beginError = StateError('Synthetic begin failure');
+      await open(tester, DevicesPanel(backend: backend));
+      await beginRemoval(tester);
+      expect(
+        find.text('Could not complete this action. Try again.'),
+        findsOneWidget,
+      );
+      expect(backend.attempts, isEmpty);
+
+      backend
+        ..beginError = null
+        ..submitError = StateError('Synthetic submit failure');
+      await beginRemoval(tester);
+      await submitPassword(tester);
+      expect(
+        find.text('Could not complete this action. Try again.'),
+        findsOneWidget,
+      );
+      expect(backend.attempts.single.disposals, 1);
+      expect(find.text('Other Mac'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'one removal flow owns confirmation and cancellation creates no attempt',
+    (tester) async {
+      final backend = MaintenanceFake();
+      await open(tester, DevicesPanel(backend: backend));
+      final action = tester
+          .widget<BloatTextButton>(
+            find.byKey(const ValueKey('remove-device-OTHER')),
+          )
+          .onPressed!;
+      action();
+      action();
+      await frames(tester);
+      expect(find.text('Sign out this device?'), findsOneWidget);
+      expect(find.byType(BloatProgress), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await frames(tester);
+      expect(backend.begins, isEmpty);
+      await beginRemoval(tester);
+      expect(backend.begins, ['OTHER']);
+      await tester.tap(find.text('Cancel'));
+      await frames(tester);
+      expect(backend.attempts.single.disposals, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

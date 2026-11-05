@@ -20,10 +20,10 @@ Future<void> _busyIsolate(SendPort port) async {
 
 void main() {
   test(
-    'loaded native library exports ABI 16 and rejects a schema mismatch',
+    'loaded native library exports ABI 17 and rejects a schema mismatch',
     () {
       final actual = ffi.bloat_abi_version();
-      expect(actual, 16);
+      expect(actual, 17);
       validateNativeAbi(
         libraryVersion: actual,
         dartApiMajor: NativeApi.majorVersion,

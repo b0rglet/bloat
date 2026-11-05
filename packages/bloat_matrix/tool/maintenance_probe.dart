@@ -170,7 +170,8 @@ Future<void> main() async {
     final current = devices.singleWhere((d) => d.current);
     var blocked = false;
     try {
-      await session.removeAccountDevice(current.id);
+      final attempt = await session.beginDeviceRemoval(current.id);
+      attempt?.dispose();
     } on CoreError catch (e) {
       blocked = e.kind == CoreErrorKind.invalidInput;
     }

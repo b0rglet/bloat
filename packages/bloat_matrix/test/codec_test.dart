@@ -5,10 +5,10 @@ import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:bloat_matrix/bloat_matrix.dart';
 
 void main() {
-  test('ABI 16 rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 16);
-    validateNativeAbi(libraryVersion: 16, dartApiMajor: 2);
-    for (final version in [0, 15, 17]) {
+  test('ABI 17 rejects mismatched libraries, VM APIs and reply frames', () {
+    expect(nativeAbiVersion, 17);
+    validateNativeAbi(libraryVersion: 17, dartApiMajor: 2);
+    for (final version in [0, 16, 18]) {
       expect(
         () => validateNativeAbi(libraryVersion: version, dartApiMajor: 2),
         throwsStateError,
@@ -16,23 +16,23 @@ void main() {
     }
     for (final version in [1, 3]) {
       expect(
-        () => validateNativeAbi(libraryVersion: 16, dartApiMajor: version),
+        () => validateNativeAbi(libraryVersion: 17, dartApiMajor: version),
         throwsStateError,
       );
     }
     for (final frame in [
       null,
       Uint8List(0),
-      Uint8List.fromList([15]),
-      Uint8List.fromList([17]),
+      Uint8List.fromList([16]),
+      Uint8List.fromList([18]),
     ]) {
       expect(() => readNativeFrame(frame), throwsFormatException);
     }
-    final frame = readNativeFrame(Uint8List.fromList([16, 7, 0, 0, 0]));
+    final frame = readNativeFrame(Uint8List.fromList([17, 7, 0, 0, 0]));
     expect(frame.u32(), 7);
     frame.finish();
   });
-  test('ABI 16 notification threading follows trust without changing routing identity', () {
+  test('ABI 17 notification threading follows trust without changing routing identity', () {
     for (final root in [null, r'$thread-root']) {
       final writer = WireWriter()
         ..string('!room:test')
@@ -56,7 +56,7 @@ void main() {
       expect(notification.threadRootId, root);
     }
   });
-  test('ABI 16 media pages preserve skipped count, encryption, thread targets and cursors', () {
+  test('ABI 17 media pages preserve skipped count, encryption, thread targets and cursors', () {
     final writer = WireWriter()
       ..u32(1)
       ..string(r'$file')
@@ -199,7 +199,7 @@ void main() {
     expect(() => WireReader(Uint8List(1)).finish(), throwsFormatException);
   });
 
-  test('ABI 16 message actions, trust and thread metadata preserve independent states', () {
+  test('ABI 17 message actions, trust and thread metadata preserve independent states', () {
     final w = WireWriter()
       ..string('stable-row')
       ..optionalString('event')

@@ -231,7 +231,6 @@ record!(
     last_seen_ms,
     last_seen_ip
 );
-record!(DeviceRemoval, password_required);
 record!(
     CachedSearchResult,
     room_id,

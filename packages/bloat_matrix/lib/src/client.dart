@@ -17,6 +17,17 @@ Future<String> coreVersion() =>
 class ChatSession extends NativeHandle {
   ChatSession._(super.id);
 
+  final _deviceRemovals = <WeakReference<DeviceRemovalAttempt>>{};
+
+  @override
+  void dispose() {
+    for (final reference in _deviceRemovals.toList()) {
+      reference.target?.dispose();
+    }
+    _deviceRemovals.clear();
+    super.dispose();
+  }
+
   static Future<ChatSession> login({
     required String homeserver,
     required String username,
@@ -106,14 +117,29 @@ class ChatSession extends NativeHandle {
       _call(76, null, readMediaStorageUsage);
   Future<List<AccountDevice>> accountDevices() =>
       _call(77, null, (r) => r.list(() => readAccountDevice(r)));
-  Future<DeviceRemoval> removeAccountDevice(String id, {String? password}) =>
-      _call(
-        78,
-        WireWriter()
-          ..string(id)
-          ..optionalString(password),
-        (r) => DeviceRemoval(passwordRequired: r.boolean()),
-      );
+
+  /// Null means the device was removed without additional authentication.
+  /// Dispose a returned attempt when its password dialog is cancelled.
+  Future<DeviceRemovalAttempt?> beginDeviceRemoval(String id) async {
+    final attempt = await _call(78, WireWriter()..string(id), (r) {
+      final handle = r.u64();
+      return handle == 0 ? null : DeviceRemovalAttempt._(handle, this);
+    });
+    // A reply can be claimed just before disposal, with this continuation still
+    // queued. Do not let that newly claimed resource escape its closed owner.
+    if (isReleased(this)) {
+      attempt?.dispose();
+      throw released;
+    }
+    if (attempt != null) {
+      _deviceRemovals.removeWhere((reference) => reference.target == null);
+      final reference = WeakReference(attempt);
+      attempt._registration = reference;
+      _deviceRemovals.add(reference);
+    }
+    return attempt;
+  }
+
   Stream<CachedSearchBatch> searchCachedMessages(
     String query, {
     String? roomId,
@@ -465,6 +491,44 @@ class ChatSession extends NativeHandle {
     final w = WireWriter();
     w.string(roomId);
     return _call(23, w, readRoomChange);
+  }
+}
+
+/// One device-removal challenge. Every submission consumes it, including a
+/// rejected password; retry by beginning a fresh attempt on the account owner.
+class DeviceRemovalAttempt extends NativeHandle {
+  DeviceRemovalAttempt._(super.id, this._parent);
+  ChatSession? _parent;
+  WeakReference<DeviceRemovalAttempt>? _registration;
+  bool _submitted = false;
+
+  Future<void> submitPassword(String password) {
+    if (_submitted || isReleased(this)) return Future.error(released);
+    // Reject a duplicate before entering the first call's disposal scope.
+    _submitted = true;
+    return _submitPassword(password);
+  }
+
+  Future<void> _submitPassword(String password) async {
+    try {
+      await NativeTransport.instance.call<void>(
+        92,
+        handleId(this),
+        WireWriter()..string(password),
+        (r) {},
+        owner: this,
+      );
+    } finally {
+      dispose();
+    }
+  }
+
+  @override
+  void dispose() {
+    _parent?._deviceRemovals.remove(_registration);
+    _parent = null;
+    _registration = null;
+    super.dispose();
   }
 }
 

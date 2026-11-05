@@ -43,10 +43,9 @@ mod process_tests;
 mod shutdown_tests;
 
 pub struct ChatSession {
-    pub(super) device_removals: super::devices::DeviceRemovalChallenges,
     pub(super) verification_inbox: Arc<super::verification_inbox::VerificationInbox>,
     pub(super) client: RuntimeValue<Client>,
-    pub(super) stop: CancellationToken,
+    pub(crate) stop: CancellationToken,
     pub(super) notifications: broadcast::Sender<IncomingNotification>,
     pub(super) notifications_ready: Arc<AtomicBool>,
     pub(super) view_only: bool,
@@ -717,7 +716,6 @@ impl ChatSession {
             .await;
         let verification_inbox = super::verification_inbox::VerificationInbox::install(&client);
         Ok(Self {
-            device_removals: Mutex::new(HashMap::new()),
             verification_inbox,
             notifications,
             notifications_ready,
@@ -757,7 +755,6 @@ impl ChatSession {
             ));
         }
         Ok(Self {
-            device_removals: Mutex::new(HashMap::new()),
             verification_inbox: self.verification_inbox.clone(),
             client: RuntimeValue::new((*self.client).clone()),
             stop: self.stop.child_token(),

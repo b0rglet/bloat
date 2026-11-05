@@ -75,6 +75,28 @@ contains commands, source hashes, initial test corrections and limits. Physical
 GUI, OS-vault and accessibility acceptance remain separate; this run does not
 claim a newly audited release app bundle or a full authentication-provider rerun.
 
+### Device-removal attempt ownership (2026-11-05)
+
+Device removal no longer caches authentication challenges for five minutes.
+Each confirmed action starts a fresh SDK request. A password challenge belongs
+to one opaque attempt while its dialog is open, and the password submission
+consumes it before validation or network work. Success, failure, cancellation
+and panel disposal release the attempt. Failed-password retries start fresh.
+Parent-session disposal invalidates owned attempts, and late replies after
+panel teardown are released without opening a password prompt.
+
+ABI 17 returns an optional owned attempt from operation 78 and submits its
+password through operation 92. The UI holds an app interface; SDK objects and
+authentication-session details remain in the Matrix package. No timer, helper
+process or additional quit wait is introduced.
+
+The [validation record](benchmarks/device-removal-attempts-macos-arm64-20261105.json)
+records 84 Rust, 438 app, 26 package and 131 tooling tests passing, with two
+server-dependent Rust tests ignored. Both pinned native builds match. Real
+Tuwunel probes cover removal/retry/revocation and existing maintenance operations;
+the ARM64 Release build and audit pass. The record distinguishes actual native
+resource-drop assertions from post-isolate functional checks.
+
 ### Media gallery failure isolation (2026-11-05)
 
 Room media pages isolate permanently invalid per-item revision checks:
