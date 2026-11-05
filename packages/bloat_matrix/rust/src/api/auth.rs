@@ -5,7 +5,7 @@ use matrix_sdk::{
     authentication::{
         AuthSession,
         matrix::MatrixSession,
-        oauth::{ClientId, CsrfToken, OAuthSession, UserSession},
+        oauth::{ClientId, CsrfToken, OAuthSession, UserSession, error::OAuthDiscoveryError},
     },
     ruma::serde::Raw,
 };
@@ -81,6 +81,42 @@ fn auth_error() -> CoreError {
     )
 }
 
+fn discovery_http_is_retryable(error: &matrix_sdk::HttpError) -> bool {
+    match error {
+        matrix_sdk::HttpError::Cached(error) => discovery_http_is_retryable(error),
+        matrix_sdk::HttpError::Reqwest(error) => {
+            !error.is_builder() && !error.is_redirect() && !error.is_decode()
+        }
+        matrix_sdk::HttpError::Api(_) => error.as_client_api_error().is_some_and(|error| {
+            error.status_code.as_u16() == 429
+                || error.status_code.is_server_error()
+                || matches!(
+                    error.error_kind(),
+                    Some(matrix_sdk::ruma::api::error::ErrorKind::LimitExceeded(_))
+                )
+        }),
+        _ => false,
+    }
+}
+
+fn discovery_error(error: &OAuthDiscoveryError) -> CoreError {
+    if matches!(error, OAuthDiscoveryError::Http(error) if discovery_http_is_retryable(error)) {
+        CoreError::new(
+            CoreErrorKind::Network,
+            "Could not load the homeserver's browser sign-in configuration. Check your connection and try again.",
+            true,
+        )
+    } else {
+        // Do not expose server response bodies or treat invalid/insecure
+        // metadata as permission to use a different authentication flow.
+        CoreError::new(
+            CoreErrorKind::Authentication,
+            "The homeserver's browser sign-in configuration could not be validated. Check the homeserver address or contact its administrator.",
+            false,
+        )
+    }
+}
+
 fn parse_callback(value: &str) -> Result<Url, CoreError> {
     let invalid = || {
         CoreError::new(
@@ -136,7 +172,12 @@ impl BrowserSignIn {
         let store_secret = Zeroizing::new(store_secret);
         let client = build_client(&homeserver, &data_path, &store_secret, true).await?;
         let callback = Url::parse(AUTH_CALLBACK).expect("constant callback URL");
-        if client.oauth().server_metadata().await.is_ok() {
+        let supports_oauth = match client.oauth().server_metadata().await {
+            Ok(_) => true,
+            Err(OAuthDiscoveryError::NotSupported) => false,
+            Err(error) => return Err(discovery_error(&error)),
+        };
+        if supports_oauth {
             if let Some(id) = client_id.filter(|id| !id.trim().is_empty()) {
                 client
                     .oauth()
@@ -253,6 +294,9 @@ impl BrowserSignIn {
         }
     }
 }
+
+#[cfg(test)]
+mod discovery_tests;
 
 #[cfg(test)]
 mod tests {
