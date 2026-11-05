@@ -1,0 +1,207 @@
+{
+  "schema": 1,
+  "date": "2026-11-03",
+  "scope": "Fix the three findings confirmed by the fresh review and runtime double-check: media source binding, final workspace persistence, and process request deadlines.",
+  "findings": {
+    "media_cache": "Closed for production SQLite stores. Complete remote media sources have versioned cache keys; legacy unbound remote entries miss, while local queued uploads retain their keys. SDK memory store is outside Bloat production scope.",
+    "quit_workspace": "Closed. Account-wide operation drain, paused streams/read producers, a final freeze and checked flush precede native commit. Failed saves keep quit retryable; explicit discard is separate. Notification opens resume after cancellation.",
+    "worker_deadline": "Closed for Worker, SecurityProbe and JavaScriptClient. Deadlines include queue, stdin write/flush and reply; timeout terminates the child. Close has an independent deadline."
+  },
+  "checks": {
+    "headless_suite": {
+      "command": "bash tool/check.sh --headless",
+      "exit_code": 0,
+      "log": ".tools/reviews/finding-fixes-20261103/check-headless-final.log",
+      "dart_flutter_counts": {
+        "app": 356,
+        "matrix_package": 14,
+        "desktop_plugin": 8,
+        "glass": 77,
+        "showcase": 10,
+        "tooling": 119
+      },
+      "rust_results": [
+        {
+          "passed": 38,
+          "failed": 0,
+          "ignored": 2
+        },
+        {
+          "passed": 0,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "passed": 166,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "passed": 10,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "passed": 7,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "passed": 1,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "passed": 30,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "passed": 91,
+          "failed": 0,
+          "ignored": 0
+        },
+        {
+          "passed": 363,
+          "failed": 0,
+          "ignored": 0
+        }
+      ],
+      "sdk_patch_reconstructions": 5,
+      "includes": [
+        "workspace analysis",
+        "Rust formatting and Clippy with warnings denied",
+        "SDK Clippy and regressions",
+        "headless Swift notification/drop gates",
+        "nested AppKit host compilation"
+      ]
+    },
+    "focused_shutdown": {
+      "command": "flutter test --no-pub --reporter expanded test/shutdown_workspace_test.dart test/checked_shutdown_test.dart test/notification_races_test.dart",
+      "cwd": "apps/bloat",
+      "passed": 18,
+      "log": ".tools/reviews/finding-fixes-20261103/quit-tests-final.log",
+      "real_encrypted_workspace_failure_and_recovery": true
+    },
+    "worker_deadlines": {
+      "new_tests": 12,
+      "log": ".tools/reviews/finding-fixes-20261103/worker-tests.log",
+      "also_passed_existing_security_tests": 3
+    },
+    "matrix_core": {
+      "command": "dart tool/local_matrix_probe.dart core",
+      "encrypted_roundtrip": 1,
+      "process_cases": 19,
+      "log": ".tools/reviews/finding-fixes-20261103/matrix-core.log"
+    },
+    "media_revisions": {
+      "command": "dart tool/test_media_revisions.dart",
+      "passed_groups": 6,
+      "log": ".tools/reviews/finding-fixes-20261103/media-revisions.log",
+      "covers": [
+        "actual independent JS/WASM encrypted events",
+        "changed hash rejects warm plaintext",
+        "changed IV/key agree before and after cache clear",
+        "off-page edits and stale revisions",
+        "cross-sender/plaintext edit rejection",
+        "edit/original redactions"
+      ]
+    },
+    "public_threads": {
+      "command": "dart tool/test_matrix_threads.dart",
+      "passed_stages": 28,
+      "log": ".tools/reviews/finding-fixes-20261103/public-threads.log",
+      "covers": [
+        "encrypted attachments",
+        "concurrent panes",
+        "paused stream cancellation",
+        "offline queue survival",
+        "parent cancellation",
+        "isolate teardown"
+      ]
+    },
+    "public_interop": {
+      "command": "BLOAT_INTEROP_DART=1 dart tool/test_matrix_interop.dart",
+      "passed_groups": 6,
+      "log": ".tools/reviews/finding-fixes-20261103/public-interop.log"
+    },
+    "public_media_history": {
+      "command": "dart tool/test_media_history.dart",
+      "passed": true,
+      "large_attachment_bytes": 2097152,
+      "log": ".tools/reviews/finding-fixes-20261103/public-media-history.log"
+    },
+    "native_reproducibility": {
+      "abi": 14,
+      "independent_source_compilations": 2,
+      "commands": [
+        "dart tool/update_native_lock.dart aarch64-apple-darwin",
+        "dart tool/verify_native.dart aarch64-apple-darwin"
+      ],
+      "cwd": "packages/bloat_matrix",
+      "logs": [
+        ".tools/reviews/finding-fixes-20261103/native-lock-build.log",
+        ".tools/reviews/finding-fixes-20261103/native-verify-build.log"
+      ],
+      "lock": {
+        "release": "ee9cb58bd8a9",
+        "date": "2026-11-03",
+        "files": {
+          "aarch64-apple-darwin/libbloat_core.dylib": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+        }
+      },
+      "input_files": 527,
+      "inputs_sha256": "280857b70394d05c6eacbbceaf5065cbb0d38db6ec359b380870abd53e822fdb",
+      "final_normal_hook_cache_matches_lock": true
+    },
+    "analysis_format": {
+      "flutter_analyze": ".tools/reviews/finding-fixes-20261103/flutter-analyze.log",
+      "dart_format_and_git_diff_check": ".tools/reviews/finding-fixes-20261103/format-final.log"
+    }
+  },
+  "initial_attempts": [
+    "The pre-staging Flutter hook correctly rejected new untracked native inputs. Only the new SQLite vendor and patch were staged locally before the successful pinned builds.",
+    "Standalone SQLite Clippy with default features flagged upstream helpers used only by crypto-store. The canonical check now uses the production crypto-store feature set; no warning suppression was added.",
+    "The new encrypted-workspace widget test initially inspected the dialog before real file I/O settled. It now waits for the actual quit failure and verifies retry against the encrypted store.",
+    "An initial full app run overlapped the final notification-resume edit and compiled an old coordinator with the new test. The complete canonical suite was restarted against the frozen final source."
+  ],
+  "limits": [
+    "Legacy remote downloads are fetched again once; local queued uploads remain readable.",
+    "The SDK memory media store is unmodified and is not used by Bloat production sessions.",
+    "No visible GUI, production accounts, OS vault, browser/permissions, physical lock/sleep, OS trust changes, or physical accessibility acceptance.",
+    "Nested AppKit runtime acceptance remains unrun; the headless gate compiles that fixture.",
+    "No Python project tooling, GitHub interaction, commits, pushes, publication or uploads. New native vendor/patch files were staged locally for Nix source inclusion.",
+    "Earlier release bundle and provider-authentication acceptance records are historical; this run does not claim a newly audited app bundle or a full provider-authentication rerun."
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/app/bloat_app.dart": "d160ba5b7377bbb51042cc9e39b74430d4fcece8fb2266490b53b76395b63179",
+    "apps/bloat/lib/core/chat_controller.dart": "c7f879fdb803b81a828d73049e25f2010a57c4502cc374a52d15a2f271fec485",
+    "apps/bloat/lib/core/notification_coordinator.dart": "7445a3efe0969d18085402681eb9e0c0ea4fc2263288e9e17f253ae31f3efeb2",
+    "apps/bloat/lib/core/read_coordinator.dart": "7e51383e0a0bd8a650f3eec051a361c11f84f23bb4b07f20ed2b53ea584a3084",
+    "apps/bloat/lib/core/workspace.dart": "3ca699b5262adb48a2562a31b4588eb29c29ed848fb78815204a84e088aa3738",
+    "apps/bloat/lib/features/composer/message_composer.dart": "ddbaf47eb32bdaf894607b06c1185be14905fbf89770e636cacda8fc85cf312c",
+    "apps/bloat/test/shutdown_workspace_test.dart": "8a6dde7a17fa7b495461062226374e4641c3b0b0e7df8ccef4b49628bcdf42d9",
+    "apps/bloat/test/notification_races_test.dart": "d5cc19c593fd2d1873981533d343456d227276c58685be2c42d71edb2d9da29a",
+    "packages/bloat_matrix/dnix.lock": "b6eba64537d1e990a9b009e1c06eb636337d32ccbe67d437a4fc05ce56ed79fa",
+    "packages/bloat_matrix/rust/Cargo.toml": "cf688ddf119cdacc81a1e76d5021b13429302e931f900423677035d695a0bf7e",
+    "packages/bloat_matrix/rust/Cargo.lock": "02de639fc5384e6d76fd41e9bff471d000e6f03e2049033e6b3f082a1b220975",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml": "41da0f390a3c71738bdfde01c3bafe9e92001dad2b111a3088410c923123c130",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.lock": "2c8a756e816cb0fb5fb0bf906211b235a33edaad0ef0a2b446bf299d7db2d9f4",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/media_store.rs": "1ee9fa7fc1ad4e6bb0b9fdc67dd2921ddecaa2cb7abd70546014dbb9fc7ddbfa",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/media_store/bloat_tests.rs": "e109273793433bed75ad71726a90ce64bd1fd82a0daa1911c518ce4d7db5c07d",
+    "packages/bloat_matrix/rust/patches/matrix-sdk-sqlite.patch": "5a84d0dae344bfb6baeca3f40dc182305c910d02801ca925c52e1ce032c9f951",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml": "cb1584b4264c3c8090806653b794930c78687335babee46d3212f6c3d39b5819",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.lock": "32fb23bba928f6845e6afc07f7e50a78ce7aa68bc00e1447aa368733e4725cf0",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml": "7e7e4d778f0d06a8d84020eeeca9944cfcd9b1bdd9fd5065ab12f4fe9b0340fb",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.lock": "a432182f54570ecad2f3c8234d0d08f2e926be66e21c60133f1ed827aed81cef",
+    "packages/bloat_matrix/tool/media_revisions_probe.dart": "d030a846b7181525f6aab44b3b736abc1be9d04d045a92f90331a0260d8c2143",
+    "tool/matrix_process_tests.dart": "be203d367d37de100d5a20cadb29e820f854c9898dbbefada9daed80ef0e0f6e",
+    "tool/lib/security_probe.dart": "f6211d0b8c96e9ca82992ed0a6f76fc6c46ec7963eede93a6f9def71248bd2ec",
+    "tool/test_matrix_interop.dart": "f30e8a50501bae1d52fb7bd3d2d653ee5172bb520aa8b7567ee72ee5243cddaf",
+    "tool/test_worker_deadlines.dart": "e2127364b75918767fde46fd04d07c25bd3e73877dbc2d9bcd51a3d5c08aaba5",
+    "tool/matrix_js_client.mjs": "f7d6296a6ca1d1eb855acfb79b29adacfdb1c105022fc6b1c28ac165e0332996",
+    "tool/sdk_patches.dart": "e2f3b52b59a142079b58be16870fdb1234d7084d548aa9b7725fa0fd784bc517",
+    "tool/check.sh": "6077527375af0b3a77b77e88e3ed997d4efd4512f3a6172b6a47802ded78489a",
+    "tool/check_tools.sh": "187957ce2eccab88fd8c84125b3a01c0b34e3c7c481d120d04387f743a90bfc4"
+  }
+}

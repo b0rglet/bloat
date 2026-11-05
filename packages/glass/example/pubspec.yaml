@@ -1,0 +1,23 @@
+name: glass_example
+description: An isolated playground for the private Glass widget package.
+publish_to: none
+version: 0.1.0+1
+resolution: workspace
+
+environment:
+  sdk: ^3.13.2
+
+dependencies:
+  cupertino_icons: 2.0.0
+  flutter:
+    sdk: flutter
+  glass: ^0.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  config:
+    enable-swift-package-manager: true

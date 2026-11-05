@@ -1,0 +1,194 @@
+# desktop_services
+
+Private Flutter plugin for desktop OS mechanics. Bloat currently uses its macOS
+implementation for notifications, window focus/visibility, browser authentication,
+file dialogs, clipboard images/files and file drops. It depends only on the
+Flutter SDK. It does not depend on Matrix, Rust, Glass or a binding generator.
+
+Linux and Windows return empty capabilities and explicit `unsupported` errors.
+Their native implementations remain future work. macOS declares a minimum of
+12.0; the current real-OS acceptance machine runs 27.0.1.
+
+## Platform boundaries
+
+`lib/desktop_services.dart` is the stable public entry point. Shared values and
+events live in `lib/src/models.dart`; the typed channel client and engine-local
+Dart state live in `lib/src/services.dart`. Native macOS mechanics live under
+`macos/desktop_services/Sources/desktop_services`. Consumers use the public entry
+point rather than importing `src` files.
+
+| Responsibility | Owner |
+| --- | --- |
+| OS notification delivery, focus, windows, file dialogs, clipboard, drops, browser sessions | This plugin, with an implementation per supported OS |
+| Preview preferences, Matrix push/read decisions and opaque account routing | Bloat's `lib/platform/desktop_services.dart` and core coordinators |
+| Credential namespaces, token persistence, archived store keys and sign-out intent | Bloat and its existing secure-storage dependency |
+| Quit/save decisions, application identity, URL registration and process termination | Bloat's coordinator and each native runner |
+| Matrix sync, crypto, durable send queue and native library builds | `bloat_matrix` |
+
+Extend this plugin when implementing Windows or Linux. Flutter supports multiple
+platform implementations in one plugin and optional separate platform packages;
+see [Flutter's plugin structure](https://docs.flutter.dev/packages-and-plugins/developing-packages#federated-plugins).
+Separate implementation packages become useful if an actual port needs separate
+dependencies, ownership or release cadence. The shared typed API is the useful
+boundary now.
+
+A port also needs work outside this plugin: a verified Matrix native build/hash,
+secure-storage and application-preference persistence, browser callback
+registration, and runner-specific close/reopen/quit behavior. In particular,
+Bloat's macOS `DesktopPreferences.swift` owns its UserDefaults keys, and
+`AppQuitPresentation.swift` integrates the application's approved exit with
+AppKit/Flutter termination. They are application host integration.
+
+Keep both the plugin's supported-platform gate and Bloat's availability gate
+restricted until the new implementation passes real OS acceptance. Tests using
+mocked channels verify API behavior, not working Windows/Linux notifications,
+secure storage, file dialogs or fast quit. Preserve cancellation, bounded data,
+cold activation and multi-engine ownership when implementing each port.
+
+## API
+
+```dart
+import 'package:desktop_services/desktop_services.dart';
+
+const desktop = DesktopServices();
+final capabilities = await desktop.capabilities();
+if (capabilities.notifications) {
+  final permission = await desktop.notifications.settings();
+  // Request authorization only from an explicit application/user action.
+  await desktop.notifications.configure(
+    const NotificationConfiguration(enabled: true),
+  );
+  await desktop.notifications.setScope('opaque-account-instance');
+}
+```
+
+Separate typed services are available at `notifications`, `window`,
+`authentication` and `files`. `DesktopException` distinguishes unsupported,
+denied, cancelled, not-ready, invalid-input and failed operations. Picker
+cancellation throws `cancelled`, an empty clipboard selection is an empty list,
+and save-dialog cancellation returns `false`. A missing implementation is never
+treated as successful delivery or a cancelled picker.
+
+`DesktopNotification` contains an opaque scope, target, marker and stable
+identifier, plus caller-selected text and a sound request. Use a distinct stable
+identifier per scope/target; reusing it replaces that target's retained alert.
+The caller owns preview text, mute/mention rules, aggregate unread count, and
+decisions about what was actually read. `post == true` means OS acceptance;
+Focus, sound and visible presentation remain OS decisions.
+
+`configure` invalidates in-flight requests. Disabling delivery cancels pending
+requests and retains delivered cards for cold activation. Use
+`clearDelivered: true` when turning notifications off or changing to a more private
+presentation. A native revision also rejects older requests encoded while
+configuration was being acknowledged. The application
+must construct new posts using its current privacy choice. Bloat serializes its
+preference updates, changes outgoing content before configuring the native
+service, and persists the preference only after the native privacy change.
+Each badge count update also invalidates previous settings lookups, including
+when the new count clears the badge.
+
+Pass viewed opaque markers to `markViewed`; an older marker cannot clear a newer
+unseen replacement. `updateView` supplies the caller's focused-target suppression
+decision. Native code rechecks focus, scope, configuration and viewed markers at
+delivery/presentation time. `setScope(null)` explicitly unbinds a logged-out
+account, clears mismatched native actions and prevents stale actions from opening
+a window. It differs from the initial unbound startup state.
+
+## Activation and lifecycle
+
+Subscribe to typed `DesktopEvent`s. `NotificationActionsAvailable` signals that
+`takeActions()` can drain buffered actions. Wait until account restoration is
+ready before draining them. Native cold-start buffering is bounded to 32 actions;
+action replay tracking is bounded to 64, event deduplication to 512, and viewed
+marker suppression to 1,000. Deduplication markers must be unique within a scope.
+
+UserNotifications has one process delegate. The first plugin engine owns it;
+secondary engines report notification capability false and reject notification
+operations with `notReady`. Their own window/files/authentication capabilities
+are independent. Disposing a secondary engine cannot take ownership from the
+primary engine. The coordinator uses weak ownership, not a global Flutter sink.
+
+Call `dispose()` before destroying a custom engine. It ends the event stream,
+removes observers/drop handling, cancels browser sessions and file dialogs, and
+settles pending replies once. Subsequent operations fail with `notReady`.
+macOS's plugin protocol does not supply the iOS detach callback; explicit disposal
+is the contract for custom engine owners. Native deinitialization and process
+termination also end remaining observers/browser work. Bloat keeps the service
+bound during its withdraw/reopen quit flow; its native runner ends the process
+after Flutter approves exit. Closing its window keeps the engine and sync alive.
+Explicit disposal preserves already delivered OS notifications for cold activation;
+logout separately clears them and unbinds the scope.
+
+For a window whose root view is the Flutter controller's view, file drops use
+an AppKit container controller that retains the original as its child. Disposal
+restores that original controller. Hosts do not need a separate strong retain;
+custom nested-view embeddings keep their existing hierarchy and file-dialog API.
+
+The application retains its identity, callback schemes, entitlements, runner
+lifecycle and signing. Optional Info.plist keys configure the persistence
+namespace and metadata routing keys:
+
+```xml
+<key>DesktopServicesNotificationNamespace</key><string>notification</string>
+<key>DesktopServicesNotificationRoutingKeys</key>
+<dict>
+  <key>scope</key><string>account</string>
+  <key>target</key><string>room</string>
+  <key>marker</key><string>event</string>
+</dict>
+```
+
+Bloat uses these to preserve its earlier seen-event storage and notification
+metadata, including actions received before Dart runs. Without configuration,
+the namespace is `desktop_services.notifications` and metadata keys are
+`scope`, `target`, `marker`.
+
+## Files and authentication
+
+File transfers are bounded to four files and 16 MiB per file. Security-scoped
+grants remain held during background reads/writes. Clipboard image decoding is
+bounded before decode, with a maximum 2,048-pixel output edge. No staging directory
+or persistent plaintext cache is created; save writes only to the explicitly
+selected destination. An engine can have one file dialog at a time.
+
+Drops remain disabled until `files.setDropContext` binds a
+`DesktopDropContext(context: opaqueOwner, epoch: destinationRevision)`. Change
+the revision whenever the destination changes and pass null when it closes or
+the account ends. Native code captures the context before reading files and
+returns it on both drop success and failure events. It rejects completions after
+a native context change; consumers must also check the captured context against
+their current destination because a context update can still be crossing the
+platform channel. Bloat shares this state across room/thread composers and
+invalidates it synchronously during account teardown.
+
+Browser authentication accepts HTTPS or loopback HTTP and a caller-provided
+registered callback route. Both native and Dart code check the returned scheme,
+host and path. The SDK/application still owns OAuth state, nonce, PKCE and token
+exchange. One browser session is allowed per engine; cancellation and disposal
+complete its pending result once.
+
+## Validation
+
+Run `flutter test` in this package and `bash tool/test_desktop_native.sh` from the
+workspace root. Package tests cover error/capability semantics, bounded payloads,
+serialization, callback routing and event subscription cleanup. Swift state tests
+exercise cold binding, explicit logout, stale scopes, delayed configuration,
+read/focus races and bounded queues.
+
+Use `bash tool/test_desktop_native.sh --headless` without desktop interaction.
+It runs the Foundation state tests and compiles the AppKit host regression,
+then explicitly skips that regression's window-based runtime check.
+
+`bash tool/test_desktop_engines.sh` runs two real, windowless Flutter engines.
+It checks notification ownership, unavailable windows, stream completion,
+cancellation of a held native reply, and the primary retaining ownership after
+secondary teardown. It uses a separate app identity and requests no permission
+or alerts. Worker entrypoints live in `bridge_smoke_test.dart`; the direct build
+avoids the integration runner's wrapped entry library. Real notification and encrypted media
+acceptance use `tool/test_notifications.sh`, `tool/test_notification_lifecycle.sh`
+and `tool/test_matrix.sh desktop`. These require the relevant native desktop
+session; a successful mocked channel test does not establish OS behavior.
+
+`lib/testing.dart` exposes native inspection only in debug builds with
+`DESKTOP_SERVICES_ACCEPTANCE=1` or the fixture-only `DesktopServicesTesting`
+bundle flag. It is not a production notification API.

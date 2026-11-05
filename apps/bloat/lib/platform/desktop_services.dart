@@ -1,0 +1,412 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:desktop_services/desktop_services.dart' as os;
+import 'package:desktop_services/testing.dart' as os_test;
+
+class NotificationPreferences {
+  const NotificationPreferences({
+    this.enabled = false,
+    this.previews = false,
+    this.sound = true,
+    this.badge = true,
+    this.mentionsOnly = false,
+  });
+  final bool enabled, previews, sound, badge, mentionsOnly;
+  factory NotificationPreferences.fromMap(Map<dynamic, dynamic> value) =>
+      NotificationPreferences(
+        enabled: value['enabled'] == true,
+        previews: value['previews'] == true,
+        sound: value['sound'] != false,
+        badge: value['badge'] != false,
+        mentionsOnly: value['mentionsOnly'] == true,
+      );
+  Map<String, bool> toMap() => {
+    'enabled': enabled,
+    'previews': previews,
+    'sound': sound,
+    'badge': badge,
+    'mentionsOnly': mentionsOnly,
+  };
+  NotificationPreferences copyWith({
+    bool? enabled,
+    bool? previews,
+    bool? sound,
+    bool? badge,
+    bool? mentionsOnly,
+  }) => NotificationPreferences(
+    enabled: enabled ?? this.enabled,
+    previews: previews ?? this.previews,
+    sound: sound ?? this.sound,
+    badge: badge ?? this.badge,
+    mentionsOnly: mentionsOnly ?? this.mentionsOnly,
+  );
+}
+
+class DesktopStatus {
+  const DesktopStatus({
+    this.permission = 'unavailable',
+    this.preferences = const NotificationPreferences(),
+    this.focused = false,
+    this.alerts = false,
+    this.sound = false,
+    this.badge = false,
+  });
+  final String permission;
+  final NotificationPreferences preferences;
+  final bool focused, alerts, sound, badge;
+  bool get authorized =>
+      permission == 'authorized' || permission == 'provisional';
+  factory DesktopStatus.fromMap(Map<dynamic, dynamic> value) => DesktopStatus(
+    permission: value['permission'] as String? ?? 'unavailable',
+    preferences: NotificationPreferences.fromMap(
+      value['preferences'] as Map? ?? {},
+    ),
+    focused: value['focused'] == true,
+    alerts: value['alerts'] == true,
+    sound: value['sound'] == true,
+    badge: value['badge'] == true,
+  );
+}
+
+// Bloat policy/preferences and compatibility for injectable application tests.
+// Only this adapter translates app account/room semantics to opaque OS scopes.
+class DesktopServices {
+  const DesktopServices();
+  static const _channel = MethodChannel('dev.slopbot.bloat/desktop');
+  static const _platform = os.DesktopServices();
+  static NotificationPreferences? _configured;
+  static NotificationPreferences _notificationPreferences =
+      const NotificationPreferences();
+  static bool _notificationsSuspended = false;
+  static bool _bound = false;
+  static Future<void> _preferenceTail = Future.value();
+  static Future<T> _serial<T>(Future<T> Function() operation) {
+    final result = _preferenceTail.then((_) => operation());
+    _preferenceTail = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<void> setWindowAppearance({
+    required bool dark,
+    required int backgroundArgb,
+  }) async {
+    if (!available) return;
+    try {
+      await _platform.window.setAppearance(
+        dark: dark,
+        backgroundArgb: backgroundArgb,
+      );
+    } on os.DesktopException {
+      /* Unsupported window chrome never gates messaging. */
+    } on MissingPluginException {
+      /* Widget tests have no host window. */
+    }
+  }
+
+  bool get available =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  /// Native code captures this opaque destination before reading dropped files.
+  Future<void> setAttachmentDropContext({
+    required String? context,
+    required int epoch,
+  }) async {
+    if (!available) return;
+    await _platform.files.setDropContext(
+      context == null
+          ? null
+          : os.DesktopDropContext(context: context, epoch: epoch),
+    );
+  }
+
+  Stream<Map<dynamic, dynamic>> get events => available
+      ? _platform.events.map(
+          (event) => switch (event) {
+            os.DesktopFocusChanged() => {
+              'type': 'focus',
+              'focused': event.focused,
+            },
+            os.NotificationActionsAvailable() => {'type': 'opensAvailable'},
+            os.DesktopFilesDropped() => {
+              'type': 'attachments',
+              'files': event.files.map(_file).toList(),
+              'dropContext': event.context.context,
+              'dropEpoch': event.context.epoch,
+            },
+            os.DesktopDropFailed() => {
+              'type': 'attachments',
+              'dropContext': event.context.context,
+              'dropEpoch': event.context.epoch,
+              'files': [
+                {'error': event.message},
+              ],
+            },
+          },
+        )
+      : const Stream.empty();
+  static Map<String, Object> _file(os.DesktopFile file) => {
+    'name': file.name,
+    'mime': file.mime,
+    'bytes': file.bytes,
+  };
+  static Future<Map<String, dynamic>> _status({
+    NotificationPreferences? saved,
+  }) async {
+    final value =
+        saved ??
+        NotificationPreferences.fromMap(
+          (await _channel.invokeMethod<Map>('status'))?['preferences']
+                  as Map? ??
+              {},
+        );
+    if (_bound) await _configure(value);
+    final settings = await _platform.notifications.settings();
+    final window = await _platform.window.state();
+    return {
+      'permission': settings.permission.name,
+      'preferences': value.toMap(),
+      'focused': window.focused,
+      'alerts': settings.alerts,
+      'sound': settings.sound,
+      'badge': settings.badge,
+    };
+  }
+
+  static Future<void> _configure(NotificationPreferences value) async {
+    final preferencesChanged = !mapEquals(
+      _notificationPreferences.toMap(),
+      value.toMap(),
+    );
+    // Clearing retained cards is account/privacy policy. Temporary suspension
+    // for quit only stops future delivery so an existing card can cold-launch.
+    final clearDelivered =
+        !value.enabled || _configured?.previews == true && !value.previews;
+    _notificationPreferences = value;
+    if (_notificationsSuspended) {
+      value = value.copyWith(enabled: false, sound: false, badge: false);
+    }
+    if (_configured == null ||
+        !mapEquals(_configured!.toMap(), value.toMap()) ||
+        preferencesChanged && clearDelivered) {
+      final previous = _configured;
+      // Construct any concurrent post with the new privacy choice. Its old
+      // native revision will be rejected until configuration is acknowledged.
+      _configured = value;
+      try {
+        await _platform.notifications.configure(
+          os.NotificationConfiguration(
+            enabled: value.enabled,
+            sound: value.sound,
+            badge: value.badge,
+            clearDelivered: clearDelivered,
+          ),
+        );
+      } catch (_) {
+        _configured = previous;
+        rethrow;
+      }
+    }
+  }
+
+  Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
+    if (!available) return null;
+    try {
+      final a = args ?? const <String, dynamic>{};
+      Object? value;
+      switch (method) {
+        case 'suspendNotifications':
+          await _serial(() async {
+            _notificationsSuspended = a['suspended'] == true;
+            // Native configuration invalidates posts already awaiting macOS.
+            // This is runtime state; the user's preferences stay persisted.
+            await _configure(_notificationPreferences);
+          });
+        case 'status':
+          value = await _serial(() => _status());
+        case 'preferences':
+          value = await _serial(() async {
+            final next = NotificationPreferences.fromMap(a);
+            await _configure(next);
+            await _channel.invokeMethod<void>('preferences', a);
+            return _status(saved: next);
+          });
+        case 'requestNotifications':
+          await _platform.notifications.requestAuthorization();
+          value = await _serial(() => _status());
+        case 'notificationSettings':
+          await _platform.notifications.openSettings();
+        case 'account':
+          await _platform.notifications.setScope(a['id'] as String?);
+          _bound = a['id'] != null;
+        case 'view':
+          await _platform.notifications.updateView(
+            target: a['room'] as String?,
+            suppressWhileFocused: a['latest'] == true,
+          );
+        case 'deliver':
+          if (_notificationsSuspended) return false as T;
+          final preferences = _configured ?? const NotificationPreferences();
+          value = await _platform.notifications.post(
+            os.DesktopNotification(
+              identifier: '${a['account']}|${a['room']}',
+              scope: a['account'] as String,
+              target: a['room'] as String,
+              marker: a['event'] as String,
+              title: preferences.previews ? a['title'] as String : 'Bloat',
+              body: preferences.previews ? a['body'] as String : 'New message',
+              sound: a['noisy'] == true,
+            ),
+          );
+        case 'clearEvents':
+          await _platform.notifications.markViewed(
+            a['room'] as String,
+            (a['events'] as List).cast<String>(),
+          );
+        case 'clearRoom':
+          await _platform.notifications.clearTarget(a['room'] as String);
+        case 'clearAll':
+          await _platform.notifications.clearAll();
+        case 'badge':
+          if (_notificationsSuspended) return null;
+          await _platform.notifications.setBadge(a['count'] as int);
+        case 'takeOpens':
+          value = (await _platform.notifications.takeActions())
+              .map(
+                (v) => {
+                  'account': v.scope,
+                  'room': v.target,
+                  'event': v.marker,
+                },
+              )
+              .toList();
+        case 'showWindow':
+          await _platform.window.show();
+        case 'notificationTestCloseWindow':
+          await _platform.window.close();
+        case 'notificationTestState':
+          final state = Map<String, dynamic>.from(
+            await const os_test.DesktopTestProbe().state(
+              a['account'] as String,
+            ),
+          );
+          state['delivered'] = (state['delivered'] as List).map((raw) {
+            final entry = Map<String, dynamic>.from(raw as Map);
+            entry['room'] = entry.remove('target');
+            entry['event'] = entry.remove('marker');
+            return entry;
+          }).toList();
+          value = state;
+        case 'pickAttachments':
+          value = (await _platform.files.pick()).map(_file).toList();
+        case 'pasteAttachments':
+          value = (await _platform.files.paste()).map(_file).toList();
+        case 'saveAttachment':
+          if (a['name'] is! String || a['bytes'] is! Uint8List) {
+            throw const os.DesktopException(
+              os.DesktopErrorCode.invalidInput,
+              'Invalid attachment export.',
+            );
+          }
+          value = await _platform.files.save(
+            a['name'] as String,
+            a['bytes'] as Uint8List,
+          );
+        case 'authenticate':
+          value = (await _platform.authentication.authenticate(
+            url: Uri.parse(a['url'] as String),
+            callback: Uri.parse('dev.slopbot.bloat:/auth/callback'),
+          )).toString();
+        case 'cancelAuthentication':
+          await _platform.authentication.cancel();
+        case 'disposeNative':
+          await _platform.dispose();
+          _configured = null;
+          _notificationsSuspended = false;
+          _notificationPreferences = const NotificationPreferences();
+          _bound = false;
+        default:
+          throw PlatformException(
+            code: 'unimplemented',
+            message: 'Unknown Bloat desktop operation.',
+          );
+      }
+      return value as T?;
+    } on os.DesktopException catch (error) {
+      if (error.code == os.DesktopErrorCode.cancelled &&
+          method == 'pickAttachments') {
+        return <Object>[] as T;
+      }
+      throw PlatformException(
+        code: method.contains('Attachment') ? 'attachment' : error.code.name,
+        message: error.message,
+      );
+    } on MissingPluginException {
+      throw PlatformException(
+        code: 'unsupported',
+        message: 'The Bloat desktop adapter is not registered.',
+      );
+    }
+  }
+
+  Future<DesktopStatus> status() async =>
+      DesktopStatus.fromMap(await invoke<Map>('status') ?? {});
+  Future<DesktopStatus> requestNotifications() async =>
+      DesktopStatus.fromMap(await invoke<Map>('requestNotifications') ?? {});
+  Future<DesktopStatus> savePreferences(NotificationPreferences value) async =>
+      DesktopStatus.fromMap(
+        await invoke<Map>('preferences', value.toMap()) ?? {},
+      );
+  Future<List<PickedAttachment>> pickAttachments({bool paste = false}) async =>
+      PickedAttachment.decode(
+        await invoke<List>(paste ? 'pasteAttachments' : 'pickAttachments') ??
+            const [],
+      );
+  Future<bool> saveAttachment(String name, Uint8List bytes) async =>
+      await invoke<bool>('saveAttachment', {'name': name, 'bytes': bytes}) ??
+      false;
+
+  Future<String> authenticate(String url) async {
+    final callback = await invoke<String>('authenticate', {'url': url});
+    if (callback == null) {
+      throw PlatformException(
+        code: 'unavailable',
+        message: 'Browser sign-in is currently available on macOS.',
+      );
+    }
+    return callback;
+  }
+}
+
+class PickedAttachment {
+  const PickedAttachment(this.name, this.mime, this.bytes);
+  final String name, mime;
+  final Uint8List bytes;
+  static List<PickedAttachment> decode(List<dynamic> values) {
+    if (values.length > 4) {
+      throw const FormatException('Choose up to four attachments.');
+    }
+    return values
+        .map((value) {
+          final map = value as Map;
+          final bytes = map['bytes'];
+          if (bytes is! Uint8List ||
+              bytes.isEmpty ||
+              bytes.length > 16 * 1024 * 1024 ||
+              map['name'] is! String ||
+              map['mime'] is! String) {
+            throw const FormatException(
+              'Attachment is unavailable or exceeds 16 MiB.',
+            );
+          }
+          return PickedAttachment(
+            map['name'] as String,
+            map['mime'] as String,
+            bytes,
+          );
+        })
+        .toList(growable: false);
+  }
+}

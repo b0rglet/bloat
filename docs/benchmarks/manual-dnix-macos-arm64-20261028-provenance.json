@@ -1,0 +1,43 @@
+{
+  "cpu": "Apple M2 Max (Virtual)",
+  "logical_cpus": 4,
+  "rust": "1.99.1",
+  "flutter": "3.47.2",
+  "matrix_sdk": "0.19.1",
+  "dnix_commit": "e91763ef25d084b3a5cf271a0cfee69159b1f779",
+  "native_sha256": {
+    "aarch64-apple-darwin/libbloat_core.dylib": "2e0ab72170da4bec9ead381a65d04080f0d3ef80db224c6032795d6a082a51ae"
+  },
+  "sources_sha256": {
+    "packages/bloat_matrix/benchmark/transport_benchmark.dart": "80155411329516ae188f5cd29eccafe5582de47740f892d53d992b9e3c13bfe7",
+    "packages/bloat_matrix/dnix.json": "93e3930102606abd57f64405f3524c8231f399999cabfa1f6b3bd45331a23c2b",
+    "packages/bloat_matrix/dnix.lock": "98cf02ec74775881370ef2e496f69e71066a8e7131e732e6e7b7d603ac50dcf6",
+    "packages/bloat_matrix/flake.lock": "d021827343fdf7986df594ccb8f1ddd58875a4aafbb69e4ecae895b0d7e5386d",
+    "packages/bloat_matrix/flake.nix": "d482bab09deff00b5588c0de8b42e6ff00ca2f4f1e6882b28bec71a79e505672",
+    "packages/bloat_matrix/hook/build.dart": "d170a35b0f4fc066cbc9ca463835956b1442a328fe86985ac0485100598e23be",
+    "packages/bloat_matrix/lib/src/client.dart": "e7c6cd780eab3acdfc3123e0bec7181dc5fcbfdfc598e06280bdd7c8616527f3",
+    "packages/bloat_matrix/lib/src/ffi/bindings.dart": "d95489be90c8f3d34b853b65f822cfe5cd0377fcbe6aa27921410643a042f15b",
+    "packages/bloat_matrix/lib/src/ffi/transport.dart": "234b9a57f13c20889b1d4d5495d657e2d69698ef9e1458aab9bfc680d7d8a960",
+    "packages/bloat_matrix/lib/src/ffi/wire.dart": "a0ae8393ed822e025db87ebaa7848657125cb5aaee4e3ab57d97a38aff22b0b8",
+    "packages/bloat_matrix/lib/transport_benchmark.dart": "53c6e2af4fbe746f04e33a8b28787a39d4284dc6763a01dbf491c25fc5b62f04",
+    "packages/bloat_matrix/rust/Cargo.lock": "9b6e297ca27a6ed66588be2f79a8cb6356c8a8d21b2bab55e97b9c7e61237d5f",
+    "packages/bloat_matrix/rust/Cargo.toml": "b78932e036134211324a419ab029ee5ab88ae29f0a89ce081e9a859f9a7a0a3b",
+    "packages/bloat_matrix/rust/src/api/auth.rs": "b779d2ef0a9a85af5ee4a7c2ec3c366265590899c0c5975cc05b3b2496d8bbb5",
+    "packages/bloat_matrix/rust/src/api/benchmark.rs": "ba96ae503607d704c827f52ada5d70d058a1bc40703c14cc4f5b7b4fa75edf79",
+    "packages/bloat_matrix/rust/src/api/mod.rs": "3477044e7a7c8c09dc3f9d4e11059443491cb06a676eb0907caedab0e9530604",
+    "packages/bloat_matrix/rust/src/api/notifications.rs": "7809a4981f81acb5024842947d08d34e0c8c57f85237594650c0ebfee2a493c7",
+    "packages/bloat_matrix/rust/src/api/rooms.rs": "beabc56660de0b7c4fc0e49851e197ecf42cd4f094e4c53670187e40f6efec74",
+    "packages/bloat_matrix/rust/src/api/runtime_value.rs": "11af0d037cacfdbcd8ddc7023e68833ff8d77203a00efb2c5a6aa2d2ad5feb70",
+    "packages/bloat_matrix/rust/src/api/security.rs": "4a841b834b624db5e42fddf46c0d79486b2474aff7a62796dbbcf97aa8dbb888",
+    "packages/bloat_matrix/rust/src/api/session.rs": "d4049410be88effbbdd53b5f555ce890debf67744c365d6a9b92ac072fe17669",
+    "packages/bloat_matrix/rust/src/api/session/process_tests.rs": "8c88bd02b276d91145480491f8c18f37e59c24960ccd10b1ae11216437d01d3b",
+    "packages/bloat_matrix/rust/src/api/types.rs": "60ed0eda1d64d13c99bb6f11d3c5dc68b03a5a32a0c18ce2678f7d60e7f75917",
+    "packages/bloat_matrix/rust/src/ffi.rs": "7e24fa84c4d22d5bc22744fbee8e5dca8c2704addb5e3db6873615d9fb6e0a93",
+    "packages/bloat_matrix/rust/src/lib.rs": "3e8bf94a82377922ddc612f31645fd946e655d6d4997263118f408e884501cca",
+    "packages/bloat_matrix/rust/src/wire.rs": "796b3af9da2c77cf27a1e52a41f4cd38960b94a3933065129467b6a879e79454",
+    "packages/bloat_matrix/tool/native_build.dart": "182cb2c3a53c53cc01d70dcad75140ca8bf76b4ae5469e013b225f490a036edd",
+    "pubspec.lock": "c0b8c06f98055bff785dec1736a3e739b118d762c9faa8e34d2eb7c150afbff7",
+    "tool/benchmark_transports.sh": "0374f513a69d830c2fdab60043a7c3a6ad745d16b13e6e4ef5c0c4919fe308ab"
+  },
+  "archive_note": "Path labels use the current repository layout. Digests describe the archived run, not the current source or build."
+}

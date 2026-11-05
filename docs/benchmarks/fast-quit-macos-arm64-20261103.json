@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "date": "2026-11-03",
+  "scope": "First fast-quit phase: remove optional work and post-commit cleanup from the exit critical path; preserve checked persistence.",
+  "status": "Measured cases meet 300 ms. Strict worst-case quit during message intake, token rotation, stalled secure writes or storage remains open. No helper implemented.",
+  "changes": [
+    "Only loss-sensitive send/attachment operations remain in the final workspace drain. Navigation, history and server-reconciled room actions do not delay quit.",
+    "Production QuitCoordinator retains final freeze, checked workspace/session saves, native commit and retry/keep-open/explicit-discard failure choices.",
+    "After commit, controller, subscription and platform cleanup start concurrently without delaying the exit response.",
+    "Headless Release AppKit key-equivalent and Quit menu acceptance follows the production coordinator and actual NativeBackend through process exit, then cold-restores encrypted stores.",
+    "Packaging audit rejects the quit probe channel marker; the native test driver restores and audits the normal Release target even after failure."
+  ],
+  "checks": {
+    "flutter_analyze": {
+      "command": "flutter analyze",
+      "exit_code": 0,
+      "log": ".tools/reviews/fast-quit-20261103/analyze.log"
+    },
+    "final_analysis": {
+      "command": "dart analyze",
+      "exit_code": 0,
+      "log": ".tools/reviews/fast-quit-20261103/analyze-final.log"
+    },
+    "app": {
+      "command": "flutter test --reporter expanded",
+      "cwd": "apps/bloat",
+      "passed": 359,
+      "log": ".tools/reviews/fast-quit-20261103/app-tests.log"
+    },
+    "tooling": {
+      "command": "bash tool/check_tools.sh",
+      "passed": 119,
+      "log": ".tools/reviews/fast-quit-20261103/tool-tests.log"
+    },
+    "native_quit": {
+      "command": "dart tool/test_quit_latency.dart",
+      "exit_code": 0,
+      "log": ".tools/reviews/fast-quit-20261103/native-quit-final.log",
+      "result": {
+        "budget_ms": 300,
+        "passed": true,
+        "samples": [
+          {
+            "mode": "idle",
+            "route": "keyboard",
+            "restored": false,
+            "exit_ms": 13.709
+          },
+          {
+            "mode": "idle",
+            "route": "keyboard",
+            "restored": true,
+            "exit_ms": 17.05
+          },
+          {
+            "mode": "idle",
+            "route": "menu",
+            "restored": false,
+            "exit_ms": 11.728
+          },
+          {
+            "mode": "idle",
+            "route": "menu",
+            "restored": true,
+            "exit_ms": 12.57
+          },
+          {
+            "mode": "typing",
+            "route": "keyboard",
+            "restored": false,
+            "exit_ms": 17.655
+          },
+          {
+            "mode": "typing",
+            "route": "keyboard",
+            "restored": true,
+            "exit_ms": 13.106
+          },
+          {
+            "mode": "typing",
+            "route": "menu",
+            "restored": false,
+            "exit_ms": 12.194
+          },
+          {
+            "mode": "typing",
+            "route": "menu",
+            "restored": true,
+            "exit_ms": 11.774
+          },
+          {
+            "mode": "offline",
+            "route": "keyboard",
+            "restored": false,
+            "exit_ms": 20.298
+          },
+          {
+            "mode": "offline",
+            "route": "keyboard",
+            "restored": true,
+            "exit_ms": 12.388
+          },
+          {
+            "mode": "offline",
+            "route": "menu",
+            "restored": false,
+            "exit_ms": 12.94
+          },
+          {
+            "mode": "offline",
+            "route": "menu",
+            "restored": true,
+            "exit_ms": 15.671
+          },
+          {
+            "mode": "large",
+            "route": "keyboard",
+            "restored": false,
+            "exit_ms": 194.718
+          },
+          {
+            "mode": "large",
+            "route": "keyboard",
+            "restored": true,
+            "exit_ms": 12.784
+          },
+          {
+            "mode": "large",
+            "route": "menu",
+            "restored": false,
+            "exit_ms": 198.515
+          },
+          {
+            "mode": "large",
+            "route": "menu",
+            "restored": true,
+            "exit_ms": 12.579
+          }
+        ],
+        "scope": "Release headless AppKit menu/key-equivalent through production QuitCoordinator and NativeBackend to process exit; cold encrypted workspace/SDK restore against loopback Matrix.",
+        "limitations": [
+          "RAM fixture vault; no OS Keychain or OAuth rotation delay.",
+          "Unsandboxed test host; no visible UI or physical keyboard input.",
+          "Finite samples are not a hard real-time guarantee."
+        ]
+      }
+    },
+    "normal_release": {
+      "build_exit_code": 0,
+      "audit_exit_code": 0,
+      "build_log": ".tools/quit-latency/normal-build.log",
+      "audit_log": ".tools/quit-latency/normal-audit.log",
+      "audit": {
+        "version": "0.1.0",
+        "build": "1",
+        "minimum_macos": "12.0",
+        "native_abi": 14,
+        "native_loader_matches_locked_source": true,
+        "native_code_matches_locked_source": true,
+        "native_sections_match_locked_source": true,
+        "native_sections_sha256": {
+          "aarch64-apple-darwin": "06045a3a51f3afdc9098f473b6cdb7cd2ae4db5dcd3bdd5b230bce04f7c578bc"
+        },
+        "native_code_sha256": {
+          "aarch64-apple-darwin": "6f6b819e01ab23d1959f15375c6af4a443efab26aa828849edab4c848bc27dcb"
+        },
+        "native_external_build_paths_absent": true,
+        "main_sha256": "1030ee435c27547ebfaaa4ac008a5e526b6471fd8e061a95e5d4bc367bc04707",
+        "native_bundled_sha256": "cd64dfcc7845a4053644e589ef2630519942a918d143201df4112200192ae943",
+        "hardened_runtime_verified": true,
+        "debugger_access_absent": true,
+        "library_validation_enabled": false,
+        "local_adhoc_library_validation_exception": true,
+        "signature_verified": true,
+        "fixture_entrypoints_absent": true
+      }
+    }
+  },
+  "fixture_corrections": [
+    "The first focused widget-test attempt had a missing widgets import and was not a valid baseline timing run.",
+    "Initial native attempts exhausted the homeserver account login burst (five successful logins) during offline-case setup, before quit. The final driver uses a fresh fixture per scenario and awaits network fault application. No homeserver rate limit was weakened."
+  ],
+  "limits": [
+    "16 finite headless Release samples; synthetic AppKit key events and menu dispatch, no rendered Bloat window or physical input.",
+    "RAM-only credential vault and disposable loopback accounts. No OS Keychain, browser, external accounts, permissions, trust changes or uploads.",
+    "The fixture host is unsandboxed and ad-hoc signed; it does not certify packaged-app OS policy.",
+    "Large dirty snapshot contains 200 existing 9000-byte drafts plus the final draft (~1.8 MB). This is not the maximum allowed workspace.",
+    "Message intake and SDK refresh retain their separate 45-second preparation limits. Pending secure writes and filesystem calls have no fixed completion bound.",
+    "The new cleanup scheduling affects successful application quit only; logout and ordinary controller disposal retain awaited cleanup.",
+    "Rust/native ABI and locked native inputs are unchanged by this phase. Prior Rust, SDK and broad Matrix results remain in review-findings-fixes-macos-arm64-20261103.json; they were not repeated as a full suite here."
+  ],
+  "native_lock": {
+    "release": "ee9cb58bd8a9",
+    "date": "2026-11-03",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+    }
+  },
+  "source_sha256": {
+    "apps/bloat/lib/app/bloat_app.dart": "141e2111520226f24e6daf388bcd75290822110ccb25c9b0256812e084ee0f7c",
+    "apps/bloat/lib/app/quit_coordinator.dart": "27c2d48beff5e2375b257571c8879be37ea2e46555053f903435a0455698883d",
+    "apps/bloat/lib/core/chat_controller.dart": "f40b56b0df68481a674c11fe589ecbe74884b5f3b84567d79846ec88bf86939a",
+    "apps/bloat/test/fast_quit_test.dart": "27c05c777b58a5a12e2a2b74d7390a5761c4a74e1be16ae771abb08bd6ff697e",
+    "apps/bloat/integration_test/quit_probe.dart": "6c2315a91736c210bbb9e61ea61049e541c5fe91b2e70a55903af5e9b341076c",
+    "tool/quit_probe_host.swift": "2d9fc24f70f2aa977a9e2245c528a7366f96f57b06534db0ea81c4a2424f8790",
+    "tool/test_quit_latency.dart": "a509c81ac279673db72e472a34154b962d9b8dcceaeb4a3583b6800846f8d3ec",
+    "tool/package_alpha.dart": "1c73689163b44217ac41cbde1c0900493487a03b4a9f8c9762c7e151d0877619",
+    "packages/bloat_matrix/dnix.lock": "b6eba64537d1e990a9b009e1c06eb636337d32ccbe67d437a4fc05ce56ed79fa",
+    "docs/development.md": "cfb7bff02102a2a8f081b628ee804b068b6e56038baa6d81eef524f92b82aaf5",
+    "docs/implementation-plan.md": "7f52cc3d7035a74d69b21fadbfaa784aceda709500cd57cd3ea73f7f57f0e01b"
+  }
+}

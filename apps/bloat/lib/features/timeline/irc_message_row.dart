@@ -1,0 +1,450 @@
+import '../../app/glass_widgets.dart';
+
+import '../../app/native_widgets.dart';
+
+import '../../core/models.dart';
+import 'timeline_layout.dart';
+import 'message_text.dart';
+
+class MessageRow extends StatelessWidget {
+  const MessageRow({
+    super.key,
+    required this.message,
+    required this.usernameColumnWidth,
+    this.onRetry,
+    this.firstUnread = false,
+    this.onReaction,
+    this.onLoadReply,
+    this.onJumpToReply,
+    this.onMessageLink,
+    this.onOpenThread,
+    this.targeted = false,
+    this.attachmentView,
+  });
+
+  final ChatMessage message;
+  final double usernameColumnWidth;
+  final VoidCallback? onRetry;
+  final bool firstUnread;
+  final ValueChanged<String>? onReaction;
+  final VoidCallback? onLoadReply, onJumpToReply, onOpenThread;
+  final ValueChanged<String>? onMessageLink;
+  final bool targeted;
+  final Widget? attachmentView;
+
+  Color _nameColor(BloatColors colors, Color? senderColor) {
+    if (message.isOwn) return colors.accent;
+    if (senderColor != null) return senderColor;
+    final dark = colors.brightness == Brightness.dark;
+    const darkPalette = [
+      Color(0xffa6bfcf),
+      Color(0xffd3ba96),
+      Color(0xffc8b3d6),
+      Color(0xffd4a69c),
+      Color(0xffacc5b3),
+    ];
+    const lightPalette = [
+      Color(0xff376282),
+      Color(0xff8b612c),
+      Color(0xff77508b),
+      Color(0xff9a5144),
+      Color(0xff447238),
+    ];
+    final hash = message.senderId.codeUnits.fold(
+      0,
+      (value, unit) => value + unit,
+    );
+    return (dark ? darkPalette : lightPalette)[hash % darkPalette.length];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final targeted = this.targeted && message.eventId != null;
+    final theme = BloatTheme.of(context);
+    final colors = theme.colors;
+    final chat = theme.chat;
+    final time = !message.timestampKnown
+        ? '--:--'
+        : '${message.timestamp.hour.toString().padLeft(2, '0')}:'
+              '${message.timestamp.minute.toString().padLeft(2, '0')}';
+    return ColoredBox(
+      key: targeted ? ValueKey('target-message-${message.eventId}') : null,
+      color: CupertinoColors.transparent,
+      child: _stackIfNeeded(
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: chat.rowPadding),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                SizedBox(
+                  width: TimelineLayout.timestampWidth,
+                  child: GlassTooltip(
+                    message: message.timestampKnown
+                        ? message.timestamp.toLocal().toString()
+                        : 'Unknown message time',
+                    child: Text(
+                      time,
+                      style: TextStyle(
+                        color: colors.secondaryText.withValues(alpha: .65),
+                        fontSize: (chat.fontSize - 3).clamp(10, 19),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  key: ValueKey('username-column-${message.id}'),
+                  width: usernameColumnWidth,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: GlassTooltip(
+                      message: '${message.senderName}\n${message.senderId}',
+                      child: Text(
+                        message.senderName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: (chat.fontSize - 1).clamp(11, 21),
+                          height: 1.5,
+                          fontWeight: FontWeight.w500,
+                          color: _nameColor(colors, theme.chat.senderColor),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: TimelineLayout.separatorWidth),
+                Expanded(
+                  child: _stackIfNeeded(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (message.reply case final ReplyPreview reply)
+                              IgnoreBaseline(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 5),
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap:
+                                        onJumpToReply ??
+                                        (reply.unavailable
+                                            ? onLoadReply
+                                            : null),
+                                    child: Container(
+                                      key: ValueKey(
+                                        'reply-preview-${message.id}',
+                                      ),
+                                      padding: const EdgeInsets.only(
+                                        left: 8,
+                                        top: 3,
+                                        bottom: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          left: BorderSide(
+                                            color: colors.border,
+                                            width: 2,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Icon(
+                                            CupertinoIcons
+                                                .arrowshape_turn_up_left,
+                                            size: 13,
+                                            color: colors.secondaryText,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                if (reply.senderName.isNotEmpty)
+                                                  Text(
+                                                    reply.senderName,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize:
+                                                          (chat.fontSize - 3)
+                                                              .clamp(10, 19),
+                                                      color:
+                                                          colors.secondaryText,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                if (reply.senderName.endsWith(
+                                                  ' (${reply.senderId})',
+                                                ))
+                                                  Text(
+                                                    reply.senderId,
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color:
+                                                          colors.secondaryText,
+                                                    ),
+                                                  ),
+                                                if (reply.authenticity.warning
+                                                    case final warning?)
+                                                  Text(
+                                                    warning,
+                                                    style: TextStyle(
+                                                      color: colors.error,
+                                                      fontSize: 11,
+                                                    ),
+                                                  ),
+                                                Text(
+                                                  reply.body,
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize:
+                                                        (chat.fontSize - 2)
+                                                            .clamp(11, 20),
+                                                    color: colors.secondaryText,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (message.senderName.endsWith(
+                              ' (${message.senderId})',
+                            ))
+                              Text(
+                                message.senderId,
+                                style: TextStyle(
+                                  color: colors.secondaryText,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            if (message.authenticity.warning
+                                case final warning?)
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  warning,
+                                  style: TextStyle(
+                                    color: colors.error,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                            MessageText(
+                              body: message.body,
+                              edited: message.edited,
+                              onMessageLink: onMessageLink,
+                              key: ValueKey('message-body-${message.id}'),
+                              style: TextStyle(
+                                fontSize: chat.fontSize,
+                                height: 1.5,
+                                color: message.kind == MessageKind.text
+                                    ? colors.text
+                                    : colors.secondaryText,
+                                fontStyle: message.kind == MessageKind.text
+                                    ? FontStyle.normal
+                                    : FontStyle.italic,
+                              ),
+                            ),
+                            if (message.threadReplyCount > 0 &&
+                                onOpenThread != null)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: CupertinoButton(
+                                  onPressed: onOpenThread,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 3,
+                                  ),
+                                  minimumSize: const Size(0, 24),
+                                  child: Text(
+                                    '${message.threadReplyCount} ${message.threadReplyCount == 1 ? 'reply' : 'replies'} in thread',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: colors.secondaryText,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (attachmentView != null)
+                              IgnoreBaseline(child: attachmentView!),
+                            if (message.editStatus == SendStatus.pending ||
+                                message.editStatus == SendStatus.failed)
+                              Text(
+                                message.editStatus == SendStatus.failed
+                                    ? 'Edit failed — see message actions'
+                                    : 'Edit queued',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: message.editStatus == SendStatus.failed
+                                      ? colors.error
+                                      : colors.secondaryText,
+                                ),
+                              ),
+                            if (message.redactionStatus == SendStatus.pending ||
+                                message.redactionStatus == SendStatus.failed)
+                              Text(
+                                message.redactionStatus == SendStatus.failed
+                                    ? 'Removal failed — cancel it in message actions to try again'
+                                    : 'Removal queued',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color:
+                                      message.redactionStatus ==
+                                          SendStatus.failed
+                                      ? colors.error
+                                      : colors.secondaryText,
+                                ),
+                              ),
+                            if (message.reactions.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Wrap(
+                                  spacing: 4,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (final reaction in message.reactions)
+                                      GlassTooltip(
+                                        message:
+                                            '${reaction.senders.join('\n')}${reaction.failed
+                                                ? '\nReaction waiting to retry'
+                                                : reaction.pending
+                                                ? '\nReaction queued'
+                                                : ''}',
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 160,
+                                          ),
+                                          child: BloatReactionButton(
+                                            key: ValueKey(
+                                              'reaction-${message.id}-${reaction.key}',
+                                            ),
+                                            onPressed: onReaction == null
+                                                ? null
+                                                : () =>
+                                                      onReaction!(reaction.key),
+                                            selected: reaction.selected,
+                                            failed: reaction.failed,
+                                            child: Semantics(
+                                              selected: reaction.selected,
+                                              child: Text(
+                                                '${reaction.key} ${reaction.count}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: (chat.fontSize - 2)
+                                                      .clamp(11, 20),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            if (message.isOwn &&
+                                message.status != SendStatus.sent)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  message.status == SendStatus.pending
+                                      ? 'Queued'
+                                      : 'Send failed',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: message.status == SendStatus.failed
+                                        ? colors.error
+                                        : colors.secondaryText,
+                                  ),
+                                ),
+                              ),
+                            if (onRetry != null)
+                              BloatTextButton(
+                                onPressed: onRetry,
+                                child: const Text(
+                                  'Retry send',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (message.readBy.isNotEmpty)
+                        Positioned(
+                          top: 3,
+                          right: 0,
+                          child: IgnoreBaseline(
+                            child: GlassTooltip(
+                              message: 'Read by\n${message.readBy.join('\n')}',
+                              child: Icon(
+                                CupertinoIcons.checkmark_alt_circle,
+                                key: ValueKey(
+                                  'read-receipts-${message.eventId}',
+                                ),
+                                size: 13,
+                                color: colors.secondaryText,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (targeted)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 2,
+              child: ColoredBox(
+                color: colors.secondaryText.withValues(alpha: .45),
+              ),
+            ),
+          if (firstUnread)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Semantics(
+                label: 'First unread message',
+                child: GlassTooltip(
+                  message: 'Unread messages start here',
+                  child: Container(
+                    key: ValueKey('first-unread-${message.eventId}'),
+                    height: 1,
+                    color: colors.border,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// Most rows have no overlays. Keep their normal layout shallow; receipt and
+// unread overlays retain the same Stack layout when present.
+Widget _stackIfNeeded({required List<Widget> children}) =>
+    children.length == 1 ? children.single : Stack(children: children);

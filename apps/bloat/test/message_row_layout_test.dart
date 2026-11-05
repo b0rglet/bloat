@@ -1,0 +1,102 @@
+import 'package:bloat/core/models.dart';
+import 'package:bloat/features/timeline/irc_message_row.dart';
+import 'package:bloat/app/native_widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  for (final scenario in ['plain', 'wrapped', 'reply', 'attachment']) {
+    testWidgets(
+      '$scenario row keeps its geometry with unread and receipt overlays',
+      (tester) async {
+        ChatMessage message(String id, bool decorated) => ChatMessage(
+          id: id,
+          eventId: '\$$id',
+          senderId: '@bob:test',
+          senderName: 'Bob',
+          body: scenario == 'wrapped'
+              ? List.filled(6, 'A message that wraps naturally.').join(' ')
+              : 'A compact message',
+          timestamp: DateTime(2026, 10, 30, 12, 34),
+          readBy: decorated ? const ['@reader:test'] : const [],
+          reply: scenario == 'reply'
+              ? const ReplyPreview(
+                  eventId: r'$original',
+                  senderId: '@alice:test',
+                  senderName: 'Alice',
+                  body: 'Quoted content above the message baseline',
+                  unavailable: false,
+                )
+              : null,
+        );
+        for (final width in [90.0, 180.0]) {
+          await tester.pumpWidget(
+            BloatApplication(
+              theme: bloatTheme(Brightness.dark),
+              home: CupertinoPageScaffold(
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 640,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final decorated in [false, true])
+                          MessageRow(
+                            key: ValueKey(decorated ? 'decorated' : 'plain'),
+                            message: message(
+                              decorated ? 'second' : 'first',
+                              decorated,
+                            ),
+                            usernameColumnWidth: width,
+                            firstUnread: decorated,
+                            attachmentView: scenario == 'attachment'
+                                ? const SizedBox(
+                                    width: 180,
+                                    height: 70,
+                                    child: Text('Attachment preview'),
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final plain = find.byKey(const ValueKey('plain'));
+          final decorated = find.byKey(const ValueKey('decorated'));
+          final first = tester.getRect(plain),
+              second = tester.getRect(decorated);
+          expect(first.size, second.size);
+          for (final text in ['Bob', '12:34']) {
+            final a = tester.getRect(
+              find.descendant(of: plain, matching: find.text(text)),
+            );
+            final b = tester.getRect(
+              find.descendant(of: decorated, matching: find.text(text)),
+            );
+            expect(a.shift(-first.topLeft), b.shift(-second.topLeft));
+          }
+          final bodyA = tester.getRect(
+            find.byKey(const ValueKey('message-body-first')),
+          );
+          final bodyB = tester.getRect(
+            find.byKey(const ValueKey('message-body-second')),
+          );
+          expect(bodyA.shift(-first.topLeft), bodyB.shift(-second.topLeft));
+          expect(
+            find.byKey(const ValueKey('first-unread-\$second')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('read-receipts-\$second')),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+  }
+}

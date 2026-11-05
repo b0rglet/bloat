@@ -1,0 +1,336 @@
+# macOS application profiling
+
+Profiling drivers and diagnostic capture tools now use Dart directly. Python
+execution is prohibited. Current real-server drivers use source-built Tuwunel
+1.9.4 (`dart tool/setup_tuwunel.dart`). The dated results linked below retain the
+server/tool versions used for those runs; the tooling migration does not turn
+them into validation of the replacement harness. Run the headless tooling checks
+with `bash tool/check_tools.sh` before an explicitly authorized GUI measurement.
+
+The [first recorded baseline](performance-baseline-2026-10-29.md) exposes frame
+budget misses during room changes and the burst workload. A subsequent
+[CPU-guided change](performance-followup-2026-10-29.md) reduces hidden row-control
+work and improves the observed results. Those early runs did not meet the
+targets; later scoped release runs below do, including the October 31 adopted
+UI, 1,000-room soak, cached startup and idle measurements.
+The [history-window follow-up](performance-stalls-2026-10-29.md) removes the
+remaining long restore/jump stalls, with frame-level CPU correlation and
+viewport/anchor/read regressions.
+
+Run from the repository root with no other Flutter build/test running:
+
+```sh
+bash tool/profile_macos.sh
+```
+
+The helper selects ARM64 for this run using `FLUTTER_MACOS_ARM64_ONLY`, without
+changing global Flutter settings. ARM64 is currently the only verified macOS
+native hash; an unverified Intel source build remains an error.
+
+The runner uses a profile build and the full desktop shell with 1,000 room
+summaries and 100,000 generated historical messages. Only the loaded window is
+generated; snapshots and retained fixture sends are capped at 500 messages.
+It switches rooms, loads history, types and scrolls during a 30-second fixture
+send burst, repeats room switching/scrolling for 60 seconds, then idles for
+30 seconds. The burst requests 100 sends/second; the report records the achieved
+count. Fixture acknowledgements produce a second update for each send.
+
+Reports stay in ignored `.tools/performance/<UTC timestamp>/`. `report.json`
+contains per-stage build/raster frame distributions, counts over both 60 Hz and
+120 Hz frame budgets, room-switch timings, and one-second host `ps` RSS/CPU
+samples matched to the measured app PID. `flutter.json` records the toolchain;
+the report also records macOS, processor and stage timestamps. Function-level
+CPU samples are retrieved from the app's VM service after the workload and
+written as `cpu-<phase>.json`, with inclusive/exclusive summaries in the report.
+These contain stacks and function metadata, not heap objects or message data.
+The report records requested and returned sample ranges; a bounded VM sample
+buffer can omit earlier activity in a long run. RSS covers the
+whole process including Dart and the Flutter engine. Rust Matrix work is not
+exercised by this fixture.
+CPU is the recent-usage estimate provided by `ps`, and includes harness overhead.
+Room-switch latency ends after a frame displays the received fixture snapshot;
+startup is from mounting the fixture app, excluding process/engine launch.
+
+For the planned 30-minute retention and five-minute idle checks:
+
+```sh
+BLOAT_PROFILE_SOAK_SECONDS=1800 BLOAT_PROFILE_IDLE_SECONDS=300 \
+  bash tool/profile_macos.sh
+```
+
+These measurements cover UI behavior and resource retention with synthetic
+updates. They do not measure Matrix sync/decryption, native SDK cache retention,
+encrypted attachments, real network catch-up, or cached process-launch latency.
+The encrypted local-server suite validates functionality separately. Add matched
+real-server profiling workloads before declaring the application's performance
+targets met or comparing it with another client. Confirm the display refresh
+rate and test window dimensions for any release acceptance run.
+
+The harness app uses fixture state without accounts. The profiling helper now
+restores both Profile and Debug products to `lib/main.dart` after success or
+failure, so a benchmark entrypoint is not left launchable through the Dock.
+
+## Real encrypted Matrix workload
+
+Run `bash tool/profile_matrix.sh` on macOS. It provisions disposable Tuwunel
+accounts, trusted peer SDK processes and three encrypted rooms; it never uses the
+persistent development accounts. Setup saves an isolated Keychain account/cache
+in a first application process. A second, fresh profile process restores it and
+measures encrypted history/room switching, peer traffic while typing/scrolling,
+offline queue/reconnect, an additional in-process restore, a 30-minute active
+memory soak and five-minute idle period. `BLOAT_PROFILE_SOAK_SECONDS` and
+`BLOAT_PROFILE_IDLE_SECONDS` can shorten a harness smoke run; such runs are not
+long-soak evidence.
+
+The real workload uses fully live Flutter frames, including while awaiting network events.
+These force rendering during the nominal idle phase and can wait for frames when
+the window loses foreground visibility. Treat that idle CPU as harness overhead;
+record visibility interventions rather than silently excluding long switch waits.
+Reports include the preparation process separately, verify both completion and
+stage, and record frame summaries and achieved workload counts. Whole-process
+RSS/CPU samples stream to `resources.ndjson` during the run and are included in
+`report.json`. Native SDK memory is included; the peer and server are separate
+processes. CPU sample retention is VM-buffer limited, so long runs may no longer
+contain samples for early phases. The harness does not claim otherwise. A fresh
+process cached restore is measured from Dart's restore call through a decrypted
+conversation; it excludes OS launch and engine initialization before Dart main.
+
+The helper restores the ordinary Profile and Debug applications after success or failure.
+Tests use no actual OS alerts and do not change notification preferences. Avoid
+CPU-heavy builds/tests during the measured application workload.
+
+For a five-minute idle measurement with normal Flutter scheduling, run
+`bash tool/profile_matrix_idle.sh`. This uses a regular `WidgetsFlutterBinding`,
+real encrypted sync and a 30-second warmup, with no `flutter_test` binding.
+`BLOAT_IDLE_SECONDS=5` is a harness smoke check only. Its report includes frame
+count, RSS and CPU calculated from accumulated process CPU time. Leave the
+measured app undisturbed and avoid concurrent builds. See the
+[recorded encrypted results and limitations](performance-matrix-2026-10-29.md).
+
+
+For a fixed-data retention run with normal Flutter scheduling, use
+`bash tool/profile_matrix_retention.sh`. It seeds three encrypted rooms with 600
+messages before measuring, warms every room/context, then repeats room switching,
+scrolling, draft edits and historical event jumps for 30 minutes. No messages are
+added during measurement. Frame statistics use fixed 1,001-bucket histograms
+(0.1 ms bins, with an overflow bucket); the app retains no frame-timing list.
+The report records exact maxima, percentile upper bounds, actual foreground
+checks, independent host checks for the unlocked/foreground session every
+15 seconds, 5-minute RSS windows and whole-process CPU/RSS. A foreground change
+can trigger at most three app-side and three host-side recovery attempts; each
+is recorded, and a locked desktop or failed/repeated recovery cancels the run.
+No timings, memory samples or outliers are removed for a recovered interruption.
+Runs with recoveries are wall-clock retention evidence, not uninterrupted
+foreground latency acceptance. Cached room-switch timing
+ends after an actual Flutter frame, before the extra history pagination.
+`BLOAT_RETENTION_SECONDS=10` checks the harness only. The full run requires the
+window to remain focused and restores both ordinary macOS products afterwards.
+
+Room opening now records three separate timings: first SDK presentation batch,
+first completed frame with visible messages, and visible decrypted text. The
+last check matches the rendered visibility report's content hash to a text
+message; a missing-key placeholder does not satisfy it. First-batch missing-key
+counts are reported separately. Frame completion is an upper bound on the app's
+presentation work, not an OS input-to-photon measurement.
+
+The workload deliberately requests at least 180 history rows and pauses 80 ms
+between those requests. `max_switch_with_pagination_micros` includes those
+pauses; it is not a decryption benchmark. A warm SDK timeline now retains its
+loaded history, so these repeated opens normally need no extra pagination.
+The SDK cache retains three live rooms and one event context using separate
+eviction limits. SDK objects remain in Rust, with their normal sync, edits and
+late-decryption tasks; Flutter holds only the active presentation window.
+This limits retained timeline owners, not the SDK's entire event/cache memory.
+
+For a short local diagnosis, set `BLOAT_TIMELINE_TRACE=1` when running the probe.
+Its first-update native trace reports cumulative SDK-open, subscription,
+read-anchor and publish durations plus message/missing-key counts. It contains
+no room/event identifiers or content. Leave it off for resource acceptance runs.
+
+The current workload waits 300 ms after each draft edit, allowing the actual
+250 ms visibility dwell to mature. It exercises local read progress, SDK receipt
+updates and encrypted workspace persistence as well as rapid switching. This
+pacing differs from the earlier 100 ms pause; compare achieved cycles and frame
+counts, rather than treating CPU percentages as matched throughput.
+
+Late builds retain at most 32 timestamps and phase names for diagnosis. Use
+`dart tool/capture_retention_cpu.dart <running-probe-log> <private-output-dir>`
+only for a separate short run of at least 45 seconds. It enables the VM profiler
+and extracts three bounded CPU sample ranges, recording those interventions.
+Sample extraction can pause the VM; its delays are not production loading
+latency or acceptance evidence. No heap objects or account records are queried.
+
+Timeline selection uses the messages' known chronological order for comparisons
+between rows. Flutter retains geometric ordering within an IRC row. The ordered
+container sits inside the viewport and below Flutter's scrolling selection
+handler; mouse edge dragging/autoscroll, copying and selection endpoints through
+row changes have regression coverage. This avoids sorting every column of every
+mounted row by repeated global render transforms. Only public Flutter APIs are
+used.
+
+The viewport's offscreen construction extent is now zero: it selects and lays
+out the visible destination in the current frame instead of constructing extra
+rows on every cold open. Native scroll physics remain in the standard
+`CustomScrollView`; SDK history prefetch happens independently ahead of the
+loaded-message boundary. First-frame scrolling, large jumps, mixed-height
+restoration, selection autoscroll and incoming messages during momentum are
+covered by the widget suite.
+
+
+## October 31 native-layout scale pass
+
+The post-cleanup release UI completed a 30-minute run with **1,000 real joined
+rooms**, three active encrypted rooms and 200 cached encrypted messages per
+active room. It used normal `WidgetsFlutterBinding` scheduling and retained
+foreground focus throughout. The fixed workload made 3,144 room switches,
+6,288 scroll actions and 3,144 composer edits.
+
+Build frames met the 16.667 ms budget 99.78% of the time; all raster frames met
+it. Cached decrypted text was visible at p99 within 40 ms, maximum 51.918 ms,
+with no first batches missing keys. RSS peaked at 267.91 MiB. First/last
+five-minute means were 239.78/240.01 MiB, with six five-minute windows remaining
+near 240 MiB. Active CPU averaged 27.15% of one core for this workload; this
+is not an idle CPU measurement.
+
+The [compact result](benchmarks/ui-scale-macos-arm64-20261031-soak.json) retains
+its original native hash and ABI 6 provenance. This validates the new layout
+before the ABI 7 maintenance features. Full local frame/resource evidence is in
+`.tools/performance/20261031T040039Z-retention/report.json`. The synthetic
+100,000-history fixture and real encrypted-burst checks have separate scopes;
+no claim of 100,000 encrypted server events is made from this run.
+
+
+The final ABI 7 normal-binding release UI scale probe used 1,000 fixture rooms,
+100,000 virtual history entries and 500 displayed messages in each of ten active
+rooms. Its 60-second foreground workload made 138 switches alongside scrolling
+and draft edits. Build/raster frames met the 16.667 ms budget 99.70%/100%; build
+p99 was 13.2 ms, raster p99 2.4 ms. Switch-to-frame p99 was 37 ms, maximum
+41.336 ms. The [compact release result](benchmarks/ui-scale-macos-arm64-20261031-release.json)
+records this as a UI fixture, without Matrix network/crypto work.
+
+The integration-harness deep-history room-switch phase separately recorded
+build p99 21.821 ms and 35 late frames among 344. Cadence, binding and build mode
+differ from the normal release probe, so treat them as distinct workloads.
+Geometry-cache and tooltip-structure trials did not establish a decisive gain
+and were removed. No extra message, widget or geometry cache was retained.
+The [encrypted-burst result](benchmarks/encrypted-burst-macos-arm64-20261031.json)
+recorded build p99 4.399 ms during 1,879 burst frames, with one late raster frame;
+its 3,640-frame switch/scroll phase had no late frames. Use the normal-binding
+release runs for production idle/resource conclusions.
+
+Five fresh release processes restored 1,000 cached rooms while the homeserver
+was offline. All remained foreground. Process-launch to rendered room-list
+measurements ranged from 452.636 to 478.822 ms; Dart-main to room-list ranged
+from 194.773 to 225.776 ms. These are cached-account launches with warm OS file
+caches, not first login or cold OS boot. The
+[startup result](benchmarks/cached-startup-macos-arm64-20261031.json) retains each
+sample and its verified native hash. Fixture vaults/stores were removed afterward.
+
+
+The five-minute normal-binding release idle check used a real encrypted account
+and the native desktop services, with one room and 100 fixture messages. The
+app produced 15 frames; its largest build was 3.605 ms. Accumulated process CPU
+was 0.0872% of one core. RSS started/ended at 170.72/170.19 MiB and peaked at
+174.56 MiB. Foreground was confirmed at start and two host inspections, including
+just before the end. The [idle record](benchmarks/normal-idle-macos-arm64-20261031.json)
+includes the sampling method and the post-measurement Flutter-runner shutdown
+note. The measured app had already exited; the runner now launches the guarded
+built fixture directly to avoid waiting for an interactive CLI after app exit.
+
+
+The final ABI 7 five-minute encrypted release regression used 1,000 joined
+rooms, three active encrypted conversations and 500 seeded/loaded messages per
+active room. Foreground remained uninterrupted. Build/raster budget compliance
+was 99.76%/100%; visible decrypted text p99 was 46 ms, maximum 50.349 ms, with
+zero first batches missing keys. RSS averaged 244.47 MiB and peaked at 268.56
+MiB. This fixed workload completed 522 room switches and 1,044 scroll actions.
+The [final encrypted result](benchmarks/encrypted-scale-macos-arm64-20261031-final.json)
+includes exact frame histograms, resource summary, fixture scope and native hash.
+
+After these runs, the remaining visual-only adjustment mapped tooltip text,
+background and border to each selected palette. The full 182-test app suite and
+normal macOS builds were checked again. Structural layout and scrolling code
+from the performance runs remain in the final app.
+
+## Cupertino and thread panel regression (2026-10-31)
+
+The normal-binding release UI probe after the Cupertino/side-panel changes
+completed 60 seconds and 139 room switches with 1,000 synthetic rooms, 100,000
+virtual history entries and 500 displayed messages in each active room. It used
+the foreground app with WidgetsFlutterBinding and source-verified ABI 9.
+2,544/2,546 build frames (99.92%) and every raster frame stayed within 16.667 ms.
+Build p99 was 12.9 ms, raster p99 1.9 ms, and switch-to-frame p99 34 ms
+(maximum 35.961 ms). This account-free rendering workload does not measure
+Matrix sync or decryption latency, nor a sustained two-pane soak.
+
+The separate encrypted concurrent-timeline fixture verifies live room/thread
+traffic, scoped edits, read receipts, paused-stream isolation/cancellation,
+queued thread delivery after pane closure, parent shutdown and isolate death.
+The actual native Mac workflow also passes threaded send, independent drafts,
+live room arrivals beside the thread and reopening. See the
+[UI probe record](benchmarks/cupertino-threads-ui-macos-arm64-20261031.json).
+
+## History and search rendering (2026-10-31)
+
+### Encrypted historical media retention
+
+A separate **604-second release** run uses the normal Flutter binding and real
+encrypted Matrix data: three rooms, 620 text messages and four older attachments
+per room, bounded 500-row presentation windows, event-context navigation, read
+dwell, draft editing and historical media paging. The fresh login recovers keys
+before warmup. Opt-in previews download/decrypt/decode actual 768×768 PNGs;
+completion requires a decoded image and zero pending, live and keep-alive image
+cache entries after every gallery closure. This exercises cached media repeatedly,
+not a continuously growing account or an extended WAN upload soak.
+
+The uninterrupted foreground run completed 126 measured cycles, 651 media page
+loads and 129 decoded-preview/disposal checks (media counters include three
+warmup visits). RSS started at 211.5 MiB, ended at 193.6 MiB and peaked at
+217.5 MiB. First/last five-minute means were 201.3/194.2 MiB; average CPU from
+accumulated process time was 15.1%. These are process residency measurements,
+not a leak-free heap claim. Of 11,888 frames, one build exceeded 16.667 ms
+(maximum 16.764 ms); no raster did (maximum 11.948 ms). Build/raster p99 upper
+bounds were 11.0/7.6 ms. The 99% frame gate passes.
+
+Run with `BLOAT_RETENTION_BUILD_MODE=release BLOAT_RETENTION_MEDIA=1
+BLOAT_RETENTION_SECONDS=600 BLOAT_RETENTION_HISTORY_COUNT=620
+BLOAT_RETENTION_LOADED_MESSAGES=500 BLOAT_RETENTION_REQUIRE_FOREGROUND=1
+bash tool/profile_matrix_retention.sh` (on one shell line). The
+[bounded report](benchmarks/2026-10-31-encrypted-media-retention.json) records
+the source-verified ABI 12 hash, workload counters and timing histograms.
+Network outage/queued file bytes and in-place late recovery have separate
+functional checks; physical sleep and lock-screen acceptance remain separate.
+
+### Generated history navigation
+
+The normal-binding release probe now exercises both panes: 1,000 synthetic
+rooms, 100,000 virtual history positions and bounded 500-row room/thread
+snapshots with uneven heights, long text and emoji. It alternates room event
+contexts and loaded-thread reveals, including first/last targets. Completion
+requires the actual requested message row to intersect a painted viewport;
+a temporary highlight is not used as a visibility proxy. The probe exposed
+requests lost before widget mounting, now replayed on mount/visibility. Widget
+regressions also cover a covered inspector, cross-room results, late decryption
+and deliberate user scrolling. No wheel multiplier or scroll animation was
+added to pointer input.
+
+The final 60-second pass completed 367 room-context jumps and 367 thread reveals,
+all with both panes open and zero missing targets. Build p99 was 13.4 ms and
+raster p99 2.4 ms. One of 2,523 builds exceeded 16.667 ms (maximum 19.145 ms), as
+did one raster (maximum 38.247 ms). Target-visible p99 was 38 ms for room
+contexts and 29 ms for thread reveals; maxima were 68.839 and 29.589 ms.
+Timings include the probe's widget/geometry observation overhead. A preceding
+60-second run completed 368 of each reveal with no missing targets, with p99
+39/30 ms. These are generated-data rendering workloads, not Matrix network or
+decryption latency measurements. The last notification/cross-room routing guard
+adjustment does not change layout or scrolling; the normal builds and full
+suite are checked afterward.
+
+One-second `ps` RSS samples started at 135.45 MiB, ended at 147.75 MiB and peaked
+at 166.31 MiB. This includes process/framework caches and warm-up growth and does
+not establish long-term retention or a leak-free heap. See the
+[complete bounded report](benchmarks/history-search-macos-arm64-20261031.json)
+for every sample, frame counts and the verified ABI 12 source hash. The separate
+public-ABI encrypted fixture checks SDK history, key recovery, media bytes,
+concurrent live search/delivery and exact event contexts; it does not replace
+foreground latency measurements with a real large account.

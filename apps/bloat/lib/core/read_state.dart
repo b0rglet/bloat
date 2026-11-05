@@ -1,0 +1,821 @@
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+
+import 'models.dart';
+import 'room_management_backend.dart';
+import 'persistence_bounds.dart';
+
+const maxReadProgressRooms = 2000;
+const maxReadProgressBytes = 8 * 1024 * 1024;
+
+abstract interface class ReadStateBackend {
+  Future<RoomChange> advanceReadState(
+    String roomId,
+    String seenEventId,
+    String? fullyReadEventId,
+    bool sharePublic,
+  );
+  Future<RoomChange> setRoomUnread(String roomId, bool unread);
+}
+
+/// Contains event IDs only. Stored inside the account's encrypted workspace.
+@immutable
+class RoomReadProgress {
+  const RoomReadProgress({
+    this.seen,
+    this.fullyRead,
+    this.viewed = const [],
+    this.olderUnread = 0,
+    this.clearedLatest,
+    this.pending = false,
+    this.reminder,
+    this.reminderPending = false,
+  });
+  final String? seen, fullyRead, clearedLatest;
+  final List<String> viewed;
+  final int olderUnread;
+  final bool pending, reminderPending;
+  final bool? reminder;
+
+  bool get isPersistable =>
+      viewed.length <= 1000 &&
+      olderUnread >= 0 &&
+      olderUnread <= 0xffffffff &&
+      [
+        seen,
+        fullyRead,
+        clearedLatest,
+        ...viewed,
+      ].whereType<String>().every(timelineIdentityBounds.accepts);
+
+  Map<String, Object?> toJson() => {
+    'seen': seen,
+    'fullyRead': fullyRead,
+    'viewed': viewed,
+    'olderUnread': olderUnread,
+    'clearedLatest': clearedLatest,
+    'pending': pending,
+    'reminder': reminder,
+    'reminderPending': reminderPending,
+  };
+  factory RoomReadProgress.fromJson(Map<String, dynamic> json) {
+    final value = RoomReadProgress(
+      seen: json['seen'] as String?,
+      fullyRead: json['fullyRead'] as String?,
+      viewed: List<String>.from(json['viewed'] as List),
+      olderUnread: json['olderUnread'] as int,
+      clearedLatest: json['clearedLatest'] as String?,
+      pending: json['pending'] as bool,
+      reminder: json['reminder'] as bool?,
+      reminderPending: json['reminderPending'] as bool,
+    );
+    if (!value.isPersistable) {
+      throw const FormatException('Invalid saved read progress.');
+    }
+    return value;
+  }
+}
+
+/// Rendered portions of a message; layout identifies body/reflow changes.
+@immutable
+class MessageVisibility {
+  const MessageVisibility(
+    this.eventId,
+    this.from,
+    this.to,
+    this.layout, {
+    this.content,
+  });
+  final String eventId;
+  final double from, to;
+  final int layout;
+  final int? content;
+  @override
+  bool operator ==(Object other) =>
+      other is MessageVisibility &&
+      eventId == other.eventId &&
+      from == other.from &&
+      to == other.to &&
+      layout == other.layout &&
+      content == other.content;
+  @override
+  int get hashCode => Object.hash(eventId, from, to, layout, content);
+}
+
+@immutable
+class ConversationVisibility {
+  const ConversationVisibility({
+    this.roomId,
+    this.generation = 0,
+    this.messages = const [],
+  });
+  final String? roomId;
+  final int generation;
+  final List<MessageVisibility> messages;
+  @override
+  bool operator ==(Object other) =>
+      other is ConversationVisibility &&
+      roomId == other.roomId &&
+      generation == other.generation &&
+      listEquals(messages, other.messages);
+  @override
+  int get hashCode => Object.hash(roomId, generation, Object.hashAll(messages));
+}
+
+class _ReadItem {
+  _ReadItem(ChatMessage message)
+    : id = message.eventId!,
+      content = Object.hash(message.body, message.kind),
+      own = message.isOwn,
+      readable = message.kind != MessageKind.missingKeys,
+      counted = !message.isOwn && message.kind != MessageKind.redacted,
+      highlighted = message.highlighted,
+      notifiable = message.notifiable;
+  final String id;
+  final int content;
+  final bool own, readable, counted, highlighted, notifiable;
+}
+
+class _Window {
+  _Window(TimelineState state)
+    : room = state.room!,
+      items = state.messages
+          .where((m) => m.eventId != null)
+          .map(_ReadItem.new)
+          .toList(),
+      threaded = state.isThread,
+      readStartKnown = state.readStartKnown,
+      read = persistableTimelineIdentity(state.readEventId),
+      fullyRead = persistableTimelineIdentity(state.fullyReadEventId) {
+    positions = {for (var i = 0; i < items.length; i++) items[i].id: i};
+  }
+  final List<_ReadItem> items;
+  final ChatRoom room;
+  final bool readStartKnown, threaded;
+  final String? read, fullyRead;
+  late final Map<String, int> positions;
+  int index(String? id) => positions[id] ?? -1;
+}
+
+/// Event ordering comes solely from SDK timeline snapshots. There are no event
+/// ID comparisons or timestamp heuristics. Sparse viewed IDs retain unread gaps.
+class ReadTracker extends ChangeNotifier {
+  ReadTracker(
+    Map<String, RoomReadProgress> initial, {
+    this.maxRooms = maxReadProgressRooms,
+    this.maxBytes = maxReadProgressBytes,
+  }) : assert(maxRooms > 0),
+       assert(maxBytes >= 2) {
+    for (final entry in initial.entries) {
+      _put(entry.key, entry.value, notify: false);
+    }
+  }
+  final int maxRooms, maxBytes;
+  final _progress = <String, RoomReadProgress>{};
+  final _sizes = <String, int>{};
+  int _usedBytes = 1;
+  bool _capacityLimited = false;
+  bool _identityLimited = false;
+  String? get capacityWarning => _identityLimited
+      ? 'Some messages have unsupported identifiers; their read status has not been saved locally.'
+      : _capacityLimited
+      ? 'Local read tracking is full. Pending progress has been kept; some messages may remain unread until synchronization catches up.'
+      : null;
+  final _windows = <String, _Window>{};
+  final _historyWindows = <String, _Window>{};
+  final _rooms = <String, ChatRoom>{};
+  final _viewedSets = Expando<Set<String>>();
+  final _coverage = <(String, String), (int, List<(double, double)>)>{};
+  Map<String, RoomReadProgress> get progress => Map.unmodifiable(_progress);
+  RoomReadProgress? forRoom(String room) => _progress[room];
+
+  void roomUpdate(ChatRoom room) {
+    _rooms[room.id] = room;
+    final p = _progress[room.id];
+    if (p != null &&
+        !p.reminderPending &&
+        p.reminder != null &&
+        room.markedUnread == p.reminder) {
+      _put(room.id, _copy(p, clearReminder: true));
+    }
+    if (_progress.containsKey(room.id) && _windows.containsKey(room.id)) {
+      _reconcile(room.id);
+    }
+  }
+
+  void timelineUpdate(TimelineState state) {
+    final room = state.room;
+    if (room == null || state.loading) return;
+    if (state.isReadContext) {
+      _historyWindows.remove(room.id);
+      _historyWindows[room.id] = _Window(state);
+      while (_historyWindows.length > 8) {
+        _historyWindows.remove(_historyWindows.keys.first);
+      }
+      if (!_progress.containsKey(room.id)) {
+        _put(
+          room.id,
+          RoomReadProgress(
+            fullyRead:
+                (state.isThread
+                    ? null
+                    : persistableTimelineIdentity(state.fullyReadEventId)) ??
+                persistableTimelineIdentity(room.fullyReadEventId) ??
+                persistableTimelineIdentity(room.readEventId),
+            olderUnread: room.unreadCount,
+          ),
+        );
+      }
+      return;
+    }
+    _historyWindows.remove(room.id);
+    final before = _progress[room.id];
+    final warningBefore = capacityWarning;
+    final previous = _windows[room.id];
+    final window = _Window(state);
+    if (before != null && previous != null) {
+      final lostUnread = previous.items
+          .where(
+            (item) =>
+                item.counted &&
+                window.index(item.id) < 0 &&
+                !locallyViewed(room.id, item.id),
+          )
+          .length;
+      if (lostUnread > 0) {
+        _put(
+          room.id,
+          _copy(before, olderUnread: before.olderUnread + lostUnread),
+          notify: false,
+        );
+      }
+    }
+    _windows.remove(room.id);
+    _windows[room.id] = window;
+    while (_windows.length > 8) {
+      final removed = _windows.keys.first;
+      _windows.remove(removed);
+      _coverage.removeWhere((key, _) => key.$1 == removed);
+    }
+    final raw = _rooms[room.id] ?? room;
+    if (!_progress.containsKey(room.id)) {
+      _put(room.id, _initialProgress(window, raw), notify: false);
+    } else if (previous != null && previous.items.isNotEmpty) {
+      final index = window.index(previous.items.first.id);
+      if (index > 0) {
+        final p = _progress[room.id]!;
+        final newlyLoaded = window.items
+            .take(index)
+            .where((m) => m.counted)
+            .length;
+        _put(
+          room.id,
+          _copy(p, olderUnread: math.max(0, p.olderUnread - newlyLoaded)),
+          notify: false,
+        );
+      }
+    }
+    _reconcile(room.id, notify: false);
+    if (!identical(before, _progress[room.id]) ||
+        warningBefore != capacityWarning) {
+      notifyListeners();
+    }
+  }
+
+  RoomReadProgress _initialProgress(
+    _Window window,
+    ChatRoom raw, {
+    bool historical = false,
+  }) {
+    if (historical) {
+      return RoomReadProgress(
+        fullyRead:
+            (window.threaded ? null : window.fullyRead) ??
+            persistableTimelineIdentity(raw.fullyReadEventId) ??
+            persistableTimelineIdentity(raw.readEventId),
+        olderUnread: raw.unreadCount,
+      );
+    }
+    final sdkRead = window.index(
+      window.read ?? persistableTimelineIdentity(raw.readEventId),
+    );
+    final inWindow = window.items
+        .skip(sdkRead + 1)
+        .where((m) => m.counted)
+        .length;
+    return RoomReadProgress(
+      fullyRead:
+          window.fullyRead ??
+          persistableTimelineIdentity(raw.fullyReadEventId) ??
+          window.read ??
+          persistableTimelineIdentity(raw.readEventId),
+      viewed: sdkRead < 0 ? const [] : [window.items[sdkRead].id],
+      olderUnread: window.readStartKnown
+          ? 0
+          : math.max(0, raw.unreadCount - inWindow),
+    );
+  }
+
+  RoomReadProgress _copy(
+    RoomReadProgress p, {
+    String? seen,
+    String? fullyRead,
+    List<String>? viewed,
+    int? olderUnread,
+    String? clearedLatest,
+    bool? pending,
+    bool? reminder,
+    bool? reminderPending,
+    bool clearReminder = false,
+  }) => RoomReadProgress(
+    seen: seen ?? p.seen,
+    fullyRead: fullyRead ?? p.fullyRead,
+    viewed: viewed ?? p.viewed,
+    olderUnread: olderUnread ?? p.olderUnread,
+    clearedLatest: clearedLatest ?? p.clearedLatest,
+    pending: pending ?? p.pending,
+    reminder: clearReminder ? null : reminder ?? p.reminder,
+    reminderPending: reminderPending ?? p.reminderPending,
+  );
+
+  void _removeProgress(String room) {
+    _progress.remove(room);
+    _usedBytes -= _sizes.remove(room) ?? 0;
+  }
+
+  bool _put(String room, RoomReadProgress next, {bool notify = true}) {
+    if (!next.isPersistable) {
+      _rejectIdentity(notify: notify);
+      return false;
+    }
+    final old = _progress[room];
+    if (old != null &&
+        old.seen == next.seen &&
+        old.fullyRead == next.fullyRead &&
+        old.olderUnread == next.olderUnread &&
+        old.clearedLatest == next.clearedLatest &&
+        old.pending == next.pending &&
+        old.reminder == next.reminder &&
+        old.reminderPending == next.reminderPending &&
+        listEquals(old.viewed, next.viewed)) {
+      // Keep LRU order without serializing an unchanged entry again.
+      _progress.remove(room);
+      _progress[room] = old;
+      return true;
+    }
+    final warningBefore = capacityWarning;
+    // One JSON object's entry contribution includes the comma, rather than
+    // braces. For nonempty maps, 1 + sum(costs) is the exact UTF-8 byte count.
+    final size = next.isPersistable
+        ? utf8.encode(jsonEncode({room: next.toJson()})).length - 1
+        : maxBytes + 1;
+    var count = _progress.length + (old == null ? 1 : 0);
+    var bytes = _usedBytes - (_sizes[room] ?? 0) + size;
+    final evict = <String>[];
+    if (count > maxRooms || bytes > maxBytes) {
+      for (final entry in _progress.entries) {
+        if (entry.key == room ||
+            entry.value.pending ||
+            entry.value.reminderPending) {
+          continue;
+        }
+        evict.add(entry.key);
+        count--;
+        bytes -= _sizes[entry.key]!;
+        if (count <= maxRooms && bytes <= maxBytes) break;
+      }
+    }
+    if (count > maxRooms || bytes > maxBytes) {
+      // Acknowledged progress can be reconstructed from SDK markers. If even
+      // its final flag update cannot fit, release this newly acknowledged slot.
+      if (old != null &&
+          !next.pending &&
+          !next.reminderPending &&
+          next.isPersistable) {
+        _removeProgress(room);
+        _capacityLimited = false;
+        if (notify) notifyListeners();
+        return true;
+      }
+      // Never discard queued offline receipts/reminders to make room. Decline
+      // new automatic observations instead, preserving drafts and old work.
+      _capacityLimited = true;
+      if (notify && warningBefore != capacityWarning) notifyListeners();
+      return false;
+    }
+    for (final key in evict) {
+      _removeProgress(key);
+    }
+    _removeProgress(room);
+    _progress[room] = next;
+    _sizes[room] = size;
+    _usedBytes += size;
+    _capacityLimited = false;
+    if (notify) notifyListeners();
+    return true;
+  }
+
+  String? _later(_Window w, String? local, String? remote) {
+    local = persistableTimelineIdentity(local);
+    remote = persistableTimelineIdentity(remote);
+    if (local == null) return remote;
+    if (remote == null || local == remote) return local;
+    final a = w.index(local), b = w.index(remote);
+    return a >= 0 && b > a ? remote : local;
+  }
+
+  void _reconcile(String room, {bool notify = true}) {
+    final w = _windows[room], p = _progress[room];
+    if (w == null || p == null) return;
+    final raw = _rooms[room];
+    final rawFull = persistableTimelineIdentity(raw?.fullyReadEventId);
+    final rawRead = persistableTimelineIdentity(raw?.readEventId);
+    final remoteFull = w.index(w.fullyRead) < 0 && w.index(rawFull) >= 0
+        ? rawFull
+        : _later(w, w.fullyRead, rawFull);
+    // A live tail can move past the old local anchor. An authoritative marker
+    // inside the new tail covers that older position, including unread gaps.
+    var full = w.index(p.fullyRead) < 0 && w.index(remoteFull) >= 0
+        ? remoteFull
+        : _later(w, p.fullyRead, remoteFull);
+    final baseFull = full;
+    final viewed = p.viewed.toSet();
+    final remoteRead = w.index(w.read) < 0 && w.index(rawRead) >= 0
+        ? rawRead
+        : _later(w, w.read, rawRead);
+    // Honor another device's private progress without republishing it as this
+    // device's public receipt. A seen receipt acknowledges its target, not gaps.
+    if (remoteRead != null && w.index(remoteRead) >= 0) viewed.add(remoteRead);
+    var older = w.readStartKnown || w.index(full) >= 0 ? 0 : p.olderUnread;
+    final start = w.index(full);
+    var fullIndex = start;
+    if (start >= 0 || w.readStartKnown) {
+      for (var i = start + 1; i < w.items.length; i++) {
+        final item = w.items[i];
+        if (!item.own &&
+            item.counted &&
+            (!item.readable || !viewed.contains(item.id))) {
+          break;
+        }
+        fullIndex = i;
+      }
+      if (fullIndex >= 0) {
+        for (var i = fullIndex; i > start; i--) {
+          final candidate = persistableTimelineIdentity(w.items[i].id);
+          if (candidate != null) {
+            full = candidate;
+            break;
+          }
+        }
+      }
+    }
+    // Retain only sparse IDs in the bounded window. The SDK adapter cannot
+    // expose events older than this tail; durable frontiers remain independent.
+    final ids = w.items.map((m) => m.id).toSet();
+    viewed.removeWhere((id) => ids.contains(id) && w.index(id) <= fullIndex);
+    while (viewed.length > 1000) {
+      viewed.remove(viewed.first);
+    }
+    final locallyAdvancedFull = full != baseFull && p.seen != null;
+    final allViewed =
+        older == 0 &&
+        w.items.isNotEmpty &&
+        w.items.every(
+          (m) =>
+              !m.counted || w.index(m.id) <= fullIndex || viewed.contains(m.id),
+        );
+    final completeTail =
+        raw?.latestEventId != null &&
+        raw?.latestEventId == w.items.lastOrNull?.id;
+    final next = _copy(
+      p,
+      fullyRead: full,
+      viewed: viewed.toList(),
+      clearedLatest: allViewed && completeTail
+          ? persistableTimelineIdentity(raw?.latestEventId ?? w.items.last.id)
+          : null,
+      olderUnread: older,
+      pending: p.pending || locallyAdvancedFull,
+    );
+    _put(room, next, notify: notify);
+  }
+
+  bool locallyViewed(String room, String event) {
+    final p = _progress[room], w = _windows[room];
+    if (p == null) return false;
+    if ((_viewedSets[p] ??= p.viewed.toSet()).contains(event) ||
+        p.fullyRead == event ||
+        p.seen == event) {
+      return true;
+    }
+    if (w == null) return false;
+    final i = w.index(event), full = w.index(p.fullyRead);
+    return i >= 0 && full >= i;
+  }
+
+  /// The thread pane completed dwell/coverage for this message. Share only
+  /// that sparse observation; its ordering cannot advance a room receipt or
+  /// replace the main/history window. Notifications and badges can then agree
+  /// that this particular event was seen without swallowing an unread gap.
+  void recordThreadViewed(String room, ChatMessage message) {
+    final event = message.eventId;
+    if (event != null && !timelineIdentityBounds.accepts(event)) {
+      _rejectIdentity();
+      return;
+    }
+    final raw = _rooms[room];
+    if (event == null ||
+        message.kind == MessageKind.missingKeys ||
+        raw == null ||
+        locallyViewed(room, event)) {
+      return;
+    }
+    final current = _windows[room]?.items
+        .where((item) => item.id == event)
+        .firstOrNull;
+    if (current != null &&
+        current.content != Object.hash(message.body, message.kind)) {
+      return;
+    }
+    final progress =
+        _progress[room] ??
+        RoomReadProgress(
+          fullyRead:
+              persistableTimelineIdentity(raw.fullyReadEventId) ??
+              persistableTimelineIdentity(raw.readEventId),
+          olderUnread: raw.unreadCount,
+        );
+    final viewed = [...progress.viewed, event];
+    _put(
+      room,
+      _copy(
+        progress,
+        viewed: viewed
+            .skip((viewed.length - 1000).clamp(0, viewed.length))
+            .toList(),
+      ),
+    );
+  }
+
+  bool needsSeenUpdate(String room, String event) {
+    if (!timelineIdentityBounds.accepts(event)) {
+      return false;
+    }
+    final historical = _historyWindows[room];
+    if (historical?.threaded == true) return false;
+    final w = historical ?? _windows[room], p = _progress[room];
+    if (historical != null &&
+        p != null &&
+        p.seen != null &&
+        historical.index(p.seen) < 0) {
+      return false;
+    }
+    if (w == null || p == null || w.index(event) < 0) return false;
+    return p.seen == null ||
+        (w.index(p.seen) >= 0 && w.index(event) > w.index(p.seen)) ||
+        w.index(p.seen) < 0;
+  }
+
+  bool recordVisible(String room, MessageVisibility slice) {
+    if (!timelineIdentityBounds.accepts(slice.eventId)) {
+      _rejectIdentity();
+      return false;
+    }
+    final historical = _historyWindows[room];
+    final w = historical ?? _windows[room];
+    if (w != null && !_progress.containsKey(room)) {
+      _put(
+        room,
+        _initialProgress(
+          w,
+          _rooms[room] ?? w.room,
+          historical: historical != null,
+        ),
+      );
+    }
+    final p = _progress[room];
+    if (w == null ||
+        p == null ||
+        locallyViewed(room, slice.eventId) &&
+            !needsSeenUpdate(room, slice.eventId)) {
+      return false;
+    }
+    final i = w.index(slice.eventId);
+    if (i < 0 ||
+        !w.items[i].readable ||
+        slice.to <= slice.from ||
+        slice.content != null && slice.content != w.items[i].content) {
+      return false;
+    }
+    final key = (room, slice.eventId);
+    final previous = _coverage[key];
+    final intervals = previous?.$1 == slice.layout
+        ? previous!.$2
+        : <(double, double)>[];
+    intervals.add((slice.from.clamp(0, 1), slice.to.clamp(0, 1)));
+    intervals.sort((a, b) => a.$1.compareTo(b.$1));
+    final merged = <(double, double)>[];
+    for (final range in intervals) {
+      if (merged.isNotEmpty && range.$1 <= merged.last.$2 + .01) {
+        merged[merged.length - 1] = (
+          merged.last.$1,
+          math.max(merged.last.$2, range.$2),
+        );
+      } else {
+        merged.add(range);
+      }
+    }
+    _coverage[key] = (slice.layout, merged);
+    if (merged.length != 1 ||
+        merged.single.$1 > .05 ||
+        merged.single.$2 < .95) {
+      return false;
+    }
+    _coverage.remove(key);
+    if (historical != null) {
+      // Without a common ordering fence, an old context must not replace the
+      // latest seen receipt or imply that the omitted gap was read.
+      final viewed = {...p.viewed, slice.eventId}.toList();
+      final canAdvance =
+          !historical.threaded &&
+          (p.seen == null || historical.index(p.seen) >= 0);
+      return _put(
+        room,
+        _copy(
+          p,
+          viewed: viewed
+              .skip((viewed.length - 1000).clamp(0, viewed.length))
+              .toList(),
+          seen: canAdvance ? _later(historical, p.seen, slice.eventId) : null,
+          pending: p.pending || canAdvance,
+        ),
+      );
+    }
+    // A pending position may have fallen out of the bounded tail while offline.
+    // Keep the latest actually viewed candidate; the SDK prevents wire-level
+    // receipt rewinds even when Dart no longer has both events for comparison.
+    final seen = w.index(p.seen) < 0
+        ? slice.eventId
+        : _later(w, p.seen, slice.eventId);
+    final viewed = [...p.viewed, slice.eventId];
+    final admitted = _put(
+      room,
+      _copy(
+        p,
+        seen: seen,
+        viewed: viewed.skip(math.max(0, viewed.length - 1000)).toList(),
+        pending: true,
+        reminder: p.reminder == true || _rooms[room]?.markedUnread == true
+            ? false
+            : null,
+        reminderPending:
+            p.reminder == true || _rooms[room]?.markedUnread == true
+            ? true
+            : null,
+      ),
+      notify: false,
+    );
+    if (!admitted) {
+      notifyListeners();
+      return false;
+    }
+    _reconcile(room, notify: false);
+    notifyListeners();
+    return true;
+  }
+
+  void clearReminderWhenViewed(String room) {
+    final p = _progress[room];
+    if (p != null &&
+        (p.reminder == true || _rooms[room]?.markedUnread == true)) {
+      _put(room, _copy(p, reminder: false, reminderPending: true));
+    }
+  }
+
+  void remind(String room) {
+    final p = _progress[room] ?? const RoomReadProgress();
+    if (!_put(room, _copy(p, reminder: true, reminderPending: true))) {
+      throw const ChatFailure(
+        'Local read tracking is full. Sync pending progress before marking another room unread.',
+      );
+    }
+  }
+
+  void sharePreferenceChanged() {
+    for (final room in _progress.keys.toList()) {
+      final p = _progress[room]!;
+      if (p.seen != null) _put(room, _copy(p, pending: true), notify: false);
+    }
+    notifyListeners();
+  }
+
+  void acknowledge(
+    String room,
+    RoomReadProgress submitted, {
+    bool read = true,
+    bool reminder = true,
+  }) {
+    // New visibility can arrive during the request. Never clear its newer work.
+    final current = _progress[room];
+    if (identical(current, submitted)) {
+      _put(
+        room,
+        _copy(
+          current!,
+          pending: read ? false : current.pending,
+          reminderPending: reminder ? false : current.reminderPending,
+        ),
+      );
+    }
+  }
+
+  String? firstUnread(String room) {
+    final w = _windows[room];
+    if (w == null) return null;
+    return w.items
+        .where((m) => m.counted && !locallyViewed(room, m.id))
+        .firstOrNull
+        ?.id;
+  }
+
+  List<String> viewedEvents(String room) => {
+    ...?_progress[room]?.viewed,
+    if (_progress[room]?.seen case final String id) id,
+    if (_progress[room]?.fullyRead case final String id) id,
+    ...?_windows[room]?.items
+        .where((m) => locallyViewed(room, m.id))
+        .map((m) => m.id),
+  }.toList();
+
+  ChatRoom project(ChatRoom room) {
+    final p = _progress[room.id];
+    if (p == null) return room;
+    final w = _windows[room.id];
+    var unread = room.unreadCount,
+        notifications = room.notificationCount,
+        mentions = room.mentionCount;
+    if (w != null && w.items.isNotEmpty) {
+      final fullIndex = w.index(p.fullyRead);
+      final sdkIndex = w.index(room.readEventId);
+      final unreadItems = w.items
+          .where((m) => m.counted && !locallyViewed(room.id, m.id))
+          .toList();
+      // A known fully-read anchor and a complete tail give exact local counts,
+      // even while the SDK/server is still echoing pre-read counts.
+      final completeTail =
+          room.latestEventId == w.items.last.id || room.latestEventId == null;
+      if ((fullIndex >= 0 || w.readStartKnown) && completeTail) {
+        unread = unreadItems.length;
+        notifications = unreadItems.where((m) => m.notifiable).length;
+        mentions = unreadItems.where((m) => m.highlighted).length;
+      } else {
+        final newlyViewed = w.items
+            .skip(sdkIndex + 1)
+            .where((m) => m.counted && locallyViewed(room.id, m.id))
+            .toList();
+        unread = math.max(
+          math.max(0, unread - newlyViewed.length),
+          p.olderUnread + unreadItems.length,
+        );
+        notifications = math.max(
+          0,
+          notifications - newlyViewed.where((m) => m.notifiable).length,
+        );
+        mentions = math.max(
+          0,
+          mentions - newlyViewed.where((m) => m.highlighted).length,
+        );
+      }
+    } else if (p.clearedLatest != null &&
+        p.clearedLatest == room.latestEventId) {
+      unread = 0;
+      notifications = 0;
+      mentions = 0;
+    }
+    return room.withReadCounts(
+      unread: unread,
+      notifications: math.min(notifications, unread),
+      mentions: math.min(mentions, unread),
+      reminder: p.reminder ?? room.markedUnread,
+    );
+  }
+
+  void forget(String room) {
+    _removeProgress(room);
+    _capacityLimited = false;
+    _identityLimited = false;
+    _windows.remove(room);
+    _historyWindows.remove(room);
+    _rooms.remove(room);
+    _coverage.removeWhere((key, _) => key.$1 == room);
+    notifyListeners();
+  }
+
+  void _rejectIdentity({bool notify = true}) {
+    final changed = !_identityLimited;
+    _identityLimited = true;
+    if (notify && changed) notifyListeners();
+  }
+}

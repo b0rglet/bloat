@@ -1,0 +1,79 @@
+{
+  "date": "2026-11-02",
+  "baseline": "38e26ea6ff54e1f09ad8a594085575aa7a8430e6",
+  "scope": [
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F24"
+  ],
+  "status": "passed",
+  "new_regressions": 20,
+  "checks": {
+    "flutter_analyze": {
+      "status": "passed",
+      "issues": 0
+    },
+    "focused_tests": {
+      "status": "passed",
+      "count": 43,
+      "note": "Before the additional cancellation-retry case; the final full suite includes it."
+    },
+    "full_flutter_tests": {
+      "status": "passed",
+      "count": 292
+    },
+    "native_inputs_unchanged": {
+      "status": "passed",
+      "compared_to": "review-followup-priority-macos-arm64-20261102.json"
+    }
+  },
+  "implementation": [
+    "Explicit cancellable/committing boundary before secure storage writes, with a disabled Cancel control during commit.",
+    "Cancellation errors can retry OS cleanup while the logical cancellation continues to prevent account commit.",
+    "Typed post-revocation cleanup errors detach chat, retain failed cleanup steps for retry, and block a new login until cleanup succeeds.",
+    "A failed same-root thread selection retries its native timeline subscription.",
+    "Thread receipt frontier belongs to the account, not the pane, and is seeded from durable pending state on restore.",
+    "Read cache admits at most 2000 rooms and 8 MiB of UTF-8 JSON, evicting nonpending LRU state first. All pending receipts/reminders remain protected.",
+    "Capacity recovery retries actual viewport dwell; invalid/oversized automatic progress cannot poison an unrelated draft save."
+  ],
+  "limits": [
+    "Browser commit timing and native/Keychain failures use controlled application fakes; no real browser UI or production secure-storage fault was induced.",
+    "Acknowledged thread frontier is retained for the bounded account lifetime; durable pending positions seed it across process restore.",
+    "No Rust, ABI schema, native lock or packaged alpha update in this batch."
+  ],
+  "commands": [
+    {
+      "cwd": ".",
+      "command": "flutter analyze --no-pub"
+    },
+    {
+      "cwd": "apps/bloat",
+      "command": "flutter test --no-pub --reporter compact"
+    }
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/core/account_lifecycle.dart": "92ac38bfc2dde27b2bef56c096263bb7266fb408b242ddbe6e2043205bd9a5cb",
+    "apps/bloat/lib/core/native_backend.dart": "af9568688c82b2028aa8a8133d382529083f5abe6637b1d6f10f7c1630e2e212",
+    "apps/bloat/lib/core/chat_backend.dart": "453aeffbbe57c8c6b077535d2dad61e360f10fbae67a4d98dfe6535e5ec6bcce",
+    "apps/bloat/lib/core/chat_controller.dart": "3b4d87d23b604d8a109e8c5033c020dfb964f29fd37162e8b962c12c62c2edeb",
+    "apps/bloat/lib/core/read_state.dart": "f0c5bbbdd5f049d5dae562fd4a6544fdb3acc6532384db3fc325575aa4e2c103",
+    "apps/bloat/lib/core/read_coordinator.dart": "e2615075177889f09b7a312bc2869f5e16b154b2640ed1af15e223b0b2effe92",
+    "apps/bloat/lib/core/workspace.dart": "58665e1468008c2d539f19b5525e95383ea9acb98ba8806dbd81cea8a351b2ae",
+    "apps/bloat/lib/app/bloat_app.dart": "57caa132aad64fb3597f2cd5b9794618ab59fb6a4e9f45514c830945ca3809e8",
+    "apps/bloat/lib/features/auth/login_screen.dart": "b0fad9bf6c9df9ccebd0aaaaf6982ca4e2e6c215569191122d9fb7681c05016d",
+    "apps/bloat/test/account_lifecycle_test.dart": "51fdfc7e887fd06b71ef8e73a5b4007ad0e7fbc09c495dc9b1949b715298a4c8",
+    "apps/bloat/test/read_progress_budget_test.dart": "ac3dceec64cc3964c37dd1174f65466731ca4dc2dd45d88238bcb7e433443095",
+    "apps/bloat/test/thread_recovery_test.dart": "ea5ea2aa7f871181708cb2af117a6bc5d190e49c6dd66a4bfe02ead598a27e56"
+  },
+  "native_source_sha256": {
+    "packages/bloat_matrix/rust/src/api/session.rs": "8cac48c00197cafbdca5bc20c5d55c5c79b5c1e4458b23c2d3704fac83960667",
+    "packages/bloat_matrix/rust/src/api/message_actions.rs": "ee2e051a8950fb08fb68daab2b2f04714bb5020741185570e929673dd0094e2f",
+    "packages/bloat_matrix/rust/src/api/threads.rs": "494da1652932f26f660c44af5466a8ab5071ca00769d1f38496aecf6d9459a89",
+    "packages/bloat_matrix/rust/src/api/session/action_tests.rs": "1876e7542aa0912710a0f8d836070035875b9e42fd4db4a523b1eec81101cc7e",
+    "packages/bloat_matrix/dnix.lock": "cb78742701553a86001c95b5abab7ee6575625a1cf2efb5ba0c14ef32d311b57"
+  },
+  "local_logs": ".tools/reviews/independent-38e26ea/lifecycle-*.log",
+  "followup_note": "Historical test result for the recorded source hashes. Subsequent independent review found exchange-phase cancellation, cold acknowledgement and restart-cleanup gaps. See docs/implementation-plan.md for current implementation and validation status."
+}

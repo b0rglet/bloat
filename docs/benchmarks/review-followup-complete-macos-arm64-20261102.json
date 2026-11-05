@@ -1,0 +1,251 @@
+{
+  "date": "2026-11-02",
+  "baseline": "38e26ea6ff54e1f09ad8a594085575aa7a8430e6",
+  "scope": [
+    "F01",
+    "F02",
+    "F03",
+    "F04",
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F09",
+    "F10",
+    "F11",
+    "F12",
+    "F13",
+    "F14",
+    "F15",
+    "F16",
+    "F17",
+    "F18",
+    "F19",
+    "F20",
+    "F21",
+    "F22",
+    "F23",
+    "F24"
+  ],
+  "status": "automated_validation_passed",
+  "checks": {
+    "flutter_analyze": {
+      "status": "passed",
+      "issues": 0
+    },
+    "full_flutter_tests": {
+      "status": "passed",
+      "count": 324
+    },
+    "rust_unit_tests": {
+      "status": "passed",
+      "count": 37,
+      "ignored": 2
+    },
+    "sdk_ui_tests": {
+      "status": "passed",
+      "count": 363
+    },
+    "eyeball_tests": {
+      "status": "passed",
+      "unit": 10,
+      "integration": 7,
+      "doctest": 1
+    },
+    "desktop_services_tests": {
+      "status": "passed",
+      "count": 8
+    },
+    "python_tooling_and_bundle_tests": {
+      "status": "passed",
+      "count": 37
+    },
+    "sdk_patch_reconstruction": {
+      "status": "passed",
+      "packages": 4,
+      "offline": true
+    },
+    "swift_native_gates": {
+      "status": "passed",
+      "scope": "Foundation notification/drop gates and complete plugin typecheck; AppKit content-host regression compiled only"
+    },
+    "native_reference_build": {
+      "status": "passed",
+      "clean_source_build": true
+    },
+    "native_independent_verification": {
+      "status": "passed",
+      "clean_source_build": true
+    },
+    "matrix_core": {
+      "status": "passed",
+      "encrypted_roundtrip_restore": 1,
+      "process_cases": 19,
+      "process_seconds": 331.691
+    },
+    "matrix_package_tests": {
+      "status": "passed",
+      "count": 14
+    },
+    "thread_public_abi": {
+      "status": "passed",
+      "stages": 28,
+      "checks": "foreign ownership, exact navigation, scoped edits, quoted roots outside 500 rows, receipts, encrypted attachments, durable queue, cancellation and isolate teardown; peer-side assertions passed"
+    },
+    "headless_release_engines": {
+      "status": "passed",
+      "release_forwarding_exercised": true,
+      "scope": "two real Flutter engines; ownership, unavailable windows, event completion, detach; production Release main restored afterwards"
+    },
+    "rust_clippy": {
+      "status": "passed",
+      "warnings_denied": true,
+      "targets": "all-targets"
+    },
+    "rust_format": {
+      "status": "passed"
+    },
+    "production_release_bundle_audit": {
+      "status": "passed",
+      "result": {
+        "version": "0.1.0",
+        "build": "1",
+        "minimum_macos": "12.0",
+        "native_abi": 13,
+        "native_loader_matches_locked_source": true,
+        "native_code_matches_locked_source": true,
+        "native_sections_match_locked_source": true,
+        "native_sections_sha256": {
+          "aarch64-apple-darwin": "282bd763834ccfcb07f33884c15c83bf9556ce26cef5a9f07dbbd2436c94b627"
+        },
+        "native_code_sha256": {
+          "aarch64-apple-darwin": "e7e6271cb1e4b6d8521467b1378fdceaf938f7e169d224d54cf59cc7a846fec8"
+        },
+        "native_external_build_paths_absent": true,
+        "main_sha256": "dc65739a3c0a948d65e0dd2bdf0e1ccd926546effb73af60bd3af76a3d0d0b47",
+        "native_bundled_sha256": "48f0753ea3807b6bfe03f507df7a28f198437ef7bf152402e709c19cb09f2ba3",
+        "hardened_runtime_verified": true,
+        "debugger_access_absent": true,
+        "library_validation_enabled": false,
+        "local_adhoc_library_validation_exception": true,
+        "signature_verified": true,
+        "fixture_entrypoints_absent": true
+      }
+    }
+  },
+  "limits": [
+    "Automated validation is macOS ARM64 only; no real account, production Keychain fault, foreground browser, notification permission prompt, lock/sleep or visible window acceptance was exercised.",
+    "VoiceOver and the nested AppKit host regression remain manual acceptance; the AppKit regression compiles but was not executed under the no-GUI restriction.",
+    "Cross-origin HTTP redirects are intentionally rejected by the SDK account client; explicitly advertised HTTPS discovery/OAuth destinations can differ in origin.",
+    "Acknowledged thread frontiers are bounded account-lifetime state; durable pending positions seed them across process restore.",
+    "Observer wake/drop callbacks are outside locks; arbitrary custom RawWaker clone callbacks are outside the established Tokio production proof.",
+    "No alpha package refresh, remote publication, commit or push is part of this validation."
+  ],
+  "native_abi": 13,
+  "local_logs": ".tools/reviews/independent-38e26ea/followup-*.log",
+  "historical_logs": ".tools/reviews/independent-38e26ea/before-expired-session-mapping/",
+  "manual_acceptance_pending": [
+    "F13: physical VoiceOver field/visibility-button navigation",
+    "F17: real nested AppKit host attachment/window services"
+  ],
+  "native_lock": {
+    "release": "704ca4db4766",
+    "date": "2026-11-02",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "d2feacfbea7bb0b105d77e10d9b7884e99ee12c994b4467289ded36faa45a0f4"
+    }
+  },
+  "source_sha256": {
+    "apps/bloat/lib/app/bloat_app.dart": "93d3926dc1a16ff62ad8220a5303b974d8b169e7c9d5d8417c6f909fbebd6ca0",
+    "apps/bloat/lib/app/native_fields.dart": "a4ec5a2578d2e9ae84c85af2d9da17cf459359e5c5dec498dfd0fe8052f8f4e8",
+    "apps/bloat/lib/app/native_menu.dart": "6642b3c5bdbe331f64cc643de226e8505ae84307fe7c80c1e24b8c0146dd3bb5",
+    "apps/bloat/lib/core/account_lifecycle.dart": "e4183066d3e8a3277e0169dbe3b33c00e98b0eb0f81eeda155f53148dfc1fe4c",
+    "apps/bloat/lib/core/attachment_drop_state.dart": "739f4b4d90905ba369aa3f696ee7ac738e3ee27f9a04af4096e868d50b9b490e",
+    "apps/bloat/lib/core/chat_backend.dart": "453aeffbbe57c8c6b077535d2dad61e360f10fbae67a4d98dfe6535e5ec6bcce",
+    "apps/bloat/lib/core/chat_controller.dart": "67b212a458cc23de004eed3ea7a75cfdeb541591821d3b5b5ba6069a5533e044",
+    "apps/bloat/lib/core/message_actions_backend.dart": "8c863d568c393debbe525b0cc4b7111964cf1f9a07b6ff96c6084bb4c9c21087",
+    "apps/bloat/lib/core/models.dart": "b9fffb873f6efbf333110c365008b398a6d1b29b12e11cff1843faf82f2189f2",
+    "apps/bloat/lib/core/native_backend.dart": "95c7ecdd2b204770931a5b513cf9363342ac2811731e130fa6f5f93679243207",
+    "apps/bloat/lib/core/notification_coordinator.dart": "1a99a262eb14de17d18180eb3faa4f1bd028c9a294f5f212bdd6949ed62ca51b",
+    "apps/bloat/lib/core/read_coordinator.dart": "e2615075177889f09b7a312bc2869f5e16b154b2640ed1af15e223b0b2effe92",
+    "apps/bloat/lib/core/read_state.dart": "f0c5bbbdd5f049d5dae562fd4a6544fdb3acc6532384db3fc325575aa4e2c103",
+    "apps/bloat/lib/core/workspace.dart": "58665e1468008c2d539f19b5525e95383ea9acb98ba8806dbd81cea8a351b2ae",
+    "apps/bloat/lib/features/auth/login_screen.dart": "b0fad9bf6c9df9ccebd0aaaaf6982ca4e2e6c215569191122d9fb7681c05016d",
+    "apps/bloat/lib/features/composer/message_composer.dart": "a24a1fcc5f4347c201491ed300b44683b4423a4b8911042813557f9a384ce53f",
+    "apps/bloat/lib/features/timeline/conversation_view.dart": "2290979ed3a9108a81308aa895802a6e8a8c1d2af8ef215b6ac64b779586a031",
+    "apps/bloat/lib/platform/desktop_services.dart": "439cc5c48bfa67093065bd951a4282a1172bd2fa4ee9f80e79cd1abb50767b8b",
+    "apps/bloat/lib/platform/logout_intent.dart": "c3be1e12b56e9884ebcb4a6d8497280df3ba827790bf413a41053c255dcf184b",
+    "apps/bloat/lib/platform/session_persistence.dart": "5edaa8743ca356e30418edfd505e5ea891de4ce6392a087fafc90781227dc735",
+    "apps/bloat/test/account_lifecycle_test.dart": "dff5c4f1f4c2a50b8ef0dd898333f700cd9d6015645bacea29b2017bdc6be303",
+    "apps/bloat/test/attachment_drop_state_test.dart": "8d9bfca82988d40b67a909df4b58ed862240d7d313ddfc4dee657c095ee2037c",
+    "apps/bloat/test/media_test.dart": "d49bd7dcf85fde9e2bdf4eebbed4c85c49142c3be2daab1bc9e089fd9b1b6624",
+    "apps/bloat/test/message_identity_test.dart": "f34f51b861ad0da39589f4b068c29271212bc573d87f11057e6244618f3a204d",
+    "apps/bloat/test/notification_races_test.dart": "eb90f73a3ad4a35933efb00ba18ec35417f0d051c589c31b8f20a630ca89370e",
+    "apps/bloat/test/read_progress_budget_test.dart": "ac3dceec64cc3964c37dd1174f65466731ca4dc2dd45d88238bcb7e433443095",
+    "apps/bloat/test/review_ui_regressions_test.dart": "9d9738879704b9752ffb7fb7cb1ebc957063496781d165be4d41119e11bd7a61",
+    "apps/bloat/test/session_persistence_test.dart": "908178b1a9d4d53b47404b4b259f7557b4b5985e4d6678c68c50fd54c832c62e",
+    "apps/bloat/test/thread_recovery_test.dart": "94fa760bb9c763f9e85eab60475ca0770a9cebee875c6b5011fc82f80eddee24",
+    "packages/bloat_matrix/rust/patches/eyeball.patch": "0689ecfb0847e1ee590d1e3fcfa416a0db55baa840adb7bd56feb4f3396bd1a4",
+    "packages/bloat_matrix/rust/patches/matrix-sdk-ui.patch": "b6bd1dcf0b284da3b25b90e67889ad17dc202f15695e8a52112747689d379bb2",
+    "packages/bloat_matrix/rust/src/api/message_actions.rs": "ee2e051a8950fb08fb68daab2b2f04714bb5020741185570e929673dd0094e2f",
+    "packages/bloat_matrix/rust/src/api/rooms.rs": "d8efc3e1be54011b3934f906a26d132fac7334c84de90f10151a11d754d78b5d",
+    "packages/bloat_matrix/rust/src/api/session.rs": "6d0b33af313eb52deb7785dca4a50f0a5c7ad9395183540b22aa0c485c29db9b",
+    "packages/bloat_matrix/rust/src/api/session/action_tests.rs": "1876e7542aa0912710a0f8d836070035875b9e42fd4db4a523b1eec81101cc7e",
+    "packages/bloat_matrix/rust/src/api/threads.rs": "494da1652932f26f660c44af5466a8ab5071ca00769d1f38496aecf6d9459a89",
+    "packages/bloat_matrix/rust/vendor/eyeball/src/state.rs": "86953ecdc257125d118a35ecfadf6f52cc60104560f0ce00c4650a33ae6e67ed",
+    "packages/bloat_matrix/rust/vendor/eyeball/src/waker_tests.rs": "0d187a15cfb17a219b50d63d2a6b913b584a7205269c9a0d715e27f816b55f01",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/tasks.rs": "c8a8f84cd3efa55fbb2c1c5dbe450e882565d05d3e1fc28fe0768ce9dc6983ec",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/tasks/bloat_tests.rs": "49b7d25c74517f1803fcadb9e556d05eb5544d27421d049328b364c2ad6d055b",
+    "packages/bloat_matrix/tool/thread_probe.dart": "9104fcf07df6754ecad56f6308dc3a84f7a222a7378699d9114fe2a3311299bf",
+    "packages/desktop_services/lib/desktop_services.dart": "4a5acc3cdd2e7409268189828ddfe637bae3362d1ebcbf06662855ac28417aa0",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopContentHost.swift": "bd72d6341ccc016be084a338a4b7757c0226ed797c633e5f9e756d68d93c7c54",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopDropGate.swift": "c825d76ed28d26d01cfda94509015da22f0095054ac48425e87e2ad8a5153f30",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopFiles.swift": "9c902a344d804afc0b43bdabfba600509512a45850c686a184e74a60cfc5212f",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift": "fd0c2a2c4e25ee1a7ca8b65c2a68cca7b0b42b1e8cfa2898bdce99164ef3ab40",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/NotificationGate.swift": "93a7043f9ef13107bbf2e5309ab333feb90de70b1fcc65b40840dc55f2ff599b",
+    "packages/desktop_services/test/desktop_services_test.dart": "8bb7c640527f96c42c4d18aceae335278f44b679b7ab4e36c28e0b6569d25ad1",
+    "packages/desktop_services/test/native_content_host.swift": "459707d075778a18cc529ef50197ee161864e844def18dd3e2fa9d6fa21c4809",
+    "packages/desktop_services/test/native_drop_gate.swift": "b2985b8d6a82a00f7a2deae67a9f3d2de932c83c3fba2980fdb02e031eb328b0",
+    "packages/desktop_services/test/native_gate.swift": "c15669822b7ea0ba0eaadf381dd4f8999638520f4f2b3c54d85eb9310e195c46",
+    "tool/desktop_build.py": "27fb30562e50834acaf87f028c4764605e2e382d3b5ec0b73891902dd7385273",
+    "tool/desktop_engine_test.py": "0b460aa9a8352838abd6b7878dfc802c4ca28d408601ed779ede4c9c507f49ea",
+    "tool/native_desktop_fixture.py": "d97a5bb2891ac8d73794730fefef48a11a5fb87d03a5e6f4aeca3b82c72de731",
+    "tool/package_alpha.py": "b7512fd5a55f754398a2dc526cd2064333a06a99bb12b62bb5126080f6c05195",
+    "tool/run.sh": "c2933dc319360a149f18d595f36aefa498647386dfa7b2c6985effb196f0183e",
+    "tool/test_desktop_engines.sh": "bc25e1fc11509e2f1dccfb5201b63e6939bcc550b54885ab258844cfcac34ff0",
+    "tool/test_desktop_native.sh": "f5f00aee759dda89bd55d8c523be8060387b49b5b0141c63ad7b164482e6b55c",
+    "tool/test_matrix_threads.py": "62f2c0899c6bf4c7b0200abad1bc53122f566ad82430e740ef222f1caab63b09",
+    "tool/test_release_signing.py": "2cda4f5fb694e369769c19d296f8997c76b3ffd0e77809065c2dcf861a1dd80f",
+    "tool/test_run_launcher.py": "1a3d81be5b17946bc312b0492d6cefc99a9a05450b711b73961bb6fd81082285"
+  },
+  "pinned_input_sha256": {
+    "packages/bloat_matrix/dnix.json": "a273e7ee4292db3fa45fb252ef8431de3100eb74d3fc88d2c91d4ebb8ad95711",
+    "packages/bloat_matrix/dnix.lock": "7b3dc87db46fe1e7924dae0cc80e5f395953c1f679486c392050d2b9db0a405d",
+    "packages/bloat_matrix/flake.nix": "a1fa15cd506cdf7c0721e2488b6907cb12441c84fe2ffeb31cda1d308f010903",
+    "packages/bloat_matrix/flake.lock": "d021827343fdf7986df594ccb8f1ddd58875a4aafbb69e4ecae895b0d7e5386d",
+    "packages/bloat_matrix/rust/Cargo.toml": "10bf5c2f0785c3ba9220227bbff132687286f81007e0a40f22b7c5901a901c78",
+    "packages/bloat_matrix/rust/Cargo.lock": "c37408a495c207f0f9a00219e5a1c18faf4cf91b95f6ba3bc6f56b82170d3bee",
+    "pubspec.lock": "a5864574515fd8c294a68bb104c2ddaaadf3eb4aa16de33e4bf0031dd30779c0"
+  },
+  "commands": [
+    "flutter analyze --no-pub",
+    "cd apps/bloat && flutter test --no-pub --reporter expanded",
+    "cd packages/desktop_services && flutter test --no-pub --reporter expanded",
+    "cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml -- --check",
+    "cargo clippy --locked --manifest-path packages/bloat_matrix/rust/Cargo.toml --all-targets -- -D warnings",
+    "cargo test --locked --manifest-path packages/bloat_matrix/rust/Cargo.toml",
+    ".tools/matrix-test-server/bin/python tool/local_matrix_probe.py core",
+    "cd packages/bloat_matrix && dart tool/update_native_lock.dart aarch64-apple-darwin",
+    "cd packages/bloat_matrix && dart tool/verify_native.dart aarch64-apple-darwin",
+    "cd packages/bloat_matrix && dart test --reporter expanded",
+    ".tools/matrix-test-server/bin/python tool/test_matrix_threads.py",
+    "bash tool/test_desktop_engines.sh --release",
+    "bash tool/finalize_macos_app.sh apps/bloat/build/macos/Build/Products/Release/Bloat.app",
+    "python3 tool/package_alpha.py --audit-app apps/bloat/build/macos/Build/Products/Release/Bloat.app",
+    "python3 tool/sdk_patches.py --offline",
+    "python3 -m unittest discover -s tool -p test_run_launcher.py",
+    "python3 -m unittest discover -s tool -p test_release_signing.py",
+    "python3 -m unittest discover -s tool -p test_alpha_install.py",
+    "python3 -m unittest discover -s packages/bloat_matrix/tool -p test_audit_bundle.py"
+  ]
+}

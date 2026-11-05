@@ -1,0 +1,272 @@
+use crate::api::types::*;
+pub trait Wire {
+    fn write(&self, out: &mut Vec<u8>);
+}
+impl Wire for () {
+    fn write(&self, _: &mut Vec<u8>) {}
+}
+macro_rules! number { ($($t:ty),*) => { $(impl Wire for $t { fn write(&self, o: &mut Vec<u8>) { o.extend(self.to_le_bytes()); } })* }; }
+number!(u8, u16, u32, u64, i64);
+impl Wire for Authenticity {
+    fn write(&self, out: &mut Vec<u8>) {
+        (*self as u32).write(out);
+    }
+}
+impl Wire for bool {
+    fn write(&self, o: &mut Vec<u8>) {
+        u32::from(*self).write(o);
+    }
+}
+impl Wire for String {
+    fn write(&self, o: &mut Vec<u8>) {
+        (self.len() as u32).write(o);
+        o.extend(self.as_bytes());
+    }
+}
+impl<T: Wire> Wire for Vec<T> {
+    fn write(&self, o: &mut Vec<u8>) {
+        (self.len() as u32).write(o);
+        for v in self {
+            v.write(o);
+        }
+    }
+}
+impl<T: Wire> Wire for Option<T> {
+    fn write(&self, o: &mut Vec<u8>) {
+        match self {
+            Some(v) => {
+                1u32.write(o);
+                v.write(o);
+            }
+            None => 0u32.write(o),
+        }
+    }
+}
+macro_rules! record { ($t:ty, $($f:ident),*) => { impl Wire for $t { fn write(&self,o:&mut Vec<u8>){ $(self.$f.write(o);)* } } }; }
+record!(
+    AccountSecurity,
+    device_id,
+    verified,
+    recovery,
+    backup,
+    has_identity
+);
+record!(CoreError, kind, message, retryable);
+record!(
+    IncomingNotification,
+    room_id,
+    event_id,
+    room_name,
+    sender_id,
+    sender_name,
+    body,
+    timestamp_ms,
+    noisy,
+    highlighted,
+    authenticity
+);
+record!(RoomChange, revision, room);
+record!(
+    RoomInvitation,
+    id,
+    name,
+    inviter_id,
+    inviter_name,
+    encrypted,
+    is_direct
+);
+record!(
+    RoomSummary,
+    id,
+    name,
+    topic,
+    encrypted,
+    unread_count,
+    notification_count,
+    mention_count,
+    marked_unread,
+    latest_event_id,
+    read_event_id,
+    fully_read_event_id,
+    is_space,
+    space_children
+);
+record!(
+    RoomUpdate,
+    sequence,
+    status,
+    rooms,
+    invitations,
+    action_revision
+);
+record!(SessionRecord, homeserver, user_id, device_id, session_json);
+record!(VerificationOffer, id, user_id, device_id);
+record!(
+    ReplyPreview,
+    event_id,
+    sender_id,
+    sender_name,
+    body,
+    unavailable,
+    authenticity
+);
+record!(
+    MessageReaction,
+    key,
+    count,
+    senders,
+    selected,
+    pending,
+    failed
+);
+record!(PendingChange, transaction_id, kind, failed, can_retry);
+record!(
+    TimelineMessage,
+    id,
+    event_id,
+    transaction_id,
+    sender_id,
+    sender_name,
+    body,
+    timestamp_ms,
+    is_own,
+    status,
+    kind,
+    read_by,
+    highlighted,
+    notifiable,
+    edited,
+    reply,
+    reactions,
+    can_reply,
+    can_edit,
+    can_redact,
+    can_react,
+    pending_changes,
+    edit_status,
+    redaction_status,
+    attachment,
+    thread_root_id,
+    thread_reply_count,
+    authenticity
+);
+record!(
+    TimelineUpdate,
+    subscription_id,
+    sequence,
+    messages,
+    read_event_id,
+    fully_read_event_id,
+    read_start_known
+);
+record!(
+    VerificationUpdate,
+    stage,
+    device_id,
+    emoji,
+    emoji_labels,
+    decimals
+);
+impl Wire for CoreErrorKind {
+    fn write(&self, o: &mut Vec<u8>) {
+        (self.clone() as u32).write(o);
+    }
+}
+impl Wire for MessageKind {
+    fn write(&self, o: &mut Vec<u8>) {
+        (self.clone() as u32).write(o);
+    }
+}
+impl Wire for MessageStatus {
+    fn write(&self, o: &mut Vec<u8>) {
+        (self.clone() as u32).write(o);
+    }
+}
+impl Wire for SyncStatus {
+    fn write(&self, o: &mut Vec<u8>) {
+        (self.clone() as u32).write(o);
+    }
+}
+
+record!(
+    Attachment,
+    name,
+    mime,
+    size,
+    image,
+    encrypted,
+    transferred,
+    total,
+    content_revision
+);
+
+record!(MessageLocation, room_id, event_id);
+
+record!(MediaStorageUsage, bytes, known);
+record!(
+    RoomMediaItem,
+    event_id,
+    sender_id,
+    sender_name,
+    timestamp_ms,
+    attachment,
+    thread_root,
+    authenticity
+);
+record!(RoomMediaPage, items, next_batch, scanned, missing_keys);
+record!(
+    AccountDevice,
+    id,
+    name,
+    current,
+    trust,
+    last_seen_ms,
+    last_seen_ip
+);
+record!(DeviceRemoval, password_required);
+record!(
+    CachedSearchResult,
+    room_id,
+    room_name,
+    event_id,
+    sender_id,
+    body,
+    timestamp_ms,
+    authenticity
+);
+record!(
+    CachedSearchBatch,
+    results,
+    scanned_events,
+    scanned_rooms,
+    complete,
+    limited
+);
+
+record!(RoomPerson, id, name, membership);
+record!(
+    RoomDirectory,
+    name,
+    topic,
+    encrypted,
+    can_invite,
+    can_set_name,
+    can_set_topic,
+    total,
+    matched,
+    members
+);
+
+record!(
+    ThreadPreview,
+    event_id,
+    sender_id,
+    sender_name,
+    body,
+    timestamp_ms,
+    kind,
+    authenticity
+);
+record!(ThreadReadCounts, unread, mentions);
+record!(ThreadSummary, root, latest, reply_count, read_counts);
+record!(ThreadPage, items, next_batch);

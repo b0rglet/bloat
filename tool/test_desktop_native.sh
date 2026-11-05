@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$#" -gt 1 || ( "$#" -eq 1 && "${1:-}" != --headless ) ]]; then
+  echo 'Usage: bash tool/test_desktop_native.sh [--headless]' >&2
+  exit 2
+fi
+bloat_native_headless="${1:-}"
+cd "$(dirname "$0")/.."
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+mkdir -p .tools/desktop-services
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/NotificationGate.swift \
+  packages/desktop_services/test/native_gate.swift -o .tools/desktop-services/test-gate
+.tools/desktop-services/test-gate
+
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopDropGate.swift \
+  packages/desktop_services/test/native_drop_gate.swift -o .tools/desktop-services/test-drop-gate
+.tools/desktop-services/test-drop-gate
+
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopContentHost.swift \
+  packages/desktop_services/test/native_content_host.swift -o .tools/desktop-services/test-content-host
+if [[ "$bloat_native_headless" == --headless ]]; then
+  echo 'Nested AppKit host regression compiled; runtime skipped (--headless).'
+else
+  .tools/desktop-services/test-content-host
+fi

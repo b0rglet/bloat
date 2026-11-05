@@ -1,0 +1,485 @@
+// Package-owned values; no binding or SDK handles cross this API.
+
+enum CoreErrorKind {
+  invalidInput,
+  authentication,
+  storage,
+  network,
+  sessionExpired,
+  roomUnavailable,
+  closed,
+}
+
+enum MessageAuthenticity {
+  unknown,
+  verified,
+  sentInClear,
+  authenticityNotGuaranteed,
+  unknownDevice,
+  unsignedDevice,
+  unverifiedIdentity,
+  verificationViolation,
+  mismatchedSender,
+}
+
+extension MessageAuthenticityPresentation on MessageAuthenticity {
+  String? get warning => switch (this) {
+    MessageAuthenticity.unknown || MessageAuthenticity.verified => null,
+    MessageAuthenticity.sentInClear =>
+      'Unencrypted message in an encrypted conversation',
+    MessageAuthenticity.authenticityNotGuaranteed =>
+      'Message authenticity cannot be confirmed',
+    MessageAuthenticity.unknownDevice =>
+      'Message sent by an unknown or deleted device',
+    MessageAuthenticity.unsignedDevice =>
+      'Sending device is not verified by its owner',
+    MessageAuthenticity.unverifiedIdentity =>
+      'Sender identity has not been verified',
+    MessageAuthenticity.verificationViolation =>
+      'Previously verified sender identity has changed',
+    MessageAuthenticity.mismatchedSender =>
+      'Message sender does not match its encryption identity',
+  };
+}
+
+enum MessageKind { text, missingKeys, redacted, unsupported }
+
+enum MessageStatus { pending, sent, failed }
+
+enum SyncStatus { connecting, online, reconnecting, sessionExpired, stopped }
+
+class AccountSecurity {
+  const AccountSecurity({
+    required this.deviceId,
+    required this.verified,
+    required this.recovery,
+    required this.backup,
+    required this.hasIdentity,
+  });
+  final String deviceId;
+  final bool verified;
+  final String recovery;
+  final String backup;
+  final bool hasIdentity;
+}
+
+class CoreError implements Exception {
+  const CoreError({
+    required this.kind,
+    required this.message,
+    required this.retryable,
+  });
+  final CoreErrorKind kind;
+  final String message;
+  final bool retryable;
+  @override
+  String toString() => message;
+}
+
+class IncomingNotification {
+  const IncomingNotification({
+    this.authenticity = MessageAuthenticity.unknown,
+    required this.roomId,
+    required this.eventId,
+    required this.roomName,
+    required this.senderId,
+    required this.senderName,
+    this.body,
+    required this.timestampMs,
+    required this.noisy,
+    required this.highlighted,
+  });
+  final MessageAuthenticity authenticity;
+  final String roomId;
+  final String eventId;
+  final String roomName;
+  final String senderId;
+  final String senderName;
+  final String? body;
+  final int timestampMs;
+  final bool noisy;
+  final bool highlighted;
+}
+
+class RoomChange {
+  const RoomChange({required this.revision, this.room});
+  final int revision;
+  final RoomSummary? room;
+}
+
+class RoomInvitation {
+  const RoomInvitation({
+    required this.id,
+    required this.name,
+    required this.inviterId,
+    required this.inviterName,
+    required this.encrypted,
+    required this.isDirect,
+  });
+  final String id;
+  final String name;
+  final String inviterId;
+  final String inviterName;
+  final bool encrypted;
+  final bool isDirect;
+}
+
+class RoomSummary {
+  const RoomSummary({
+    required this.id,
+    required this.name,
+    required this.topic,
+    required this.encrypted,
+    required this.unreadCount,
+    this.notificationCount = 0,
+    this.mentionCount = 0,
+    this.markedUnread = false,
+    this.latestEventId,
+    this.readEventId,
+    this.fullyReadEventId,
+    this.isSpace = false,
+    this.spaceChildren = const [],
+  });
+  final String id;
+  final String name;
+  final String topic;
+  final bool encrypted;
+  final bool isSpace;
+  final List<String> spaceChildren;
+  final int unreadCount;
+  final int notificationCount, mentionCount;
+  final bool markedUnread;
+  final String? latestEventId, readEventId, fullyReadEventId;
+}
+
+class RoomUpdate {
+  const RoomUpdate({
+    required this.sequence,
+    required this.status,
+    required this.rooms,
+    required this.invitations,
+    required this.actionRevision,
+  });
+  final int sequence;
+  final SyncStatus status;
+  final List<RoomSummary> rooms;
+  final List<RoomInvitation> invitations;
+  final int actionRevision;
+}
+
+class SessionRecord {
+  const SessionRecord({
+    required this.homeserver,
+    required this.userId,
+    required this.deviceId,
+    required this.sessionJson,
+  });
+  final String homeserver;
+  final String userId;
+  final String deviceId;
+  final String sessionJson;
+}
+
+class ReplyPreview {
+  const ReplyPreview({
+    this.authenticity = MessageAuthenticity.unknown,
+    required this.eventId,
+    required this.senderId,
+    required this.senderName,
+    required this.body,
+    required this.unavailable,
+  });
+  final MessageAuthenticity authenticity;
+  final String eventId, senderId, senderName, body;
+  final bool unavailable;
+}
+
+class MessageReaction {
+  const MessageReaction({
+    required this.key,
+    required this.count,
+    this.senders = const [],
+    this.selected = false,
+    this.pending = false,
+    this.failed = false,
+  });
+  final String key;
+  final int count;
+  final List<String> senders;
+  final bool selected, pending, failed;
+}
+
+class PendingChange {
+  const PendingChange({
+    required this.transactionId,
+    required this.kind,
+    required this.failed,
+    required this.canRetry,
+  });
+  final String transactionId, kind;
+  final bool failed, canRetry;
+}
+
+class TimelineMessage {
+  const TimelineMessage({
+    this.authenticity = MessageAuthenticity.unknown,
+    required this.id,
+    this.eventId,
+    this.transactionId,
+    required this.senderId,
+    required this.senderName,
+    required this.body,
+    required this.timestampMs,
+    required this.isOwn,
+    required this.status,
+    required this.kind,
+    this.readBy = const [],
+    this.highlighted = false,
+    this.notifiable = true,
+    this.edited = false,
+    this.reply,
+    this.reactions = const [],
+    this.canReply = false,
+    this.canEdit = false,
+    this.canRedact = false,
+    this.canReact = false,
+    this.pendingChanges = const [],
+    this.editStatus,
+    this.redactionStatus,
+    this.attachment,
+    this.threadRootId,
+    this.threadReplyCount = 0,
+  });
+  final MessageAuthenticity authenticity;
+  final String id;
+  final String? threadRootId;
+  final int threadReplyCount;
+  final String? eventId;
+  final String? transactionId;
+  final String senderId;
+  final String senderName;
+  final String body;
+  final int timestampMs;
+  final bool isOwn;
+  final MessageStatus status;
+  final MessageKind kind;
+  final List<String> readBy;
+  final bool highlighted, notifiable;
+  final bool edited, canReply, canEdit, canRedact, canReact;
+  final ReplyPreview? reply;
+  final List<MessageReaction> reactions;
+  final List<PendingChange> pendingChanges;
+  final MessageStatus? editStatus, redactionStatus;
+  final Attachment? attachment;
+}
+
+class RoomMediaItem {
+  const RoomMediaItem({
+    this.authenticity = MessageAuthenticity.unknown,
+    required this.eventId,
+    required this.senderId,
+    required this.senderName,
+    required this.timestampMs,
+    required this.attachment,
+    this.threadRoot,
+  });
+  final MessageAuthenticity authenticity;
+  final String eventId, senderId, senderName;
+  final int timestampMs;
+  final Attachment attachment;
+  final String? threadRoot;
+}
+
+class RoomMediaPage {
+  const RoomMediaPage({
+    required this.items,
+    this.nextBatch,
+    required this.scanned,
+    required this.missingKeys,
+  });
+  final List<RoomMediaItem> items;
+  final String? nextBatch;
+  final int scanned, missingKeys;
+}
+
+class TimelineUpdate {
+  const TimelineUpdate({
+    required this.subscriptionId,
+    required this.sequence,
+    required this.messages,
+    this.readEventId,
+    this.fullyReadEventId,
+    this.readStartKnown = false,
+  });
+  final int subscriptionId;
+  final int sequence;
+  final List<TimelineMessage> messages;
+  final String? readEventId, fullyReadEventId;
+  final bool readStartKnown;
+}
+
+class VerificationUpdate {
+  const VerificationUpdate({
+    required this.stage,
+    required this.deviceId,
+    required this.emoji,
+    required this.emojiLabels,
+    required this.decimals,
+  });
+  final String stage;
+  final String deviceId;
+  final List<String> emoji;
+  final List<String> emojiLabels;
+  final List<int> decimals;
+}
+
+class Attachment {
+  const Attachment({
+    required this.name,
+    required this.mime,
+    required this.size,
+    required this.image,
+    required this.encrypted,
+    this.transferred = 0,
+    this.total = 0,
+    this.contentRevision = '',
+  });
+  final String name, mime, contentRevision;
+  final int size, transferred, total;
+  final bool image, encrypted;
+}
+
+class MessageLocation {
+  const MessageLocation({required this.roomId, required this.eventId});
+  final String roomId, eventId;
+}
+
+class VerificationOffer {
+  const VerificationOffer({
+    required this.id,
+    required this.userId,
+    required this.deviceId,
+  });
+  final String id, userId, deviceId;
+}
+
+class MediaStorageUsage {
+  const MediaStorageUsage({required this.bytes, required this.known});
+  final int bytes;
+  final bool known;
+}
+
+class AccountDevice {
+  const AccountDevice({
+    required this.id,
+    required this.name,
+    required this.current,
+    required this.trust,
+    this.lastSeenMs,
+    this.lastSeenIp,
+  });
+  final String id, name, trust;
+  final bool current;
+  final int? lastSeenMs;
+  final String? lastSeenIp;
+}
+
+class DeviceRemoval {
+  const DeviceRemoval({required this.passwordRequired});
+  final bool passwordRequired;
+}
+
+class CachedSearchResult {
+  const CachedSearchResult({
+    this.authenticity = MessageAuthenticity.unknown,
+    required this.roomId,
+    required this.roomName,
+    required this.eventId,
+    required this.senderId,
+    required this.body,
+    required this.timestampMs,
+  });
+  final MessageAuthenticity authenticity;
+  final String roomId, roomName, eventId, senderId, body;
+  final int timestampMs;
+}
+
+class CachedSearchBatch {
+  const CachedSearchBatch({
+    required this.results,
+    required this.scannedEvents,
+    required this.scannedRooms,
+    required this.complete,
+    required this.limited,
+  });
+  final List<CachedSearchResult> results;
+  final int scannedEvents, scannedRooms;
+  final bool complete, limited;
+}
+
+class RoomPerson {
+  const RoomPerson({
+    required this.id,
+    required this.name,
+    required this.membership,
+  });
+  final String id, name, membership;
+}
+
+class RoomDirectory {
+  const RoomDirectory({
+    required this.name,
+    required this.topic,
+    required this.encrypted,
+    required this.canInvite,
+    required this.canSetName,
+    required this.canSetTopic,
+    required this.total,
+    required this.matched,
+    required this.members,
+  });
+  final String name, topic;
+  final bool encrypted, canInvite, canSetName, canSetTopic;
+  final int total, matched;
+  final List<RoomPerson> members;
+}
+
+class ThreadPreview {
+  const ThreadPreview({
+    this.authenticity = MessageAuthenticity.unknown,
+    required this.eventId,
+    required this.senderId,
+    required this.senderName,
+    required this.body,
+    required this.timestampMs,
+    required this.kind,
+  });
+  final MessageAuthenticity authenticity;
+  final String eventId, senderId, senderName, body;
+  final int timestampMs;
+  final MessageKind kind;
+}
+
+class ThreadReadCounts {
+  const ThreadReadCounts({required this.unread, required this.mentions});
+  final int unread, mentions;
+}
+
+class ThreadSummary {
+  const ThreadSummary({
+    required this.root,
+    required this.latest,
+    required this.replyCount,
+    this.readCounts,
+  });
+  final ThreadReadCounts? readCounts;
+  final ThreadPreview root;
+  final ThreadPreview? latest;
+  final int replyCount;
+}
+
+class ThreadPage {
+  const ThreadPage({required this.items, required this.nextBatch});
+  final List<ThreadSummary> items;
+  final String? nextBatch;
+}

@@ -1,0 +1,200 @@
+{
+  "schema": 1,
+  "date": "2026-11-04",
+  "scope": "User-requested removal of pending sends from Cmd+Q and application-menu Quit prerequisites.",
+  "status": "Implemented and local acceptance passed.",
+  "behavior": [
+    "Cmd+Q and application-menu Quit explicitly mark user intent and skip pending text, reply, edit, thread and attachment sends across both panes.",
+    "The current draft snapshot is frozen before final saving; late acknowledgements cannot erase text or composition targets.",
+    "Attachment batches stop starting further files. Unacknowledged intake and unstored selections may be lost at process exit.",
+    "SDK durable queue entries remain intact and can send after restart. Preserved drafts are never automatically resent.",
+    "Required local writes, including the manual sign-out flag, remain checked. Cancelling quit resumes the controller.",
+    "Unclassified/system termination retains the conservative send drain. Token refresh still does not block normal process quit; no helper is launched."
+  ],
+  "checks": {
+    "application": {
+      "command": "flutter test --no-pub",
+      "cwd": "apps/bloat",
+      "passed": 377,
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-send-20261104/app-tests.log"
+    },
+    "focused": {
+      "command": "flutter test --no-pub test/quit_pending_send_test.dart test/media_test.dart test/shutdown_workspace_test.dart",
+      "cwd": "apps/bloat",
+      "passed": 20,
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-send-20261104/focused.log"
+    },
+    "analysis": {
+      "command": "flutter analyze --no-pub",
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-send-20261104/analyze.log"
+    },
+    "tools": {
+      "command": "bash tool/check_tools.sh",
+      "passed": 126,
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-send-20261104/tools.log"
+    },
+    "native_sends": {
+      "command": "dart tool/test_quit_sends.dart",
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-send-20261104/native-sends.log",
+      "result": {
+        "passed": true,
+        "user_quit_budget_ms": 300,
+        "samples": [
+          {
+            "mode": "held",
+            "route": "keyboard",
+            "exit_ms": 15.4,
+            "user_initiated": true,
+            "draft_restored": true,
+            "durable_send_delivered_after_restart": false
+          },
+          {
+            "mode": "held",
+            "route": "menu",
+            "exit_ms": 13.956,
+            "user_initiated": true,
+            "draft_restored": true,
+            "durable_send_delivered_after_restart": false
+          },
+          {
+            "mode": "held",
+            "route": "system",
+            "exit_ms": 287.108,
+            "user_initiated": false,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          },
+          {
+            "mode": "queued",
+            "route": "keyboard",
+            "exit_ms": 18.333,
+            "user_initiated": true,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          },
+          {
+            "mode": "queued",
+            "route": "menu",
+            "exit_ms": 10.054,
+            "user_initiated": true,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q/menu flags user intent; pending controller send uses gated SDK intake. Actual encrypted workspace, durable SDK queue, process exit, cold restore and peer delivery are exercised.",
+        "limitations": [
+          "RAM vault and disposable loopback accounts; no OS Keychain or physical input.",
+          "System route calls NSApplication.terminate directly, without simulating OS logout or shutdown.",
+          "Held intake is injected before the SDK call; queued-send cases use the real SDK offline queue.",
+          "An unacknowledged send may be lost on exit; preserved draft text is not an automatic resend."
+        ]
+      }
+    },
+    "native_refresh": {
+      "command": "dart tool/test_quit_refresh.dart",
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-send-20261104/native-refresh.log",
+      "result": {
+        "passed": true,
+        "budget_ms": 300,
+        "samples": [
+          {
+            "route": "keyboard",
+            "process_exit_ms": 12.736,
+            "refresh_response_held_until_after_exit": true,
+            "cold_encrypted_draft_restore": true,
+            "automatic_session_recovery": true
+          },
+          {
+            "route": "menu",
+            "process_exit_ms": 11.508,
+            "refresh_response_held_until_after_exit": true,
+            "cold_encrypted_draft_restore": true,
+            "automatic_session_recovery": true
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q/menu to actual process exit through production QuitCoordinator and NativeBackend while real SDK OAuth refresh waits on a loopback issuer.",
+        "limitations": [
+          "RAM fixture vault; no OS Keychain or visible app.",
+          "Synthetic issuer permits reuse of the interrupted refresh token. Providers rejecting all saved tokens can require fresh interactive sign-in.",
+          "No background helper; local persistence remains checked."
+        ]
+      }
+    },
+    "normal_release": {
+      "build_exit_code": 0,
+      "audit_exit_code": 0,
+      "build_log": ".tools/quit-refresh/normal-build.log",
+      "audit_log": ".tools/quit-refresh/normal-audit.log",
+      "audit": {
+        "version": "0.1.0",
+        "build": "1",
+        "minimum_macos": "12.0",
+        "native_abi": 14,
+        "native_loader_matches_locked_source": true,
+        "native_code_matches_locked_source": true,
+        "native_sections_match_locked_source": true,
+        "native_sections_sha256": {
+          "aarch64-apple-darwin": "06045a3a51f3afdc9098f473b6cdb7cd2ae4db5dcd3bdd5b230bce04f7c578bc"
+        },
+        "native_code_sha256": {
+          "aarch64-apple-darwin": "6f6b819e01ab23d1959f15375c6af4a443efab26aa828849edab4c848bc27dcb"
+        },
+        "native_external_build_paths_absent": true,
+        "main_sha256": "572bc7534022800d1883743cabf0b69da8ab194060dad24f813a665fe5b08a11",
+        "native_bundled_sha256": "cd64dfcc7845a4053644e589ef2630519942a918d143201df4112200192ae943",
+        "hardened_runtime_verified": true,
+        "debugger_access_absent": true,
+        "library_validation_enabled": false,
+        "local_adhoc_library_validation_exception": true,
+        "signature_verified": true,
+        "fixture_entrypoints_absent": true
+      }
+    },
+    "diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  },
+  "limitations": [
+    "Native acceptance uses headless Release AppKit, a RAM vault, private pipe credentials and disposable loopback Matrix accounts. It does not certify OS Keychain or visible display timing.",
+    "Held-send intake is injected before the SDK call. Durable queued-send cases exercise the actual encrypted SDK queue offline and peer delivery after cold restart.",
+    "The direct AppKit termination case checks conservative fallback; it does not perform OS logout or shutdown.",
+    "An interrupted send may already have reached the queue or server. Retained draft text is available for review and is not automatically resent.",
+    "Checked local and secure writes still have no unconditional completion deadline; these finite samples are not a hard real-time guarantee.",
+    "Refresh recovery uses an issuer permitting retry of the interrupted refresh token. Providers rejecting all saved tokens can require interactive sign-in.",
+    "No Rust, vendor, ABI or native hash-lock changes in this phase. Native checks use the pinned ABI 14 library; broad Rust suites were not repeated."
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/core/chat_controller.dart": "c2ee7677e0aa5a804ec0c85650fc6fd0cdbb6e0e2f3016a33d0f18499170f8a9",
+    "apps/bloat/lib/features/composer/message_composer.dart": "ea88a429af8af5084b0154fddda8b2248dce39d3b555d933ad37491ccadda9fd",
+    "apps/bloat/lib/app/quit_coordinator.dart": "9ae6bf54016081e5285e2f8032d4d266869ebd7742ac7463066188cebbcef11b",
+    "apps/bloat/lib/app/bloat_app.dart": "fc3243fe2a843feef7bed37c1543c388d09abecf4c52380007ae48e4af849cb9",
+    "apps/bloat/lib/platform/quit_presentation.dart": "8c358cc302113b0d3000b08ce0955fd6efbdd8caa00c492bc859bcf0076fae29",
+    "apps/bloat/macos/Runner/AppQuitPresentation.swift": "62d3a134d94f8ddfe6a6caf151517fd990e3db8bb59b35f9bd4848d4ca144bca",
+    "apps/bloat/macos/Runner/AppDelegate.swift": "a6a6c2168e56fa18af5b2bb7fb4fb6811216a22513ddc134b66b082bce38d1c1",
+    "apps/bloat/macos/Runner/Base.lproj/MainMenu.xib": "e640f487dc39bb44679eaede400ad5ca4e5ddc02fce727c41c29fdb9a7acae18",
+    "apps/bloat/test/quit_pending_send_test.dart": "e38cf13c2945a5892a31e0ced9297447aa01a2ace3628a66f26d4dbc89fd0404",
+    "apps/bloat/test/media_test.dart": "87e8a8304cb90d58e804fc97e595305d192b09caa83fb0a93554cc71884ca85b",
+    "apps/bloat/integration_test/quit_probe.dart": "82a0a1b7837c53bba3ee18ecd0f1892b02134a6c117a1793b57b39f7c79d9fe0",
+    "tool/quit_probe_host.swift": "12981af9ec22f320377ef0e42b1cbfee1729ab7deb1cc9bea7ac76fd1cc20b29",
+    "tool/test_quit_sends.dart": "3df3ab3c85666a221611b67981b98bb70da48f733be20a8207988a79831987e1",
+    "tool/test_quit_refresh.dart": "323e372b70b11bb6f2b2f94567e860a68fc26fc51c4a9e2e1b69c66cd538e3ac",
+    "docs/development.md": "4f7c45a2e418137051a4d1761a7bf90f327f4aad2c4b6bf48d4740aaab4d401a",
+    "docs/implementation-plan.md": "55357fd37997db5a81d130426b43e3be115d762eeb0a874a0832341f48d175ba",
+    "docs/native-ffi.md": "396e03d31a5aba3588aee0b099e52ed9cfa790ab53d112a1ce3463392324c36b",
+    "packages/bloat_matrix/dnix.lock": "b6eba64537d1e990a9b009e1c06eb636337d32ccbe67d437a4fc05ce56ed79fa"
+  },
+  "native_lock": {
+    "release": "ee9cb58bd8a9",
+    "date": "2026-11-03",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+    }
+  }
+}

@@ -1,0 +1,376 @@
+import 'dart:async';
+
+import '../../app/native_widgets.dart';
+
+import '../../app/glass_widgets.dart';
+import '../../core/maintenance_backend.dart';
+import '../../core/models.dart';
+
+String _message(Object error) => error is ChatFailure
+    ? error.message
+    : 'Could not complete this action. Try again.';
+
+class StoragePanel extends StatefulWidget {
+  const StoragePanel({super.key, required this.backend});
+  final MaintenanceBackend backend;
+  @override
+  State<StoragePanel> createState() => _StoragePanelState();
+}
+
+class _StoragePanelState extends State<StoragePanel> {
+  MediaStorageInfo? _usage;
+  String? _error;
+  bool _busy = false;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final usage = await widget.backend.mediaStorageUsage();
+      if (mounted) setState(() => _usage = usage);
+    } catch (error) {
+      if (mounted) setState(() => _error = _message(error));
+    }
+  }
+
+  Future<void> _clear() async {
+    final confirmed = await showBloatDialog<bool>(
+      context: context,
+      builder: (context) => BloatDialog(
+        title: const Text('Clear downloaded media?'),
+        content: const SizedBox(
+          width: 380,
+          child: Text(
+            'Images and files can be downloaded again. Encryption keys, cached messages, drafts and pending uploads are kept.',
+          ),
+        ),
+        actions: [
+          BloatTextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          BloatButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear media'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final usage = await widget.backend.clearDownloadedMedia();
+      PaintingBinding.instance.imageCache.clear();
+      if (mounted) setState(() => _usage = usage);
+    } catch (error) {
+      if (mounted) setState(() => _error = _message(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy,
+    child: BloatDialog(
+      title: const Text('Storage'),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _usage == null
+                  ? 'Reading media storage…'
+                  : _usage!.known
+                  ? 'Media storage: ${(_usage!.bytes / 1048576).toStringAsFixed(1)} MB'
+                  : 'Media storage size is unavailable',
+              key: const ValueKey('media-storage-size'),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Includes downloaded files, media metadata and protected pending uploads. Only downloaded media is removed.',
+            ),
+            const SizedBox(height: 16),
+            BloatButton(
+              onPressed: _busy || _usage == null ? null : _clear,
+              child: const Text('Clear downloaded media…'),
+            ),
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.only(top: 16),
+                child: BloatProgress(),
+              ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: BloatTheme.of(context).colors.error),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        BloatTextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
+      ],
+    ),
+  );
+}
+
+class DevicesPanel extends StatefulWidget {
+  const DevicesPanel({super.key, required this.backend});
+  final MaintenanceBackend backend;
+  @override
+  State<DevicesPanel> createState() => _DevicesPanelState();
+}
+
+class _DevicesPanelState extends State<DevicesPanel> {
+  List<AccountDeviceInfo>? _devices;
+  String? _error;
+  bool _busy = false, _waitingForPassword = false;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final devices = await widget.backend.accountDevices();
+      if (mounted) setState(() => _devices = devices);
+    } catch (error) {
+      if (mounted) setState(() => _error = _message(error));
+    }
+  }
+
+  Future<void> _remove(AccountDeviceInfo device) async {
+    if (device.current || _busy) return;
+    final confirmed = await showBloatDialog<bool>(
+      context: context,
+      builder: (context) => BloatDialog(
+        title: const Text('Sign out this device?'),
+        content: SizedBox(
+          width: 400,
+          child: Text(
+            'The session on ${device.name.isEmpty ? device.id : device.name} will end. This Bloat session stays signed in.',
+          ),
+        ),
+        actions: [
+          BloatTextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          BloatButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Sign out device'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final needsPassword = await widget.backend.removeAccountDevice(device.id);
+      if (needsPassword && mounted) {
+        setState(() => _waitingForPassword = true);
+        final password = await showBloatDialog<String>(
+          context: context,
+          builder: (_) => const _DevicePasswordDialog(),
+        );
+        if (mounted) setState(() => _waitingForPassword = false);
+        if (password == null || !mounted) return;
+        if (await widget.backend.removeAccountDevice(
+          device.id,
+          password: password,
+        )) {
+          throw const ChatFailure(
+            'Device removal still requires authentication. Try again.',
+          );
+        }
+      }
+      await _refresh();
+    } catch (error) {
+      if (mounted) setState(() => _error = _message(error));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _waitingForPassword = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy,
+    child: BloatDialog(
+      title: const Text('Devices'),
+      content: SizedBox(
+        width: 570,
+        height: 410,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Review the devices signed into your account. Sign out any device you don’t recognize.',
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: _devices == null
+                  ? Center(
+                      child: _error == null
+                          ? const BloatActivityIndicator()
+                          : const Text('Device list unavailable'),
+                    )
+                  : ListView.separated(
+                      itemCount: _devices!.length,
+                      separatorBuilder: (_, _) => const BloatDivider(height: 1),
+                      itemBuilder: (context, index) {
+                        final device = _devices![index];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${device.name.isEmpty ? 'Unnamed device' : device.name}${device.current ? ' · This device' : ''}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    BloatSelectableText(
+                                      device.id,
+                                      style: BloatTheme.of(context).text.small,
+                                    ),
+                                    Text(
+                                      '${switch (device.trust) {
+                                        'verified' => 'Verified',
+                                        'unverified' => 'Unverified',
+                                        _ => 'Trust unknown',
+                                      }}${device.lastSeen == null ? '' : ' · ${CupertinoLocalizations.of(context).datePickerMediumDate(device.lastSeen!.toLocal())}'}',
+                                      style: BloatTheme.of(context).text.small,
+                                    ),
+                                    if (device.lastSeenIp != null)
+                                      Text(
+                                        device.lastSeenIp!,
+                                        style: BloatTheme.of(context)
+                                            .text
+                                            .small,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (!device.current)
+                                BloatTextButton(
+                                  key: ValueKey('remove-device-${device.id}'),
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _remove(device),
+                                  child: const Text('Sign out…'),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            if (_devices?.length == 512)
+              const Text(
+                'Showing up to 512 devices.',
+                style: TextStyle(fontSize: 12),
+              ),
+            if (_busy && !_waitingForPassword) const BloatProgress(),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: BloatTheme.of(context).colors.error,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        BloatTextButton(
+          onPressed: _busy ? null : () => _refresh(),
+          child: const Text('Refresh'),
+        ),
+        BloatTextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
+      ],
+    ),
+  );
+}
+
+class _DevicePasswordDialog extends StatefulWidget {
+  const _DevicePasswordDialog();
+  @override
+  State<_DevicePasswordDialog> createState() => _DevicePasswordDialogState();
+}
+
+class _DevicePasswordDialogState extends State<_DevicePasswordDialog> {
+  final _input = TextEditingController();
+  @override
+  void dispose() {
+    _input.clear();
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_input.text.isNotEmpty) Navigator.pop(context, _input.text);
+  }
+
+  @override
+  Widget build(BuildContext context) => BloatDialog(
+    title: const Text('Confirm your password'),
+    content: SizedBox(
+      width: 380,
+      child: BloatTextField(
+        key: const ValueKey('device-removal-password'),
+        controller: _input,
+        autofocus: true,
+        obscureText: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        placeholder: 'Account password',
+        onSubmitted: (_) => _submit(),
+      ),
+    ),
+    actions: [
+      BloatTextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      BloatButton(onPressed: _submit, child: const Text('Sign out device')),
+    ],
+  );
+}

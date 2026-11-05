@@ -1,0 +1,290 @@
+use std::sync::Arc;
+
+use matrix_sdk::ruma::{
+    EventId,
+    api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
+};
+use matrix_sdk_ui::timeline::{
+    RoomExt, Timeline, TimelineEventFocusThreadMode, TimelineFocus, TimelineItemContent,
+    TimelineReadReceiptTracking,
+};
+
+use super::{session::ChatSession, types::*};
+use crate::ffi::StreamSink;
+
+fn invalid(message: &str) -> CoreError {
+    CoreError::new(CoreErrorKind::InvalidInput, message, false)
+}
+
+fn directory_error(kind: Option<&ErrorKind>) -> CoreError {
+    if matches!(kind, Some(ErrorKind::Unrecognized)) {
+        CoreError::new(
+            CoreErrorKind::RoomUnavailable,
+            "This homeserver does not support the thread overview. Open a thread from its original message instead.",
+            false,
+        )
+    } else {
+        CoreError::new(
+            CoreErrorKind::Network,
+            "Could not load threads. Check your connection and try again.",
+            true,
+        )
+    }
+}
+
+impl ChatSession {
+    /// Server-paginated room threads, including roots outside the loaded chat.
+    /// The SDK decrypts roots and bundled replies; Dart receives previews only.
+    pub async fn list_threads(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> Result<ThreadPage, CoreError> {
+        self.ensure_open()?;
+        if from.as_ref().is_some_and(|value| value.len() > 4096) {
+            return Err(invalid("Invalid thread page token."));
+        }
+        let room = self.room(&room_id)?;
+        let response = room
+            .list_threads(matrix_sdk::room::ListThreadsOptions {
+                from,
+                limit: Some(50u8.into()),
+                ..Default::default()
+            })
+            .await
+            .map_err(|error| directory_error(error.client_api_error_kind()))?;
+        let mut items = Vec::new();
+        for event in response.chunk.into_iter().take(50) {
+            let count = event
+                .thread_summary
+                .summary()
+                .map(|summary| summary.num_replies)
+                .unwrap_or(0);
+            let latest = event.bundled_latest_thread_event();
+            if let Some(root) = thread_preview(&room, event).await {
+                let latest = if let Some(event) = latest {
+                    thread_preview(&room, event).await
+                } else {
+                    None
+                };
+                let read_counts = if let Ok(root_id) = EventId::parse(&root.event_id)
+                    && let Ok((cache, _owner)) = self
+                        .client
+                        .event_cache()
+                        .thread(room.room_id(), &root_id)
+                        .await
+                    && let Ok(receipts) = cache.read_receipts().await
+                {
+                    Some(ThreadReadCounts {
+                        unread: receipts.num_unread,
+                        mentions: receipts.num_mentions,
+                    })
+                } else {
+                    None
+                };
+                items.push(ThreadSummary {
+                    root,
+                    latest,
+                    reply_count: count,
+                    read_counts,
+                });
+            }
+        }
+        self.ensure_open()?;
+        Ok(ThreadPage {
+            items,
+            next_batch: response.prev_batch_token,
+        })
+    }
+
+    pub async fn watch_thread(
+        &self,
+        room: String,
+        subscription: u32,
+        root: String,
+        event: Option<String>,
+        sink: StreamSink<TimelineUpdate>,
+    ) -> Result<(), CoreError> {
+        self.watch_timeline_focused(room, subscription, event, Some(root), sink)
+            .await
+    }
+
+    pub(super) async fn open_thread_timeline(
+        &self,
+        room: &matrix_sdk::Room,
+        root: &str,
+        event: Option<&str>,
+    ) -> Result<Arc<Timeline>, CoreError> {
+        self.ensure_open()?;
+        let root_id = EventId::parse(root).map_err(|_| invalid("Invalid thread identifier."))?;
+        // Thread and event contexts share the bounded context slot, but never
+        // collide with each other or evict an SDK live-room timeline.
+        let key = format!(
+            "thread:{}",
+            serde_json::to_string(&(root, event))
+                .map_err(|_| invalid("Invalid thread context."))?
+        );
+        if let Some(timeline) = self
+            .recent_timelines
+            .lock()
+            .await
+            .get(room.room_id().as_str(), Some(&key))
+        {
+            return Ok(timeline);
+        }
+        let focus = if let Some(target) = event {
+            TimelineFocus::Event {
+                target: EventId::parse(target)
+                    .map_err(|_| invalid("Invalid thread message identifier."))?,
+                num_context_events: 30,
+                thread_mode: TimelineEventFocusThreadMode::ForceThread,
+            }
+        } else {
+            TimelineFocus::Thread {
+                root_event_id: root_id,
+            }
+        };
+        let timeline = room
+            .timeline_builder()
+            .with_internal_id_prefix(format!("{}:", matrix_sdk::ruma::TransactionId::new()))
+            .with_focus(focus)
+            .track_read_marker_and_receipts(TimelineReadReceiptTracking::AllEvents)
+            .build()
+            .await
+            .map(Arc::new)
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::RoomUnavailable,
+                    "Could not open this thread. It may be unavailable or you may be offline.",
+                    true,
+                )
+            })?;
+        if let Some(target) = event
+            && target != root
+            && !timeline.items().await.iter().any(|item| {
+                item.as_event().is_some_and(|event| {
+                    event.event_id().is_some_and(|id| id.as_str() == target)
+                        && event
+                            .content()
+                            .thread_root()
+                            .is_some_and(|id| id.as_str() == root)
+                })
+            })
+        {
+            return Err(invalid(
+                "This message does not belong to the selected thread, or cannot be decrypted yet.",
+            ));
+        }
+        let mut cache = self.recent_timelines.lock().await;
+        self.ensure_open()?;
+        if let Some(existing) = cache.get(room.room_id().as_str(), Some(&key)) {
+            return Ok(existing);
+        }
+        cache.insert(room.room_id().as_str(), Some(&key), timeline.clone());
+        Ok(timeline)
+    }
+
+    pub(super) async fn selected_thread(
+        &self,
+        room: &str,
+        root: &str,
+    ) -> Result<Arc<Timeline>, CoreError> {
+        self.ensure_open()?;
+        self.room(room)?;
+        self.active_timeline
+            .lock()
+            .await
+            .as_ref()
+            .filter(|active| {
+                active.timeline.room().room_id().as_str() == room
+                    && active.thread_root.as_deref() == Some(root)
+            })
+            .map(|active| active.timeline.clone())
+            .ok_or_else(|| invalid("Open this thread before changing it."))
+    }
+
+    pub async fn send_thread_text(
+        &self,
+        room: String,
+        root: String,
+        body: String,
+    ) -> Result<(), CoreError> {
+        if body.trim().is_empty() || body.len() > 32000 {
+            return Err(invalid(
+                "Messages must contain text and be smaller than 32 KB.",
+            ));
+        }
+        let _guard = self.lock_room(&room).await?;
+        let timeline = self.selected_thread(&room, &root).await?;
+        // Timeline adds the thread relationship and retains durable SDK queue
+        // ownership, including local echoes and retry/cancellation semantics.
+        timeline
+            .send(super::room_directory::message_content(body)?.into())
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Storage,
+                    "Could not queue this thread reply. Your draft has been kept.",
+                    true,
+                )
+            })?;
+        Ok(())
+    }
+
+    pub async fn mark_thread_read(
+        &self,
+        room: String,
+        root: String,
+        event: String,
+        public: bool,
+    ) -> Result<(), CoreError> {
+        self.ensure_open()?;
+        let room = self.room(&room)?;
+        let root = EventId::parse(root).map_err(|_| invalid("Invalid thread identifier."))?;
+        let event = EventId::parse(event).map_err(|_| invalid("Invalid read position."))?;
+        // A thread receipt must never set the room's fully-read marker.
+        room.send_single_receipt(
+            if public {
+                ReceiptType::Read
+            } else {
+                ReceiptType::ReadPrivate
+            },
+            matrix_sdk::ruma::events::receipt::ReceiptThread::Thread(root),
+            event,
+        )
+        .await
+        .map_err(|_| {
+            CoreError::new(
+                CoreErrorKind::Network,
+                "Could not update this thread's read position.",
+                true,
+            )
+        })?;
+        Ok(())
+    }
+}
+
+async fn thread_preview(
+    room: &matrix_sdk::Room,
+    event: matrix_sdk::deserialized_responses::TimelineEvent,
+) -> Option<ThreadPreview> {
+    let event_id = event.event_id()?.to_string();
+    let sender = event.sender()?;
+    let timestamp_ms = u64::from(event.timestamp()?.get()).min(i64::MAX as u64) as i64;
+    let name = super::presentation::sender_name(room, &sender).await;
+    let authenticity = super::presentation::event_authenticity(&event, room);
+    let (body, kind) = match TimelineItemContent::from_event(room, event).await {
+        Some(content) => super::session::message_body(&content)
+            .unwrap_or_else(|| ("Message unavailable".to_owned(), MessageKind::Unsupported)),
+        None => ("Message unavailable".to_owned(), MessageKind::Unsupported),
+    };
+    Some(ThreadPreview {
+        authenticity,
+        event_id,
+        sender_id: sender.to_string(),
+        sender_name: name,
+        body: body.chars().take(500).collect(),
+        timestamp_ms,
+        kind,
+    })
+}

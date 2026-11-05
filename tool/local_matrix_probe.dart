@@ -1,0 +1,334 @@
+/// Isolated real Matrix core tests and explicit desktop acceptance entry point.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:args/args.dart';
+
+import 'lib/tool_runtime.dart';
+import 'lib/desktop_acceptance.dart' show OwnedProcess;
+import 'matrix_fixture.dart';
+import 'matrix_clients.dart';
+import 'matrix_process_tests.dart';
+
+Future<void> run(
+  List<String> command, {
+  Map<String, String>? environment,
+  Directory? directory,
+  Duration? timeout,
+  FutureOr<void> Function(String)? onLine,
+  String? inputText,
+}) async {
+  final values = {...?environment};
+  if (environment == null) values.addAll(Platform.environment);
+  if (command.first == 'flutter' && Platform.isMacOS) {
+    values['DEVELOPER_DIR'] = '/Applications/Xcode.app/Contents/Developer';
+  }
+  final process = await OwnedProcess.start(
+    command,
+    environment: values,
+    directory:
+        (directory ??
+                Directory(
+                  '${repoRoot.path}${command.first == 'flutter' ? '/apps/bloat' : ''}',
+                ))
+            .path,
+    newSession: true,
+  );
+  var timedOut = false, complete = false;
+  final watchdog = timeout == null
+      ? null
+      : Timer(timeout, () {
+          timedOut = true;
+          process.kill(ProcessSignal.sigkill);
+        });
+  try {
+    if (inputText != null) process.process.stdin.write(inputText);
+    await process.process.stdin.close();
+    await for (final line in process.lines) {
+      stdout.writeln(line);
+      complete = complete || line.contains('All tests passed!');
+      await onLine?.call(line);
+    }
+    final code = await process.exitCode;
+    if (timedOut) throw const ToolFailure('Local fixture execution timed out.');
+    final flutterTest =
+        command.length > 1 && command[0] == 'flutter' && command[1] == 'test';
+    if (code != 0 || flutterTest && !complete) {
+      throw ToolFailure(
+        'Local command failed or did not complete: ${command.first} (exit $code).',
+      );
+    }
+  } finally {
+    watchdog?.cancel();
+    await process.stop();
+  }
+}
+
+Future<void> coreTests() async {
+  final root = await Directory.systemTemp.createTemp('bloat-crypto-test-');
+  LocalMatrixServer? server;
+  try {
+    server = await LocalMatrixServer.create(Directory('${root.path}/server'));
+    await server.start();
+    final password = fixtureSecret(24);
+    for (final user in ['probe_alice', 'probe_bob']) {
+      await server.register(user, password);
+    }
+    await run(
+      [
+        'cargo',
+        'test',
+        '--manifest-path',
+        'packages/bloat_matrix/rust/Cargo.toml',
+        '--locked',
+        'local_encrypted_roundtrip_and_restore',
+        '--',
+        '--ignored',
+      ],
+      environment: {...Platform.environment, 'BLOAT_TEST_SERVER': server.url},
+      inputText: '${jsonEncode({'password': password})}\n',
+    );
+  } finally {
+    try {
+      await server?.stop();
+    } finally {
+      await root.delete(recursive: true);
+    }
+  }
+  await run([
+    'dart',
+    'test',
+    'tool/matrix_process_tests.dart',
+    '--reporter',
+    'expanded',
+  ]);
+}
+
+Future<void> desktopTests() async {
+  if (!Platform.isMacOS) {
+    throw const ToolFailure(
+      'Native desktop acceptance currently targets macOS.',
+    );
+  }
+  final helper = '${repoRoot.path}/.tools/capture-ui-preview';
+  await Directory('${repoRoot.path}/.tools').create(recursive: true);
+  await run([
+    'xcrun',
+    'swiftc',
+    '${repoRoot.path}/tool/capture_ui_preview.swift',
+    '-o',
+    helper,
+  ]);
+  final root = await Directory.systemTemp.createTemp('bloat-desktop-test-');
+  LocalMatrixServer? server;
+  LocalClients? clients;
+  FaultProxy? proxy;
+  try {
+    server = await LocalMatrixServer.create(Directory('${root.path}/server'));
+    await server.start();
+    final password = fixtureSecret(24);
+    for (final user in ['alice', 'bob']) {
+      await server.register(user, password);
+    }
+    final peers = clients = await LocalClients.create(
+      server,
+      Directory('${root.path}/trusted-clients'),
+      {'alice': password, 'bob': password},
+    );
+    final control = fixtureSecret(32);
+    proxy = await FaultProxy.create(
+      server.url,
+      controlSecret: control,
+      setupRoom: (value) async {
+        final bob = peers.workers['bob']!, alice = peers.workers['alice']!;
+        if (value['kind'] == 'invitation') {
+          return {
+            'room': await bob.call(
+              'create_room',
+              args: {
+                'name': 'Local invitation to decline',
+                'invite': '@alice:bloat.local',
+              },
+            ),
+          };
+        }
+        if (value['kind'] == 'history') {
+          final room = await bob.call(
+            'create_room',
+            args: {
+              'name': 'Encrypted historical navigation',
+              'invite': '@alice:bloat.local',
+            },
+          );
+          await alice.call('join', args: {'room': room});
+          for (final worker in peers.workers.values) {
+            await eventually(
+              () async => ((await worker.call('state'))['rooms'] as List? ?? [])
+                  .any((r) => r['id'] == room),
+            );
+            await worker.call('open', args: {'room': room});
+          }
+          await bob.call(
+            'send',
+            args: {'room': room, 'body': 'Encrypted historical jump target'},
+          );
+          final target = await eventually(
+            () async =>
+                ((await alice.call('messages', args: {'room': room})) as List)
+                    .where(
+                      (m) => m['body'] == 'Encrypted historical jump target',
+                    )
+                    .map((m) => m['event'])
+                    .firstOrNull,
+          );
+          await bob.call(
+            'seed',
+            args: {'room': room, 'count': 620},
+            timeout: const Duration(seconds: 180),
+          );
+          return {'room': room, 'event': target};
+        }
+        if (value['kind'] == 'public') {
+          return {
+            'room': await bob.call(
+              'create_room',
+              args: {
+                'name': 'Local public join test',
+                'public': true,
+                'alias': 'bloat-public',
+                'encrypted': false,
+              },
+            ),
+            'alias': '#bloat-public:bloat.local',
+          };
+        }
+        throw ArgumentError('Unknown room fixture.');
+      },
+    );
+    final captured = <String>[];
+    await run(
+      [
+        'flutter',
+        'test',
+        'integration_test/local_matrix_test.dart',
+        '-d',
+        'macos',
+      ],
+      environment: {
+        ...Platform.environment,
+        'BLOAT_TEST_SERVER': proxy.url,
+        'BLOAT_TEST_UPSTREAM': server.url,
+        'BLOAT_TEST_PASSWORD': password,
+        'BLOAT_TEST_ALICE_RECOVERY': peers.recovery['alice']!,
+        'BLOAT_TEST_BOB_RECOVERY': peers.recovery['bob']!,
+        'BLOAT_TEST_ROOT': '${root.path}/application',
+        'BLOAT_TEST_RUN': fixtureSecret(8),
+        'BLOAT_TEST_ROOM': peers.room,
+        'BLOAT_TEST_CONTROL': control,
+      },
+      onLine: (line) async {
+        final marker = RegExp(r'BLOAT_THREAD_(OVERVIEW_)?CAPTURE_READY (\d+)')
+            .firstMatch(line);
+        if (marker == null) return;
+        final result = await Process.run(helper, [
+          marker[2]!,
+        ]).timeout(const Duration(seconds: 10));
+        final window = (result.stdout as String).trim();
+        if (result.exitCode != 0 || !RegExp(r'^\d+$').hasMatch(window)) {
+          throw const ToolFailure(
+            'The fixture did not expose its owned window.',
+          );
+        }
+        final destination =
+            '${repoRoot.path}/apps/bloat/build/previews/native-thread${marker[1] == null ? '' : '-overview'}.png';
+        await File(destination).parent.create(recursive: true);
+        await run([
+          '/usr/sbin/screencapture',
+          '-x',
+          '-o',
+          '-l',
+          window,
+          destination,
+        ], timeout: const Duration(seconds: 10));
+        captured.add(marker[2]!);
+      },
+    );
+    if (captured.length != 2) {
+      throw const ToolFailure(
+        'The native thread fixture capture did not complete.',
+      );
+    }
+  } finally {
+    try {
+      await proxy?.close();
+    } finally {
+      try {
+        await clients?.close();
+      } finally {
+        try {
+          await server?.stop();
+        } finally {
+          await root.delete(recursive: true);
+        }
+      }
+    }
+  }
+}
+
+Future<void> main(List<String> arguments) => toolMain(() async {
+  final parser = ArgParser();
+  final args = parser.parse(arguments);
+  final suite = args.rest.isEmpty ? 'core' : args.rest.single;
+  if (!['core', 'desktop', 'smoke', 'all'].contains(suite)) {
+    throw const ToolFailure('Choose core, desktop, smoke or all.', exitCode: 2);
+  }
+  Future<void> execute() async {
+    if (suite == 'all') {
+      await run(['dart', 'analyze']);
+      await run(['flutter', 'test']);
+      await run([
+        'dart',
+        'test',
+      ], directory: Directory('${repoRoot.path}/packages/bloat_matrix'));
+      await run([
+        'cargo',
+        'test',
+        '--manifest-path',
+        'packages/bloat_matrix/rust/Cargo.toml',
+        '--locked',
+      ]);
+    }
+    if (suite == 'core' || suite == 'all') await coreTests();
+    if (suite != 'core') {
+      try {
+        if (suite != 'smoke') await desktopTests();
+        await run(
+          [
+            'flutter',
+            'test',
+            'integration_test/bridge_smoke_test.dart',
+            '-d',
+            'macos',
+            '--timeout=90s',
+          ],
+          environment: {
+            ...Platform.environment,
+            'DESKTOP_SERVICES_ACCEPTANCE': '1',
+          },
+          timeout: const Duration(seconds: 180),
+        );
+      } finally {
+        await run(['flutter', 'build', 'macos', '--debug']);
+      }
+    }
+  }
+
+  if (suite == 'core') {
+    await execute();
+  } else {
+    await withDesktopBuildLock(execute);
+  }
+});

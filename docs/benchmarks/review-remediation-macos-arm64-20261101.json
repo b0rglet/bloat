@@ -1,0 +1,98 @@
+{
+  "date": "2026-11-01",
+  "platform": "macos-arm64",
+  "scope": "private local prototype",
+  "native_lock": {
+    "release": "7aa91851fe64",
+    "date": "2026-11-01",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "e70f9573d0e8a92b041840978efbdd7daae4558615b3355401b84c6fe16d8092"
+    }
+  },
+  "independent_native_source_builds_match": true,
+  "analysis": {
+    "flutter": "passed",
+    "rust_format": "passed",
+    "clippy_deny_warnings": "passed"
+  },
+  "tests": {
+    "app": 266,
+    "matrix_package": 14,
+    "desktop_services": 7,
+    "glass": 77,
+    "glass_showcase": 10,
+    "rust_unit": 27,
+    "rust_server_roundtrip_and_restore": 1,
+    "rust_process_cases": 19,
+    "sdk_common": 166,
+    "sdk_event_cache": 91,
+    "sdk_ui": 361,
+    "native_audit": 10,
+    "launcher": 4,
+    "release_signing_policy": 4,
+    "fixture_secret_pipe": 1
+  },
+  "public_abi": {
+    "hostile_server_and_legacy_callback_tests": "passed",
+    "matrix_js_recovery_sas_and_signed_recipient_policy": "passed",
+    "oauth_login_restore_tls_rejection_and_revocation": "passed",
+    "threads_media_search_and_room_maintenance": "passed",
+    "paused_cancellation_parent_shutdown_and_isolate_teardown": "passed"
+  },
+  "desktop": {
+    "encrypted_application_workflow": "passed",
+    "bridge_cases": 6,
+    "native_controller_retention_and_restore": "passed",
+    "debug_headless_engine_ownership_and_detach": "passed",
+    "release_headless_engine_native_abi_loading_and_detach": "passed"
+  },
+  "reproducibility": {
+    "four_vendor_patches_reconstruct": "passed",
+    "python_complete_hash_locks_install": "passed",
+    "python_dependency_consistency": "passed",
+    "off_pin_xcode_override_rejected": "passed",
+    "source_export_offline_dependencies_analysis_and_patch_check": "passed"
+  },
+  "artifact": {
+    "installer": "bloat-private-alpha-v1",
+    "version": "0.1.0",
+    "build": "1",
+    "minimum_macos": "12.0",
+    "native_abi": 13,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "1ac503eca5ca5de45fdb2c2efe04e30c431afe27be528a3416411d94e315b6c2"
+    },
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "60c4db7b9e72df9c8d5aed69c7db23b6c9958ac917993e8be72951b44a17fd37"
+    },
+    "native_external_build_paths_absent": true,
+    "main_sha256": "e861919f1af3917e62cf69a26fbf18c0ddac373e3e3bf772f8d5cb6ae190b207",
+    "native_bundled_sha256": "9f0890a0d7b414677c8c8600cf102315fe9f0d577d331ecf0da1d7bd4c3a0fe3",
+    "hardened_runtime_verified": true,
+    "debugger_access_absent": true,
+    "library_validation_enabled": false,
+    "local_adhoc_library_validation_exception": true,
+    "signature_verified": true,
+    "fixture_entrypoints_absent": true,
+    "signing": "local development signing; not a notarized public release"
+  },
+  "limits": [
+    "Local ad-hoc signing uses an explicit library-validation exception; Developer ID distribution signing and notarization are not certified.",
+    "Foreground release measurement was not completed: the initial strict-library-validation attempt failed to launch; the corrected policy passed headless loading, while the follow-up foreground attempt was deferred because the desktop was locked.",
+    "Physical sleep/wake and visible lock-screen acceptance remain previously deferred.",
+    "No total erasure guarantee for Dart immutable strings, SDK token copies or OS memory.",
+    "Notification previews-off hides visible content; OS routing metadata remains."
+  ],
+  "failed_attempts_explained": [
+    "Manual test platform override replaced by Flutter platform variant.",
+    "ABI codec fixture updated for quote and message authenticity fields.",
+    "Cross-application Keychain fixture replaced by a private one-use pipe.",
+    "Stale dialog navigation changed to the current inspector close action.",
+    "Headless fixture now uses a fresh bundle to avoid an obsolete font invalidating the copied framework seal.",
+    "Hardened ad-hoc Team-ID mismatch reproduced and private signing exception disclosed.",
+    "Release engine fixture selects the only verified architecture instead of requesting an unlocked x86_64 target."
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "completed": true,
+  "binding": "WidgetsFlutterBinding",
+  "mode": "release",
+  "workload": "fresh process, SDK protected cached rooms, homeserver offline",
+  "room_count": 1000,
+  "samples": [
+    {
+      "pid": 38586,
+      "mode": "restore",
+      "rooms": 1000,
+      "main_to_room_list_micros": 225776,
+      "native_focused": true,
+      "process_launch_to_room_list_ms": 478.8217500000087
+    },
+    {
+      "pid": 38589,
+      "mode": "restore",
+      "rooms": 1000,
+      "main_to_room_list_micros": 197076,
+      "native_focused": true,
+      "process_launch_to_room_list_ms": 457.6571669999936
+    },
+    {
+      "pid": 38591,
+      "mode": "restore",
+      "rooms": 1000,
+      "main_to_room_list_micros": 212095,
+      "native_focused": true,
+      "process_launch_to_room_list_ms": 469.65516599999546
+    },
+    {
+      "pid": 38593,
+      "mode": "restore",
+      "rooms": 1000,
+      "main_to_room_list_micros": 194773,
+      "native_focused": true,
+      "process_launch_to_room_list_ms": 452.6363749999973
+    },
+    {
+      "pid": 38595,
+      "mode": "restore",
+      "rooms": 1000,
+      "main_to_room_list_micros": 194790,
+      "native_focused": true,
+      "process_launch_to_room_list_ms": 455.30041600000004
+    }
+  ],
+  "native_lock": {
+    "release": "fbee5120e3a5",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "491e5266042254b0bab896a4a209da3e810a04f9ba813fdf1c93dd82f7b28a31"
+    }
+  }
+}

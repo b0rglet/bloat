@@ -1,0 +1,418 @@
+{
+  "schema": 1,
+  "date": "2026-11-04",
+  "scope": [
+    "Lifecycle races",
+    "Restart recovery",
+    "Timeline correctness",
+    "Hostile input",
+    "Build reproducibility"
+  ],
+  "findings": [
+    {
+      "id": "F37",
+      "status": "fixed",
+      "finding": "Password sign-in completion after widget disposal touched a disposed password controller before closing the newly opened backend.",
+      "change": "Close unclaimed backend before accessing the password field when unmounted.",
+      "failed_before": ".tools/reviews/five-area-20261104/password-red.log",
+      "verification": "Lifecycle widget regression verifies one close and no account attachment.",
+      "fixture_note": "An earlier tap missed the offscreen button and is not evidence. password-red.log uses ensureVisible plus an assertion that sign-in began, with the old production ordering temporarily restored."
+    },
+    {
+      "id": "F38",
+      "status": "fixed",
+      "finding": "Login/restore could attach a new account after quit captured its account owner.",
+      "change": "Defer new account attachment during quit, reuse exactly one result on cancellation, close results after approved exit and deduplicate restore.",
+      "failed_before": ".tools/reviews/five-area-20261104/lifecycle-red.log",
+      "verification": "Four restore/login widget cases cover pending quit, cancellation and post-approval arrival.",
+      "fixture_note": "Only the restore/new-owner failure in lifecycle-red.log is evidence; its initial password test was corrected and separately reproduced."
+    },
+    {
+      "id": "F39",
+      "status": "fixed",
+      "finding": "Process-exit commit rejected an account that had already completed logout/shutdown but was still attached to its controller.",
+      "change": "Already closed backends need no further session preparation or process-exit commit; tolerate teardown winning an in-flight snapshot.",
+      "failed_before": ".tools/reviews/five-area-20261104/account-quit-red.log",
+      "verification": "Real SDK logout/shutdown followed by Cmd+Q and menu Quit; all four reach checked process exit."
+    }
+  ],
+  "rejected_candidate": {
+    "finding": "Remaining files in an attachment batch could switch into a newly selected room.",
+    "reason": "ConversationView keys MessageComposer by draft destination; switching unmounts the old composer, whose send loop checks mounted state after each awaited file before beginning another."
+  },
+  "checks": {
+    "app": {
+      "command": "cd apps/bloat && flutter test --no-pub",
+      "passed": 382,
+      "log": ".tools/reviews/five-area-20261104/app-tests.log",
+      "exit_code": 0
+    },
+    "package_transport": {
+      "command": "cd packages/bloat_matrix && dart test",
+      "passed": 14,
+      "log": ".tools/reviews/five-area-20261104/package-tests.log",
+      "exit_code": 0
+    },
+    "desktop_glass_showcase": {
+      "command": "flutter test --no-pub in packages/desktop_services, packages/glass and packages/glass/example",
+      "passed": [
+        8,
+        77,
+        10
+      ],
+      "log": ".tools/reviews/five-area-20261104/ui-packages.log",
+      "exit_code": 0
+    },
+    "tools": {
+      "command": "bash tool/check_tools.sh",
+      "passed": 119,
+      "log": ".tools/reviews/five-area-20261104/tool-tests.log",
+      "exit_code": 0
+    },
+    "rust": {
+      "commands": [
+        "cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml -- --check",
+        "cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --all-targets -- -D warnings",
+        "cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked"
+      ],
+      "passed": 38,
+      "ignored_in_plain_cargo_test": 2,
+      "log": ".tools/reviews/five-area-20261104/rust.log",
+      "exit_code": 0
+    },
+    "encrypted_roundtrip_restore": {
+      "command": "dart .tools/reviews/five-area-20261104/crypto_fixture.dart",
+      "passed": 1,
+      "log": ".tools/reviews/five-area-20261104/crypto-fixture.log",
+      "scope": "Runs local_encrypted_roundtrip_and_restore with --ignored against a disposable loopback server; password supplied through a private pipe.",
+      "exit_code": 0
+    },
+    "restart_processes": {
+      "command": "dart test --reporter expanded --concurrency=1 tool/matrix_process_tests.dart",
+      "passed": 19,
+      "log": ".tools/reviews/five-area-20261104/matrix-process.log",
+      "scope": "Runs the ignored local_matrix_worker entrypoint through real subprocess scenarios, including SIGKILL, lost send responses, media and outbox restore.",
+      "exit_code": 0
+    },
+    "history_stress": {
+      "command": "dart test --reporter expanded --concurrency=1 tool/test_matrix_conditions.dart tool/test_limited_sync_history.dart",
+      "passed": 5,
+      "log": ".tools/reviews/five-area-20261104/history-stress.log",
+      "exit_code": 0
+    },
+    "security": {
+      "command": "dart tool/test_review_security.dart",
+      "passed_groups": 3,
+      "log": ".tools/reviews/five-area-20261104/security.log",
+      "exit_code": 0
+    },
+    "threads": {
+      "command": "dart tool/test_matrix_threads.dart",
+      "log": ".tools/reviews/five-area-20261104/threads.log",
+      "exit_code": 0
+    },
+    "media_revisions": {
+      "command": "dart tool/test_media_revisions.dart",
+      "passed_groups": 6,
+      "log": ".tools/reviews/five-area-20261104/media-revisions.log",
+      "exit_code": 0
+    },
+    "independent_client": {
+      "command": "dart tool/test_matrix_interop.dart",
+      "passed_groups": 6,
+      "log": ".tools/reviews/five-area-20261104/interop.log",
+      "exit_code": 0
+    },
+    "sdk_patches": {
+      "command": "dart tool/sdk_patches.dart",
+      "verified_crates": 5,
+      "log": ".tools/reviews/five-area-20261104/sdk-patches.log",
+      "exit_code": 0
+    },
+    "native_gates": {
+      "command": "bash tool/test_desktop_native.sh --headless",
+      "log": ".tools/reviews/five-area-20261104/swift.log",
+      "scope": "Notification and attachment-drop gates ran; nested AppKit host compiled with runtime intentionally skipped.",
+      "exit_code": 0
+    },
+    "analysis": {
+      "command": "flutter analyze --no-pub",
+      "log": ".tools/reviews/five-area-20261104/analyze-final.log",
+      "exit_code": 0
+    },
+    "dart_format": {
+      "scope": "Six changed production/test Dart files",
+      "log": ".tools/reviews/five-area-20261104/format.log",
+      "exit_code": 0
+    },
+    "diff_check": {
+      "command": "git diff --check",
+      "log": ".tools/reviews/five-area-20261104/diff-check.log",
+      "exit_code": 0
+    }
+  },
+  "fresh_source": {
+    "snapshot": {
+      "path": ".tools/reviews/five-area-20261104/fresh-source",
+      "files": 1081,
+      "bytes": 14224900,
+      "source": "Current tracked and nonignored untracked working files, omitting deleted files. No build outputs, .tools, .dart_tool, node_modules or credentials copied.",
+      "git": "Isolated index only; no commit, remote, push or source-index changes."
+    },
+    "recorded_source_hashes_match_final_checkout": true,
+    "pub_resolution": {
+      "command": "flutter pub get --offline",
+      "exit_code": 0,
+      "log": ".tools/reviews/five-area-20261104/fresh-pub.log"
+    },
+    "analysis": {
+      "command": "flutter analyze --no-pub",
+      "exit_code": 0,
+      "log": ".tools/reviews/five-area-20261104/fresh-analyze.log"
+    },
+    "tool_tests": {
+      "command": "bash tool/check_tools.sh",
+      "passed": 119,
+      "exit_code": 0,
+      "log": ".tools/reviews/five-area-20261104/fresh-tools.log"
+    },
+    "release_build": {
+      "command": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer FLUTTER_MACOS_ARM64_ONLY=true flutter build macos --release --no-pub",
+      "cwd": "fresh-source/apps/bloat",
+      "exit_code": 0,
+      "log": ".tools/reviews/five-area-20261104/fresh-build.log",
+      "full_native_release_compile": "5m 29s",
+      "native_source_sha256": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+    },
+    "audit": {
+      "version": "0.1.0",
+      "build": "1",
+      "minimum_macos": "12.0",
+      "native_abi": 14,
+      "native_loader_matches_locked_source": true,
+      "native_code_matches_locked_source": true,
+      "native_sections_match_locked_source": true,
+      "native_sections_sha256": {
+        "aarch64-apple-darwin": "06045a3a51f3afdc9098f473b6cdb7cd2ae4db5dcd3bdd5b230bce04f7c578bc"
+      },
+      "native_code_sha256": {
+        "aarch64-apple-darwin": "6f6b819e01ab23d1959f15375c6af4a443efab26aa828849edab4c848bc27dcb"
+      },
+      "native_external_build_paths_absent": true,
+      "main_sha256": "3e08904608edb72c222e28600ae816553bd0cfebd29add2641410911e00e2459",
+      "native_bundled_sha256": "cd64dfcc7845a4053644e589ef2630519942a918d143201df4112200192ae943",
+      "hardened_runtime_verified": true,
+      "debugger_access_absent": true,
+      "library_validation_enabled": false,
+      "local_adhoc_library_validation_exception": true,
+      "signature_verified": true,
+      "fixture_entrypoints_absent": true
+    },
+    "limits": [
+      "Global Pub and Nix dependency caches reused; project build/native caches started empty.",
+      "Isolated git index only; no commit, remote, push or original-index changes.",
+      "Snapshot reflects tested application sources; later documentation updates are not part of that build.",
+      "Generated snapshot is removed after evidence capture; source-copy script and build/audit logs remain."
+    ]
+  },
+  "native_quit": {
+    "command": "dart .tools/reviews/five-area-20261104/native_suite.dart",
+    "exit_code": 0,
+    "log": ".tools/reviews/five-area-20261104/native-suite.log",
+    "results": {
+      "refresh": {
+        "passed": true,
+        "budget_ms": 300,
+        "samples": [
+          {
+            "route": "keyboard",
+            "process_exit_ms": 9.877,
+            "refresh_response_held_until_after_exit": true,
+            "cold_encrypted_draft_restore": true,
+            "automatic_session_recovery": true
+          },
+          {
+            "route": "menu",
+            "process_exit_ms": 7.828,
+            "refresh_response_held_until_after_exit": true,
+            "cold_encrypted_draft_restore": true,
+            "automatic_session_recovery": true
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q/menu to actual process exit through production QuitCoordinator and NativeBackend while real SDK OAuth refresh waits on a loopback issuer.",
+        "limitations": [
+          "RAM fixture vault; no OS Keychain or visible app.",
+          "Synthetic issuer permits reuse of the interrupted refresh token. Providers rejecting all saved tokens can require fresh interactive sign-in.",
+          "No background helper; local persistence remains checked."
+        ]
+      },
+      "sends": {
+        "passed": true,
+        "user_quit_budget_ms": 300,
+        "samples": [
+          {
+            "mode": "held",
+            "route": "keyboard",
+            "exit_ms": 12.868,
+            "user_initiated": true,
+            "draft_restored": true,
+            "durable_send_delivered_after_restart": false
+          },
+          {
+            "mode": "held",
+            "route": "menu",
+            "exit_ms": 8.956,
+            "user_initiated": true,
+            "draft_restored": true,
+            "durable_send_delivered_after_restart": false
+          },
+          {
+            "mode": "held",
+            "route": "system",
+            "exit_ms": 289.329,
+            "user_initiated": false,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          },
+          {
+            "mode": "queued",
+            "route": "keyboard",
+            "exit_ms": 9.03,
+            "user_initiated": true,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          },
+          {
+            "mode": "queued",
+            "route": "menu",
+            "exit_ms": 8.059,
+            "user_initiated": true,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q/menu flags user intent; pending controller send uses gated SDK intake. Actual encrypted workspace, durable SDK queue, process exit, cold restore and peer delivery are exercised.",
+        "limitations": [
+          "RAM vault and disposable loopback accounts; no OS Keychain or physical input.",
+          "System route calls NSApplication.terminate directly, without simulating OS logout or shutdown.",
+          "Held intake is injected before the SDK call; queued-send cases use the real SDK offline queue.",
+          "An unacknowledged send may be lost on exit; preserved draft text is not an automatic resend."
+        ]
+      },
+      "presentation": {
+        "budget_ms": 300,
+        "passed": true,
+        "samples": [
+          {
+            "route": "keyboard",
+            "restored": false,
+            "withdrawal_ms": 8.549,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "keyboard",
+            "restored": true,
+            "withdrawal_ms": 13.125,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "menu",
+            "restored": false,
+            "withdrawal_ms": 7.683,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "menu",
+            "restored": true,
+            "withdrawal_ms": 6.646,
+            "held_after_withdrawal_ms": 2000
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q key equivalent and menu action, production AppQuitPresentation and QuitCoordinator, offscreen window withdrawal, held admitted work, real NativeBackend encrypted saves and cold restore.",
+        "limitations": [
+          "No visible app, physical keyboard input or OS Keychain.",
+          "Process remains alive while critical work drains; no helper is launched.",
+          "Finite samples do not establish a hard real-time guarantee or Dock animation timing."
+        ]
+      },
+      "account": {
+        "passed": true,
+        "budget_ms": 300,
+        "samples": [
+          {
+            "operation": "logout",
+            "route": "keyboard",
+            "exit_ms": 8.495
+          },
+          {
+            "operation": "logout",
+            "route": "menu",
+            "exit_ms": 6.473
+          },
+          {
+            "operation": "shutdown",
+            "route": "keyboard",
+            "exit_ms": 8.784
+          },
+          {
+            "operation": "shutdown",
+            "route": "menu",
+            "exit_ms": 9.82
+          }
+        ],
+        "scope": "Real SDK account logout/shutdown followed by quit before controller disposal, using a RAM vault and disposable loopback accounts."
+      }
+    },
+    "normal_release_audit": {
+      "version": "0.1.0",
+      "build": "1",
+      "minimum_macos": "12.0",
+      "native_abi": 14,
+      "native_loader_matches_locked_source": true,
+      "native_code_matches_locked_source": true,
+      "native_sections_match_locked_source": true,
+      "native_sections_sha256": {
+        "aarch64-apple-darwin": "06045a3a51f3afdc9098f473b6cdb7cd2ae4db5dcd3bdd5b230bce04f7c578bc"
+      },
+      "native_code_sha256": {
+        "aarch64-apple-darwin": "6f6b819e01ab23d1959f15375c6af4a443efab26aa828849edab4c848bc27dcb"
+      },
+      "native_external_build_paths_absent": true,
+      "main_sha256": "bafbcd774fbc5f5de5649b72a7b04c033e91c6f8cc0746a65ad7490f677416f0",
+      "native_bundled_sha256": "cd64dfcc7845a4053644e589ef2630519942a918d143201df4112200192ae943",
+      "hardened_runtime_verified": true,
+      "debugger_access_absent": true,
+      "library_validation_enabled": false,
+      "local_adhoc_library_validation_exception": true,
+      "signature_verified": true,
+      "fixture_entrypoints_absent": true
+    }
+  },
+  "native_lock": {
+    "release": "ee9cb58bd8a9",
+    "date": "2026-11-03",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+    }
+  },
+  "source_sha256": {
+    "apps/bloat/lib/app/bloat_app.dart": "19c1494f9bb38b0df8498d3b7f90bb9c738c365013f70f085a41b7f320c4aeda",
+    "apps/bloat/lib/core/native_backend.dart": "03b5ef998f0b7f19b97f1a0712f7da0a486a18fdd5579cca942726b26ac2ccbf",
+    "apps/bloat/lib/features/auth/login_screen.dart": "f91e46132df397a80c778b851e3116a8045379a1a0582264c5ce929f1dabdbe5",
+    "apps/bloat/test/lifecycle_races_test.dart": "a0a457d2fb83fc885f740c99d315a1ed2657fe0071f7e6f0bc70bee49f77ca35",
+    "apps/bloat/integration_test/quit_probe.dart": "a117b4e6d4a306dfec174cec42fec5db83b6f220b8f2f8bd696fee50d9b109d0",
+    "tool/test_quit_account.dart": "04acaf09047566c67b37fa0ded6b72fef0fbe60103878ee913aea6a8de4508e2",
+    "apps/bloat/macos/Runner/AppQuitPresentation.swift": "e08d16af8ee5b80cd77e9ffff59c952741c26eb6e63bb6733c056044a4bdda1b",
+    "tool/test_quit_refresh.dart": "ab2fd1e45fb0b30c5ec07b7ad0da3ea817c73df7716233c4cda78dae65955a39",
+    "tool/test_quit_sends.dart": "3df3ab3c85666a221611b67981b98bb70da48f733be20a8207988a79831987e1",
+    "tool/test_quit_presentation.dart": "14fcf4b627b3d7928eb2cee885252824b7aabe713c9b7a11cbe5f535bae482f3",
+    "packages/bloat_matrix/dnix.lock": "b6eba64537d1e990a9b009e1c06eb636337d32ccbe67d437a4fc05ce56ed79fa"
+  },
+  "limitations": [
+    "Disposable loopback accounts, private credential pipes and RAM vaults only; no real accounts or OS Keychain access.",
+    "Offscreen/headless AppKit only; no physical input, visible packaged-app acceptance or OS notification-permission changes.",
+    "Local saves remain checked. Quit sample timings are finite measurements, not a universal real-time deadline.",
+    "No background helper, Python commands, Rust/ABI change or native lock update in this review.",
+    "SDK crypto, sync and durable queue ownership remain unchanged. No remote repository interaction or publication."
+  ]
+}

@@ -1,0 +1,674 @@
+diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
+--- a/BLOAT-PATCH.md
++++ b/BLOAT-PATCH.md
+@@ -0,0 +1,45 @@
++# Private room-cache publication ordering patch
++
++Snapshot: matrix-sdk 0.19.1 from the published Cargo registry package.
++Original package SHA-256:
++`2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e`.
++Original copyright headers are retained; LICENSE contains Apache-2.0.
++
++The production change retains the room-cache write lock for thread-summary
++publication and moves the sync/send-queue write-lock release until after the
++corresponding timeline, receipt and member updates have been published.
++Previously the shared sync/send-queue insertion path released the lock before
++broadcasting its index-based diffs. Another writer could publish first, or a
++new subscriber could snapshot the mutation and then receive it again as a diff.
++This corrupts an existing SDK UI timeline while cache memory/storage remain
++correct. A fresh timeline consequently differs from the old one.
++
++Two controlled regressions pause publication to prove both races: the old code
++duplicates a snapshotted event and publishes concurrent events in reverse cache
++order. That scheduling gate exists only under cfg(test); the publication-order
++change adds no crypto, sync owner or send-queue policy in production.
++Actual encrypted outage/media tests also require all expected event IDs and
++decrypted bodies in the existing live timeline after SDK backfill. Search/context
++reads cannot substitute for that assertion.
++
++The upstream regression workspace is separate from Bloat's runtime workspace
++and retains its own locked test dependencies. It uses the same private common
++and observer patches. Build its tests outside this vendor directory using
++`CARGO_TARGET_DIR` as configured by tool/check.sh. No runtime dependency or
++feature is added. The entire source snapshot and this patch remain native
++inputs, source-built through pinned dnix and checked against dnix.lock.
++
++The secure-shutdown follow-up adds `Client::lock_session_refresh` and an opaque
++`SessionRefreshGuard`. Each real Matrix/OAuth refresh holds a shared read guard;
++the detached OAuth response-processing task retains it even when its caller is
++cancelled. A write guard waits for processing and freezes new refreshes while
++the app securely persists its final SDK session. Dropping it resumes refresh;
++committing it rejects later refresh without network I/O. This preserves SDK
++token/crypto ownership and avoids an otherwise unnecessary refresh at exit.
++A real delayed HTTP OAuth regression in Bloat cancels the original caller,
++verifies the final rotated record, resumes after simulated save failure, and
++checks committed shutdown cannot rotate again.
++
++Keep this patch private. No GitHub issue, pull request, push or upload is part
++of this change. Re-evaluate the ordering and controlled regressions when updating
++the pinned SDK rather than carrying the patch blindly.
+diff -ruN a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1237,8 +1237,6 @@
+ [[package]]
+ name = "eyeball"
+ version = "0.8.8"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d93bd0ebf93d61d6332d3c09a96e97975968a44e19a64c947bde06e6baff383f"
+ dependencies = [
+  "futures-core",
+  "readlock",
+@@ -2543,8 +2541,6 @@
+ [[package]]
+ name = "matrix-sdk-common"
+ version = "0.19.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "457c2b3c8995cb0f20b882ece41f5a31f07e4e556bafbe37c2c8f3f2d02f638f"
+ dependencies = [
+  "eyeball-im",
+  "futures-core",
+@@ -2694,8 +2690,6 @@
+ [[package]]
+ name = "matrix-sdk-sqlite"
+ version = "0.19.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34"
+ dependencies = [
+  "as_variant",
+  "async-trait",
+@@ -2713,6 +2707,7 @@
+  "serde",
+  "serde_json",
+  "serde_path_to_error",
++ "sha2 0.10.9",
+  "thiserror 2.0.20",
+  "tokio",
+  "tracing",
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -619,3 +619,12 @@
+     "cfg(tarpaulin_include)",
+     "cfg(ruma_unstable_exhaustive_types)",
+ ]
++
++# Independent upstream regression workspace; these are the same private patches
++# used by Bloat's production crate. They add no runtime features.
++[workspace]
++
++[patch.crates-io]
++matrix-sdk-sqlite = { path = "../matrix-sdk-sqlite" }
++matrix-sdk-common = { path = "../matrix-sdk-common" }
++eyeball = { path = "../eyeball" }
+diff -ruN a/LICENSE b/LICENSE
+--- a/LICENSE
++++ b/LICENSE
+@@ -0,0 +1,202 @@
++
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "[]"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright [yyyy] [name of copyright owner]
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff -ruN a/src/authentication/matrix/mod.rs b/src/authentication/matrix/mod.rs
+--- a/src/authentication/matrix/mod.rs
++++ b/src/authentication/matrix/mod.rs
+@@ -508,6 +508,7 @@
+     /// [restore the session]: Client::restore_session
+     /// [`ClientBuilder::handle_refresh_tokens()`]: crate::ClientBuilder::handle_refresh_tokens
+     pub async fn refresh_access_token(&self) -> Result<(), RefreshTokenError> {
++        let _refresh_gate = self.client.auth_ctx().begin_refresh().await?;
+         macro_rules! fail {
+             ($lock:expr, $err:expr) => {
+                 let error = $err;
+diff -ruN a/src/authentication/mod.rs b/src/authentication/mod.rs
+--- a/src/authentication/mod.rs
++++ b/src/authentication/mod.rs
+@@ -14,11 +14,16 @@
+ 
+ //! Types and functions related to authentication in Matrix.
+ 
+-use std::{fmt, sync::Arc};
++use std::{
++    fmt,
++    sync::{Arc, atomic::{AtomicBool, Ordering}},
++};
+ 
+ use matrix_sdk_base::{SessionMeta, locks::Mutex};
+ use serde::{Deserialize, Serialize};
+-use tokio::sync::{Mutex as AsyncMutex, OnceCell, broadcast};
++use tokio::sync::{
++    Mutex as AsyncMutex, OnceCell, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, broadcast,
++};
+ 
+ pub mod matrix;
+ pub mod oauth;
+@@ -48,6 +53,42 @@
+     }
+ }
+ 
++/// A temporary barrier against session-token rotation during secure shutdown.
++/// Dropping it resumes refreshes; closing it prevents new refreshes on all clones.
++pub struct SessionRefreshGuard {
++    client: Client,
++    _guard: OwnedRwLockWriteGuard<()>,
++}
++
++impl fmt::Debug for SessionRefreshGuard {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("SessionRefreshGuard")
++            .finish_non_exhaustive()
++    }
++}
++
++impl SessionRefreshGuard {
++    /// Commit shutdown after securely persisting the frozen session record.
++    pub fn close(self) {
++        self.client
++            .auth_ctx()
++            .refresh_closed
++            .store(true, Ordering::SeqCst);
++    }
++}
++
++impl Client {
++    /// Wait for refresh processing (including detached OAuth work) and prevent
++    /// further rotation until this guard is dropped or closed. Holding it lets
++    /// the application securely persist `session()` without a network refresh.
++    pub async fn lock_session_refresh(&self) -> SessionRefreshGuard {
++        SessionRefreshGuard {
++            client: self.clone(),
++            _guard: self.auth_ctx().refresh_gate.clone().write_owned().await,
++        }
++    }
++}
++
+ /// The tokens for a user session and their state.
+ pub(crate) struct SessionTokensState {
+     /// The inner tokens.
+@@ -88,6 +129,8 @@
+ 
+     /// Lock making sure we're only doing one token refresh at a time.
+     refresh_token_lock: Arc<AsyncMutex<Result<(), RefreshTokenError>>>,
++    refresh_gate: Arc<RwLock<()>>,
++    refresh_closed: AtomicBool,
+ 
+     /// Session change publisher. Allows the subscriber to handle changes to the
+     /// session such as logging out when the access token is invalid or
+@@ -117,11 +160,21 @@
+ }
+ 
+ impl AuthCtx {
++    async fn begin_refresh(&self) -> Result<OwnedRwLockReadGuard<()>, RefreshTokenError> {
++        let guard = self.refresh_gate.clone().read_owned().await;
++        if self.refresh_closed.load(Ordering::SeqCst) {
++            return Err(RefreshTokenError::RefreshTokenRequired);
++        }
++        Ok(guard)
++    }
++
+     /// Construct a new `AuthCtx` with the given settings.
+     pub(crate) fn new(handle_refresh_tokens: bool, allow_insecure_oauth: bool) -> Self {
+         Self {
+             handle_refresh_tokens,
+             refresh_token_lock: Arc::new(AsyncMutex::new(Ok(()))),
++            refresh_gate: Arc::new(RwLock::new(())),
++            refresh_closed: AtomicBool::new(false),
+             session_change_sender: broadcast::Sender::new(1),
+             auth_data: OnceCell::default(),
+             tokens: OnceCell::default(),
+diff -ruN a/src/authentication/oauth/mod.rs b/src/authentication/oauth/mod.rs
+--- a/src/authentication/oauth/mod.rs
++++ b/src/authentication/oauth/mod.rs
+@@ -1229,6 +1229,7 @@
+     /// [`ClientBuilder::handle_refresh_tokens()`]: crate::ClientBuilder::handle_refresh_tokens()
+     #[instrument(skip_all)]
+     pub async fn refresh_access_token(&self) -> Result<(), RefreshTokenError> {
++        let refresh_gate = self.client.auth_ctx().begin_refresh().await?;
+         macro_rules! fail {
+             ($lock:expr, $err:expr) => {
+                 let error = $err;
+@@ -1327,6 +1328,7 @@
+         let this = self.clone();
+ 
+         spawn(async move {
++            let _refresh_gate = refresh_gate;
+             match this
+                 .refresh_access_token_inner(
+                     refresh_token,
+diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod.rs
+--- a/src/event_cache/caches/room/mod.rs
++++ b/src/event_cache/caches/room/mod.rs
+@@ -88,6 +88,8 @@
+                 pagination_batch_token_notifier: Notify::new(),
+                 auto_shrink_sender,
+                 shared_pagination_status,
++                #[cfg(test)]
++                before_publish: tokio::sync::Mutex::new(None),
+             }),
+         }
+     }
+@@ -269,13 +271,8 @@
+         thread_id: &EventId,
+         new_thread_summary: Option<ThreadSummary>,
+     ) -> Result<()> {
+-        let timeline_event_diffs = self
+-            .inner
+-            .state
+-            .write()
+-            .await?
+-            .update_thread_summary(thread_id, new_thread_summary)
+-            .await?;
++        let mut state = self.inner.state.write().await?;
++        let timeline_event_diffs = state.update_thread_summary(thread_id, new_thread_summary).await?;
+ 
+         if !timeline_event_diffs.is_empty() {
+             self.inner.update_sender.send(
+@@ -287,6 +284,7 @@
+             );
+         }
+ 
++        drop(state);
+         Ok(())
+     }
+ 
+@@ -316,6 +314,8 @@
+ 
+ /// The (non-cloneable) details of the `RoomEventCache`.
+ pub(super) struct RoomEventCacheInner {
++    #[cfg(test)]
++    before_publish: tokio::sync::Mutex<Option<Arc<(Notify, Notify)>>>,
+     /// The room id for this room.
+     room_id: OwnedRoomId,
+ 
+@@ -448,8 +448,21 @@
+         let (stored_prev_batch_token, timeline_event_diffs) =
+             state.handle_sync(timeline, &read_receipts).await?;
+ 
+-        drop(state);
++        // Keep the cache write lock until all corresponding updates are published.
++        // A subscriber must not snapshot this mutation and then receive it again;
++        // another writer must not publish index-based diffs ahead of this batch.
+ 
++        // Deterministic scheduling of concurrent subscribers/writers in tests.
++        // No field or branch is present in production builds.
++        #[cfg(test)]
++        {
++            let pause = self.before_publish.lock().await.take();
++            if let Some(gate) = pause {
++                gate.0.notify_one();
++                gate.1.notified().await;
++            }
++        }
++
+         // Now that all events have been added, we can trigger the
+         // `pagination_token_notifier`.
+         if stored_prev_batch_token {
+@@ -480,6 +493,7 @@
+             );
+         }
+ 
++        drop(state);
+         Ok(())
+     }
+ }
+@@ -808,6 +822,162 @@
+         RoomEventCacheUpdate,
+     };
+     use crate::{assert_let_timeout, test_utils::client::MockClientBuilder};
++
++    #[async_test]
++    async fn test_bloat_subscribe_during_publication_has_coherent_snapshot_and_diffs() {
++        let id = room_id!("!publish-subscriber:bloat.test");
++        let client = MockClientBuilder::new(None).build().await;
++        client.event_cache().subscribe().unwrap();
++        client
++            .base_client()
++            .get_or_create_room(id, RoomState::Joined);
++        let (cache, _handles) = client.get_room(id).unwrap().event_cache().await.unwrap();
++        let gate = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
++        *cache.inner.before_publish.lock().await = Some(gate.clone());
++        let writer_cache = cache.clone();
++        let writer = tokio::spawn(async move {
++            let f = EventFactory::new().room(id).sender(*ALICE);
++            writer_cache
++                .handle_joined_room_update(
++                    Timeline {
++                        limited: false,
++                        prev_batch: None,
++                        events: vec![f.text_msg("A").event_id(event_id!("$a")).into_event()],
++                    },
++                    MaybeReceiptEventContent::none(),
++                    Default::default(),
++                    Default::default(),
++                    Default::default(),
++                )
++                .await
++                .unwrap();
++        });
++        gate.0.notified().await;
++        let early =
++            tokio::time::timeout(std::time::Duration::from_millis(250), cache.subscribe()).await;
++        gate.1.notify_one();
++        writer.await.unwrap();
++        let (snapshot, mut updates) = match early {
++            Ok(result) => result.unwrap(),
++            Err(_) => cache.subscribe().await.unwrap(),
++        };
++        let mut projected = imbl::Vector::from(snapshot);
++        while let Ok(update) = updates.try_recv() {
++            if let RoomEventCacheUpdate::UpdateTimelineEvents(update) = update {
++                for diff in update.diffs {
++                    diff.apply(&mut projected);
++                }
++            }
++        }
++        let projected_ids = projected
++            .iter()
++            .filter_map(|event| event.event_id().map(|id| id.to_string()))
++            .collect::<Vec<_>>();
++        let stored_ids = cache
++            .events()
++            .await
++            .unwrap()
++            .iter()
++            .filter_map(|event| event.event_id().map(|id| id.to_string()))
++            .collect::<Vec<_>>();
++        assert_eq!(
++            projected_ids, stored_ids,
++            "A subscriber must not apply an already-snapshotted mutation twice"
++        );
++    }
++
++    #[async_test]
++    async fn test_bloat_concurrent_sync_and_send_queue_publish_in_mutation_order() {
++        let id = room_id!("!publish-writers:bloat.test");
++        let client = MockClientBuilder::new(None).build().await;
++        client.event_cache().subscribe().unwrap();
++        client
++            .base_client()
++            .get_or_create_room(id, RoomState::Joined);
++        let (cache, _handles) = client.get_room(id).unwrap().event_cache().await.unwrap();
++        let f = EventFactory::new().room(id).sender(*ALICE);
++        cache
++            .handle_joined_room_update(
++                Timeline {
++                    limited: false,
++                    prev_batch: None,
++                    events: vec![
++                        f.text_msg("Initial")
++                            .event_id(event_id!("$initial"))
++                            .into_event(),
++                    ],
++                },
++                MaybeReceiptEventContent::none(),
++                Default::default(),
++                Default::default(),
++                Default::default(),
++            )
++            .await
++            .unwrap();
++        let (snapshot, mut updates) = cache.subscribe().await.unwrap();
++        let gate = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
++        *cache.inner.before_publish.lock().await = Some(gate.clone());
++        let first_cache = cache.clone();
++        let first = tokio::spawn(async move {
++            let f = EventFactory::new().room(id).sender(*ALICE);
++            first_cache
++                .handle_joined_room_update(
++                    Timeline {
++                        limited: false,
++                        prev_batch: None,
++                        events: vec![f.text_msg("A").event_id(event_id!("$a")).into_event()],
++                    },
++                    MaybeReceiptEventContent::none(),
++                    Default::default(),
++                    Default::default(),
++                    Default::default(),
++                )
++                .await
++                .unwrap();
++        });
++        gate.0.notified().await;
++        let second_cache = cache.clone();
++        let mut second = tokio::spawn(async move {
++            let f = EventFactory::new().room(id).sender(*ALICE);
++            second_cache
++                .insert_sent_event_from_send_queue(
++                    f.text_msg("B").event_id(event_id!("$b")).into_event(),
++                )
++                .await
++                .unwrap();
++        });
++        let finished = tokio::time::timeout(std::time::Duration::from_millis(250), &mut second)
++            .await
++            .is_ok();
++        gate.1.notify_one();
++        first.await.unwrap();
++        if !finished {
++            second.await.unwrap();
++        }
++        let mut projected = imbl::Vector::from(snapshot);
++        while let Ok(update) = updates.try_recv() {
++            if let RoomEventCacheUpdate::UpdateTimelineEvents(update) = update {
++                for diff in update.diffs {
++                    diff.apply(&mut projected);
++                }
++            }
++        }
++        let projected_ids = projected
++            .iter()
++            .filter_map(|event| event.event_id().map(|id| id.to_string()))
++            .collect::<Vec<_>>();
++        let stored_ids = cache
++            .events()
++            .await
++            .unwrap()
++            .iter()
++            .filter_map(|event| event.event_id().map(|id| id.to_string()))
++            .collect::<Vec<_>>();
++        assert_eq!(
++            projected_ids, stored_ids,
++            "Live updates must publish in the same order as cache mutations"
++        );
++    }
+ 
+     #[async_test]
+     async fn test_write_to_storage() {

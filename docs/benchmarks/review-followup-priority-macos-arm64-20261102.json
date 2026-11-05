@@ -1,0 +1,184 @@
+{
+  "date": "2026-11-02",
+  "baseline": "38e26ea6ff54e1f09ad8a594085575aa7a8430e6",
+  "platform": "macOS ARM64",
+  "scope": [
+    "F01",
+    "F02",
+    "F03"
+  ],
+  "status": "passed",
+  "abi": 13,
+  "implementation": [
+    "Restored compositions rebind by event/transaction identity, never a restored ephemeral row handle.",
+    "Every production main/context/thread SDK timeline receives a random namespace retained by cached timelines.",
+    "Borrowed roots route mutations/media through the main owner; native side roots retain side handles when refreshed.",
+    "A borrowed-root quote uses only the selected thread's exact stable root ID so SDK reply inference retains threading.",
+    "Restore validates the encrypted SDK account and saved user/device before crypto initialization."
+  ],
+  "checks": {
+    "flutter_analyze": {
+      "status": "passed",
+      "issues": 0
+    },
+    "focused_flutter_tests": {
+      "status": "passed",
+      "count": 21,
+      "new_regressions": 6
+    },
+    "rust_unit_tests": {
+      "status": "passed",
+      "count": 29,
+      "ignored": 2
+    },
+    "rust_clippy": {
+      "status": "passed",
+      "warnings_denied": true
+    },
+    "encrypted_roundtrip_and_restore": {
+      "status": "passed",
+      "includes": "Rebuilt/foreign row handles rejected; valid restored encrypted history and queue preserved."
+    },
+    "process_reliability": {
+      "status": "passed",
+      "count": 19
+    },
+    "first_pinned_native_build": {
+      "status": "passed",
+      "lock": {
+        "release": "51197524bdee",
+        "date": "2026-11-02",
+        "files": {
+          "aarch64-apple-darwin/libbloat_core.dylib": "504bbed3344c522485192931453ab84171bd7e58e4978e8e2493662eb9283904"
+        }
+      }
+    },
+    "independent_native_build": {
+      "status": "passed",
+      "full_sha256_matches": true,
+      "clean_builds": 2
+    },
+    "full_flutter_tests": {
+      "status": "passed",
+      "count": 272
+    },
+    "matrix_package_tests": {
+      "status": "passed",
+      "count": 14,
+      "includes": [
+        "bounded native streams",
+        "paused cancellation",
+        "owner disposal",
+        "isolate teardown"
+      ]
+    },
+    "public_abi_thread_probe": {
+      "status": "passed",
+      "includes": [
+        "foreign handles rejected in both directions",
+        "quoted root outside 500-row window stays in thread",
+        "peer verifies quoted reply in correct thread",
+        "exact historical target and new live tail",
+        "thread receipts preserve room marker",
+        "paused stream cancellation",
+        "offline durable queue",
+        "parent cancellation",
+        "isolate teardown"
+      ]
+    },
+    "rust_format": {
+      "status": "passed"
+    }
+  },
+  "validation_notes": [
+    "An initial expanded integration regression exhausted the debug test stack. The new SDK setup now polls in a separate Tokio task; the final normal-stack workflow passes without stack-size overrides.",
+    "The wire/frame schema and operation numbers remain ABI 13. Library bytes and the pinned native lock change.",
+    "No foreground/physical macOS acceptance, account access or alpha installation is part of this batch.",
+    "The expanded public-ABI fixture initially expected the previous live-tail event and inherited read state after a new own reply. The final fixture requires the exact new tail and explicitly seeds a fresh peer event before retaining the strict unread/receipt assertions."
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/core/chat_controller.dart": "75ab44b47a75d79e540a8c90c61d50c4c1004286d5fcd6a94e4ce706f8205ac4",
+    "apps/bloat/lib/core/message_actions_backend.dart": "8c863d568c393debbe525b0cc4b7111964cf1f9a07b6ff96c6084bb4c9c21087",
+    "apps/bloat/lib/core/models.dart": "b9fffb873f6efbf333110c365008b398a6d1b29b12e11cff1843faf82f2189f2",
+    "apps/bloat/lib/features/timeline/conversation_view.dart": "1144f5ec58c57e1702047cc9cf72249fdd3c0093d53a56064460a975b1a3d34b",
+    "apps/bloat/test/message_identity_test.dart": "f34f51b861ad0da39589f4b068c29271212bc573d87f11057e6244618f3a204d",
+    "packages/bloat_matrix/rust/src/api/session.rs": "8cac48c00197cafbdca5bc20c5d55c5c79b5c1e4458b23c2d3704fac83960667",
+    "packages/bloat_matrix/rust/src/api/message_actions.rs": "ee2e051a8950fb08fb68daab2b2f04714bb5020741185570e929673dd0094e2f",
+    "packages/bloat_matrix/rust/src/api/threads.rs": "494da1652932f26f660c44af5466a8ab5071ca00769d1f38496aecf6d9459a89",
+    "packages/bloat_matrix/rust/src/api/session/action_tests.rs": "1876e7542aa0912710a0f8d836070035875b9e42fd4db4a523b1eec81101cc7e",
+    "packages/bloat_matrix/tool/thread_probe.dart": "9104fcf07df6754ecad56f6308dc3a84f7a222a7378699d9114fe2a3311299bf",
+    "packages/bloat_matrix/dnix.lock": "cb78742701553a86001c95b5abab7ee6575625a1cf2efb5ba0c14ef32d311b57",
+    "tool/test_matrix_threads.py": "62f2c0899c6bf4c7b0200abad1bc53122f566ad82430e740ef222f1caab63b09"
+  },
+  "local_logs": ".tools/reviews/independent-38e26ea/priority-*.log",
+  "closed_findings": [
+    "F01",
+    "F02",
+    "F03"
+  ],
+  "remaining_findings": [
+    "F04",
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F09",
+    "F10",
+    "F11",
+    "F12",
+    "F13",
+    "F14",
+    "F15",
+    "F16",
+    "F17",
+    "F18",
+    "F19",
+    "F20",
+    "F21",
+    "F22",
+    "F23",
+    "F24"
+  ],
+  "commands": [
+    {
+      "cwd": ".",
+      "command": "flutter analyze --no-pub"
+    },
+    {
+      "cwd": "apps/bloat",
+      "command": "flutter test --no-pub --reporter compact"
+    },
+    {
+      "cwd": "packages/bloat_matrix",
+      "command": "dart test --reporter expanded"
+    },
+    {
+      "cwd": ".",
+      "command": "cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml --check"
+    },
+    {
+      "cwd": ".",
+      "command": "cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --all-targets -- -D warnings"
+    },
+    {
+      "cwd": ".",
+      "command": "cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --lib"
+    },
+    {
+      "cwd": ".",
+      "command": ".tools/matrix-test-server/bin/python tool/local_matrix_probe.py core"
+    },
+    {
+      "cwd": "packages/bloat_matrix",
+      "command": "dart tool/update_native_lock.dart aarch64-apple-darwin"
+    },
+    {
+      "cwd": "packages/bloat_matrix",
+      "command": "dart tool/verify_native.dart aarch64-apple-darwin"
+    },
+    {
+      "cwd": ".",
+      "command": ".tools/matrix-test-server/bin/python tool/test_matrix_threads.py"
+    }
+  ]
+}

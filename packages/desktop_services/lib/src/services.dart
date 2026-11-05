@@ -1,0 +1,248 @@
+/// Typed services backed by the registered native platform channels.
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'models.dart';
+
+const _channel = MethodChannel('dev.slopbot.desktop_services/methods');
+const _eventChannel = EventChannel('dev.slopbot.desktop_services/events');
+int _configuration = 0;
+bool get _supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+final _events = _eventChannel.receiveBroadcastStream().expand<DesktopEvent>((
+  raw,
+) {
+  final event = raw as Map;
+  return switch (event['type']) {
+    'focus' => [DesktopFocusChanged(event['focused'] as bool)],
+    'actionsAvailable' => [const NotificationActionsAvailable()],
+    'files' => [
+      DesktopFilesDropped(
+        DesktopFile.decodeSelection(event['files'] as List),
+        context: DesktopDropContext.decode(event['context'] as Map),
+      ),
+    ],
+    'dropError' => [
+      DesktopDropFailed(
+        event['message'] as String,
+        context: DesktopDropContext.decode(event['context'] as Map),
+      ),
+    ],
+    _ => const [],
+  };
+});
+
+Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {
+  if (!_supported) {
+    throw const DesktopException(
+      DesktopErrorCode.unsupported,
+      'Desktop service is unsupported on this platform.',
+    );
+  }
+  try {
+    return await _channel.invokeMethod<T>(method, args);
+  } on MissingPluginException {
+    throw const DesktopException(
+      DesktopErrorCode.unsupported,
+      'Desktop implementation is not registered.',
+    );
+  } on PlatformException catch (error) {
+    throw DesktopException(
+      DesktopErrorCode.values.where((c) => c.name == error.code).firstOrNull ??
+          DesktopErrorCode.failed,
+      error.message ?? 'The desktop operation failed.',
+    );
+  }
+}
+
+class DesktopServices {
+  const DesktopServices();
+  DesktopNotifications get notifications => const DesktopNotifications._();
+  DesktopWindow get window => const DesktopWindow._();
+  DesktopAuthentication get authentication => const DesktopAuthentication._();
+  DesktopFiles get files => const DesktopFiles._();
+  Stream<DesktopEvent> get events =>
+      _supported ? _events : const Stream.empty();
+  Future<DesktopCapabilities> capabilities() async {
+    if (!_supported) return const DesktopCapabilities();
+    try {
+      final value = (await _invoke<Map>('capabilities'))!;
+      return DesktopCapabilities(
+        notifications: value['notifications'] == true,
+        window: value['window'] == true,
+        authentication: value['authentication'] == true,
+        files: value['files'] == true,
+      );
+    } on DesktopException catch (error) {
+      if (error.code == DesktopErrorCode.unsupported) {
+        return const DesktopCapabilities();
+      }
+      rethrow;
+    }
+  }
+
+  /// Terminal for this engine. Cancel subscriptions before disposing.
+  Future<void> dispose() => _invoke<void>('dispose');
+}
+
+class DesktopNotifications {
+  const DesktopNotifications._();
+  Future<NotificationSettings> settings() async => NotificationSettings.decode(
+    (await _invoke<Map>('notifications.settings'))!,
+  );
+  Future<NotificationSettings> requestAuthorization() async =>
+      NotificationSettings.decode(
+        (await _invoke<Map>('notifications.requestAuthorization'))!,
+      );
+  Future<void> openSettings() => _invoke<void>('notifications.openSettings');
+  Future<void> configure(NotificationConfiguration value) async {
+    _configuration = (await _invoke<int>('notifications.configure', {
+      'enabled': value.enabled,
+      'sound': value.sound,
+      'badge': value.badge,
+      'clearDelivered': value.clearDelivered,
+    }))!;
+  }
+
+  /// Null explicitly unbinds the account/scope; cold-start actions are buffered before the first binding.
+  Future<void> setScope(String? scope) =>
+      _invoke<void>('notifications.scope', {'scope': scope});
+  Future<void> updateView({
+    String? target,
+    required bool suppressWhileFocused,
+  }) => _invoke<void>('notifications.view', {
+    'target': target,
+    'suppress': suppressWhileFocused,
+  });
+
+  /// True means accepted by the OS; it does not promise a visible banner or sound.
+  Future<bool> post(DesktopNotification value) async =>
+      (await _invoke<bool>('notifications.post', {
+        'identifier': value.identifier,
+        'scope': value.scope,
+        'target': value.target,
+        'marker': value.marker,
+        'title': value.title,
+        'body': value.body,
+        'sound': value.sound,
+        'configuration': _configuration,
+      }))!;
+  Future<void> markViewed(String target, Iterable<String> markers) =>
+      _invoke<void>('notifications.markViewed', {
+        'target': target,
+        'markers': markers.toList(growable: false),
+      });
+  Future<void> clearTarget(String target) =>
+      _invoke<void>('notifications.clearTarget', {'target': target});
+  Future<void> clearAll() => _invoke<void>('notifications.clearAll');
+  Future<void> setBadge(int count) =>
+      _invoke<void>('notifications.badge', {'count': count});
+  Future<List<NotificationAction>> takeActions() async =>
+      ((await _invoke<List>('notifications.takeActions'))!)
+          .map((v) => NotificationAction.decode(v as Map))
+          .toList(growable: false);
+}
+
+class DesktopWindow {
+  const DesktopWindow._();
+  Future<WindowState> state() async {
+    final value = (await _invoke<Map>('window.state'))!;
+    return WindowState(
+      focused: value['focused'] as bool,
+      visible: value['visible'] as bool,
+    );
+  }
+
+  /// Matches native window chrome to the host's chosen visual appearance.
+  Future<void> setAppearance({
+    required bool dark,
+    required int backgroundArgb,
+  }) {
+    if (backgroundArgb < 0 ||
+        backgroundArgb > 0xffffffff ||
+        backgroundArgb >> 24 != 0xff) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'Window backgrounds must be opaque ARGB colors.',
+      );
+    }
+    return _invoke<void>('window.appearance', {
+      'dark': dark,
+      'backgroundArgb': backgroundArgb,
+    });
+  }
+
+  Future<void> show() => _invoke<void>('window.show');
+  Future<void> close() => _invoke<void>('window.close');
+}
+
+class DesktopAuthentication {
+  const DesktopAuthentication._();
+  Future<Uri> authenticate({required Uri url, required Uri callback}) async {
+    if (!(url.scheme == 'https' ||
+            url.scheme == 'http' &&
+                const ['localhost', '127.0.0.1', '::1'].contains(url.host)) ||
+        callback.scheme.isEmpty) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'A secure URL and registered callback are required.',
+      );
+    }
+    final result = Uri.parse(
+      (await _invoke<String>('authentication.start', {
+        'url': url.toString(),
+        'callback': callback.toString(),
+      }))!,
+    );
+    if (result.scheme != callback.scheme ||
+        result.host != callback.host ||
+        result.path != callback.path) {
+      throw const DesktopException(
+        DesktopErrorCode.failed,
+        'The browser returned an unexpected callback.',
+      );
+    }
+    return result;
+  }
+
+  Future<void> cancel() => _invoke<void>('authentication.cancel');
+}
+
+class DesktopFiles {
+  const DesktopFiles._();
+
+  /// Null disables drops. Change the revision whenever their destination changes.
+  Future<void> setDropContext(DesktopDropContext? value) {
+    if (value != null && (value.context.isEmpty || value.epoch < 0)) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'Invalid file drop context.',
+      );
+    }
+    return _invoke<void>('files.dropContext', {
+      'context': value == null
+          ? null
+          : {'context': value.context, 'epoch': value.epoch},
+    });
+  }
+
+  /// Cancellation throws DesktopException(cancelled); absent clipboard files return an empty list.
+  Future<List<DesktopFile>> pick() async =>
+      DesktopFile.decodeSelection((await _invoke<List>('files.pick'))!);
+  Future<List<DesktopFile>> paste() async =>
+      DesktopFile.decodeSelection((await _invoke<List>('files.paste'))!);
+
+  /// False means the user cancelled the save dialog.
+  Future<bool> save(String name, Uint8List bytes) async {
+    if (name.isEmpty ||
+        bytes.isEmpty ||
+        bytes.length > DesktopFile.maximumBytes) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'Invalid or oversized file export.',
+      );
+    }
+    return (await _invoke<bool>('files.save', {'name': name, 'bytes': bytes}))!;
+  }
+}

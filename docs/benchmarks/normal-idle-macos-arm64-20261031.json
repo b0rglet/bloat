@@ -1,0 +1,47 @@
+{
+  "completed": true,
+  "mode": "release",
+  "workload": "real_encrypted_matrix_idle",
+  "binding": "WidgetsFlutterBinding",
+  "start": {
+    "pid": 39505,
+    "start": "2026-10-31T05:47:55.978831Z",
+    "binding": "WidgetsFlutterBinding",
+    "rooms": 1,
+    "native_focused": true
+  },
+  "end": {
+    "pid": 39505,
+    "end": "2026-10-31T05:52:55.986013Z",
+    "seconds": 300,
+    "frames": 15,
+    "max_build_micros": 3605
+  },
+  "summary": {
+    "sample_count": 294,
+    "rss_start_mib": 170.71875,
+    "rss_end_mib": 170.1875,
+    "rss_peak_mib": 174.5625,
+    "cpu_percent_from_accumulated_time": 0.08722808815831533
+  },
+  "native_lock": {
+    "release": "fbee5120e3a5",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "491e5266042254b0bab896a4a209da3e810a04f9ba813fdf1c93dd82f7b28a31"
+    }
+  },
+  "runner_note": "After the measured app printed END and exited, the interactive Flutter runner needed SIGINT to exit cleanly. Measurement timestamps/resources exclude that intervention; the fixture runner now launches the built binary directly.",
+  "foreground_inspections": [
+    {
+      "time": "2026-10-31T05:49:26.710613+00:00",
+      "desktop_available": true,
+      "foreground_matches_idle": true
+    },
+    {
+      "time": "2026-10-31T05:52:46.993424+00:00",
+      "desktop_available": true,
+      "foreground_matches_idle": true
+    }
+  ]
+}

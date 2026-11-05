@@ -1,0 +1,298 @@
+import 'package:flutter/rendering.dart';
+
+import '../../core/chat_controller.dart';
+import '../../core/models.dart';
+import '../../core/scroll_anchor.dart';
+import 'anchored_scroll_controller.dart';
+import 'measured_timeline_row.dart';
+import 'timeline_extents.dart';
+
+class _RowGeometry {
+  const _RowGeometry(this.message, this.top, this.height, this.viewportHeight);
+  final ChatMessage message;
+  final double top, height, viewportHeight;
+}
+
+/// Keeps the message being read stationary when the bounded timeline changes.
+/// Layout corrections happen before paint and never animate pointer input.
+class TimelinePosition {
+  TimelinePosition(
+    this.owner,
+    this.roomId, {
+    required this.onLayout,
+    String? focusEventId,
+  }) : historical = focusEventId != null,
+       _centerTarget = focusEventId != null {
+    final saved = focusEventId == null
+        ? owner.workspace.scrollAnchors[roomId]
+        : ScrollAnchor(
+            messageId: focusEventId,
+            eventId: focusEventId,
+            top: 0,
+            pixels: 0,
+          );
+    if (saved != null) {
+      _pending = [saved];
+      restoring = true;
+    }
+    scroll = AnchoredScrollController(
+      resolvePixels: _resolvePixels,
+      onViewportResize: preserve,
+      initialPixels: _initialPixels,
+    );
+    scroll.addListener(_scrolled);
+  }
+  final ChatController owner;
+  final String roomId;
+  final VoidCallback onLayout;
+  final bool historical;
+  bool _centerTarget;
+  late final AnchoredScrollController scroll;
+  final rows = <String, RenderTimelineRow>{};
+  final extents = TimelineExtents();
+  List<ChatMessage> _messages = const [];
+  List<ScrollAnchor> _snapshot = const [];
+  List<ScrollAnchor>? _pending;
+  double _snapshotPixels = 0, _lastPixels = 0, _userDelta = 0;
+  bool _snapshotAtLatest = true, _followLatest = false;
+  bool restoring = false;
+  bool unavailable = false;
+  bool get settling => _pending != null;
+  int _passes = 0, _seekPasses = 0;
+  double viewportHeight = 0;
+
+  void reveal(String eventId) {
+    _pending = [
+      ScrollAnchor(messageId: eventId, eventId: eventId, top: 0, pixels: 0),
+    ];
+    _centerTarget = true;
+    _followLatest = false;
+    _userDelta = 0;
+    _passes = _seekPasses = 0;
+    restoring = true;
+    unavailable = false;
+    onLayout();
+  }
+
+  double? _initialPixels() {
+    if (!restoring || viewportHeight <= 0 || !targetLoaded) return null;
+    final saved = _pending!.firstWhere(
+      (a) => _messages.any((m) => _matches(a, m)),
+    );
+    final message = _messages.firstWhere((m) => _matches(saved, m));
+    return extents
+        .pixelsFor(
+          message.id,
+          _centerTarget ? viewportHeight / 2 - 14 : saved.top,
+          viewportHeight,
+        )
+        ?.clamp(0, double.infinity);
+  }
+
+  void update(List<ChatMessage> messages) {
+    if (identical(messages, _messages)) return;
+    preserve();
+    _messages = messages;
+  }
+
+  void preserve() {
+    if (_pending != null || _snapshot.isEmpty || !scroll.hasClients) return;
+    // Preserve an active elastic-edge gesture through the normal physics.
+    if (scroll.position.outOfRange) return;
+    _pending = _snapshot;
+    _userDelta = scroll.position.pixels - _snapshotPixels;
+    _followLatest = _snapshotAtLatest && _userDelta.abs() <= 2;
+    _lastPixels = scroll.position.pixels;
+  }
+
+  void _scrolled() {
+    final pixels = scroll.position.pixels;
+    if (_pending != null && !restoring) {
+      _userDelta += pixels - _lastPixels;
+      if (_userDelta.abs() > 2) _followLatest = false;
+    }
+    _lastPixels = pixels;
+  }
+
+  List<_RowGeometry> _geometry() {
+    final rows = <_RowGeometry>[];
+    for (final message in _messages) {
+      final row = this.rows[message.id];
+      final point = row?.viewportPosition;
+      if (point == null) continue;
+      rows.add(
+        _RowGeometry(message, point.$1, row!.measuredSize!.height, point.$2),
+      );
+    }
+    return rows;
+  }
+
+  bool _matches(ScrollAnchor anchor, ChatMessage message) =>
+      anchor.eventId != null && anchor.eventId == message.eventId ||
+      anchor.messageId == message.id;
+
+  bool get targetLoaded =>
+      _pending?.any(
+        (anchor) => _messages.any((message) => _matches(anchor, message)),
+      ) ??
+      false;
+
+  double? _resolvePixels(double min, double max) {
+    onLayout();
+    if (_pending == null || !scroll.hasClients || _messages.isEmpty) {
+      return null;
+    }
+    // Leave room for the viewport's own sliver/boundary corrections. A saved
+    // anchor outside the first lazy page can seek across several frames.
+    if (++_passes > 5) return null;
+    final pixels = scroll.position.pixels;
+    double? target;
+    var precise = false;
+    if (_followLatest) {
+      target = min;
+      precise = true;
+    } else {
+      final rows = _geometry();
+      final anchors = _pending!;
+      _RowGeometry? match;
+      ScrollAnchor? anchor;
+      for (final candidate in anchors) {
+        match = rows
+            .where((row) => _matches(candidate, row.message))
+            .firstOrNull;
+        if (match != null) {
+          anchor = candidate;
+          break;
+        }
+      }
+      if (match != null && anchor != null) {
+        precise = true;
+        // If the anchored row itself shrinks, keep some of its content visible.
+        final top =
+            (_centerTarget
+                    ? ((match.viewportHeight - match.height) / 2).clamp(
+                        0,
+                        double.infinity,
+                      )
+                    : anchor.top)
+                .clamp(
+                  -((match.height - .1).clamp(0, double.infinity)),
+                  (match.viewportHeight - .1).clamp(0, double.infinity),
+                ) +
+            _userDelta;
+        target = pixels + top - match.top;
+      } else if (targetLoaded && rows.isNotEmpty) {
+        final saved = anchors.firstWhere(
+          (candidate) =>
+              _messages.any((message) => _matches(candidate, message)),
+        );
+        final message = _messages.firstWhere((m) => _matches(saved, m));
+        target = extents.pixelsFor(
+          message.id,
+          _centerTarget ? rows.first.viewportHeight / 2 - 14 : saved.top,
+          rows.first.viewportHeight,
+        );
+        if (target != null) target += _userDelta;
+        // A deliberate large input can move the original anchor outside the
+        // window. Accept the new destination instead of seeking it back onscreen.
+        if (!restoring && _userDelta.abs() > rows.first.viewportHeight) {
+          precise = true;
+        }
+        if (++_seekPasses > 24) {
+          abandonRestore();
+          return null;
+        }
+      } else {
+        // A removed/redacted anchor can use a still-visible neighbour. If the
+        // whole window was replaced, there is no defensible geometric offset.
+        if (!restoring) abandonRestore();
+        return null;
+      }
+    }
+    if (target == null) return null;
+    target = target.clamp(min, max);
+    _lastPixels = target;
+    if ((target - pixels).abs() <= .1) {
+      if (precise) {
+        _pending = null;
+        restoring = false;
+        _centerTarget = false;
+        _seekPasses = 0;
+      }
+      return null;
+    }
+    return target;
+  }
+
+  /// Called after the final layout, never while widgets are being built.
+  void afterLayout() {
+    _passes = 0;
+    if (!scroll.hasClients || !scroll.position.hasContentDimensions) return;
+    if (_pending != null) {
+      if (targetLoaded) {
+        final rows = _geometry();
+        if (rows.isNotEmpty) {
+          final box = this.rows[rows.first.message.id];
+          RenderAbstractViewport.maybeOf(box)?.markNeedsLayout();
+        }
+      }
+      return;
+    }
+    final rows =
+        _geometry()
+            .where(
+              (row) => row.top < row.viewportHeight && row.top + row.height > 0,
+            )
+            .toList()
+          ..sort((a, b) => a.top.compareTo(b.top));
+    if (rows.isEmpty) return;
+    // Prefer a complete row over a clipped fragment at the viewport edge. A
+    // single tall row remains a valid anchor when no complete row fits.
+    bool complete(_RowGeometry row) =>
+        row.top >= 0 && row.top + row.height <= row.viewportHeight;
+    rows.sort(
+      (a, b) => complete(a) != complete(b)
+          ? (complete(a) ? -1 : 1)
+          : a.top.compareTo(b.top),
+    );
+    final pixels = scroll.position.pixels;
+    _lastPixels = _snapshotPixels = pixels;
+    _snapshotAtLatest = pixels <= 2;
+    _snapshot = rows
+        .map(
+          (row) => ScrollAnchor(
+            messageId: row.message.id,
+            eventId: row.message.eventId,
+            top: row.top,
+            pixels: pixels.clamp(0, double.infinity),
+          ),
+        )
+        .toList();
+    if (!historical || owner.timeline.value.isThread) {
+      owner.saveScrollAnchor(
+        roomId,
+        _snapshotAtLatest
+            ? null
+            : _snapshot.where((anchor) => anchor.isPersistable).firstOrNull,
+      );
+    }
+  }
+
+  void abandonRestore() {
+    _centerTarget = false;
+    unavailable = true;
+    restoring = false;
+    _pending = null;
+  }
+
+  void latest() {
+    _centerTarget = false;
+    restoring = false;
+    _pending = null;
+    unavailable = false;
+    _snapshotAtLatest = true;
+    owner.saveScrollAnchor(roomId, null);
+  }
+
+  void dispose() => scroll.dispose();
+}

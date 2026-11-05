@@ -1,0 +1,24 @@
+{
+  "name": "bloat_matrix",
+  "library": "bloat_core",
+  "asset": "src/ffi/bindings.dart",
+  "rust": {
+    "workspace": "rust",
+    "crate": "bloat_core",
+    "tools": [
+      "cmake",
+      "ninja"
+    ]
+  },
+  "toolchains": {
+    "rust": "1.99.1",
+    "xcode": "27.0",
+    "xcodeBuild": "27A266a"
+  },
+  "targets": [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc"
+  ]
+}

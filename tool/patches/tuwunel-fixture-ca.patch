@@ -1,0 +1,28 @@
+--- a/src/service/client/mod.rs
++++ b/src/service/client/mod.rs
+@@ -330,6 +330,25 @@
+ 		// Check if env var is set to avoid locking the keyfile mutex on every connection open
+ 		.tls_sslkeylogfile(std::env::var_os("SSLKEYLOGFILE").is_some());
+ 
++	// Local regression fixture only: the upstream Darwin platform verifier does
++	// not load SSL_CERT_FILE. Add this fixture CA without weakening verification
++	// or modifying the operating system's trust store.
++	let builder = if let Some(path) = std::env::var_os("BLOAT_FIXTURE_TLS_CA") {
++		if !config.server_name.as_str().starts_with("127.0.0.1:")
++			|| config.allowed_remote_server_names_experimental.is_empty()
++			|| config.tls.certs.is_none()
++		{
++			return Err!(Config("tls", "A fixture CA requires loopback TLS and an explicit peer allowlist"));
++		}
++		let pem = std::fs::read(path)
++			.map_err(|_| err!(Config("tls", "The private fixture CA could not be read")))?;
++		let certificate = reqwest::Certificate::from_pem(&pem)
++			.map_err(|_| err!(Config("tls", "The private fixture CA is invalid")))?;
++		builder.add_root_certificate(certificate)
++	} else {
++		builder
++	};
++
+ 	let encodings: [(bool, DisableEncoding); 3] = [
+ 		(config.request_gzip, ClientBuilder::no_gzip),
+ 		(config.request_brotli, ClientBuilder::no_brotli),

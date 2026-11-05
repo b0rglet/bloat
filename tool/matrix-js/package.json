@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "matrix-js-sdk": "45.0.0"
+  }
+}

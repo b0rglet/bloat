@@ -1,0 +1,298 @@
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'desktop_build.dart';
+import 'desktop_engine_test.dart';
+import 'lib/build_tools.dart';
+import 'lib/tool_runtime.dart';
+
+class LauncherTools extends BuildTools {
+  LauncherTools({required super.root, this.failure});
+  final String? failure;
+  final calls = <List<String>>[];
+  Future<void> checked(List<String> command) async {
+    await expectLater(
+      withDesktopBuildLock(() async {}, root: root),
+      throwsA(isA<ToolFailure>()),
+    );
+    calls.add(command);
+    if (failure == 'build' &&
+            command.first == 'flutter' &&
+            command.contains('build') &&
+            calls.length == 1 ||
+        failure == 'finalize' && command.first == 'bash' ||
+        failure == 'audit' && command.first == 'dart') {
+      throw const ToolFailure('Injected command failure.');
+    }
+  }
+
+  @override
+  Future<ProcessResult> run(
+    List<String> command, {
+    Directory? cwd,
+    Map<String, String>? environment,
+    bool quiet = false,
+  }) async {
+    await checked(command);
+    return ProcessResult(0, 0, '', '');
+  }
+
+  @override
+  Future<int> launch(
+    List<String> command, {
+    Directory? cwd,
+    Map<String, String>? environment,
+    Duration? timeout,
+  }) async {
+    await checked(command);
+    return 0;
+  }
+}
+
+Future<(ProcessResult, List<String>)> runLauncher({
+  String failure = '',
+  List<String> arguments = const [],
+  bool heldLock = false,
+}) async {
+  final root = await Directory.systemTemp.createTemp('bloat-launch-test-');
+  try {
+    await Directory('${root.path}/tool/lib').create(recursive: true);
+    await Directory('${root.path}/apps/bloat').create(recursive: true);
+    await Directory('${root.path}/packages/bloat_matrix')
+        .create(recursive: true);
+    await File('${root.path}/AGENTS.md')
+        .writeAsString('Isolated launcher fixture.');
+    for (final name in [
+      'run.sh',
+      'desktop_build.dart',
+      'lib/build_tools.dart',
+      'lib/tool_runtime.dart',
+    ]) {
+      await File('${repoRoot.path}/tool/$name').copy('${root.path}/tool/$name');
+    }
+    final bin = await Directory('${root.path}/bin').create();
+    final scripts = {
+      'uname': '#!/bin/sh\necho Darwin\n',
+      'flutter': '#!/bin/sh\necho "flutter \$*" >> "\$BLOAT_LAUNCH_LOG"\n[ "\$1" != build ] || [ "\$BLOAT_LAUNCH_FAIL" != build ]\n',
+      'bash': '#!/bin/sh\necho finalize >> "\$BLOAT_LAUNCH_LOG"\n[ "\$BLOAT_LAUNCH_FAIL" != finalize ]\n',
+      'dart': '#!/bin/sh\ncase "\$1" in */desktop_build.dart) exec "\$BLOAT_REAL_DART" --packages="\$BLOAT_PACKAGES" "\$@" ;; esac\necho audit >> "\$BLOAT_LAUNCH_LOG"\n[ "\$BLOAT_LAUNCH_FAIL" != audit ]\n',
+      'python3': '#!/bin/sh\necho "An unmigrated wrapper attempted Python." >&2\nexit 99\n',
+    };
+    for (final entry in scripts.entries) {
+      final file = File('${bin.path}/${entry.key}');
+      await file.writeAsString(entry.value);
+      PosixTools.instance.chmod(file.path, 0x1c0);
+    }
+    final log = File('${root.path}/calls');
+    final environment = {
+      ...Platform.environment,
+      'PATH': '${bin.path}:${Platform.environment['PATH']}',
+      'BLOAT_LAUNCH_LOG': log.path,
+      'BLOAT_LAUNCH_FAIL': failure,
+      'BLOAT_REAL_DART': Platform.resolvedExecutable,
+      'BLOAT_PACKAGES': '${repoRoot.path}/.dart_tool/package_config.json',
+    };
+    Future<ProcessResult> invoke() => Process.run('/bin/bash', [
+      '${root.path}/tool/run.sh',
+      ...arguments,
+    ], environment: environment);
+    final process = heldLock
+        ? await withDesktopBuildLock(invoke, root: root)
+        : await invoke();
+    return (process, await log.exists() ? await log.readAsLines() : <String>[]);
+  } finally {
+    await root.delete(recursive: true);
+  }
+}
+
+void main() {
+  test('direct Dart CLI help bootstraps without build hooks or legacy interpreters', () async {
+    final root = await Directory.systemTemp.createTemp('bloat-cli-bootstrap-');
+    addTearDown(() => root.delete(recursive: true));
+    final calls = File('${root.path}/calls');
+    for (final name in [
+      'python',
+      'python3',
+      'flutter',
+      'bash',
+      'nix',
+      'codesign',
+    ]) {
+      final file = File('${root.path}/$name');
+      await file.writeAsString(
+        '#!/bin/sh\necho "$name" >> "\$BLOAT_BLOCKED_COMMANDS"\nexit 99\n',
+      );
+      PosixTools.instance.chmod(file.path, 0x1c0);
+    }
+    for (final file in [
+      'tool/desktop_build.dart',
+      'tool/package_alpha.dart',
+      'tool/desktop_engine_test.dart',
+      'tool/sdk_patches.dart',
+      'packages/bloat_matrix/tool/audit_bundle.dart',
+      'tool/test_oauth_manual_abi.dart',
+      'tool/test_review_security.dart',
+      'tool/test_matrix_federation.dart',
+    ]) {
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        ['${repoRoot.path}/$file', '--help'],
+        workingDirectory: repoRoot.path,
+        environment: {
+          ...Platform.environment,
+          'PATH': '${root.path}:/usr/bin:/bin',
+          'BLOAT_BLOCKED_COMMANDS': calls.path,
+        },
+      );
+      expect(result.exitCode, 0, reason: '$file: ${result.stderr}');
+      expect(result.stdout, contains('Usage: dart'));
+    }
+    expect(await calls.exists(), isFalse);
+  });
+  test('build, finalization and audit failures each prevent launch', () async {
+    for (final stage in ['build', 'finalize', 'audit']) {
+      final result = await runLauncher(failure: stage);
+      expect(result.$1.exitCode, isNot(0));
+      expect(result.$2.where((line) => line.contains(' run ')), isEmpty);
+      expect(result.$2.length, {'build': 1, 'finalize': 2, 'audit': 3}[stage]);
+    }
+  });
+  test('build flags and verified prebuilt release reach Flutter', () async {
+    final result = await runLauncher(
+      arguments: [
+        '--release',
+        '--target=lib/main.dart',
+        '--dart-define=EXAMPLE=a b',
+      ],
+    );
+    expect(result.$1.exitCode, 0, reason: '${result.$1.stderr}');
+    expect(
+      result.$2.first,
+      contains('--release --target=lib/main.dart --dart-define=EXAMPLE=a b'),
+    );
+    expect(result.$2.sublist(1, 3), ['finalize', 'audit']);
+    expect(result.$2.last, contains('run --use-application-binary '));
+    expect(result.$2.last, contains('/Release/Bloat.app'));
+  });
+  test('external application override never reaches tools', () async {
+    final result = await runLauncher(
+      arguments: ['--use-application-binary=other.app'],
+    );
+    expect(result.$1.exitCode, isNot(0));
+    expect(result.$2, isEmpty);
+  });
+  test(
+    'all and partial macOS selectors cannot bypass the verified gate',
+    () async {
+      for (final arguments in [
+        ['-d', 'all'],
+        ['--device-id', 'all'],
+        ['--device-id=all'],
+        ['-dall'],
+        ['-d=all'],
+        ['-d', 'mac'],
+        ['-d', 'MAC'],
+        ['-d', ''],
+      ]) {
+        final result = await runLauncher(arguments: arguments);
+        expect(result.$1.exitCode, isNot(0));
+        expect(result.$1.stderr, contains('use -d macos'));
+        expect(result.$2, isEmpty);
+      }
+    },
+  );
+  test('case-insensitive macOS selector still builds and audits', () async {
+    final result = await runLauncher(arguments: ['-d', 'macOS']);
+    expect(result.$1.exitCode, 0, reason: '${result.$1.stderr}');
+    expect(result.$2.sublist(1, 3), ['finalize', 'audit']);
+  });
+  test(
+    'real shared output contention prevents every launcher command',
+    () async {
+      final result = await runLauncher(heldLock: true);
+      expect(result.$1.exitCode, isNot(0));
+      expect(result.$1.stderr, contains('Another desktop build'));
+      expect(result.$2, isEmpty);
+    },
+  );
+  test(
+    'argument boundaries and lock ownership survive prebuilt handoff',
+    () async {
+      final root = await Directory.systemTemp.createTemp('bloat-build-test-');
+      addTearDown(() => root.delete(recursive: true));
+      final tools = LauncherTools(root: root);
+      expect(
+        await desktopBuild([
+          'release',
+          '2',
+          '--dart-define',
+          'EXAMPLE=a b',
+          '--release',
+        ], tools: tools),
+        0,
+      );
+      expect(tools.calls.first.sublist(4), ['--dart-define', 'EXAMPLE=a b']);
+      expect(tools.calls[2].sublist(0, 3), [
+        'dart',
+        'tool/package_alpha.dart',
+        '--audit-app',
+      ]);
+      expect(tools.calls.last, contains('--use-application-binary'));
+      await withDesktopBuildLock(() async {}, root: root);
+    },
+  );
+  test(
+    'engine wrapper forwards release selection to direct Dart CLI',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'bloat-engine-wrapper-',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      await Directory('${root.path}/tool').create();
+      final bin = await Directory('${root.path}/bin').create();
+      await File('${repoRoot.path}/tool/test_desktop_engines.sh')
+          .copy('${root.path}/tool/test_desktop_engines.sh');
+      final dart = File('${bin.path}/dart');
+      await dart.writeAsString('#!/bin/sh\nprintf "%s\\n" "\$@"\n');
+      PosixTools.instance.chmod(dart.path, 0x1c0);
+      final blocked = File('${bin.path}/python3');
+      await blocked.writeAsString(
+        '#!/bin/sh\necho "An unmigrated wrapper attempted Python." >&2\nexit 99\n',
+      );
+      PosixTools.instance.chmod(blocked.path, 0x1c0);
+      final result = await Process.run(
+        '/bin/bash',
+        ['${root.path}/tool/test_desktop_engines.sh', '--release'],
+        environment: {
+          ...Platform.environment,
+          'PATH': '${bin.path}:${Platform.environment['PATH']}',
+        },
+      );
+      expect((result.stdout as String).trim().split('\n'), [
+        'tool/desktop_engine_test.dart',
+        '--release',
+      ]);
+    },
+  );
+  test('clean engine checkout creates lock parent and preserves release on failure cleanup', () async {
+    final root = await Directory.systemTemp.createTemp('bloat-engine-test-');
+    addTearDown(() => root.delete(recursive: true));
+    final tools = LauncherTools(root: root, failure: 'build');
+    await expectLater(
+      desktopEngineTest(
+        ['--release'],
+        tools: tools,
+        flutterSdk: '/tmp/flutter/bin/flutter',
+      ),
+      throwsA(isA<ToolFailure>()),
+    );
+    expect(
+      await File('${root.path}/.tools/matrix-desktop.lock').exists(),
+      isTrue,
+    );
+    expect(tools.calls.first, contains('--release'));
+    expect(tools.calls.last, ['flutter', 'build', 'macos', '--release']);
+    await withDesktopBuildLock(() async {}, root: root);
+  });
+}

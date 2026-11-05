@@ -1,0 +1,296 @@
+{
+  "completed": true,
+  "mode": "release",
+  "workload": "real_encrypted_media_retention",
+  "binding": "WidgetsFlutterBinding",
+  "start": {
+    "pid": 70808,
+    "start": "2026-10-31T22:47:47.540058Z",
+    "binding": "WidgetsFlutterBinding",
+    "rooms": 3,
+    "joined_room_count": 3,
+    "loaded_messages_target": 500,
+    "native_focused": true,
+    "seconds": 600,
+    "fixed_dataset": true,
+    "timing_histogram_buckets": 1001
+  },
+  "end": {
+    "pid": 70808,
+    "end": "2026-10-31T22:57:52.341018Z",
+    "seconds": 604,
+    "cycles": 126,
+    "switches": 378,
+    "scroll_actions": 756,
+    "composer_edits": 378,
+    "max_switch_with_pagination_micros": 43017,
+    "cached_switch_to_frame": {
+      "count": 378,
+      "bucket_width_micros": 1000,
+      "max_micros": 39163,
+      "p95_upper_micros": 35000,
+      "p99_upper_micros": 38000,
+      "over_16667_micros": 282
+    },
+    "first_sdk_batch": {
+      "count": 378,
+      "bucket_width_micros": 1000,
+      "max_micros": 14232,
+      "p95_upper_micros": 13000,
+      "p99_upper_micros": 14000,
+      "over_16667_micros": 0
+    },
+    "first_visible_messages": {
+      "count": 378,
+      "bucket_width_micros": 1000,
+      "max_micros": 42955,
+      "p95_upper_micros": 41000,
+      "p99_upper_micros": 43000,
+      "over_16667_micros": 378
+    },
+    "first_decrypted_visible_messages": {
+      "count": 378,
+      "bucket_width_micros": 1000,
+      "max_micros": 43012,
+      "p95_upper_micros": 41000,
+      "p99_upper_micros": 43000,
+      "over_16667_micros": 378
+    },
+    "first_batches_with_missing_keys": 0,
+    "builds": {
+      "count": 11888,
+      "bucket_width_micros": 100,
+      "max_micros": 16764,
+      "p95_upper_micros": 5900,
+      "p99_upper_micros": 11000,
+      "over_16667_micros": 1
+    },
+    "rasters": {
+      "count": 11888,
+      "bucket_width_micros": 100,
+      "max_micros": 11948,
+      "p95_upper_micros": 1900,
+      "p99_upper_micros": 7600,
+      "over_16667_micros": 0
+    },
+    "frames_by_build_phase": {
+      "room_open": {
+        "builds": {
+          "count": 827,
+          "bucket_width_micros": 100,
+          "max_micros": 16764,
+          "p95_upper_micros": 13400,
+          "p99_upper_micros": 15400,
+          "over_16667_micros": 1
+        },
+        "rasters": {
+          "count": 827,
+          "bucket_width_micros": 100,
+          "max_micros": 8168,
+          "p95_upper_micros": 1900,
+          "p99_upper_micros": 2500,
+          "over_16667_micros": 0
+        }
+      },
+      "scroll": {
+        "builds": {
+          "count": 2261,
+          "bucket_width_micros": 100,
+          "max_micros": 15197,
+          "p95_upper_micros": 5600,
+          "p99_upper_micros": 6700,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 2261,
+          "bucket_width_micros": 100,
+          "max_micros": 7486,
+          "p95_upper_micros": 1600,
+          "p99_upper_micros": 2200,
+          "over_16667_micros": 0
+        }
+      },
+      "read_dwell": {
+        "builds": {
+          "count": 4166,
+          "bucket_width_micros": 100,
+          "max_micros": 11367,
+          "p95_upper_micros": 4500,
+          "p99_upper_micros": 5200,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 4166,
+          "bucket_width_micros": 100,
+          "max_micros": 3836,
+          "p95_upper_micros": 1300,
+          "p99_upper_micros": 1500,
+          "over_16667_micros": 0
+        }
+      },
+      "event_context": {
+        "builds": {
+          "count": 379,
+          "bucket_width_micros": 100,
+          "max_micros": 9570,
+          "p95_upper_micros": 8300,
+          "p99_upper_micros": 9100,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 379,
+          "bucket_width_micros": 100,
+          "max_micros": 1765,
+          "p95_upper_micros": 1500,
+          "p99_upper_micros": 1700,
+          "over_16667_micros": 0
+        }
+      },
+      "live_restore": {
+        "builds": {
+          "count": 304,
+          "bucket_width_micros": 100,
+          "max_micros": 10001,
+          "p95_upper_micros": 7900,
+          "p99_upper_micros": 9000,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 304,
+          "bucket_width_micros": 100,
+          "max_micros": 2545,
+          "p95_upper_micros": 1800,
+          "p99_upper_micros": 2000,
+          "over_16667_micros": 0
+        }
+      },
+      "media_history": {
+        "builds": {
+          "count": 1799,
+          "bucket_width_micros": 100,
+          "max_micros": 4443,
+          "p95_upper_micros": 2800,
+          "p99_upper_micros": 3900,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 1799,
+          "bucket_width_micros": 100,
+          "max_micros": 11342,
+          "p95_upper_micros": 2600,
+          "p99_upper_micros": 3500,
+          "over_16667_micros": 0
+        }
+      },
+      "media_preview": {
+        "builds": {
+          "count": 1902,
+          "bucket_width_micros": 100,
+          "max_micros": 8209,
+          "p95_upper_micros": 3100,
+          "p99_upper_micros": 4300,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 1902,
+          "bucket_width_micros": 100,
+          "max_micros": 11948,
+          "p95_upper_micros": 7800,
+          "p99_upper_micros": 10000,
+          "over_16667_micros": 0
+        }
+      },
+      "settle": {
+        "builds": {
+          "count": 250,
+          "bucket_width_micros": 100,
+          "max_micros": 6672,
+          "p95_upper_micros": 3200,
+          "p99_upper_micros": 3900,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 250,
+          "bucket_width_micros": 100,
+          "max_micros": 9553,
+          "p95_upper_micros": 7600,
+          "p99_upper_micros": 9000,
+          "over_16667_micros": 0
+        }
+      }
+    },
+    "late_builds_first_32": [
+      {
+        "build_start_us": 318170183465,
+        "build_us": 16764,
+        "phase": "room_open"
+      }
+    ],
+    "late_frames_last_64": [
+      {
+        "sequence": 9332,
+        "build_start_us": 318170183465,
+        "build_finish_us": 318170200229,
+        "raster_start_us": 318170200302,
+        "raster_finish_us": 318170202220,
+        "build_us": 16764,
+        "raster_us": 1918,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      }
+    ],
+    "focus_recoveries": [],
+    "native_focus_loss_count": 0,
+    "native_focus_events": []
+  },
+  "media": {
+    "visits": 129,
+    "page_loads": 651,
+    "decoded_images": 129,
+    "disposed_cache_checks": 129,
+    "max_image_cache_bytes": 589824,
+    "warmup_included": true
+  },
+  "summary": {
+    "sample_count": 595,
+    "rss_start_mib": 211.515625,
+    "rss_end_mib": 193.640625,
+    "rss_peak_mib": 217.546875,
+    "rss_min_mib": 186.625,
+    "rss_first_5min_mean_mib": 201.26822916666666,
+    "rss_last_5min_mean_mib": 194.23265625,
+    "cpu_percent_from_accumulated_time": 15.104140816590032,
+    "rss_5min_windows": [
+      {
+        "start_seconds": 0,
+        "mean_mib": 201.33414273648648,
+        "min_mib": 186.625,
+        "max_mib": 217.546875
+      },
+      {
+        "start_seconds": 300,
+        "mean_mib": 194.25579294217687,
+        "min_mib": 187.65625,
+        "max_mib": 209.015625
+      }
+    ]
+  },
+  "native_lock": {
+    "release": "2aa3160f8ac5",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "26706314b42a7992e5adbaaa5a7c3a225accd7449700f57001f966b68d1fb4af"
+    }
+  },
+  "foreground_uninterrupted": true,
+  "frame_budget": {
+    "period_micros": 16667,
+    "required_fraction": 0.99,
+    "builds_fraction": 0.9999158815612382,
+    "rasters_fraction": 1.0,
+    "passed": true
+  }
+}

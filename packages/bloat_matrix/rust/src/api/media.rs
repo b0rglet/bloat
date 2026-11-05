@@ -1,0 +1,588 @@
+//! SDK-owned durable uploads and encrypted cache. Payloads never enter snapshots.
+use std::{collections::HashSet, io::Read, sync::Arc, time::Duration};
+
+use futures_util::{StreamExt, future::BoxFuture, stream};
+use matrix_sdk::{
+    Client, Error, Room,
+    attachment::{
+        AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
+    },
+    check_validity_of_replacement_events,
+    deserialized_responses::TimelineEvent,
+    media::{MediaFetcher, MediaFormat, MediaRequestParameters},
+    room::{IncludeRelations, RelationsOptions},
+    ruma::{
+        EventId,
+        events::{
+            AnySyncMessageLikeEvent, AnySyncTimelineEvent,
+            relation::RelationType,
+            room::{
+                MediaSource,
+                message::{MessageType, Relation},
+            },
+        },
+    },
+};
+use matrix_sdk_ui::timeline::{EventSendState, TimelineItemContent};
+use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
+use zeroize::Zeroizing;
+
+use super::{session::ChatSession, types::*};
+
+pub const MAX_MEDIA_BYTES: usize = 16 * 1024 * 1024;
+fn invalid(message: &str) -> CoreError {
+    CoreError::new(CoreErrorKind::InvalidInput, message, false)
+}
+fn media_error() -> Error {
+    std::io::Error::other("Media is unavailable or exceeds the 16 MiB download limit.").into()
+}
+
+/// Uses SDK-negotiated Matrix media endpoints on the account's homeserver only. Redirects
+/// are disabled so bearer tokens cannot escape to a redirected origin.
+#[derive(Debug)]
+pub(super) struct BoundedMediaFetcher {
+    http: reqwest::Client,
+    slots: Semaphore,
+}
+impl BoundedMediaFetcher {
+    pub fn new() -> Result<Arc<Self>, CoreError> {
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(120))
+            .build()
+            .map_err(|_| invalid("Could not initialize attachment downloads."))?;
+        Ok(Arc::new(Self {
+            http,
+            slots: Semaphore::new(2),
+        }))
+    }
+}
+impl MediaFetcher for BoundedMediaFetcher {
+    fn fetch_media_content<'a>(
+        &'a self,
+        client: &'a Client,
+        request: &'a MediaRequestParameters,
+    ) -> BoxFuture<'a, Result<Vec<u8>, Error>> {
+        Box::pin(async move {
+            let _permit = self.slots.acquire().await.map_err(|_| media_error())?;
+            let uri = match &request.source {
+                MediaSource::Plain(uri) => uri,
+                MediaSource::Encrypted(file) => &file.url,
+            };
+            let (server, media_id) = uri.parts().map_err(|_| media_error())?;
+            // Match SDK endpoint negotiation. Legacy servers have no
+            // authenticated download endpoint, but requests still go only to
+            // this account's homeserver, never the mxc origin directly.
+            use matrix_sdk::ruma::api::{Metadata, client::authenticated_media};
+            let versions = client.supported_versions().await?;
+            let authenticated =
+                authenticated_media::get_content::v1::Request::PATH_BUILDER.is_supported(&versions);
+            let mut url = client.homeserver();
+            let prefix = if authenticated {
+                ["_matrix", "client", "v1", "media", "download"]
+            } else {
+                ["_matrix", "media", "v3", "download", ""]
+            };
+            url.path_segments_mut()
+                .map_err(|_| media_error())?
+                .pop_if_empty()
+                .extend(prefix.iter().filter(|part| !part.is_empty()).copied())
+                .extend([server.as_str(), media_id]);
+            let mut http_request = self.http.get(url);
+            if authenticated {
+                http_request =
+                    http_request.bearer_auth(client.access_token().ok_or_else(media_error)?);
+            }
+            let response = http_request.send().await.map_err(|_| media_error())?;
+            if !response.status().is_success()
+                || response
+                    .content_length()
+                    .is_some_and(|n| n > MAX_MEDIA_BYTES as u64)
+            {
+                return Err(media_error());
+            }
+            let mut stream = response.bytes_stream();
+            let mut bytes = Vec::new();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|_| media_error())?;
+                if bytes.len().saturating_add(chunk.len()) > MAX_MEDIA_BYTES {
+                    return Err(media_error());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            if let MediaSource::Encrypted(file) = &request.source {
+                let mut cursor = std::io::Cursor::new(bytes);
+                let mut decryptor = matrix_sdk_crypto::AttachmentDecryptor::new(
+                    &mut cursor,
+                    file.as_ref().clone().into(),
+                )?;
+                let mut decrypted = Vec::new();
+                decryptor.read_to_end(&mut decrypted)?;
+                Ok(decrypted)
+            } else {
+                Ok(bytes)
+            }
+        })
+    }
+}
+
+pub(super) fn attachment(
+    content: &TimelineItemContent,
+    state: Option<&EventSendState>,
+    edit_id: Option<&str>,
+) -> Option<Attachment> {
+    let message = content.as_message()?;
+    let (name, mime, size, image, source) = match message.msgtype() {
+        MessageType::Image(value) => (
+            value.filename(),
+            value.info.as_ref().and_then(|i| i.mimetype.clone()),
+            value.info.as_ref().and_then(|i| i.size),
+            true,
+            &value.source,
+        ),
+        MessageType::File(value) => (
+            value.filename(),
+            value.info.as_ref().and_then(|i| i.mimetype.clone()),
+            value.info.as_ref().and_then(|i| i.size),
+            false,
+            &value.source,
+        ),
+        MessageType::Audio(value) => (
+            value.filename(),
+            value.info.as_ref().and_then(|i| i.mimetype.clone()),
+            value.info.as_ref().and_then(|i| i.size),
+            false,
+            &value.source,
+        ),
+        MessageType::Video(value) => (
+            value.filename(),
+            value.info.as_ref().and_then(|i| i.mimetype.clone()),
+            value.info.as_ref().and_then(|i| i.size),
+            false,
+            &value.source,
+        ),
+        _ => return None,
+    };
+    let progress = match state {
+        Some(EventSendState::NotSentYet {
+            progress: Some(value),
+        }) => Some(&value.progress),
+        _ => None,
+    };
+    // Only an opaque digest crosses the ABI. MediaSource can contain attachment
+    // keys; erase its temporary serialization and never expose it to Dart.
+    let revision =
+        Zeroizing::new(serde_json::to_vec(&(source, &name, &mime, &size, image, edit_id)).ok()?);
+    let content_revision = format!("{:x}", Sha256::digest(revision.as_slice()));
+    Some(Attachment {
+        name: name.chars().take(255).collect(),
+        mime: mime.unwrap_or_else(|| "application/octet-stream".into()),
+        size: size.map(u64::from).unwrap_or(0),
+        image,
+        encrypted: matches!(source, MediaSource::Encrypted(_)),
+        transferred: progress.map(|p| p.current as u64).unwrap_or(0),
+        total: progress.map(|p| p.total as u64).unwrap_or(0),
+        content_revision,
+    })
+}
+
+struct CanonicalMedia {
+    content: TimelineItemContent,
+    authenticity: Authenticity,
+    edit_id: Option<String>,
+    thread_root: Option<String>,
+}
+
+fn is_original_message(event: &TimelineEvent) -> bool {
+    matches!(event.raw().deserialize(), Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(message)))
+        if message.as_original().is_some_and(|message| !matches!(message.content.relates_to, Some(Relation::Replacement(_)))))
+}
+
+/// Resolve edits through SDK-decrypted, room-scoped relations and the exact
+/// validator used by the SDK timeline. A replacement is never a gallery item.
+/// Newest-first SDK relations preserve timeline order; reject malformed cursor
+/// loops or excessive invalid revisions rather than silently serving old media.
+async fn canonical_media(
+    room: &Room,
+    original: TimelineEvent,
+) -> Result<Option<CanonicalMedia>, CoreError> {
+    let authenticity = super::presentation::event_authenticity(&original, room);
+    let Some(content) = TimelineItemContent::from_event(room, original.clone()).await else {
+        return Ok(None);
+    };
+    let thread_root = content.thread_root().map(|id| id.to_string());
+    if content.is_unable_to_decrypt() {
+        return Ok(Some(CanonicalMedia {
+            content,
+            authenticity,
+            edit_id: None,
+            thread_root,
+        }));
+    }
+    if !is_original_message(&original) {
+        return Ok(None);
+    }
+    let Some(id) = original.event_id() else {
+        return Ok(None);
+    };
+    let mut from = None;
+    let mut cursors = HashSet::new();
+    for _ in 0..8 {
+        let result = room
+            .relations(
+                id.to_owned(),
+                RelationsOptions {
+                    from,
+                    limit: Some(64u8.into()),
+                    include_relations: IncludeRelations::RelationsOfType(RelationType::Replacement),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Could not check the latest attachment revision. Retry loading media.",
+                    true,
+                )
+            })?;
+        if result.chunk.len() > 64 {
+            return Err(invalid(
+                "The server returned too many attachment revisions.",
+            ));
+        }
+        for edit in result.chunk {
+            // Do not show older plaintext when the most recent same-sender
+            // replacement is still awaiting its SDK decryption keys.
+            if edit.kind.is_utd() && edit.sender() == original.sender() {
+                let Some(content) = TimelineItemContent::from_event(room, edit).await else {
+                    continue;
+                };
+                return Ok(Some(CanonicalMedia {
+                    content,
+                    authenticity,
+                    edit_id: None,
+                    thread_root,
+                }));
+            }
+            if check_validity_of_replacement_events(
+                original.raw(),
+                original.encryption_info().map(|value| &**value),
+                edit.raw(),
+                edit.encryption_info().map(|value| &**value),
+            )
+            .is_err()
+            {
+                continue;
+            }
+            let Some(content) = TimelineItemContent::from_event(room, edit.clone()).await else {
+                continue;
+            };
+            if content.as_message().is_none() {
+                continue;
+            }
+            return Ok(Some(CanonicalMedia {
+                content,
+                authenticity: super::presentation::event_authenticity(&edit, room),
+                edit_id: edit.event_id().map(ToString::to_string),
+                thread_root,
+            }));
+        }
+        match result.next_batch_token {
+            None => {
+                return Ok(Some(CanonicalMedia {
+                    content,
+                    authenticity,
+                    edit_id: None,
+                    thread_root,
+                }));
+            }
+            Some(token)
+                if !token.is_empty() && token.len() <= 4096 && cursors.insert(token.clone()) =>
+            {
+                from = Some(token)
+            }
+            _ => {
+                return Err(invalid(
+                    "The server returned an invalid attachment revision cursor.",
+                ));
+            }
+        }
+    }
+    Err(invalid(
+        "This attachment has too many revisions to load safely.",
+    ))
+}
+
+impl ChatSession {
+    /// One bounded server history page, decrypted by the SDK. This does not
+    /// move the active timeline or any read receipt, or download media bytes.
+    pub async fn room_media(
+        &self,
+        room_id: String,
+        from: Option<String>,
+    ) -> Result<RoomMediaPage, CoreError> {
+        self.ensure_open()?;
+        if from
+            .as_ref()
+            .is_some_and(|v| v.len() > 4096 || v.is_empty())
+        {
+            return Err(invalid("Invalid media history cursor."));
+        }
+        let room = self.room(&room_id)?;
+        let mut options = matrix_sdk::room::MessagesOptions::backward().from(from.as_deref());
+        options.limit = 100u32.into();
+        // Encrypted attachments cannot be filtered by URL on the server.
+        options.filter.types = Some(vec!["m.room.message".into(), "m.room.encrypted".into()]);
+        let response = room.messages(options).await.map_err(|_| {
+            CoreError::new(
+                CoreErrorKind::Network,
+                "Could not load media history. Check your connection and retry.",
+                true,
+            )
+        })?;
+        self.ensure_open()?;
+        if response.chunk.len() > 100 {
+            return Err(invalid("The server returned an oversized history page."));
+        }
+        let mut page = RoomMediaPage {
+            scanned: response.chunk.len() as u32,
+            next_batch: response.end.filter(|token| token != &response.start),
+            items: Vec::new(),
+            missing_keys: 0,
+        };
+        // Keep request concurrency independent of the 100-event page size.
+        let mut candidates = stream::iter(response.chunk)
+            .map(|event| {
+                let room = room.clone();
+                async move {
+                    let (Some(id), Some(sender), Some(time)) =
+                        (event.event_id(), event.sender(), event.timestamp())
+                    else {
+                        return Ok((None, false));
+                    };
+                    let event_id = id.to_string();
+                    let timestamp_ms = u64::from(time.get()).min(i64::MAX as u64) as i64;
+                    let Some(resolved) = canonical_media(&room, event).await? else {
+                        return Ok((None, false));
+                    };
+                    if resolved.content.is_unable_to_decrypt() {
+                        return Ok((None, true));
+                    }
+                    let Some(file) =
+                        attachment(&resolved.content, None, resolved.edit_id.as_deref())
+                    else {
+                        return Ok((None, false));
+                    };
+                    let name = super::presentation::sender_name(&room, &sender).await;
+                    Ok::<_, CoreError>((
+                        Some(RoomMediaItem {
+                            authenticity: resolved.authenticity,
+                            event_id,
+                            sender_id: sender.to_string(),
+                            sender_name: name,
+                            timestamp_ms,
+                            attachment: file,
+                            thread_root: resolved.thread_root,
+                        }),
+                        false,
+                    ))
+                }
+            })
+            .buffered(2);
+        while let Some(candidate) = candidates.next().await {
+            self.ensure_open()?;
+            let (item, missing_keys) = candidate?;
+            if missing_keys {
+                page.missing_keys += 1;
+            }
+            if let Some(item) = item {
+                page.items.push(item);
+            }
+        }
+        Ok(page)
+    }
+
+    pub async fn send_attachment(
+        &self,
+        room_id: String,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+    ) -> Result<(), CoreError> {
+        self.send_attachment_to(room_id, name, mime, bytes, None)
+            .await
+    }
+
+    pub async fn send_thread_attachment(
+        &self,
+        room_id: String,
+        root: String,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+    ) -> Result<(), CoreError> {
+        self.send_attachment_to(room_id, name, mime, bytes, Some(root))
+            .await
+    }
+
+    async fn send_attachment_to(
+        &self,
+        room_id: String,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+        root: Option<String>,
+    ) -> Result<(), CoreError> {
+        if bytes.is_empty()
+            || bytes.len() > MAX_MEDIA_BYTES
+            || name.is_empty()
+            || name.len() > 255
+            || name
+                .chars()
+                .any(|c| c.is_control() || c == '/' || c == '\\')
+        {
+            return Err(invalid(
+                "Choose a file with a valid name, between 1 byte and 16 MiB.",
+            ));
+        }
+        let content_type: mime::Mime = mime
+            .parse()
+            .map_err(|_| invalid("Invalid attachment content type."))?;
+        let _guard = self.lock_room(&room_id).await?;
+        self.ensure_open()?;
+        let room = self.room(&room_id)?;
+        let size = Some((bytes.len() as u32).into());
+        let info = if content_type.type_() == mime::IMAGE {
+            AttachmentInfo::Image(BaseImageInfo {
+                size,
+                ..Default::default()
+            })
+        } else if content_type.type_() == mime::AUDIO {
+            AttachmentInfo::Audio(BaseAudioInfo {
+                size,
+                ..Default::default()
+            })
+        } else if content_type.type_() == mime::VIDEO {
+            AttachmentInfo::Video(BaseVideoInfo {
+                size,
+                ..Default::default()
+            })
+        } else {
+            AttachmentInfo::File(BaseFileInfo { size })
+        };
+        if let Some(root) = root {
+            let timeline = self.selected_thread(&room_id, &root).await?;
+            timeline
+                .send_attachment(
+                    matrix_sdk_ui::timeline::AttachmentSource::Data {
+                        bytes,
+                        filename: name,
+                    },
+                    content_type,
+                    matrix_sdk_ui::timeline::AttachmentConfig {
+                        info: Some(info),
+                        ..Default::default()
+                    },
+                )
+                .use_send_queue()
+                .await
+                .map_err(|_| {
+                    CoreError::new(
+                        CoreErrorKind::Storage,
+                        "Could not queue this thread attachment. Try again.",
+                        true,
+                    )
+                })?;
+            return Ok(());
+        }
+        room.send_queue()
+            .send_attachment(
+                name,
+                content_type,
+                bytes,
+                AttachmentConfig::new().info(info),
+            )
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Storage,
+                    "Could not queue this attachment. Try again.",
+                    true,
+                )
+            })?;
+        Ok(())
+    }
+
+    pub async fn download_attachment(
+        &self,
+        room_id: String,
+        row_id: String,
+    ) -> Result<Vec<u8>, CoreError> {
+        self.download_attachment_at_revision(room_id, row_id, None)
+            .await
+    }
+
+    pub async fn download_attachment_at_revision(
+        &self,
+        room_id: String,
+        row_id: String,
+        expected_revision: Option<String>,
+    ) -> Result<Vec<u8>, CoreError> {
+        self.ensure_open()?;
+        let room = self.room(&room_id)?;
+        let (content, edit_id) = if let Ok((_, item)) = self.message_target(&room_id, &row_id).await
+        {
+            (
+                item.content().clone(),
+                item.latest_edit_json()
+                    .and_then(|raw| raw.get_field::<String>("event_id").ok().flatten()),
+            )
+        } else {
+            // A gallery entry can be outside every retained timeline window.
+            // Fetch its current SDK-decrypted event, including redaction state.
+            let id = EventId::parse(row_id)
+                .map_err(|_| invalid("This attachment is no longer available."))?;
+            let event = room.event(&id, None).await.map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Could not load this attachment message. Try again.",
+                    true,
+                )
+            })?;
+            let resolved = canonical_media(&room, event)
+                .await?
+                .ok_or_else(|| invalid("This attachment is no longer available."))?;
+            (resolved.content, resolved.edit_id)
+        };
+        let projected = attachment(&content, None, edit_id.as_deref())
+            .ok_or_else(|| invalid("This attachment is no longer available."))?;
+        if expected_revision
+            .as_ref()
+            .is_some_and(|expected| expected != &projected.content_revision)
+        {
+            return Err(invalid(
+                "This attachment changed. Load its current revision before saving.",
+            ));
+        }
+        let message = content
+            .as_message()
+            .ok_or_else(|| invalid("This attachment is no longer available."))?;
+        let source = match message.msgtype() {
+            MessageType::Image(value) => value.source.clone(),
+            MessageType::File(value) => value.source.clone(),
+            MessageType::Audio(value) => value.source.clone(),
+            MessageType::Video(value) => value.source.clone(),
+            _ => return Err(invalid("This message has no downloadable attachment.")),
+        };
+        if projected.size > MAX_MEDIA_BYTES as u64 {
+            return Err(invalid(
+                "Attachments larger than 16 MiB are not supported yet.",
+            ));
+        }
+        self.client.media().get_media_content(&MediaRequestParameters { source, format: MediaFormat::File }, true).await
+            .map_err(|_| CoreError::new(CoreErrorKind::Network, "Could not download or verify this attachment. It may be unavailable or larger than 16 MiB.", true))
+    }
+}

@@ -1,0 +1,332 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import '../models.dart';
+
+class WireReader {
+  WireReader(this.bytes) : data = ByteData.sublistView(bytes);
+  final Uint8List bytes;
+  final ByteData data;
+  int offset = 0;
+  int u32() {
+    final v = data.getUint32(offset, Endian.little);
+    offset += 4;
+    return v;
+  }
+
+  int u64() {
+    final v = data.getUint64(offset, Endian.little);
+    offset += 8;
+    return v;
+  }
+
+  int i64() {
+    final v = data.getInt64(offset, Endian.little);
+    offset += 8;
+    return v;
+  }
+
+  int u16() {
+    final v = data.getUint16(offset, Endian.little);
+    offset += 2;
+    return v;
+  }
+
+  bool boolean() {
+    final v = u32();
+    if (v > 1) throw const FormatException('Invalid boolean.');
+    return v == 1;
+  }
+
+  Uint8List payload() {
+    final length = u32();
+    if (length > 16 * 1024 * 1024 || offset + length > bytes.length) {
+      throw const FormatException('Invalid media payload length.');
+    }
+    final value = Uint8List.fromList(
+      Uint8List.sublistView(bytes, offset, offset + length),
+    );
+    offset += length;
+    return value;
+  }
+
+  String string() {
+    final n = u32();
+    final end = offset + n;
+    if (end > bytes.length) throw const FormatException('Truncated string.');
+    final s = utf8.decode(Uint8List.sublistView(bytes, offset, end));
+    offset = end;
+    return s;
+  }
+
+  T? optional<T>(T Function() read) {
+    final tag = u32();
+    if (tag > 1) throw const FormatException('Invalid optional.');
+    return tag == 0 ? null : read();
+  }
+
+  List<T> list<T>(T Function() read) {
+    final n = u32();
+    if (n > 100000) throw const FormatException('Too many elements.');
+    return List.unmodifiable(List.generate(n, (_) => read()));
+  }
+
+  void finish() {
+    if (offset != bytes.length) {
+      throw const FormatException('Unexpected trailing data.');
+    }
+  }
+}
+
+class WireWriter {
+  final bytes = BytesBuilder(copy: false);
+  void u32(int v) {
+    final b = ByteData(4)..setUint32(0, v, Endian.little);
+    bytes.add(b.buffer.asUint8List());
+  }
+
+  void boolean(bool v) => u32(v ? 1 : 0);
+  void string(String v) {
+    final b = utf8.encode(v);
+    u32(b.length);
+    bytes.add(b);
+  }
+
+  void payload(Uint8List value) {
+    if (value.length > 16 * 1024 * 1024) {
+      throw ArgumentError('Attachment exceeds 16 MiB.');
+    }
+    u32(value.length);
+    bytes.add(value);
+  }
+
+  void optionalString(String? v) {
+    u32(v == null ? 0 : 1);
+    if (v != null) string(v);
+  }
+
+  Uint8List finish() => bytes.takeBytes();
+}
+
+AccountSecurity readAccountSecurity(WireReader r) => AccountSecurity(
+  deviceId: r.string(),
+  verified: r.boolean(),
+  recovery: r.string(),
+  backup: r.string(),
+  hasIdentity: r.boolean(),
+);
+CoreError readCoreError(WireReader r) => CoreError(
+  kind: CoreErrorKind.values[r.u32()],
+  message: r.string(),
+  retryable: r.boolean(),
+);
+IncomingNotification readIncomingNotification(WireReader r) =>
+    IncomingNotification(
+      roomId: r.string(),
+      eventId: r.string(),
+      roomName: r.string(),
+      senderId: r.string(),
+      senderName: r.string(),
+      body: r.optional(r.string),
+      timestampMs: r.i64(),
+      noisy: r.boolean(),
+      highlighted: r.boolean(),
+      authenticity: MessageAuthenticity.values[r.u32()],
+    );
+RoomChange readRoomChange(WireReader r) =>
+    RoomChange(revision: r.u32(), room: r.optional(() => readRoomSummary(r)));
+RoomInvitation readRoomInvitation(WireReader r) => RoomInvitation(
+  id: r.string(),
+  name: r.string(),
+  inviterId: r.string(),
+  inviterName: r.string(),
+  encrypted: r.boolean(),
+  isDirect: r.boolean(),
+);
+RoomSummary readRoomSummary(WireReader r) => RoomSummary(
+  id: r.string(),
+  name: r.string(),
+  topic: r.string(),
+  encrypted: r.boolean(),
+  unreadCount: r.u32(),
+  notificationCount: r.u32(),
+  mentionCount: r.u32(),
+  markedUnread: r.boolean(),
+  latestEventId: r.optional(r.string),
+  readEventId: r.optional(r.string),
+  fullyReadEventId: r.optional(r.string),
+  isSpace: r.boolean(),
+  spaceChildren: r.list(r.string),
+);
+RoomUpdate readRoomUpdate(WireReader r) => RoomUpdate(
+  sequence: r.u32(),
+  status: SyncStatus.values[r.u32()],
+  rooms: r.list(() => readRoomSummary(r)),
+  invitations: r.list(() => readRoomInvitation(r)),
+  actionRevision: r.u32(),
+);
+SessionRecord readSessionRecord(WireReader r) => SessionRecord(
+  homeserver: r.string(),
+  userId: r.string(),
+  deviceId: r.string(),
+  sessionJson: r.string(),
+);
+TimelineMessage readTimelineMessage(WireReader r) => TimelineMessage(
+  id: r.string(),
+  eventId: r.optional(r.string),
+  transactionId: r.optional(r.string),
+  senderId: r.string(),
+  senderName: r.string(),
+  body: r.string(),
+  timestampMs: r.i64(),
+  isOwn: r.boolean(),
+  status: MessageStatus.values[r.u32()],
+  kind: MessageKind.values[r.u32()],
+  readBy: r.list(r.string),
+  highlighted: r.boolean(),
+  notifiable: r.boolean(),
+  edited: r.boolean(),
+  reply: r.optional(() => readReplyPreview(r)),
+  reactions: r.list(() => readMessageReaction(r)),
+  canReply: r.boolean(),
+  canEdit: r.boolean(),
+  canRedact: r.boolean(),
+  canReact: r.boolean(),
+  pendingChanges: r.list(() => readPendingChange(r)),
+  editStatus: r.optional(() => MessageStatus.values[r.u32()]),
+  redactionStatus: r.optional(() => MessageStatus.values[r.u32()]),
+  attachment: r.optional(() => readAttachment(r)),
+  threadRootId: r.optional(r.string),
+  threadReplyCount: r.u32(),
+  authenticity: MessageAuthenticity.values[r.u32()],
+);
+TimelineUpdate readTimelineUpdate(WireReader r) => TimelineUpdate(
+  subscriptionId: r.u32(),
+  sequence: r.u32(),
+  messages: r.list(() => readTimelineMessage(r)),
+  readEventId: r.optional(r.string),
+  fullyReadEventId: r.optional(r.string),
+  readStartKnown: r.boolean(),
+);
+VerificationUpdate readVerificationUpdate(WireReader r) => VerificationUpdate(
+  stage: r.string(),
+  deviceId: r.string(),
+  emoji: r.list(r.string),
+  emojiLabels: r.list(r.string),
+  decimals: r.list(r.u16),
+);
+
+ReplyPreview readReplyPreview(WireReader r) => ReplyPreview(
+  eventId: r.string(),
+  senderId: r.string(),
+  senderName: r.string(),
+  body: r.string(),
+  unavailable: r.boolean(),
+  authenticity: MessageAuthenticity.values[r.u32()],
+);
+MessageReaction readMessageReaction(WireReader r) => MessageReaction(
+  key: r.string(),
+  count: r.u32(),
+  senders: r.list(r.string),
+  selected: r.boolean(),
+  pending: r.boolean(),
+  failed: r.boolean(),
+);
+PendingChange readPendingChange(WireReader r) => PendingChange(
+  transactionId: r.string(),
+  kind: r.string(),
+  failed: r.boolean(),
+  canRetry: r.boolean(),
+);
+
+Attachment readAttachment(WireReader r) => Attachment(
+  name: r.string(),
+  mime: r.string(),
+  size: r.u64(),
+  image: r.boolean(),
+  encrypted: r.boolean(),
+  transferred: r.u64(),
+  total: r.u64(),
+  contentRevision: r.string(),
+);
+
+MediaStorageUsage readMediaStorageUsage(WireReader r) =>
+    MediaStorageUsage(bytes: r.u64(), known: r.boolean());
+RoomMediaPage readRoomMediaPage(WireReader r) => RoomMediaPage(
+  items: r.list(
+    () => RoomMediaItem(
+      eventId: r.string(),
+      senderId: r.string(),
+      senderName: r.string(),
+      timestampMs: r.i64(),
+      attachment: readAttachment(r),
+      threadRoot: r.optional(r.string),
+      authenticity: MessageAuthenticity.values[r.u32()],
+    ),
+  ),
+  nextBatch: r.optional(r.string),
+  scanned: r.u32(),
+  missingKeys: r.u32(),
+);
+AccountDevice readAccountDevice(WireReader r) => AccountDevice(
+  id: r.string(),
+  name: r.string(),
+  current: r.boolean(),
+  trust: r.string(),
+  lastSeenMs: r.optional(r.i64),
+  lastSeenIp: r.optional(r.string),
+);
+CachedSearchBatch readCachedSearchBatch(WireReader r) => CachedSearchBatch(
+  results: r.list(
+    () => CachedSearchResult(
+      roomId: r.string(),
+      roomName: r.string(),
+      eventId: r.string(),
+      senderId: r.string(),
+      body: r.string(),
+      timestampMs: r.i64(),
+      authenticity: MessageAuthenticity.values[r.u32()],
+    ),
+  ),
+  scannedEvents: r.u32(),
+  scannedRooms: r.u32(),
+  complete: r.boolean(),
+  limited: r.boolean(),
+);
+
+RoomDirectory readRoomDirectory(WireReader r) => RoomDirectory(
+  name: r.string(),
+  topic: r.string(),
+  encrypted: r.boolean(),
+  canInvite: r.boolean(),
+  canSetName: r.boolean(),
+  canSetTopic: r.boolean(),
+  total: r.u32(),
+  matched: r.u32(),
+  members: r.list(
+    () => RoomPerson(id: r.string(), name: r.string(), membership: r.string()),
+  ),
+);
+
+ThreadPreview readThreadPreview(WireReader r) => ThreadPreview(
+  eventId: r.string(),
+  senderId: r.string(),
+  senderName: r.string(),
+  body: r.string(),
+  timestampMs: r.i64(),
+  kind: MessageKind.values[r.u32()],
+  authenticity: MessageAuthenticity.values[r.u32()],
+);
+ThreadPage readThreadPage(WireReader r) => ThreadPage(
+  items: r.list(
+    () => ThreadSummary(
+      root: readThreadPreview(r),
+      latest: r.optional(() => readThreadPreview(r)),
+      replyCount: r.u32(),
+      readCounts: r.optional(
+        () => ThreadReadCounts(unread: r.u64(), mentions: r.u64()),
+      ),
+    ),
+  ),
+  nextBatch: r.optional(r.string),
+);

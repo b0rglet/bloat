@@ -1,0 +1,143 @@
+{
+  "recorded_at": "2026-10-31T23:58:58.787445+00:00",
+  "scope": "private local checkout; no remote repository operations",
+  "ui": {
+    "pointer_modal_and_keyboard_focus": "pass, including typing then mouse dismissal",
+    "sidebar_mouse_resize_clamps_and_restore": "pass, 220\u2013380 logical pixels",
+    "trackpad_pan_and_scroll_through_handle": "pass, no width changes from two-finger pans",
+    "header_seam_five_palettes_two_widths": "pass"
+  },
+  "checks": {
+    "app_tests": 252,
+    "glass_tests": 77,
+    "glass_showcase_tests": 10,
+    "matrix_package_tests": 14,
+    "rust_tests": 22,
+    "rust_ignored": 2,
+    "flutter_analysis": "pass",
+    "rust_format_clippy": "pass",
+    "independent_native_source_build": "pass",
+    "concurrent_encrypted_thread_520_reply_history": "pass",
+    "historical_media_exact_search_redaction": "pass",
+    "limited_sync_cold_restore_read_markers": "pass"
+  },
+  "native_lock": {
+    "release": "11c836b775bb",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "2b84c3bff286da1f72354ec43290a0a0f19cf5f9beb8d2e4bb6efcae4011f70c"
+    }
+  },
+  "abi": 12,
+  "retention": {
+    "report": "2026-10-31-encrypted-media-retention.json",
+    "seconds": 604,
+    "cycles": 126,
+    "decoded_preview_disposal_checks_including_warmup": 129,
+    "rss_end_mib": 193.640625,
+    "rss_peak_mib": 217.546875,
+    "build_frames_within_budget_fraction": 0.9999158815612382,
+    "raster_frames_within_budget_fraction": 1.0,
+    "scope": "fixed encrypted dataset, not an extended growing-account/WAN soak or a leak-free heap proof"
+  },
+  "limited_sync_scope": "All expected messages retained/searchable and exact contexts verified. Four controlled reruns recovered all text through backfill. The earlier intermittent decrypted-text snapshot observation is documented; reruns alone do not establish its exact cause.",
+  "dendrite": {
+    "version": "0.15.2",
+    "module_sum": "h1:lfb7LC5k/YE0EQbRioro/HQMsjoMbfl1KYEtgH3aaIE=",
+    "classic_encrypted_sync_queue_media_bytes": "pass",
+    "cold_store_read_marker_and_public_abi_recovery": "pass",
+    "historical_media_search_redaction": "pass",
+    "individual_thread_replies_edits_attachments": "observed in partial full probe",
+    "thread_directory": "unsupported, HTTP 404 M_UNRECOGNIZED; clear non-retryable public-ABI error verified",
+    "full_thread_directory_pagination": "not certified on this provider"
+  },
+  "builds_before_lock_diagnostics": {
+    "Debug": {
+      "app": "apps/bloat/build/macos/Build/Products/Debug/Bloat.app",
+      "signature_verified": true,
+      "native_abi": 12,
+      "provider_error_update_present": true,
+      "test_entrypoints_absent": true
+    },
+    "Profile": {
+      "app": "apps/bloat/build/macos/Build/Products/Profile/Bloat.app",
+      "signature_verified": true,
+      "native_abi": 12,
+      "provider_error_update_present": true,
+      "test_entrypoints_absent": true
+    },
+    "Release": {
+      "app": "apps/bloat/build/macos/Build/Products/Release/Bloat.app",
+      "signature_verified": true,
+      "native_abi": 12,
+      "provider_error_update_present": true,
+      "test_entrypoints_absent": true
+    }
+  },
+  "lock_screen_first_run": {
+    "completed": true,
+    "platform": "macOS",
+    "original_permission": "authorized",
+    "native_focus_transitions": true,
+    "permission": "authorized",
+    "os_sound_enabled": true,
+    "delivered_while_locked": true,
+    "private_native_content": true,
+    "lock_screen_observation": {
+      "desktop_locked": true,
+      "screenshot_captured": true,
+      "notification_accessibility": {
+        "visible": false
+      }
+    },
+    "authenticated_unlock_observed": true,
+    "read_cleanup_after_unlock": true
+  },
+  "lock_screen_visible_presentation": "not observed in either actual lock-screen screenshot; no visible-presentation pass claimed",
+  "lock_screen_second_run": {
+    "completed": false,
+    "platform": "macOS",
+    "original_permission": "authorized",
+    "native_focus_transitions": true,
+    "permission": "authorized",
+    "os_sound_enabled": true,
+    "unlocked_banner_observed": true,
+    "delivered_while_locked": true,
+    "private_native_content": true,
+    "lock_screen_observation": {
+      "desktop_locked": true,
+      "screenshot_captured": true,
+      "notification_accessibility": {
+        "visible": false
+      }
+    }
+  },
+  "physical_sleep_wake": "unverified; VirtualMac2,1 previously rejected sleep and produced no will-sleep/did-wake transition",
+  "updated_at": "2026-11-01T04:06:37.037532+00:00",
+  "lock_screen_second_run_outcome": "timed out at authenticated user unlock; post-unlock checks not passed; fixture teardown/report callback reached",
+  "post_lock_normal_builds": {
+    "Debug": {
+      "app": "apps/bloat/build/macos/Build/Products/Debug/Bloat.app",
+      "signature_verified": true,
+      "native_abi": 12,
+      "provider_error_update_present": true,
+      "test_entrypoints_absent": true
+    },
+    "Profile": {
+      "app": "apps/bloat/build/macos/Build/Products/Profile/Bloat.app",
+      "signature_verified": true,
+      "native_abi": 12,
+      "provider_error_update_present": true,
+      "test_entrypoints_absent": true
+    },
+    "Release": {
+      "app": "apps/bloat/build/macos/Build/Products/Release/Bloat.app",
+      "signature_verified": true,
+      "native_abi": 12,
+      "provider_error_update_present": true,
+      "test_entrypoints_absent": true
+    }
+  },
+  "os_permission_focus_restore_ui_verified_after_second_run": false,
+  "os_permission_focus_restore_note": "The lock-only test body did not change these OS settings; UI restoration attempts could not be verified while the desktop remained locked."
+}

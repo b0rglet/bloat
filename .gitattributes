@@ -1,0 +1,9 @@
+# Unified patch context prefixes precede empty lines and tab-indented source.
+*.patch whitespace=-blank-at-eol,-space-before-tab
+
+# Preserve these upstream files byte-for-byte. The offline SDK patch check
+# verifies their contents against the hash-pinned crates.io archive.
+packages/bloat_matrix/rust/vendor/matrix-sdk/src/event_cache/redecryptor.rs whitespace=-blank-at-eol
+packages/bloat_matrix/rust/vendor/matrix-sdk/src/widget/README.md whitespace=-blank-at-eol
+packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/migrations/event_cache_store/015_event_ids_are_encoded.sql whitespace=-blank-at-eol
+packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/migrations/state_store/014_global_profiles.sql whitespace=-blank-at-eof

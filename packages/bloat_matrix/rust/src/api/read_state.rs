@@ -1,0 +1,210 @@
+//! SDK-owned receipt ordering. The application supplies positions it viewed;
+//! the SDK decides whether each receipt would advance its existing frontier.
+use super::{session::ChatSession, types::*};
+use matrix_sdk::{
+    Room, RoomState,
+    room::Receipts,
+    ruma::{EventId, events::marked_unread::MarkedUnreadEventContent},
+};
+use matrix_sdk_ui::timeline::{RoomExt, TimelineReadReceiptTracking};
+
+/// A real room event anchors fully-read progress before the first seen receipt.
+/// Otherwise Matrix's absent-marker fallback would make a first seen receipt
+/// implicitly clear every earlier gap on other devices.
+pub(super) async fn initial_anchor(room: &Room) -> Result<Option<String>, CoreError> {
+    if let Some(id) = room.fully_read_event_id() {
+        return Ok(Some(id.to_string()));
+    }
+    if let Some(receipt) = room.read_receipts().latest_active {
+        return Ok(Some(receipt.event_id.to_string()));
+    }
+    use matrix_sdk::{
+        deserialized_responses::RawSyncOrStrippedState,
+        ruma::events::room::create::RoomCreateEventContent,
+    };
+    match room
+        .get_state_event_static::<RoomCreateEventContent>()
+        .await
+    {
+        Ok(Some(RawSyncOrStrippedState::Sync(raw))) => {
+            raw.get_field::<String>("event_id").map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Storage,
+                    "The room's read anchor could not be read.",
+                    true,
+                )
+            })
+        }
+        Ok(_) => Ok(None),
+        Err(_) => Err(CoreError::new(
+            CoreErrorKind::Storage,
+            "The room's read anchor could not be loaded.",
+            true,
+        )),
+    }
+}
+
+/// Project hidden SDK state events/read markers onto the displayed messages.
+/// A known marker before the first displayed message permits contiguous reads;
+/// a marker before an omitted portion of the 500-message window does not.
+pub(super) fn read_context<'a>(
+    items: impl Iterator<Item = &'a matrix_sdk_ui::timeline::TimelineItem>,
+    messages: &[TimelineMessage],
+    anchor: Option<String>,
+) -> (Option<String>, bool) {
+    use matrix_sdk_ui::timeline::{TimelineItemContent, VirtualTimelineItem};
+    let items = items.collect::<Vec<_>>();
+    let cursor = anchor
+        .as_ref()
+        .and_then(|id| {
+            items.iter().position(|item| {
+                item.as_event()
+                    .and_then(|event| event.event_id())
+                    .is_some_and(|event| event.as_str() == id)
+            })
+        })
+        .or_else(|| {
+            items
+                .iter()
+                .position(|item| matches!(item.as_virtual(), Some(VirtualTimelineItem::ReadMarker)))
+        });
+    let Some(cursor) = cursor else {
+        let at_start = anchor.is_none()
+            && items
+                .iter()
+                .any(|item| matches!(item.as_virtual(), Some(VirtualTimelineItem::TimelineStart)));
+        return (anchor, at_start);
+    };
+    let displayed = messages
+        .iter()
+        .filter_map(|m| m.event_id.as_deref())
+        .collect::<std::collections::HashSet<_>>();
+    let positions = items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let event = item.as_event()?;
+            matches!(event.content(), TimelineItemContent::MsgLike(_))
+                .then(|| event.event_id())
+                .flatten()
+                .map(|id| (index, id.as_str()))
+        })
+        .collect::<Vec<_>>();
+    if let Some((_, id)) = positions.iter().rev().find(|(index, _)| *index <= cursor)
+        && displayed.contains(id)
+    {
+        return (Some((*id).to_owned()), false);
+    }
+    let next = positions
+        .iter()
+        .find(|(index, _)| *index > cursor)
+        .map(|(_, id)| *id);
+    let first = messages.iter().find_map(|m| m.event_id.as_deref());
+    (anchor, first.is_some() && next == first)
+}
+
+fn network_error() -> CoreError {
+    CoreError::new(
+        CoreErrorKind::Network,
+        "Read progress could not be synced. It will be retried.",
+        true,
+    )
+}
+
+impl ChatSession {
+    async fn publish_read_change(&self, room: &Room) -> RoomChange {
+        // A read response can arrive after a concurrent leave. It must never
+        // publish that departed room as a newly joined conversation.
+        self.changed((room.state() == RoomState::Joined).then_some(room))
+            .await
+    }
+
+    pub async fn advance_read_state(
+        &self,
+        room_id: String,
+        seen_event_id: String,
+        fully_read_event_id: Option<String>,
+        share_public: bool,
+    ) -> Result<RoomChange, CoreError> {
+        self.ensure_open()?;
+        let seen = EventId::parse(seen_event_id).map_err(|_| {
+            CoreError::new(CoreErrorKind::InvalidInput, "Invalid read position.", false)
+        })?;
+        let fully = fully_read_event_id
+            .map(EventId::parse)
+            .transpose()
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::InvalidInput,
+                    "Invalid fully-read position.",
+                    false,
+                )
+            })?;
+        // Receipt requests are serialized independently of the send/membership
+        // locks, so an offline read update cannot hold up the durable send queue.
+        let _guard = self.read_updates.lock().await;
+        self.ensure_open()?;
+        let room = self.room(&room_id)?;
+        let fully = if fully.is_none() && room.fully_read_event_id().is_none() {
+            let anchor = initial_anchor(&room).await?.ok_or_else(|| {
+                CoreError::new(
+                    CoreErrorKind::RoomUnavailable,
+                    "Read progress is waiting for the room's history to load.",
+                    true,
+                )
+            })?;
+            Some(EventId::parse(anchor).map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Storage,
+                    "The room's read anchor is invalid.",
+                    false,
+                )
+            })?)
+        } else {
+            fully
+        };
+        let active = self
+            .active_timeline
+            .lock()
+            .await
+            .as_ref()
+            .filter(|active| active.timeline.room().room_id() == room.room_id())
+            .map(|active| active.timeline.clone());
+        let timeline = if let Some(timeline) = active {
+            timeline
+        } else {
+            std::sync::Arc::new(
+                room.timeline_builder()
+                    .track_read_marker_and_receipts(TimelineReadReceiptTracking::AllEvents)
+                    .build()
+                    .await
+                    .map_err(|_| network_error())?,
+            )
+        };
+        let mut receipts = Receipts::new()
+            .private_read_receipt(Some(seen.clone()))
+            .fully_read_marker(fully);
+        if share_public {
+            receipts = receipts.public_read_receipt(Some(seen));
+        }
+        timeline
+            .send_multiple_receipts(receipts)
+            .await
+            .map_err(|_| network_error())?;
+        Ok(self.publish_read_change(&room).await)
+    }
+
+    pub async fn set_room_unread(
+        &self,
+        room_id: String,
+        unread: bool,
+    ) -> Result<RoomChange, CoreError> {
+        self.ensure_open()?;
+        let _guard = self.read_updates.lock().await;
+        let room = self.room(&room_id)?;
+        room.set_account_data(MarkedUnreadEventContent::new(unread))
+            .await
+            .map_err(|_| network_error())?;
+        Ok(self.publish_read_change(&room).await)
+    }
+}

@@ -1,0 +1,999 @@
+import 'package:glass/glass.dart';
+
+import '../../app/glass_widgets.dart';
+import '../../app/symbols.dart';
+import '../media/attachment_view.dart';
+import '../search/cached_search_dialog.dart';
+import '../../core/maintenance_backend.dart';
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart' show ScrollDirection;
+
+import '../../app/native_widgets.dart';
+
+import '../../core/chat_controller.dart';
+import '../../core/models.dart';
+import '../../core/read_state.dart';
+import '../composer/message_composer.dart';
+import '../rooms/room_dialogs.dart';
+import 'irc_message_row.dart';
+import 'timeline_layout.dart';
+import 'timeline_position.dart';
+import 'timeline_selection.dart';
+import 'measured_timeline_row.dart';
+import 'message_actions.dart';
+import 'windowed_timeline.dart';
+import 'username_column_handle.dart';
+
+export 'irc_message_row.dart' show MessageRow;
+
+class ConversationView extends StatefulWidget {
+  const ConversationView({
+    super.key,
+    required this.controller,
+    required this.state,
+    required this.layout,
+    this.onCloseThread,
+    this.visible = true,
+    this.showHeader = true,
+  });
+  final ChatController controller;
+  final TimelineState state;
+  final TimelineLayout layout;
+  final VoidCallback? onCloseThread;
+  final bool visible, showHeader;
+
+  @override
+  State<ConversationView> createState() => _ConversationViewState();
+}
+
+class _ConversationViewState extends State<ConversationView> {
+  late TimelinePosition _position;
+  ScrollController get _scroll => _position.scroll;
+  bool _awayFromLatest = false;
+  final _viewportKey = GlobalKey();
+  bool _reportPending = false;
+  bool _restoring = false, _positionUnavailable = false;
+  bool _historyControlReady = false;
+  Timer? _historyControlTimer;
+  String? _prefetchedBefore;
+  VoidCallback? _restoreReadMenu;
+  String? _revealedEvent;
+  String? _navigationTarget;
+  bool _userMovedSinceNavigation = false;
+  Timer? _revealTimer;
+  MessageRevealRequest? _handledReveal;
+  void _revealMessage() {
+    final request = widget.controller.messageReveal.value;
+    final event = request?.eventId;
+    if (!mounted ||
+        identical(request, _handledReveal) ||
+        !widget.visible ||
+        event == null ||
+        !widget.state.messages.any((m) => m.eventId == event)) {
+      return;
+    }
+    _handledReveal = request;
+    _revealTimer?.cancel();
+    setState(() {
+      _revealedEvent = event;
+      _navigationTarget = event;
+      _userMovedSinceNavigation = false;
+      _position.reveal(event);
+      _restoring = true;
+    });
+    _revealTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _revealedEvent = null);
+    });
+  }
+
+  void _closeReadMenu() {
+    _restoreReadMenu?.call();
+    _restoreReadMenu = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.messageReveal.addListener(_revealMessage);
+    _resetPosition();
+    _revealMessage();
+    _reportVisible();
+  }
+
+  void _scrollChanged() {
+    if (!mounted || !_scroll.hasClients) return;
+    final away = _scroll.offset > 120;
+    if (away != _awayFromLatest) setState(() => _awayFromLatest = away);
+    _reportVisible();
+  }
+
+  void _resetPosition() {
+    _historyControlTimer?.cancel();
+    _historyControlTimer = null;
+    _historyControlReady = false;
+    _revealTimer?.cancel();
+    _revealedEvent = null;
+    _navigationTarget = widget.state.focusEventId;
+    _userMovedSinceNavigation = false;
+    _position = TimelinePosition(
+      widget.controller,
+      widget.state.draftKey,
+      onLayout: _reportVisible,
+      focusEventId: widget.state.preservePosition
+          ? null
+          : widget.state.focusEventId,
+    );
+    _position.update(widget.state.messages);
+    _restoring = _position.restoring;
+    _positionUnavailable = false;
+    _prefetchedBefore = null;
+    _awayFromLatest = false;
+    _scroll.addListener(_scrollChanged);
+    _reportVisible();
+  }
+
+  @override
+  void didUpdateWidget(covariant ConversationView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state.navigationId != widget.state.navigationId) {
+      final previous = _position;
+      previous.scroll.removeListener(_scrollChanged);
+      _resetPosition();
+      // Let the old lazy viewport detach before disposing its controller.
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    } else {
+      _position.update(widget.state.messages);
+      final target = _navigationTarget;
+      if (!_userMovedSinceNavigation &&
+          target != null &&
+          oldWidget.state.messages
+                  .where((m) => m.eventId == target)
+                  .firstOrNull
+                  ?.kind ==
+              MessageKind.missingKeys &&
+          widget.state.messages.any(
+            (m) => m.eventId == target && m.kind != MessageKind.missingKeys,
+          )) {
+        // Placeholder rows can grow dramatically when the SDK receives keys.
+        // Complete the requested reveal using the decrypted geometry, unless
+        // the reader has deliberately moved elsewhere in the meantime.
+        _position.reveal(target);
+        _restoring = true;
+      }
+    }
+    _revealMessage();
+    _prepareHistoryControl();
+    _reportVisible();
+  }
+
+  void _prepareHistoryControl() {
+    if (_historyControlReady) return;
+    final state = widget.state;
+    if (!widget.visible ||
+        state.loading ||
+        state.loadingEarlier ||
+        state.loadingNewer ||
+        state.messages.isEmpty ||
+        !state.canLoadEarlier ||
+        _restoring) {
+      _historyControlTimer?.cancel();
+      _historyControlTimer = null;
+      return;
+    }
+    // Cached rows paint immediately. Give initial layout, restoration and
+    // automatic prefetch time to settle before offering manual pagination.
+    // Once offered, keep the control stable for the rest of this navigation.
+    _historyControlTimer ??= Timer(const Duration(milliseconds: 180), () {
+      _historyControlTimer = null;
+      if (mounted) setState(() => _historyControlReady = true);
+    });
+  }
+
+  void _reportVisible() {
+    if (_reportPending) return;
+    _reportPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reportPending = false;
+      if (!mounted) return;
+      if (!widget.visible) {
+        widget.controller.visibility.value = const ConversationVisibility();
+        widget.controller.viewAtLiveEnd.value = false;
+        return;
+      }
+      if (widget.state.room == null || widget.state.loading) return;
+      final controller = widget.controller;
+      final wasRestoring = _restoring;
+      _position.afterLayout();
+      if (_position.extents.changedDuringLayout) {
+        _position.extents.changedDuringLayout = false;
+        setState(() {});
+      }
+      if (_position.restoring && !_position.targetLoaded) {
+        if (!widget.state.loadingEarlier) {
+          if (!widget.state.isHistorical &&
+              widget.state.canLoadEarlier &&
+              widget.state.error == null) {
+            unawaited(controller.loadEarlier());
+          } else {
+            _position.abandonRestore();
+          }
+        }
+      }
+      if (_restoring != _position.restoring ||
+          _positionUnavailable != _position.unavailable) {
+        setState(() {
+          _restoring = _position.restoring;
+          _positionUnavailable = _position.unavailable;
+        });
+      }
+      final away = _scroll.hasClients && _scroll.offset > 120;
+      if (away != _awayFromLatest) setState(() => _awayFromLatest = away);
+      _prepareHistoryControl();
+      // A restore that settled during this layout is still transparent in the
+      // frame just painted. Report exposure only after the revealed frame.
+      if (_position.settling || wasRestoring) {
+        controller.visibility.value = const ConversationVisibility();
+        controller.viewAtLiveEnd.value = false;
+        return;
+      }
+      controller.viewAtLiveEnd.value =
+          !widget.state.isReadContext &&
+          _scroll.hasClients &&
+          _scroll.offset <= 2;
+      final viewport = _viewportKey.currentContext?.findRenderObject();
+      if (viewport is! RenderBox || !viewport.hasSize) return;
+      var clip = viewport.localToGlobal(Offset.zero) & viewport.size;
+      // The floating jump button can cover text at the bottom while reading
+      // history. Do not count the obscured strip as viewed.
+      if (_awayFromLatest) {
+        clip = Rect.fromLTRB(clip.left, clip.top, clip.right, clip.bottom - 48);
+      }
+      if (!clip.isFinite || clip.isEmpty) {
+        controller.visibility.value = const ConversationVisibility();
+        controller.viewAtLiveEnd.value = false;
+        return;
+      }
+      // Use the sliver's measured coordinates for each row. The one global
+      // transform above rejects unpaintable viewports; individual rows do not
+      // need GlobalKeys or repeated render-tree matrix walks on every frame.
+      clip = Rect.fromLTWH(
+        0,
+        0,
+        viewport.size.width,
+        viewport.size.height - (_awayFromLatest ? 48 : 0),
+      );
+      final slices = <MessageVisibility>[];
+      for (final message in widget.state.messages) {
+        final id = message.eventId;
+        if (id == null) continue;
+        final row = _position.rows[message.id];
+        final point = row?.viewportPosition;
+        if (point == null) continue;
+        final size = row!.measuredSize!;
+        final rect = Rect.fromLTWH(0, point.$1, size.width, size.height);
+        if (!rect.isFinite || rect.isEmpty) continue;
+        final top = math.max(rect.top, clip.top),
+            bottom = math.min(rect.bottom, clip.bottom);
+        if (bottom <= top ||
+            rect.right <= clip.left ||
+            rect.left >= clip.right) {
+          continue;
+        }
+        slices.add(
+          MessageVisibility(
+            id,
+            ((top - rect.top) / rect.height).clamp(0, 1),
+            ((bottom - rect.top) / rect.height).clamp(0, 1),
+            Object.hash(
+              message.body,
+              message.kind,
+              rect.width.round(),
+              rect.height.round(),
+            ),
+            content: Object.hash(message.body, message.kind),
+          ),
+        );
+      }
+      controller.visibility.value = ConversationVisibility(
+        roomId: widget.state.room!.id,
+        generation: controller.timelineGeneration,
+        messages: slices,
+      );
+      _prefetchEarlier();
+    });
+  }
+
+  void _prefetchEarlier() {
+    final state = widget.state;
+    if (state.loading ||
+        state.loadingEarlier ||
+        state.loadingNewer ||
+        state.isHistorical && !state.isThread ||
+        !state.canLoadEarlier ||
+        state.error != null ||
+        state.messages.isEmpty ||
+        !_scroll.hasClients) {
+      return;
+    }
+    final position = _scroll.position;
+    // Start before the reader reaches the loaded edge. Existing rows remain
+    // visible and anchored while the SDK fetches/decrypts the next page.
+    if (position.maxScrollExtent - position.pixels >
+        position.viewportDimension) {
+      return;
+    }
+    final boundary = state.messages.first.id;
+    // A page containing only hidden state events must not cause a request loop.
+    // Explicit Load history remains available for that case and for retries.
+    if (_prefetchedBefore == boundary) return;
+    _prefetchedBefore = boundary;
+    unawaited(widget.controller.loadEarlier());
+  }
+
+  @override
+  void dispose() {
+    _historyControlTimer?.cancel();
+    _revealTimer?.cancel();
+    widget.controller.messageReveal.removeListener(_revealMessage);
+    _closeReadMenu();
+    _position.dispose();
+    super.dispose();
+  }
+
+  Widget _buildTimeline(BuildContext context) {
+    final state = widget.state;
+    final room = state.room!;
+    final colors = BloatTheme.of(context).colors;
+    if (state.loading) {
+      return const Center(child: BloatActivityIndicator());
+    }
+    return ListenableBuilder(
+      listenable: widget.layout,
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, constraints) {
+          final nameWidth = widget.layout.widthForViewport(
+            constraints.maxWidth,
+          );
+          final reversed = state.messages.reversed.toList(growable: false);
+          _position.viewportHeight = constraints.maxHeight;
+          final firstUnread = widget.controller.reads.firstUnread(room.id);
+          final chat = BloatTheme.of(context).chat;
+          final shape = Object.hash(
+            chat.fontSize,
+            chat.rowPadding,
+            constraints.maxWidth,
+            nameWidth,
+            MediaQuery.textScalerOf(context),
+            BloatTheme.of(context).text.body,
+            MediaQuery.boldTextOf(context),
+            Directionality.of(context),
+          );
+          if (!_position.extents.hasShape(shape)) _position.preserve();
+          // Allow a permalink at either boundary to reach the viewport center.
+          final verticalPadding = state.isHistorical
+              ? constraints.maxHeight / 2
+              : TimelineLayout.verticalPadding;
+          _position.extents.configure(
+            reversed,
+            shape,
+            MediaQuery.textScalerOf(context).scale(chat.fontSize) * 1.5 +
+                chat.rowPadding * 2,
+            bottomPadding: verticalPadding,
+          );
+          _reportVisible();
+          return SizedBox(
+            key: _viewportKey,
+            child: NotificationListener<Notification>(
+              onNotification: (notification) {
+                if (notification is SizeChangedLayoutNotification) {
+                  _position.preserve();
+                  _reportVisible();
+                } else if (notification is UserScrollNotification &&
+                    notification.direction != ScrollDirection.idle) {
+                  _userMovedSinceNavigation = true;
+                }
+                return false;
+              },
+              child: Stack(
+                key: const ValueKey('timeline-viewport'),
+                children: [
+                  if (reversed.isEmpty)
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            state.loadingEarlier
+                                ? 'Loading history…'
+                                : state.isHistorical
+                                ? 'No messages loaded.'
+                                : state.isThread
+                                ? 'Be the first to reply.'
+                                : 'Start the conversation.',
+                            style: TextStyle(color: colors.secondaryText),
+                          ),
+                          if (!state.loadingEarlier && state.canLoadEarlier)
+                            BloatTextButton(
+                              onPressed: widget.controller.loadEarlier,
+                              child: const Text('Load history'),
+                            ),
+                        ],
+                      ),
+                    )
+                  else
+                    Opacity(
+                      key: const ValueKey('timeline-content'),
+                      opacity: _restoring ? 0 : 1,
+                      child: TimelineSelectionArea(
+                        key: ValueKey((
+                          'selection-${room.id}',
+                          state.navigationId,
+                        )),
+                        child: WindowedTimeline(
+                          key: ValueKey((
+                            'timeline-${room.id}',
+                            state.navigationId,
+                          )),
+                          controller: _scroll,
+                          messages: reversed,
+                          extents: _position.extents,
+                          revision: (
+                            state.messages,
+                            firstUnread,
+                            nameWidth,
+                            _revealedEvent,
+                            state.focusEventId,
+                          ),
+                          padding: EdgeInsets.fromLTRB(
+                            TimelineLayout.horizontalPadding,
+                            verticalPadding,
+                            TimelineLayout.messageRightPadding - 20,
+                            verticalPadding,
+                          ),
+                          history: SelectionContainer.disabled(
+                            child: _historyControl(context, nameWidth),
+                          ),
+                          itemBuilder: (context, index) {
+                            final message = reversed[index];
+                            return TimelineSelectionRow(
+                              key: ValueKey(message.id),
+                              messageId: message.id,
+                              child: MeasuredTimelineRow(
+                                key: ValueKey(message.id),
+                                id: message.id,
+                                rows: _position.rows,
+                                onHeight: _position.extents.record,
+                                child: SizeChangedLayoutNotifier(
+                                  child: MessageActions(
+                                    controller: widget.controller,
+                                    roomId: room.id,
+                                    draftKey: state.draftKey,
+                                    message: message,
+                                    child: MessageRow(
+                                      targeted:
+                                          message.eventId != null &&
+                                          message.eventId ==
+                                              (_revealedEvent ??
+                                                  state.focusEventId),
+                                      onJumpToReply: message.reply == null
+                                          ? null
+                                          : () => unawaited(
+                                              widget.controller.navigateToEvent(
+                                                room,
+                                                message.reply!.eventId,
+                                              ),
+                                            ),
+                                      onOpenThread:
+                                          !state.isThread &&
+                                              widget.controller.canUseThreads &&
+                                              message.eventId != null
+                                          ? () => unawaited(
+                                              _act(
+                                                () => widget.controller
+                                                    .openThread(
+                                                      room,
+                                                      message.threadRootId ??
+                                                          message.eventId!,
+                                                    ),
+                                              ),
+                                            )
+                                          : null,
+                                      onMessageLink: (link) => unawaited(
+                                        _act(
+                                          () => widget.controller
+                                              .openMessageLink(link),
+                                        ),
+                                      ),
+                                      firstUnread:
+                                          firstUnread != null &&
+                                          firstUnread == message.eventId,
+                                      message: message,
+                                      attachmentView: attachmentViewFor(
+                                        widget.controller.backendForMessage(
+                                          message,
+                                        ),
+                                        room.id,
+                                        message,
+                                      ),
+                                      usernameColumnWidth: nameWidth,
+                                      onReaction:
+                                          widget.controller.canActOnMessages &&
+                                              message.canReact
+                                          ? (key) => unawaited(
+                                              _act(
+                                                () => widget.controller
+                                                    .toggleReaction(
+                                                      room.id,
+                                                      message,
+                                                      key,
+                                                    ),
+                                              ),
+                                            )
+                                          : null,
+                                      onLoadReply:
+                                          widget.controller.canActOnMessages
+                                          ? () => unawaited(
+                                              _act(
+                                                () => widget.controller
+                                                    .fetchReplyDetails(
+                                                      room.id,
+                                                      message,
+                                                    ),
+                                              ),
+                                            )
+                                          : null,
+                                      onRetry:
+                                          message.status == SendStatus.failed &&
+                                              message.transactionId != null
+                                          ? () => unawaited(_retry(message))
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  if (_restoring)
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const BloatActivityIndicator(),
+                          const SizedBox(height: 12),
+                          BloatTextButton(
+                            onPressed: () {
+                              if (state.isHistorical) {
+                                unawaited(widget.controller.returnToLive());
+                                return;
+                              }
+                              _position.latest();
+                              setState(() => _restoring = false);
+                              if (_scroll.hasClients) _scroll.jumpTo(0);
+                            },
+                            child: const Text('Go to latest messages'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (reversed.isNotEmpty)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left:
+                          TimelineLayout.horizontalPadding +
+                          TimelineLayout.timestampWidth +
+                          nameWidth,
+                      width: TimelineLayout.separatorWidth,
+                      child: UsernameColumnHandle(
+                        key: const ValueKey('username-column-resize'),
+                        width: nameWidth,
+                        maxWidth: widget.layout.maxWidthForViewport(
+                          constraints.maxWidth,
+                        ),
+                        onResize: widget.layout.resizeUsernameColumn,
+                        onReset: widget.layout.resetUsernameColumn,
+                      ),
+                    ),
+                  if (_awayFromLatest)
+                    Positioned(
+                      bottom: 8,
+                      right: 20,
+                      child: BloatSecondaryButton.icon(
+                        onPressed: () {
+                          if (state.isHistorical) {
+                            unawaited(widget.controller.returnToLive());
+                            return;
+                          }
+                          _position.latest();
+                          if (MediaQuery.disableAnimationsOf(context)) {
+                            _scroll.jumpTo(0);
+                          } else {
+                            _scroll.animateTo(
+                              0,
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOut,
+                            );
+                          }
+                        },
+                        icon: const Icon(CupertinoIcons.arrow_down, size: 16),
+                        label: const Text('Latest messages'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _historyControl(BuildContext context, double nameWidth) => Padding(
+    padding: EdgeInsets.only(
+      left:
+          TimelineLayout.timestampWidth +
+          nameWidth +
+          TimelineLayout.separatorWidth,
+      top: 8,
+      bottom: 8,
+    ),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: widget.state.canLoadEarlier
+          ? Visibility(
+              visible: _historyControlReady,
+              maintainState: true,
+              maintainAnimation: true,
+              maintainSize: true,
+              child: BloatTextButton(
+                onPressed: widget.state.loadingEarlier
+                    ? null
+                    : widget.controller.loadEarlier,
+                child: const Text(
+                  'Load earlier messages',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            )
+          : const SizedBox(height: 4),
+    ),
+  );
+
+  void _showDetails() => unawaited(
+    showRoomDetails(context, widget.controller, widget.state.room!),
+  );
+
+  Future<void> _retry(ChatMessage message) async {
+    try {
+      await widget.controller.backend.retryMessage(
+        widget.state.room!.id,
+        message.transactionId!,
+      );
+    } catch (error) {
+      if (mounted) {
+        showBloatNotice(
+          context,
+          error is ChatFailure
+              ? error.message
+              : 'Could not retry this message.',
+        );
+      }
+    }
+  }
+
+  Future<void> _act(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        showBloatNotice(
+          context,
+          error is ChatFailure
+              ? error.message
+              : 'Could not change this message. Try again.',
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BloatTheme.of(context).colors;
+    final state = widget.state;
+    final room = state.room;
+    if (room == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const BloatMark(size: 64),
+            const SizedBox(height: 27),
+            Text(
+              'A place for your conversations.',
+              style: BloatTheme.of(context).text.heading
+                  .copyWith(fontWeight: FontWeight.w500, letterSpacing: -.4),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Choose a room to get started.',
+              style: TextStyle(color: colors.secondaryText, fontSize: 13),
+            ),
+            const SizedBox(height: 28),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              decoration: BoxDecoration(
+                border: Border.all(color: colors.border),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '⌘ / Ctrl K   Quick switcher',
+                style: TextStyle(fontSize: 11, color: colors.secondaryText),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        if (widget.showHeader)
+          Container(
+            key: const ValueKey('conversation-toolbar'),
+            height: math.max(
+              44,
+              MediaQuery.textScalerOf(context).scale(13) * 1.5 +
+                  (!state.isThread && room.topic.isEmpty
+                      ? 0
+                      : MediaQuery.textScalerOf(context).scale(11) * 1.5) +
+                  4,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            color: GlassTheme.of(context).palette.material,
+            foregroundDecoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: colors.border)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        state.isThread ? 'Thread' : room.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (state.isThread || room.topic.isNotEmpty)
+                        Text(
+                          state.isThread ? room.name : room.topic,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.5,
+                            color: colors.secondaryText,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  key: const ValueKey('conversation-toolbar-actions'),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!state.isThread &&
+                          widget.controller.backend is ReadStateBackend)
+                        BloatMenuButton<String>(
+                          tooltip: 'Read status',
+                          onOpened: () {
+                            _restoreReadMenu = widget.controller
+                                .obscureConversation();
+                          },
+                          onCanceled: _closeReadMenu,
+                          icon: const BloatSymbolIcon(
+                            BloatSymbol.more,
+                            size: 17,
+                          ),
+                          onSelected: (_) {
+                            _closeReadMenu();
+                            unawaited(widget.controller.markUnread(room));
+                          },
+                          itemBuilder: (_) => const [
+                            BloatMenuItem(
+                              value: 'unread',
+                              child: Text('Mark unread for later'),
+                            ),
+                          ],
+                        ),
+                      if (!state.isThread &&
+                          widget.controller.canUseThreadSidebar)
+                        BloatIconButton(
+                          tooltip: 'Threads',
+                          onPressed: widget.controller.showThreads,
+                          icon: const Icon(
+                            CupertinoIcons.bubble_left_bubble_right,
+                            size: 17,
+                          ),
+                        ),
+                      if (!state.isThread &&
+                          widget.controller.backend is CachedSearchBackend)
+                        BloatIconButton(
+                          tooltip: 'Search messages (⌘/Ctrl F)',
+                          onPressed: () =>
+                              showCachedSearch(context, widget.controller),
+                          icon: const BloatSymbolIcon(
+                            BloatSymbol.search,
+                            size: 16,
+                          ),
+                        ),
+                      if (!state.isThread)
+                        BloatIconButton(
+                          tooltip: 'Room details',
+                          onPressed: _showDetails,
+                          icon: const BloatSymbolIcon(
+                            BloatSymbol.info,
+                            size: 16,
+                          ),
+                        ),
+                      if (widget.onCloseThread != null)
+                        BloatIconButton(
+                          tooltip: 'Close thread',
+                          onPressed: widget.onCloseThread,
+                          icon: const Icon(CupertinoIcons.xmark, size: 16),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ValueListenableBuilder<ConnectionStatus>(
+          valueListenable: widget.controller.connection,
+          builder: (context, status, _) =>
+              status == ConnectionStatus.reconnecting ||
+                  status == ConnectionStatus.expired
+              ? Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 28,
+                  ),
+                  color: colors.warningSurface.withValues(alpha: .35),
+                  child: Text(
+                    status == ConnectionStatus.expired
+                        ? 'Your session has expired. Sign out and sign in again.'
+                        : 'You’re offline. Messages will stay queued until the connection returns.',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+        if (state.error != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                state.error!,
+                style: TextStyle(color: colors.error, fontSize: 12),
+              ),
+            ),
+          ),
+        if (_positionUnavailable && state.error == null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.only(left: 20, right: 8),
+            color: colors.mutedSurface,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    state.isHistorical ? 'This message could not be located.' : 'Your previous position is outside the available history.',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                BloatIconButton(
+                  tooltip: 'Dismiss',
+                  icon: const Icon(CupertinoIcons.xmark, size: 16),
+                  onPressed: () => setState(() {
+                    _position.unavailable = false;
+                    _positionUnavailable = false;
+                  }),
+                ),
+              ],
+            ),
+          ),
+        if (state.isThread && widget.onCloseThread == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            child: Row(
+              children: [
+                const Icon(CupertinoIcons.bubble_left_bubble_right, size: 16),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text('Thread', style: TextStyle(fontSize: 12)),
+                ),
+                BloatTextButton(
+                  onPressed: () => widget.controller.selectRoom(room),
+                  child: const Text('Back to room'),
+                ),
+              ],
+            ),
+          ),
+        if (state.isHistorical)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 560;
+                return Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    const Text(
+                      'Message history',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    if (state.canLoadNewer)
+                      GlassTooltip(
+                        message: 'Load newer messages',
+                        child: BloatTextButton(
+                          onPressed: state.loadingNewer || state.loadingEarlier
+                              ? null
+                              : widget.controller.loadNewer,
+                          child: Text(
+                            state.loadingNewer
+                                ? 'Loading…'
+                                : compact
+                                ? 'Newer'
+                                : 'Load newer messages',
+                          ),
+                        ),
+                      ),
+                    GlassTooltip(
+                      message: 'Latest messages',
+                      child: BloatTextButton(
+                        onPressed: widget.controller.returnToLive,
+                        child: Text(compact ? 'Latest' : 'Latest messages'),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        Expanded(
+          child: ColoredBox(
+            color: GlassTheme.of(context).palette.background,
+            child: _buildTimeline(context),
+          ),
+        ),
+        MessageComposer(
+          key: ValueKey('composer-${state.draftKey}'),
+          draftKey: state.draftKey,
+          active: widget.visible,
+          threadRootId: state.threadRootId,
+          controller: widget.controller,
+          room: room,
+        ),
+      ],
+    );
+  }
+}

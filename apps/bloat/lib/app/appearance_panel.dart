@@ -1,0 +1,124 @@
+import 'native_widgets.dart';
+
+import 'package:glass/glass.dart';
+
+import '../core/appearance.dart';
+import 'glass_widgets.dart';
+
+class AppearancePanel extends StatefulWidget {
+  const AppearancePanel({
+    super.key,
+    required this.preferences,
+    required this.onChanged,
+  });
+  final AppearancePreferences preferences;
+  final ValueChanged<AppearancePreferences> onChanged;
+
+  @override
+  State<AppearancePanel> createState() => _AppearancePanelState();
+}
+
+class _AppearancePanelState extends State<AppearancePanel> {
+  late var _preferences = widget.preferences;
+  bool get _solidPalette =>
+      bloatGlassTheme(_preferences).palette.opaqueSurfaces;
+  void _change(AppearancePreferences next) {
+    setState(() => _preferences = next);
+    widget.onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) => BloatDialog(
+    title: const Text('Appearance'),
+    scrollable: true,
+    content: GlassTheme(
+      platform: GlassTheme.platformOf(context),
+      data: GlassTheme.of(context).copyWith(blur: 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Theme'),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final palette in BloatPalette.values)
+                Semantics(
+                  selected: _preferences.palette == palette,
+                  child: GlassButton(
+                    style: _preferences.palette == palette
+                        ? GlassButtonStyle.tinted
+                        : GlassButtonStyle.plain,
+                    onPressed: () =>
+                        _change(_preferences.copyWith(palette: palette)),
+                    child: Text(palette.label),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Text('Message text size: ${_preferences.messageTextSize.round()} pt'),
+          GlassSlider(
+            semanticLabel: 'Message text size',
+            value: _preferences.messageTextSize,
+            min: 11,
+            max: 22,
+            divisions: 11,
+            onChanged: (value) =>
+                _change(_preferences.copyWith(messageTextSize: value)),
+          ),
+          const SizedBox(height: 12),
+          GlassSegmentedControl<MessageDensity>(
+            segments: const {
+              MessageDensity.compact: Text('Compact'),
+              MessageDensity.comfortable: Text('Comfortable'),
+            },
+            selected: _preferences.density,
+            onChanged: (value) =>
+                _change(_preferences.copyWith(density: value)),
+          ),
+          const SizedBox(height: 20),
+          const Text('Send a message with'),
+          const SizedBox(height: 12),
+          GlassSegmentedControl<SendKey>(
+            segments: const {
+              SendKey.enter: Text('Enter'),
+              SendKey.modifiedEnter: Text('⌘/Ctrl + Enter'),
+            },
+            selected: _preferences.sendKey,
+            onChanged: (value) =>
+                _change(_preferences.copyWith(sendKey: value)),
+          ),
+          const SizedBox(height: 16),
+          BloatSwitchTile(
+            title: const Text('Reduce transparency'),
+            subtitle: Text(
+              _solidPalette
+                  ? '${_preferences.palette.label} uses solid surfaces.'
+                  : 'Use solid surfaces instead of backdrop blur.',
+            ),
+            value: _solidPalette || _preferences.reduceTransparency,
+            onChanged: _solidPalette
+                ? null
+                : (value) =>
+                      _change(_preferences.copyWith(reduceTransparency: value)),
+          ),
+          BloatSwitchTile(
+            title: const Text('Reduce motion'),
+            value: _preferences.reduceMotion,
+            onChanged: (value) =>
+                _change(_preferences.copyWith(reduceMotion: value)),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      BloatButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Done'),
+      ),
+    ],
+  );
+}

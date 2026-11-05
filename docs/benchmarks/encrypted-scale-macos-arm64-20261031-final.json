@@ -1,0 +1,833 @@
+{
+  "completed": true,
+  "mode": "release",
+  "workload": "real_encrypted_matrix_fixed_retention",
+  "binding": "WidgetsFlutterBinding",
+  "start": {
+    "pid": 40944,
+    "start": "2026-10-31T05:58:51.220920Z",
+    "binding": "WidgetsFlutterBinding",
+    "rooms": 3,
+    "joined_room_count": 1000,
+    "loaded_messages_target": 500,
+    "native_focused": true,
+    "seconds": 300,
+    "fixed_dataset": true,
+    "timing_histogram_buckets": 1001
+  },
+  "end": {
+    "pid": 40944,
+    "end": "2026-10-31T06:03:51.554256Z",
+    "seconds": 300,
+    "cycles": 174,
+    "switches": 522,
+    "scroll_actions": 1044,
+    "composer_edits": 522,
+    "max_switch_with_pagination_micros": 50354,
+    "cached_switch_to_frame": {
+      "count": 522,
+      "bucket_width_micros": 1000,
+      "max_micros": 47497,
+      "p95_upper_micros": 37000,
+      "p99_upper_micros": 43000,
+      "over_16667_micros": 481
+    },
+    "first_sdk_batch": {
+      "count": 522,
+      "bucket_width_micros": 1000,
+      "max_micros": 27732,
+      "p95_upper_micros": 14000,
+      "p99_upper_micros": 20000,
+      "over_16667_micros": 19
+    },
+    "first_visible_messages": {
+      "count": 522,
+      "bucket_width_micros": 1000,
+      "max_micros": 50302,
+      "p95_upper_micros": 42000,
+      "p99_upper_micros": 46000,
+      "over_16667_micros": 522
+    },
+    "first_decrypted_visible_messages": {
+      "count": 522,
+      "bucket_width_micros": 1000,
+      "max_micros": 50349,
+      "p95_upper_micros": 42000,
+      "p99_upper_micros": 46000,
+      "over_16667_micros": 522
+    },
+    "first_batches_with_missing_keys": 0,
+    "builds": {
+      "count": 10980,
+      "bucket_width_micros": 100,
+      "max_micros": 20421,
+      "p95_upper_micros": 8400,
+      "p99_upper_micros": 13500,
+      "over_16667_micros": 26
+    },
+    "rasters": {
+      "count": 10980,
+      "bucket_width_micros": 100,
+      "max_micros": 9094,
+      "p95_upper_micros": 1900,
+      "p99_upper_micros": 2300,
+      "over_16667_micros": 0
+    },
+    "frames_by_build_phase": {
+      "room_open": {
+        "builds": {
+          "count": 1138,
+          "bucket_width_micros": 100,
+          "max_micros": 20421,
+          "p95_upper_micros": 14400,
+          "p99_upper_micros": 17000,
+          "over_16667_micros": 18
+        },
+        "rasters": {
+          "count": 1138,
+          "bucket_width_micros": 100,
+          "max_micros": 9094,
+          "p95_upper_micros": 2400,
+          "p99_upper_micros": 2800,
+          "over_16667_micros": 0
+        }
+      },
+      "scroll": {
+        "builds": {
+          "count": 3105,
+          "bucket_width_micros": 100,
+          "max_micros": 12542,
+          "p95_upper_micros": 5900,
+          "p99_upper_micros": 6700,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 3105,
+          "bucket_width_micros": 100,
+          "max_micros": 2317,
+          "p95_upper_micros": 1800,
+          "p99_upper_micros": 2000,
+          "over_16667_micros": 0
+        }
+      },
+      "read_dwell": {
+        "builds": {
+          "count": 5774,
+          "bucket_width_micros": 100,
+          "max_micros": 11603,
+          "p95_upper_micros": 5000,
+          "p99_upper_micros": 6000,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 5774,
+          "bucket_width_micros": 100,
+          "max_micros": 2043,
+          "p95_upper_micros": 1600,
+          "p99_upper_micros": 1800,
+          "over_16667_micros": 0
+        }
+      },
+      "event_context": {
+        "builds": {
+          "count": 521,
+          "bucket_width_micros": 100,
+          "max_micros": 15288,
+          "p95_upper_micros": 9200,
+          "p99_upper_micros": 12300,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 521,
+          "bucket_width_micros": 100,
+          "max_micros": 2347,
+          "p95_upper_micros": 2000,
+          "p99_upper_micros": 2200,
+          "over_16667_micros": 0
+        }
+      },
+      "live_restore": {
+        "builds": {
+          "count": 442,
+          "bucket_width_micros": 100,
+          "max_micros": 19212,
+          "p95_upper_micros": 11000,
+          "p99_upper_micros": 17700,
+          "over_16667_micros": 8
+        },
+        "rasters": {
+          "count": 442,
+          "bucket_width_micros": 100,
+          "max_micros": 2582,
+          "p95_upper_micros": 2300,
+          "p99_upper_micros": 2500,
+          "over_16667_micros": 0
+        }
+      }
+    },
+    "late_builds_first_32": [
+      {
+        "build_start_us": 257166450191,
+        "build_us": 17225,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257169067471,
+        "build_us": 20421,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257170800402,
+        "build_us": 16830,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257172516926,
+        "build_us": 16867,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257174868381,
+        "build_us": 16916,
+        "phase": "live_restore"
+      },
+      {
+        "build_start_us": 257178318882,
+        "build_us": 19212,
+        "phase": "live_restore"
+      },
+      {
+        "build_start_us": 257189867302,
+        "build_us": 17198,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257211217129,
+        "build_us": 17827,
+        "phase": "live_restore"
+      },
+      {
+        "build_start_us": 257220967366,
+        "build_us": 17466,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257233617761,
+        "build_us": 18627,
+        "phase": "live_restore"
+      },
+      {
+        "build_start_us": 257240483957,
+        "build_us": 17889,
+        "phase": "live_restore"
+      },
+      {
+        "build_start_us": 257244200181,
+        "build_us": 16938,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257248533595,
+        "build_us": 17080,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257249383465,
+        "build_us": 18999,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257255400664,
+        "build_us": 18962,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257256684062,
+        "build_us": 16894,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257307083407,
+        "build_us": 16850,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257323201014,
+        "build_us": 17364,
+        "phase": "live_restore"
+      },
+      {
+        "build_start_us": 257350769768,
+        "build_us": 17683,
+        "phase": "live_restore"
+      },
+      {
+        "build_start_us": 257356184249,
+        "build_us": 17962,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257363102870,
+        "build_us": 17236,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257375983548,
+        "build_us": 16749,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257414001724,
+        "build_us": 16687,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257418767392,
+        "build_us": 17561,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257422237079,
+        "build_us": 17702,
+        "phase": "room_open"
+      },
+      {
+        "build_start_us": 257428467693,
+        "build_us": 17404,
+        "phase": "live_restore"
+      }
+    ],
+    "late_frames_last_64": [
+      {
+        "sequence": 257,
+        "build_start_us": 257166450191,
+        "build_finish_us": 257166467416,
+        "raster_start_us": 257166467480,
+        "raster_finish_us": 257166469338,
+        "build_us": 17225,
+        "raster_us": 1858,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 359,
+        "build_start_us": 257169067471,
+        "build_finish_us": 257169087892,
+        "raster_start_us": 257169087951,
+        "raster_finish_us": 257169089671,
+        "build_us": 20421,
+        "raster_us": 1720,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 422,
+        "build_start_us": 257170800402,
+        "build_finish_us": 257170817232,
+        "raster_start_us": 257170817352,
+        "raster_finish_us": 257170819206,
+        "build_us": 16830,
+        "raster_us": 1854,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 484,
+        "build_start_us": 257172516926,
+        "build_finish_us": 257172533793,
+        "raster_start_us": 257172533860,
+        "raster_finish_us": 257172535737,
+        "build_us": 16867,
+        "raster_us": 1877,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 571,
+        "build_start_us": 257174868381,
+        "build_finish_us": 257174885297,
+        "raster_start_us": 257174885373,
+        "raster_finish_us": 257174887138,
+        "build_us": 16916,
+        "raster_us": 1765,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "live_restore",
+        "raster_phase": "live_restore",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 698,
+        "build_start_us": 257178318882,
+        "build_finish_us": 257178338094,
+        "raster_start_us": 257178338172,
+        "raster_finish_us": 257178339807,
+        "build_us": 19212,
+        "raster_us": 1635,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "live_restore",
+        "raster_phase": "live_restore",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 1123,
+        "build_start_us": 257189867302,
+        "build_finish_us": 257189884500,
+        "raster_start_us": 257189884568,
+        "raster_finish_us": 257189886054,
+        "build_us": 17198,
+        "raster_us": 1486,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 1905,
+        "build_start_us": 257211217129,
+        "build_finish_us": 257211234956,
+        "raster_start_us": 257211235025,
+        "raster_finish_us": 257211237361,
+        "build_us": 17827,
+        "raster_us": 2336,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "live_restore",
+        "raster_phase": "live_restore",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 2262,
+        "build_start_us": 257220967366,
+        "build_finish_us": 257220984832,
+        "raster_start_us": 257220984899,
+        "raster_finish_us": 257220986843,
+        "build_us": 17466,
+        "raster_us": 1944,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 2726,
+        "build_start_us": 257233617761,
+        "build_finish_us": 257233636388,
+        "raster_start_us": 257233636460,
+        "raster_finish_us": 257233638222,
+        "build_us": 18627,
+        "raster_us": 1762,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "live_restore",
+        "raster_phase": "live_restore",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 2978,
+        "build_start_us": 257240483957,
+        "build_finish_us": 257240501846,
+        "raster_start_us": 257240501911,
+        "raster_finish_us": 257240503738,
+        "build_us": 17889,
+        "raster_us": 1827,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "live_restore",
+        "raster_phase": "live_restore",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 3108,
+        "build_start_us": 257244200181,
+        "build_finish_us": 257244217119,
+        "raster_start_us": 257244217189,
+        "raster_finish_us": 257244219154,
+        "build_us": 16938,
+        "raster_us": 1965,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 3273,
+        "build_start_us": 257248533595,
+        "build_finish_us": 257248550675,
+        "raster_start_us": 257248550730,
+        "raster_finish_us": 257248552355,
+        "build_us": 17080,
+        "raster_us": 1625,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 3298,
+        "build_start_us": 257249383465,
+        "build_finish_us": 257249402464,
+        "raster_start_us": 257249402547,
+        "raster_finish_us": 257249404685,
+        "build_us": 18999,
+        "raster_us": 2138,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 3523,
+        "build_start_us": 257255400664,
+        "build_finish_us": 257255419626,
+        "raster_start_us": 257255419700,
+        "raster_finish_us": 257255421609,
+        "build_us": 18962,
+        "raster_us": 1909,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 3567,
+        "build_start_us": 257256684062,
+        "build_finish_us": 257256700956,
+        "raster_start_us": 257256701023,
+        "raster_finish_us": 257256702738,
+        "build_us": 16894,
+        "raster_us": 1715,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 5414,
+        "build_start_us": 257307083407,
+        "build_finish_us": 257307100257,
+        "raster_start_us": 257307100316,
+        "raster_finish_us": 257307101849,
+        "build_us": 16850,
+        "raster_us": 1533,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 6005,
+        "build_start_us": 257323201014,
+        "build_finish_us": 257323218378,
+        "raster_start_us": 257323218445,
+        "raster_finish_us": 257323220283,
+        "build_us": 17364,
+        "raster_us": 1838,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "live_restore",
+        "raster_phase": "live_restore",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 7013,
+        "build_start_us": 257350769768,
+        "build_finish_us": 257350787451,
+        "raster_start_us": 257350787512,
+        "raster_finish_us": 257350789476,
+        "build_us": 17683,
+        "raster_us": 1964,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "live_restore",
+        "raster_phase": "live_restore",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 7205,
+        "build_start_us": 257356184249,
+        "build_finish_us": 257356202211,
+        "raster_start_us": 257356202287,
+        "raster_finish_us": 257356204540,
+        "build_us": 17962,
+        "raster_us": 2253,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 7460,
+        "build_start_us": 257363102870,
+        "build_finish_us": 257363120106,
+        "raster_start_us": 257363120177,
+        "raster_finish_us": 257363122295,
+        "build_us": 17236,
+        "raster_us": 2118,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 7939,
+        "build_start_us": 257375983548,
+        "build_finish_us": 257376000297,
+        "raster_start_us": 257376000368,
+        "raster_finish_us": 257376002361,
+        "build_us": 16749,
+        "raster_us": 1993,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 9325,
+        "build_start_us": 257414001724,
+        "build_finish_us": 257414018411,
+        "raster_start_us": 257414018486,
+        "raster_finish_us": 257414020438,
+        "build_us": 16687,
+        "raster_us": 1952,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 9494,
+        "build_start_us": 257418767392,
+        "build_finish_us": 257418784953,
+        "raster_start_us": 257418785028,
+        "raster_finish_us": 257418787127,
+        "build_us": 17561,
+        "raster_us": 2099,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 9621,
+        "build_start_us": 257422237079,
+        "build_finish_us": 257422254781,
+        "raster_start_us": 257422254865,
+        "raster_finish_us": 257422257267,
+        "build_us": 17702,
+        "raster_us": 2402,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "room_open",
+        "raster_phase": "room_open",
+        "overlaps_focus_recovery": false
+      },
+      {
+        "sequence": 9850,
+        "build_start_us": 257428467693,
+        "build_finish_us": 257428485097,
+        "raster_start_us": 257428485170,
+        "raster_finish_us": 257428487364,
+        "build_us": 17404,
+        "raster_us": 2194,
+        "focused_at_timing_delivery": true,
+        "recent_delivered_focus_events": [],
+        "build_phase": "live_restore",
+        "raster_phase": "live_restore",
+        "overlaps_focus_recovery": false
+      }
+    ],
+    "focus_recoveries": [],
+    "native_focus_loss_count": 0,
+    "native_focus_events": []
+  },
+  "summary": {
+    "sample_count": 296,
+    "rss_start_mib": 267.296875,
+    "rss_end_mib": 238.1875,
+    "rss_peak_mib": 268.5625,
+    "rss_min_mib": 233.953125,
+    "rss_first_5min_mean_mib": 244.46875,
+    "rss_last_5min_mean_mib": 244.46875,
+    "cpu_percent_from_accumulated_time": 27.317328326919025,
+    "rss_5min_windows": [
+      {
+        "start_seconds": 0,
+        "mean_mib": 244.46875,
+        "min_mib": 233.953125,
+        "max_mib": 268.5625
+      }
+    ]
+  },
+  "foreground_inspections": [
+    {
+      "time": "2026-10-31T05:58:52.117372+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T05:59:07.334475+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T05:59:22.538480+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T05:59:37.725415+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T05:59:52.955726+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:00:08.135389+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:00:23.330723+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:00:38.535739+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:00:53.717135+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:01:08.929183+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:01:24.104045+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:01:39.301834+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:01:54.487828+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:02:09.692383+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:02:24.885534+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:02:40.092500+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:02:55.325258+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:03:10.576175+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:03:25.832752+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    },
+    {
+      "time": "2026-10-31T06:03:41.094388+00:00",
+      "desktop_available": true,
+      "foreground_matches": true,
+      "frontmost_pid": 40944
+    }
+  ],
+  "native_lock": {
+    "release": "fbee5120e3a5",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "491e5266042254b0bab896a4a209da3e810a04f9ba813fdf1c93dd82f7b28a31"
+    }
+  },
+  "foreground_uninterrupted": true,
+  "frame_budget": {
+    "period_micros": 16667,
+    "required_fraction": 0.99,
+    "builds_fraction": 0.997632058287796,
+    "rasters_fraction": 1.0,
+    "passed": true
+  },
+  "fixture": {
+    "run": "89e6b3c84984d5c0",
+    "joined_room_count": 1000,
+    "active_encrypted_room_count": 3,
+    "seeded_history_per_room": 500,
+    "malloc_stack_diagnostic": false
+  },
+  "source_report": ".tools/performance/20261031T055540Z-retention/report.json"
+}

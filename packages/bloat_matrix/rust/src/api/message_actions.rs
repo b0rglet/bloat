@@ -1,0 +1,286 @@
+//! Mutations stay on the SDK's persistent send queue. App row IDs are resolved
+//! against the selected SDK timeline, including local-echo acknowledgement races.
+use std::{collections::HashMap, sync::Arc};
+
+use matrix_sdk::{
+    Room,
+    room::edit::EditedContent,
+    ruma::events::{
+        AnyMessageLikeEventContent,
+        room::message::{MessageType, Relation, RoomMessageEventContentWithoutRelation},
+    },
+    send_queue::LocalEchoContent,
+};
+use matrix_sdk_ui::timeline::{EventTimelineItem, Timeline};
+
+use super::{session::ChatSession, types::*};
+
+fn invalid(message: &str) -> CoreError {
+    CoreError::new(CoreErrorKind::InvalidInput, message, false)
+}
+fn storage(message: &str) -> CoreError {
+    CoreError::new(CoreErrorKind::Storage, message, true)
+}
+fn text(body: String) -> Result<RoomMessageEventContentWithoutRelation, CoreError> {
+    Ok(super::room_directory::message_content(body)?.into())
+}
+
+impl ChatSession {
+    pub(super) async fn message_target(
+        &self,
+        room_id: &str,
+        row_id: &str,
+    ) -> Result<(Arc<Timeline>, EventTimelineItem), CoreError> {
+        self.ensure_open()?;
+        self.room(room_id)?;
+        let timeline = self
+            .active_timeline
+            .lock()
+            .await
+            .as_ref()
+            .filter(|active| active.timeline.room().room_id().as_str() == room_id)
+            .map(|active| active.timeline.clone())
+            .ok_or_else(|| invalid("Open this conversation before changing its messages."))?;
+        let item = timeline
+            .items()
+            .await
+            .iter()
+            .find(|item| item.unique_id().0 == row_id)
+            .and_then(|item| item.as_event())
+            .cloned()
+            .ok_or_else(|| invalid("This message is no longer in the loaded conversation."))?;
+        Ok((timeline, item))
+    }
+
+    pub async fn reply_message(
+        &self,
+        room_id: String,
+        row_id: String,
+        body: String,
+    ) -> Result<(), CoreError> {
+        let content = text(body)?;
+        let _guard = self.lock_room(&room_id).await?;
+        let (timeline, event_id) = if let Ok(timeline) =
+            self.selected_thread(&room_id, &row_id).await
+        {
+            // A long thread's root can be outside its projected window.
+            // Accept only this selected thread's exact stable root ID;
+            // the SDK fetches/validates the reply and enforces threading.
+            let root = matrix_sdk::ruma::EventId::parse(row_id)
+                .map_err(|_| invalid("Invalid thread root identifier."))?;
+            (timeline, root)
+        } else {
+            let (timeline, item) = self.message_target(&room_id, &row_id).await?;
+            if !item.can_be_replied_to() || item.content().as_message().is_none() {
+                return Err(invalid("This message cannot be replied to."));
+            }
+            let event_id = item
+                .event_id()
+                .ok_or_else(|| invalid("Wait for this message to finish sending before replying."))?
+                .to_owned();
+            (timeline, event_id)
+        };
+        timeline
+            .send_reply(content, event_id)
+            .await
+            .map_err(|_| storage("Could not queue the reply. Your draft has been kept."))?;
+        Ok(())
+    }
+
+    pub async fn edit_message(
+        &self,
+        room_id: String,
+        row_id: String,
+        body: String,
+    ) -> Result<(), CoreError> {
+        let mut content = text(body)?;
+        let _guard = self.lock_room(&room_id).await?;
+        let (timeline, item) = self.message_target(&room_id, &row_id).await?;
+        let message = item
+            .content()
+            .as_message()
+            .ok_or_else(|| invalid("This message cannot be edited."))?;
+        if !item.is_editable()
+            || !matches!(
+                message.msgtype(),
+                MessageType::Text(_) | MessageType::Emote(_)
+            )
+        {
+            return Err(invalid("Only your own text messages can be edited."));
+        }
+        if matches!(message.msgtype(), MessageType::Emote(_)) {
+            let mentions = content.mentions.take();
+            content = RoomMessageEventContentWithoutRelation::emote_plain(content.msgtype.body());
+            content.mentions = mentions;
+        }
+        timeline
+            .edit(&item.identifier(), EditedContent::RoomMessage(content))
+            .await
+            .map_err(|_| storage("Could not queue the edit. Your changes have been kept."))
+    }
+
+    pub async fn toggle_reaction(
+        &self,
+        room_id: String,
+        row_id: String,
+        key: String,
+    ) -> Result<(), CoreError> {
+        if key.trim().is_empty() || key.len() > 128 || key.chars().any(char::is_control) {
+            return Err(invalid("Choose a reaction smaller than 128 bytes."));
+        }
+        let _guard = self.lock_room(&room_id).await?;
+        let (timeline, item) = self.message_target(&room_id, &row_id).await?;
+        if item.event_id().is_none() || item.content().as_message().is_none() {
+            return Err(invalid("This message cannot be reacted to yet."));
+        }
+        timeline
+            .toggle_reaction(&item.identifier(), &key)
+            .await
+            .map_err(|_| storage("Could not update this reaction. Try again."))?;
+        Ok(())
+    }
+
+    pub async fn redact_message(&self, room_id: String, row_id: String) -> Result<(), CoreError> {
+        let _guard = self.lock_room(&room_id).await?;
+        let (timeline, item) = self.message_target(&room_id, &row_id).await?;
+        if !item.is_own() || item.event_id().is_none() || item.content().as_message().is_none() {
+            return Err(invalid("Only your own sent messages can be removed here."));
+        }
+        timeline
+            .redact(&item.identifier(), None)
+            .await
+            .map_err(|_| storage("Could not queue the removal. Try again."))
+    }
+
+    pub async fn fetch_reply_details(
+        &self,
+        room_id: String,
+        row_id: String,
+    ) -> Result<(), CoreError> {
+        let (timeline, item) = self.message_target(&room_id, &row_id).await?;
+        let event_id = item
+            .event_id()
+            .ok_or_else(|| invalid("Wait for this reply to finish sending."))?;
+        timeline
+            .fetch_details_for_event(event_id)
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Could not load the quoted message. Try again when connected.",
+                    true,
+                )
+            })?;
+        let items = timeline.items().await;
+        if items
+            .iter()
+            .filter_map(|item| item.as_event())
+            .find(|item| item.event_id() == Some(event_id))
+            .and_then(|item| item.content().in_reply_to())
+            .is_some_and(|reply| {
+                matches!(
+                    reply.event,
+                    matrix_sdk_ui::timeline::TimelineDetails::Error(_)
+                )
+            })
+        {
+            return Err(CoreError::new(
+                CoreErrorKind::Network,
+                "Could not load the quoted message. Try again when connected.",
+                true,
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn cancel_message(
+        &self,
+        room_id: String,
+        transaction_id: String,
+    ) -> Result<(), CoreError> {
+        let _guard = self.lock_room(&room_id).await?;
+        let queue = self.room(&room_id)?.send_queue();
+        let (echoes, _) = queue
+            .subscribe()
+            .await
+            .map_err(|_| storage("Could not read the send queue."))?;
+        let echo = echoes
+            .into_iter()
+            .find(|echo| echo.transaction_id.as_str() == transaction_id)
+            .ok_or_else(|| invalid("This request has already left the send queue."))?;
+        let cancelled = match echo.content {
+            LocalEchoContent::Event { send_handle, .. } => send_handle.abort().await,
+            LocalEchoContent::React { send_handle, .. } => send_handle.abort().await,
+            LocalEchoContent::Redaction { send_handle, .. } => send_handle.abort().await,
+        }
+        .map_err(|_| storage("Could not cancel the queued request. Try again."))?;
+        if !cancelled {
+            return Err(invalid("This request has already finished sending."));
+        }
+        Ok(())
+    }
+}
+
+/// Expose handles for hidden edit/reaction/redaction queue entries, so a failed
+/// mutation can be cancelled instead of permanently blocking the room's queue.
+pub(super) async fn attach_pending_changes(
+    room: &Room,
+    messages: &mut [TimelineMessage],
+) -> Result<(), CoreError> {
+    let indices: HashMap<_, _> = messages
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| row.event_id.clone().map(|id| (id, i)))
+        .collect();
+    let (echoes, _) = room.send_queue().subscribe().await.map_err(|_| {
+        storage("Could not read pending message changes. Reopen this conversation to retry.")
+    })?;
+    for echo in echoes {
+        let (target, kind, failed, can_retry) = match echo.content {
+            LocalEchoContent::Event {
+                serialized_event,
+                send_error,
+                ..
+            } => match serialized_event.deserialize() {
+                Ok(AnyMessageLikeEventContent::RoomMessage(content)) => {
+                    let Some(Relation::Replacement(replacement)) = content.relates_to else {
+                        continue;
+                    };
+                    (replacement.event_id, "edit", send_error.is_some(), true)
+                }
+                Ok(AnyMessageLikeEventContent::Reaction(content)) => (
+                    content.relates_to.event_id,
+                    "reaction",
+                    send_error.is_some(),
+                    true,
+                ),
+                _ => continue,
+            },
+            LocalEchoContent::Redaction {
+                redacts,
+                send_error,
+                ..
+            } => (redacts, "removal", send_error.is_some(), false),
+            LocalEchoContent::React { .. } => continue,
+        };
+        if let Some(index) = indices.get(target.as_str()) {
+            let row = &mut messages[*index];
+            let failed = failed
+                || match kind {
+                    "edit" => row.edit_status == Some(MessageStatus::Failed),
+                    "removal" => row.redaction_status == Some(MessageStatus::Failed),
+                    _ => row
+                        .reactions
+                        .iter()
+                        .any(|reaction| reaction.failed && reaction.selected),
+                };
+            row.pending_changes.push(PendingChange {
+                transaction_id: echo.transaction_id.to_string(),
+                kind: kind.to_owned(),
+                failed,
+                can_retry,
+            });
+        }
+    }
+    Ok(())
+}

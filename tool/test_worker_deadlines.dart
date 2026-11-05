@@ -1,0 +1,142 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'lib/security_probe.dart';
+import 'lib/tool_runtime.dart';
+import 'matrix_process_tests.dart';
+import 'test_matrix_interop.dart' show JavaScriptClient;
+
+void main() {
+  for (final kind in ['Matrix worker', 'security child', 'JavaScript peer']) {
+    group(kind, () {
+      late Directory root;
+      final clients = <dynamic>[];
+      setUp(
+        () async => root = await Directory.systemTemp.createTemp(
+          'bloat-pipe-deadline-',
+        ),
+      );
+      tearDown(() async {
+        for (final dynamic client in clients) {
+          client.process.kill(ProcessSignal.sigkill);
+          await client.close(
+            timeout: const Duration(milliseconds: 100),
+            terminationTimeout: const Duration(seconds: 2),
+          );
+        }
+        clients.clear();
+        await root.delete(recursive: true);
+      });
+      Future<dynamic> start(String source) async {
+        final file = await File('${root.path}/child.dart')
+            .writeAsString(source);
+        final command = [Platform.resolvedExecutable, file.path];
+        final dynamic client = switch (kind) {
+          'security child' => await SecurityProbe.start(command: command),
+          'JavaScript peer' => await JavaScriptClient.startCommand(command),
+          _ => await Worker.startCommand(command),
+        };
+        clients.add(client);
+        return client;
+      }
+
+      const silent =
+          "import 'dart:async'; void main(){Timer.periodic(const Duration(seconds:1),(_){});}";
+      final payload = {
+        'bytes': List.generate(2 * 1024 * 1024, (i) => i % 251),
+        'private': 'synthetic-private-token',
+      };
+      Matcher failure(String text) => predicate(
+        (Object? e) =>
+            (e is WorkerFailure || e is ToolFailure) &&
+            e.toString().toLowerCase().contains(text) &&
+            !e.toString().contains('synthetic-private-token'),
+      );
+
+      test(
+        'deadline includes a blocked attachment write and terminates child',
+        () async {
+          final dynamic client = await start(silent);
+          await expectLater(
+            (client.call(
+              'attachment',
+              args: payload,
+              timeout: const Duration(milliseconds: 500),
+            ) as Future).timeout(const Duration(seconds: 4)),
+            throwsA(failure('timed out')),
+          );
+          expect(
+            await (client.process.exitCode as Future<int>).timeout(
+              const Duration(seconds: 2),
+            ),
+            isNot(0),
+          );
+          await expectLater(
+            client.call('later'),
+            throwsA(failure('available')),
+          );
+        },
+      );
+
+      test(
+        'queued request deadline can terminate a blocked earlier request',
+        () async {
+          final dynamic client = await start(silent);
+          final first = expectLater(
+            client.call(
+              'attachment',
+              args: payload,
+              timeout: const Duration(seconds: 10),
+            ),
+            throwsA(failure('pipe')),
+          );
+          await expectLater(
+            (client.call(
+              'queued',
+              timeout: const Duration(milliseconds: 300),
+            ) as Future).timeout(const Duration(seconds: 4)),
+            throwsA(failure('timed out')),
+          );
+          await first.timeout(const Duration(seconds: 2));
+        },
+      );
+
+      test('close has its own deadline while a write is blocked', () async {
+        final dynamic client = await start(silent);
+        final first = expectLater(
+          client.call(
+            'attachment',
+            args: payload,
+            timeout: const Duration(seconds: 10),
+          ),
+          throwsA(anyOf(failure('pipe'), failure('available'))),
+        );
+        await (client.close(
+          timeout: const Duration(milliseconds: 300),
+          terminationTimeout: const Duration(seconds: 2),
+        ) as Future).timeout(const Duration(seconds: 4));
+        await first.timeout(const Duration(seconds: 2));
+        await client.close();
+        expect(await client.process.exitCode, isNot(0));
+      });
+
+      test('healthy large requests keep ordering and graceful close', () async {
+        final dynamic client = await start(r'''
+import 'dart:convert';import 'dart:io';
+Future<void> main()async{await for(final line in stdin.transform(utf8.decoder).transform(const LineSplitter())){final a=jsonDecode(line);stdout.writeln(jsonEncode({'bloat_test':true,'id':a['id'],'result':a['bytes']?.length??a['op']}));await stdout.flush();if(a['op']=='quit'||a['op']=='stop')return;}}
+''');
+        expect(
+          await Future.wait<dynamic>([
+            client.call('attachment', args: payload),
+            client.call('next'),
+          ]),
+          [2 * 1024 * 1024, 'next'],
+        );
+        await client.close();
+        expect(await client.process.exitCode, 0);
+      });
+    });
+  }
+}

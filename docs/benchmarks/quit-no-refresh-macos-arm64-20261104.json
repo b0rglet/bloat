@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "date": "2026-11-04",
+  "historical_note": "The unused helper prototype was subsequently removed and the shared OAuth test fixture renamed to tool/lib/quit_auth_fixture.dart. Original behavior descriptions and source hashes below describe this earlier measurement.",
+  "scope": "User-directed removal of token-refresh waiting from normal process quit; durable manual sign-out intent before credential/network work.",
+  "status": "Implemented and local acceptance passed.",
+  "behavior": [
+    "ProcessExitBackend snapshots current local SDK session state, persists it to the existing vault, and grants exit after checked workspace saves.",
+    "Normal process quit does not await the SDK refresh barrier or full shutdown. Full in-process cleanup remains available and must complete before a same-process account reopen.",
+    "Startup restores the saved account automatically and lets the SDK recover session authentication while running.",
+    "Manual sign-out writes its durable flag before workspace/credential flushing and server calls; a failed revocation retains the flag, preventing automatic chat restoration.",
+    "The existing separate-owner experiment and orderly native shutdown still use the refresh barrier. No helper is launched by the normal app."
+  ],
+  "checks": {
+    "application": {
+      "command": "flutter test --no-pub",
+      "cwd": "apps/bloat",
+      "passed": 370,
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-refresh-20261104/app-tests.log"
+    },
+    "analysis": {
+      "command": "flutter analyze --no-pub",
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-refresh-20261104/analyze.log"
+    },
+    "tools": {
+      "command": "bash tool/check_tools.sh",
+      "passed": 126,
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-refresh-20261104/tools.log"
+    },
+    "native_process_quit": {
+      "command": "dart tool/test_quit_refresh.dart",
+      "exit_code": 0,
+      "log": ".tools/reviews/quit-no-refresh-20261104/native-refresh.log",
+      "result": {
+        "passed": true,
+        "budget_ms": 300,
+        "samples": [
+          {
+            "route": "keyboard",
+            "process_exit_ms": 13.897,
+            "refresh_response_held_until_after_exit": true,
+            "cold_encrypted_draft_restore": true,
+            "automatic_session_recovery": true
+          },
+          {
+            "route": "menu",
+            "process_exit_ms": 12.804,
+            "refresh_response_held_until_after_exit": true,
+            "cold_encrypted_draft_restore": true,
+            "automatic_session_recovery": true
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q/menu to actual process exit through production QuitCoordinator and NativeBackend while real SDK OAuth refresh waits on a loopback issuer.",
+        "limitations": [
+          "RAM fixture vault; no OS Keychain or visible app.",
+          "Synthetic issuer permits reuse of the interrupted refresh token. Providers rejecting all saved tokens can require fresh interactive sign-in.",
+          "No background helper; local persistence remains checked."
+        ]
+      }
+    },
+    "normal_release": {
+      "build_exit_code": 0,
+      "audit_exit_code": 0,
+      "build_log": ".tools/quit-refresh/normal-build.log",
+      "audit_log": ".tools/quit-refresh/normal-audit.log",
+      "audit": {
+        "version": "0.1.0",
+        "build": "1",
+        "minimum_macos": "12.0",
+        "native_abi": 14,
+        "native_loader_matches_locked_source": true,
+        "native_code_matches_locked_source": true,
+        "native_sections_match_locked_source": true,
+        "native_sections_sha256": {
+          "aarch64-apple-darwin": "06045a3a51f3afdc9098f473b6cdb7cd2ae4db5dcd3bdd5b230bce04f7c578bc"
+        },
+        "native_code_sha256": {
+          "aarch64-apple-darwin": "6f6b819e01ab23d1959f15375c6af4a443efab26aa828849edab4c848bc27dcb"
+        },
+        "native_external_build_paths_absent": true,
+        "main_sha256": "7a56dd0bda4dab4abf4a6ffaaa745ea9c07cca4bd7adf9b94a78f86cd6b83d27",
+        "native_bundled_sha256": "cd64dfcc7845a4053644e589ef2630519942a918d143201df4112200192ae943",
+        "hardened_runtime_verified": true,
+        "debugger_access_absent": true,
+        "library_validation_enabled": false,
+        "local_adhoc_library_validation_exception": true,
+        "signature_verified": true,
+        "fixture_entrypoints_absent": true
+      }
+    },
+    "diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  },
+  "limitations": [
+    "Native acceptance uses private pipe credentials, a RAM vault, disposable loopback Matrix and a synthetic OAuth issuer. No real account or OS Keychain is accessed.",
+    "The issuer permits retrying a refresh token whose response was interrupted. A provider rejecting all saved tokens can require interactive sign-in; the existing Keychain record contains no password.",
+    "The SDK response remains held until the original app process has exited. Cold restart then restores the encrypted draft and refreshes/saves credentials automatically.",
+    "Ordinary message intake and local/secure writes still receive checked persistence; a pathological local write is not silently discarded by a new timeout.",
+    "No Rust, vendor, C ABI or native hash-lock changes in this phase. Native behavior is tested through the pinned ABI 14 library; broad Rust suites were not repeated.",
+    "Finite headless AppKit samples are not a hard real-time guarantee or visible-display/OS-Keychain certification."
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/core/account_backend.dart": "22bfcd180c65d519b776e2273680702d0fe466ce1c2fe62b9e27b1269a9a17d1",
+    "apps/bloat/lib/core/native_backend.dart": "672c2e73f048b5b7f4136b06bf7d424ed7060fc4fc2a2fa9f4b6bd9185a117fe",
+    "apps/bloat/lib/app/quit_coordinator.dart": "2a337bd44531e0ef7de56bfb4698050b0b0983c0817ed396be197c961ec33559",
+    "apps/bloat/lib/app/bloat_app.dart": "225f6cce7c632127e96a3bc71d969e0ce0448082201c07833f8b7c597c669c73",
+    "apps/bloat/test/account_lifecycle_test.dart": "f1f1ce443a6734f632b21aeca8718df5d9d597d7ec80fa7f1798f9f923b68c82",
+    "apps/bloat/test/fast_quit_test.dart": "772032889b4429cb7f5e76c51fc36edf551b8f6080cf497c2dbfa6249c38a149",
+    "apps/bloat/integration_test/quit_probe.dart": "7f99ea2397cb41ff0120527d26c99dfa7760a32f6a18336b1bb924bc1c36ed5d",
+    "tool/test_quit_refresh.dart": "323e372b70b11bb6f2b2f94567e860a68fc26fc51c4a9e2e1b69c66cd538e3ac",
+    "tool/quit_probe_host.swift": "b661479f5f43dacfcfb9f11dde45eade90965e5d4ed6f6ebdfa53dc47cad2f17",
+    "tool/lib/owner_auth_fixture.dart": "a6c4546378d1b65f8e3f802a0043c94511f622c90c12ced63a7c8d0feb1eaffa",
+    "docs/native-ffi.md": "66eda418f2fd7e708e8fac77a65f188e8f13e38ad5facb45abc66f92708f67fb",
+    "docs/implementation-plan.md": "22be031801cb217f0090e5414d7f56a2fde1433db9db1510b5b2b6431146abcd",
+    "docs/development.md": "76391aaeb19f4d674eac4e778bd486d3049d5d0605230fa5e72f1b6ad8ba83f3",
+    "packages/bloat_matrix/dnix.lock": "b6eba64537d1e990a9b009e1c06eb636337d32ccbe67d437a4fc05ce56ed79fa"
+  },
+  "native_lock": {
+    "release": "ee9cb58bd8a9",
+    "date": "2026-11-03",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+    }
+  }
+}

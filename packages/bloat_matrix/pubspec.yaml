@@ -1,0 +1,13 @@
+name: bloat_matrix
+description: Private Matrix Rust SDK package with manual FFI and dnix source builds.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.13.2
+dependencies:
+  hooks: 2.0.2
+  code_assets: 1.2.1
+  crypto: ^3.0.7
+dev_dependencies:
+  test: ^1.29.0

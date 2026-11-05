@@ -1,0 +1,128 @@
+{
+  "completed": true,
+  "mode": "release",
+  "scope": "Generated app models; normal Flutter scheduling, room contexts and thread reveals; no network or crypto workload.",
+  "prepared": {
+    "pid": 61331
+  },
+  "start": {
+    "binding": "WidgetsFlutterBinding",
+    "pid": 61331,
+    "seconds": 60,
+    "rooms": 1000,
+    "virtual_history": 100000,
+    "displayed_per_pane": 500
+  },
+  "end": {
+    "cycles": 367,
+    "two_pane_cycles": 367,
+    "failed_targets": 0,
+    "builds": {
+      "count": 2523,
+      "bucket_width_micros": 100,
+      "max_micros": 19145,
+      "p95_upper_micros": 11600,
+      "p99_upper_micros": 13400,
+      "over_16667_micros": 1
+    },
+    "rasters": {
+      "count": 2523,
+      "bucket_width_micros": 100,
+      "max_micros": 38247,
+      "p95_upper_micros": 2100,
+      "p99_upper_micros": 2400,
+      "over_16667_micros": 1
+    },
+    "room_target_visible": {
+      "count": 367,
+      "bucket_width_micros": 1000,
+      "max_micros": 68839,
+      "p95_upper_micros": 37000,
+      "p99_upper_micros": 38000,
+      "over_16667_micros": 245
+    },
+    "thread_target_visible": {
+      "count": 367,
+      "bucket_width_micros": 1000,
+      "max_micros": 29589,
+      "p95_upper_micros": 27000,
+      "p99_upper_micros": 29000,
+      "over_16667_micros": 175
+    }
+  },
+  "native_lock": {
+    "release": "2aa3160f8ac5",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "26706314b42a7992e5adbaaa5a7c3a225accd7449700f57001f966b68d1fb4af"
+    }
+  },
+  "rss_kib": {
+    "samples": [
+      138704,
+      161984,
+      161088,
+      165216,
+      161936,
+      158208,
+      164944,
+      164976,
+      151632,
+      170304,
+      157040,
+      158144,
+      159136,
+      159088,
+      158960,
+      164048,
+      154144,
+      154928,
+      152240,
+      152240,
+      158784,
+      154944,
+      157456,
+      151184,
+      151456,
+      153200,
+      159760,
+      158064,
+      159328,
+      155616,
+      158224,
+      158064,
+      156368,
+      157328,
+      157456,
+      159440,
+      152784,
+      170192,
+      166224,
+      153936,
+      155248,
+      155312,
+      164240,
+      158000,
+      159856,
+      159568,
+      158448,
+      158512,
+      159504,
+      155888,
+      159488,
+      159488,
+      167200,
+      158960,
+      153168,
+      153776,
+      165472,
+      149616,
+      150432,
+      151296
+    ],
+    "start": 138704,
+    "end": 151296,
+    "minimum": 138704,
+    "maximum": 170304
+  }
+}

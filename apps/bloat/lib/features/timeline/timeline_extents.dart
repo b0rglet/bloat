@@ -1,0 +1,105 @@
+import '../../core/models.dart';
+import 'timeline_layout.dart';
+
+/// Bounded geometry only. Unknown offscreen rows use estimates, while mounted
+/// rows always lay out at their natural height. No message text is retained.
+class TimelineExtents {
+  final _heights = <String, (int, double)>{};
+  List<String> _ids = const [];
+  final _signatures = <String, int>{};
+  final _indices = <String, int>{};
+  List<double> _prefix = const [0];
+  Object? _shape;
+  double _estimate = 27;
+  double _bottomPadding = TimelineLayout.verticalPadding;
+  bool _dirty = true;
+  bool changedDuringLayout = false;
+  bool hasShape(Object shape) => _shape == shape;
+
+  void configure(
+    List<ChatMessage> reversed,
+    Object shape,
+    double estimate, {
+    double bottomPadding = TimelineLayout.verticalPadding,
+  }) {
+    _bottomPadding = bottomPadding;
+    if (_shape != shape) {
+      _heights.clear();
+      _shape = shape;
+      _dirty = true;
+    }
+    _estimate = estimate;
+    _ids = reversed.map((m) => m.id).toList(growable: false);
+    _signatures.clear();
+    _indices.clear();
+    for (var i = 0; i < reversed.length; i++) {
+      final m = reversed[i];
+      _indices[m.id] = i;
+      _signatures[m.id] = Object.hash(
+        m.body,
+        m.kind,
+        m.edited,
+        m.isOwn,
+        m.status,
+        m.editStatus,
+        m.redactionStatus,
+        m.threadReplyCount,
+        m.attachment?.image,
+        m.attachment?.size,
+        m.reply?.body,
+        m.reply?.senderName,
+        Object.hashAll(m.reactions.map((r) => Object.hash(r.key, r.count))),
+      );
+    }
+    _heights.removeWhere((id, _) => !_indices.containsKey(id));
+    _dirty = true;
+  }
+
+  void record(String id, double height) {
+    final signature = _signatures[id];
+    if (signature == null || !height.isFinite || height <= 0) return;
+    final old = _heights[id];
+    if (old?.$1 == signature && (old!.$2 - height).abs() < .01) return;
+    _heights[id] = (signature, height);
+    _dirty = changedDuringLayout = true;
+  }
+
+  List<double> get prefix {
+    if (_dirty) {
+      final result = <double>[0];
+      for (final id in _ids) {
+        final cached = _heights[id];
+        final height = cached?.$1 == _signatures[id] ? cached!.$2 : _estimate;
+        result.add(result.last + height);
+      }
+      _prefix = result;
+      _dirty = false;
+    }
+    return _prefix;
+  }
+
+  int indexAt(double offset) {
+    final offsets = prefix;
+    var lo = 0, hi = _ids.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (offsets[mid + 1] <= offset) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  double? pixelsFor(String id, double top, double viewportHeight) {
+    final index = _indices[id];
+    if (index == null) return null;
+    final offsets = prefix;
+    final height = offsets[index + 1] - offsets[index];
+    // A negative saved offset may refer to an unmeasured very tall row.
+    // Bring that row into the layout window first, then use its actual height.
+    final estimatedTop = top.clamp(-height + .1, viewportHeight - .1);
+    return _bottomPadding + offsets[index + 1] - viewportHeight + estimatedTop;
+  }
+}

@@ -1,0 +1,679 @@
+{
+  "completed": true,
+  "date_utc": "2026-11-01",
+  "scope": "private local macOS arm64; no uploads or repository-host interactions",
+  "native": {
+    "abi": 12,
+    "source_lock": {
+      "release": "7723cea20e94",
+      "date": "2026-11-01",
+      "files": {
+        "aarch64-apple-darwin/libbloat_core.dylib": "944dece19c38d1c39d98a38397aa73b0770d90560ef060921ec9e3ca8e533dca"
+      }
+    },
+    "code_section_sha256": {
+      "aarch64-apple-darwin": "8cb61f8c9047d26328ee6b785e74d7e5edfa1de9790007aaca6941f56f71e62a"
+    },
+    "source_builds_match": true,
+    "normal_debug_profile_release_signatures_and_entrypoints_verified": true,
+    "stale_native_fixture_rejected": true,
+    "normal_debug_profile_release_sections_verified": true,
+    "section_sha256": {
+      "aarch64-apple-darwin": "8b1ed4a22825336347dc488bc58a20c4d3f8b713bd4794b76c7647bc5bfae6be"
+    },
+    "signed_constant_change_rejected": {
+      "passed": true,
+      "layout_preserving_public_constant_edit": true,
+      "edited_copy_signature_valid": true,
+      "locked_source_section_audit_rejected": true,
+      "source_and_installed_app_untouched": true
+    }
+  },
+  "fixes": [
+    {
+      "layer": "Matrix SDK room cache",
+      "problem": "Mutation and index-based diff publication could be interleaved with subscribers or other writers.",
+      "change": "Keep write guard through sync/send-queue and thread-summary publication.",
+      "controlled_regressions": "Both fail on original ordering and pass on patch."
+    },
+    {
+      "layer": "Matrix SDK UI construction",
+      "problem": "A second cache read after subscription replayed intervening sync events twice.",
+      "change": "Initialize from the snapshot paired with that subscription.",
+      "controlled_regression": "Original produces 2 copies; patched produces 1."
+    },
+    {
+      "layer": "Matrix SDK UI clear",
+      "problem": "Hidden remote metadata survived a clear that preserved local echoes, shifting subsequent updates.",
+      "change": "Clear hidden metadata with remote rows; preserve pending local items.",
+      "controlled_regression": "Original drops the next update; patched updates correctly and retains pending item."
+    },
+    {
+      "layer": "Bloat cached-search adapter",
+      "problem": "async* wrapper cancellation waited for the next live result while source idle.",
+      "change": "Use lazy map/error transform with cancellation and pause forwarding; preserve typed errors and stack.",
+      "regression": "The idle-cancel regression times out on the old adapter and passes after the change. Both adapter tests pass; a real stalled fixture window had required a synthetic send to release it."
+    }
+  ],
+  "checks": {
+    "flutter_analyze": "pass",
+    "app_tests": 254,
+    "matrix_package_tests": 14,
+    "desktop_services_flutter_tests": 7,
+    "desktop_native_policy_checks": "pass",
+    "glass_tests": 77,
+    "glass_showcase_tests": 10,
+    "root_rust_tests_passed": 22,
+    "root_rust_intentionally_ignored": 2,
+    "sdk_cache_tests": 91,
+    "sdk_ui_tests": 361,
+    "rust_format_and_production_clippy": "pass",
+    "installer_transaction_tests": 6,
+    "native_section_audit_tests": 6,
+    "final_flutter_analyze": "pass"
+  },
+  "fresh_store_reproduction": {
+    "iterations": 20,
+    "ordinary_sync": 10,
+    "three_event_sync": 10,
+    "passed": true,
+    "test_seconds": 743.6994237509998,
+    "requires_existing_live_timeline_exact_ids_once_and_decrypted_bodies": true,
+    "search_or_fresh_context_cannot_substitute": true
+  },
+  "release_ui_preflight": {
+    "scope": "Short functional preflight concurrent with headless campaign; not the clean hour.",
+    "seconds": 184,
+    "passed": true,
+    "rooms": 50,
+    "seeded_history_per_active_room": 620,
+    "loaded_window": 500,
+    "workload": {
+      "timing_origin": "before loopback peer-send request; observers attached before request",
+      "paint_observation": "ConversationView post-frame visibility",
+      "texts_painted": 108,
+      "thread_replies_painted": 6,
+      "exact_search_targets_painted": 27,
+      "outage_queue_roundtrips": 8,
+      "initially_missing_keys": 0,
+      "peer_request_to_sdk_observed": {
+        "count": 87,
+        "bucket_width_micros": 1000,
+        "max_micros": 111367,
+        "p95_upper_micros": 75000,
+        "p99_upper_micros": 112000,
+        "over_16667_micros": 87
+      },
+      "peer_request_to_decrypted_observed": {
+        "count": 87,
+        "bucket_width_micros": 1000,
+        "max_micros": 111367,
+        "p95_upper_micros": 75000,
+        "p99_upper_micros": 112000,
+        "over_16667_micros": 87
+      },
+      "peer_request_to_painted_observed": {
+        "count": 87,
+        "bucket_width_micros": 1000,
+        "max_micros": 117360,
+        "p95_upper_micros": 82000,
+        "p99_upper_micros": 118000,
+        "over_16667_micros": 87
+      },
+      "sdk_observed_to_decrypted": {
+        "count": 87,
+        "bucket_width_micros": 1000,
+        "max_micros": 0,
+        "p95_upper_micros": 1000,
+        "p99_upper_micros": 1000,
+        "over_16667_micros": 0
+      },
+      "decrypted_observed_to_painted": {
+        "count": 87,
+        "bucket_width_micros": 1000,
+        "max_micros": 17655,
+        "p95_upper_micros": 18000,
+        "p99_upper_micros": 18000,
+        "over_16667_micros": 20
+      },
+      "return_live_to_painted": {
+        "count": 27,
+        "bucket_width_micros": 1000,
+        "max_micros": 31294,
+        "p95_upper_micros": 32000,
+        "p99_upper_micros": 32000,
+        "over_16667_micros": 27
+      },
+      "search_and_context_to_painted": {
+        "count": 27,
+        "bucket_width_micros": 1000,
+        "max_micros": 214757,
+        "p95_upper_micros": 202000,
+        "p99_upper_micros": 215000,
+        "over_16667_micros": 27
+      },
+      "stage": "ready"
+    },
+    "peer_counts": {
+      "text": 108,
+      "thread": 6,
+      "queue_audits": 8
+    },
+    "frame_budget": {
+      "period_micros": 16667,
+      "required_fraction": 0.99,
+      "builds_fraction": 1.0,
+      "rasters_fraction": 1.0,
+      "passed": true
+    },
+    "foreground_uninterrupted": true,
+    "rss_start_mib": 219.3125,
+    "rss_end_mib": 223.515625
+  },
+  "crash_and_replacement": {
+    "completed": true,
+    "scope": "identical_signed_app_replacement_and_SIGKILL_recovery",
+    "cross_version_store_migration": false,
+    "SIGKILL_confirmed": true,
+    "previous_app_preserved": true,
+    "normal_startup_restore": true,
+    "same_device": true,
+    "draft_and_layout_retained": true,
+    "read_progress_retained": true,
+    "encrypted_text_and_file_exactly_once": true,
+    "keychain_fixture_cleaned": true
+  },
+  "local_artifacts": {
+    "app": ".tools/alpha/current/Bloat.app",
+    "previous": ".tools/alpha/previous/Bloat.app",
+    "zip": ".tools/alpha/Bloat-macos-arm64.zip",
+    "archive_receipt": {
+      "file": "Bloat-macos-arm64.zip",
+      "sha256": "b80ef04d041976b06c0dbec6e8971227c430ee94388b18c62b0074607c38ac57",
+      "bytes": 32208330
+    },
+    "signature": "local development/ad-hoc; not a notarized public release",
+    "manifest_created": "2026-11-01T10:24:58.034663+00:00",
+    "native_sections_match_locked_source": true
+  },
+  "pending": [],
+  "limits": [
+    "Physical sleep and visible lock-screen presentation were deferred by the user; this record makes no new acceptance claim.",
+    "No Windows/Linux platform acceptance claim.",
+    "Replacement test uses identical signed app bytes, not a cross-version SDK schema migration.",
+    "The hour uses a growing dataset; RSS changes alone do not establish a leak-free heap.",
+    "Post-frame visibility reports Flutter layout/paint completion, not a physical-display presentation timestamp."
+  ],
+  "runtime_error_gate_preflight": {
+    "passed": true,
+    "runtime_errors_passed": true,
+    "foreground_uninterrupted": true,
+    "frame_budget": {
+      "period_micros": 16667,
+      "required_fraction": 0.99,
+      "builds_fraction": 1.0,
+      "rasters_fraction": 1.0,
+      "passed": true
+    },
+    "seconds": 67,
+    "framework_errors": 0,
+    "unhandled_async_errors": 0
+  },
+  "headless_campaign": {
+    "completed": true,
+    "test_seconds": 7223.375553290003,
+    "runs": 96,
+    "all_passed": true,
+    "per_case": {
+      "strict_limited_history": {
+        "runs": 14,
+        "seconds": 556.5991922479999
+      },
+      "limited_media_live": {
+        "runs": 14,
+        "seconds": 408.5631103309993
+      },
+      "process_recovery": {
+        "runs": 14,
+        "seconds": 3842.7677247500005
+      },
+      "concurrent_threads": {
+        "runs": 14,
+        "seconds": 741.8657369180005
+      },
+      "historical_media": {
+        "runs": 14,
+        "seconds": 494.54412012500205
+      },
+      "dendrite": {
+        "runs": 13,
+        "seconds": 227.8997007499982
+      },
+      "network_media_conditions": {
+        "runs": 13,
+        "seconds": 951.1359681680021
+      }
+    }
+  },
+  "failed_foreground_attempts": [
+    {
+      "report": ".tools/performance/20261101T073832Z-retention/partial-report.json",
+      "completed": false,
+      "elapsed_seconds_approximately": 3299,
+      "cycles": 496,
+      "texts_painted": 1987,
+      "thread_replies_painted": 100,
+      "exact_search_targets_painted": 496,
+      "outage_queue_roundtrips": 10,
+      "framework_errors": 0,
+      "unhandled_async_errors": 0,
+      "native_focus_loss_count": 0,
+      "failure": "StateError; this run did not log its exact failure code. A later controlled reproduction exposed the media fixture's 16-page scan limit. Its relationship to this original stop is an inference."
+    },
+    {
+      "report": ".tools/performance/20261101T085018Z-retention/partial-report.json",
+      "completed": false,
+      "cycles": 48,
+      "workload": {
+        "timing_origin": "before loopback peer-send request; observers attached before request",
+        "paint_observation": "ConversationView post-frame visibility",
+        "search_timing_scope": "Includes the controlled concurrent peer send before context navigation",
+        "texts_painted": 195,
+        "thread_replies_painted": 10,
+        "exact_search_targets_painted": 49,
+        "outage_queue_roundtrips": 1,
+        "initially_missing_keys": 0,
+        "peer_request_to_sdk_observed": {
+          "count": 157,
+          "bucket_width_micros": 1000,
+          "max_micros": 80870,
+          "p95_upper_micros": 72000,
+          "p99_upper_micros": 81000,
+          "over_16667_micros": 157
+        },
+        "peer_request_to_decrypted_observed": {
+          "count": 157,
+          "bucket_width_micros": 1000,
+          "max_micros": 80870,
+          "p95_upper_micros": 72000,
+          "p99_upper_micros": 81000,
+          "over_16667_micros": 157
+        },
+        "peer_request_to_painted_observed": {
+          "count": 157,
+          "bucket_width_micros": 1000,
+          "max_micros": 97744,
+          "p95_upper_micros": 84000,
+          "p99_upper_micros": 98000,
+          "over_16667_micros": 157
+        },
+        "sdk_observed_to_decrypted": {
+          "count": 157,
+          "bucket_width_micros": 1000,
+          "max_micros": 0,
+          "p95_upper_micros": 1000,
+          "p99_upper_micros": 1000,
+          "over_16667_micros": 0
+        },
+        "decrypted_observed_to_painted": {
+          "count": 157,
+          "bucket_width_micros": 1000,
+          "max_micros": 28027,
+          "p95_upper_micros": 19000,
+          "p99_upper_micros": 20000,
+          "over_16667_micros": 44
+        },
+        "return_live_to_painted": {
+          "count": 48,
+          "bucket_width_micros": 1000,
+          "max_micros": 30123,
+          "p95_upper_micros": 30000,
+          "p99_upper_micros": 31000,
+          "over_16667_micros": 48
+        },
+        "concurrent_search_workflow_to_frame": {
+          "count": 49,
+          "bucket_width_micros": 1000,
+          "max_micros": 202031,
+          "p95_upper_micros": 201000,
+          "p99_upper_micros": 203000,
+          "over_16667_micros": 49
+        },
+        "stage": "search_cancel"
+      },
+      "failure": "StateError during live_search after 49 successful search selections; cleanup overwrote the stage. Not reproduced by the later instrumented diagnostic or full hour.",
+      "zero_framework_or_async_errors": true,
+      "foreground_uninterrupted": true
+    }
+  ],
+  "fixture_regressions": [
+    {
+      "problem": "The historical-media workload stopped after 16 pages as growing text moved the seeded images farther back.",
+      "controlled_red": {
+        "messages_per_room": 1800,
+        "code": "historical_images_not_found",
+        "media_page_loads": 16,
+        "report": ".tools/performance/20261101T084511Z-retention/partial-report.json"
+      },
+      "change": "Allow up to 100 real SDK pages, record maximum page depth, and log fixed failure codes and current phase. No production code changed.",
+      "relationship_to_first_long_failure": "Consistent with its dataset size and counters; the original run logged only StateError, so its exact code was unavailable."
+    }
+  ],
+  "deep_history_diagnostic": {
+    "report": ".tools/performance/20261101T090323Z-retention/report.json",
+    "passed": true,
+    "seconds": 602,
+    "cycles": 83,
+    "growth": {
+      "timing_origin": "before loopback peer-send request; observers attached before request",
+      "paint_observation": "ConversationView post-frame visibility",
+      "search_timing_scope": "Includes the controlled concurrent peer send before context navigation",
+      "texts_painted": 332,
+      "thread_replies_painted": 17,
+      "exact_search_targets_painted": 83,
+      "outage_queue_roundtrips": 4,
+      "initially_missing_keys": 0,
+      "peer_request_to_sdk_observed": {
+        "count": 266,
+        "bucket_width_micros": 1000,
+        "max_micros": 125466,
+        "p95_upper_micros": 75000,
+        "p99_upper_micros": 90000,
+        "over_16667_micros": 266
+      },
+      "peer_request_to_decrypted_observed": {
+        "count": 266,
+        "bucket_width_micros": 1000,
+        "max_micros": 125466,
+        "p95_upper_micros": 75000,
+        "p99_upper_micros": 90000,
+        "over_16667_micros": 266
+      },
+      "peer_request_to_painted_observed": {
+        "count": 266,
+        "bucket_width_micros": 1000,
+        "max_micros": 130691,
+        "p95_upper_micros": 85000,
+        "p99_upper_micros": 103000,
+        "over_16667_micros": 266
+      },
+      "sdk_observed_to_decrypted": {
+        "count": 266,
+        "bucket_width_micros": 1000,
+        "max_micros": 0,
+        "p95_upper_micros": 1000,
+        "p99_upper_micros": 1000,
+        "over_16667_micros": 0
+      },
+      "decrypted_observed_to_painted": {
+        "count": 266,
+        "bucket_width_micros": 1000,
+        "max_micros": 19336,
+        "p95_upper_micros": 19000,
+        "p99_upper_micros": 20000,
+        "over_16667_micros": 74
+      },
+      "return_live_to_painted": {
+        "count": 83,
+        "bucket_width_micros": 1000,
+        "max_micros": 38791,
+        "p95_upper_micros": 32000,
+        "p99_upper_micros": 39000,
+        "over_16667_micros": 83
+      },
+      "concurrent_search_workflow_to_frame": {
+        "count": 83,
+        "bucket_width_micros": 1000,
+        "max_micros": 201394,
+        "p95_upper_micros": 201000,
+        "p99_upper_micros": 202000,
+        "over_16667_micros": 83
+      },
+      "stage": "ready"
+    },
+    "media": {
+      "visits": 86,
+      "page_loads": 1630,
+      "max_page": 20,
+      "decoded_images": 141,
+      "disposed_cache_checks": 86,
+      "max_image_cache_bytes": 1179648,
+      "warmup_included": true
+    },
+    "frame_budget": {
+      "period_micros": 16667,
+      "required_fraction": 0.99,
+      "builds_fraction": 1.0,
+      "rasters_fraction": 1.0,
+      "passed": true
+    },
+    "runtime_errors_passed": true,
+    "foreground_uninterrupted": true,
+    "note": "Retains read/control failure diagnostics; no failure during the 602-second run. This does not establish the cause of the earlier StateError."
+  },
+  "release_foreground_hour": {
+    "report": ".tools/performance/20261101T091835Z-retention/report.json",
+    "passed": true,
+    "seconds": 3607,
+    "cycles": 450,
+    "joined_rooms": 50,
+    "active_encrypted_rooms": 3,
+    "seeded_history_per_active_room": 1800,
+    "loaded_window": 500,
+    "growth": {
+      "timing_origin": "before loopback peer-send request; observers attached before request",
+      "paint_observation": "ConversationView post-frame visibility",
+      "search_timing_scope": "Includes the controlled concurrent peer send before context navigation",
+      "texts_painted": 1800,
+      "thread_replies_painted": 90,
+      "exact_search_targets_painted": 450,
+      "outage_queue_roundtrips": 29,
+      "initially_missing_keys": 0,
+      "peer_request_to_sdk_observed": {
+        "count": 1440,
+        "bucket_width_micros": 1000,
+        "max_micros": 127532,
+        "p95_upper_micros": 81000,
+        "p99_upper_micros": 102000,
+        "over_16667_micros": 1440
+      },
+      "peer_request_to_decrypted_observed": {
+        "count": 1440,
+        "bucket_width_micros": 1000,
+        "max_micros": 127532,
+        "p95_upper_micros": 81000,
+        "p99_upper_micros": 102000,
+        "over_16667_micros": 1440
+      },
+      "peer_request_to_painted_observed": {
+        "count": 1440,
+        "bucket_width_micros": 1000,
+        "max_micros": 134065,
+        "p95_upper_micros": 86000,
+        "p99_upper_micros": 116000,
+        "over_16667_micros": 1440
+      },
+      "sdk_observed_to_decrypted": {
+        "count": 1440,
+        "bucket_width_micros": 1000,
+        "max_micros": 0,
+        "p95_upper_micros": 1000,
+        "p99_upper_micros": 1000,
+        "over_16667_micros": 0
+      },
+      "decrypted_observed_to_painted": {
+        "count": 1440,
+        "bucket_width_micros": 1000,
+        "max_micros": 29924,
+        "p95_upper_micros": 18000,
+        "p99_upper_micros": 21000,
+        "over_16667_micros": 279
+      },
+      "return_live_to_painted": {
+        "count": 450,
+        "bucket_width_micros": 1000,
+        "max_micros": 40978,
+        "p95_upper_micros": 31000,
+        "p99_upper_micros": 39000,
+        "over_16667_micros": 450
+      },
+      "concurrent_search_workflow_to_frame": {
+        "count": 450,
+        "bucket_width_micros": 1000,
+        "max_micros": 218116,
+        "p95_upper_micros": 201000,
+        "p99_upper_micros": 202000,
+        "over_16667_micros": 450
+      },
+      "stage": "ready"
+    },
+    "media": {
+      "visits": 453,
+      "page_loads": 10218,
+      "max_page": 29,
+      "decoded_images": 753,
+      "disposed_cache_checks": 453,
+      "max_image_cache_bytes": 1179648,
+      "warmup_included": true
+    },
+    "resources": {
+      "sample_count": 3552,
+      "rss_start_mib": 224.890625,
+      "rss_end_mib": 249.53125,
+      "rss_peak_mib": 263.71875,
+      "rss_min_mib": 209.625,
+      "rss_first_5min_mean_mib": 229.36822916666668,
+      "rss_last_5min_mean_mib": 242.37604166666668,
+      "cpu_percent_from_accumulated_time": 39.81668556993022,
+      "rss_5min_windows": [
+        {
+          "start_seconds": 0,
+          "mean_mib": 229.36602618243242,
+          "min_mib": 209.625,
+          "max_mib": 252.125
+        },
+        {
+          "start_seconds": 300,
+          "mean_mib": 231.67308910472974,
+          "min_mib": 216.65625,
+          "max_mib": 254.625
+        },
+        {
+          "start_seconds": 600,
+          "mean_mib": 232.24120762711865,
+          "min_mib": 211.796875,
+          "max_mib": 253.671875
+        },
+        {
+          "start_seconds": 900,
+          "mean_mib": 233.48765889830509,
+          "min_mib": 220.6875,
+          "max_mib": 254.96875
+        },
+        {
+          "start_seconds": 1200,
+          "mean_mib": 235.8784839527027,
+          "min_mib": 222.921875,
+          "max_mib": 254.3125
+        },
+        {
+          "start_seconds": 1500,
+          "mean_mib": 236.78395127118645,
+          "min_mib": 223.953125,
+          "max_mib": 256.640625
+        },
+        {
+          "start_seconds": 1800,
+          "mean_mib": 240.01731991525423,
+          "min_mib": 223.671875,
+          "max_mib": 258.9375
+        },
+        {
+          "start_seconds": 2100,
+          "mean_mib": 238.0727934966216,
+          "min_mib": 226.375,
+          "max_mib": 261.171875
+        },
+        {
+          "start_seconds": 2400,
+          "mean_mib": 238.64698093220338,
+          "min_mib": 227.421875,
+          "max_mib": 262.125
+        },
+        {
+          "start_seconds": 2700,
+          "mean_mib": 246.713718220339,
+          "min_mib": 227.59375,
+          "max_mib": 263.71875
+        },
+        {
+          "start_seconds": 3000,
+          "mean_mib": 241.15297719594594,
+          "min_mib": 228.46875,
+          "max_mib": 260.421875
+        },
+        {
+          "start_seconds": 3300,
+          "mean_mib": 242.33606991525423,
+          "min_mib": 226.609375,
+          "max_mib": 261.0
+        }
+      ]
+    },
+    "frame_budget": {
+      "period_micros": 16667,
+      "required_fraction": 0.99,
+      "builds_fraction": 0.9999911957105502,
+      "rasters_fraction": 0.9999823914211003,
+      "passed": true
+    },
+    "runtime_errors_passed": true,
+    "foreground_uninterrupted": true,
+    "framework_errors": 0,
+    "unhandled_async_errors": 0,
+    "frames": 113581,
+    "builds_over_16667_micros": 1,
+    "rasters_over_16667_micros": 2,
+    "latency_scope": "Arrival timing covers 1,440 observed live/thread arrivals. Another 450 arrivals were intentionally obscured during searches; return-to-live timing is recorded separately. Post-frame visibility is not a physical-display presentation timestamp.",
+    "builds": {
+      "count": 113581,
+      "bucket_width_micros": 100,
+      "max_micros": 17052,
+      "p95_upper_micros": 4500,
+      "p99_upper_micros": 7900,
+      "over_16667_micros": 1
+    },
+    "rasters": {
+      "count": 113581,
+      "bucket_width_micros": 100,
+      "max_micros": 19314,
+      "p95_upper_micros": 1800,
+      "p99_upper_micros": 2200,
+      "over_16667_micros": 2
+    },
+    "cached_switch_to_frame": {
+      "count": 1350,
+      "bucket_width_micros": 1000,
+      "max_micros": 44170,
+      "p95_upper_micros": 29000,
+      "p99_upper_micros": 31000,
+      "over_16667_micros": 1248
+    },
+    "first_decrypted_visible_messages": {
+      "count": 1350,
+      "bucket_width_micros": 1000,
+      "max_micros": 49845,
+      "p95_upper_micros": 34000,
+      "p99_upper_micros": 38000,
+      "over_16667_micros": 1350
+    }
+  },
+  "unresolved_observations": [
+    {
+      "report": ".tools/performance/20261101T085018Z-retention/partial-report.json",
+      "observation": "One StateError during live_search after 49 successful search selections. Cleanup overwrote its stage and the original harness did not log an underlying failure code.",
+      "status": "Not reproduced by the 602-second diagnostic or 3,607-second full hour. The failed record is retained. Typed failure codes, exposure booleans and stage preservation are now available. Its cause has not been established."
+    }
+  ],
+  "successful_main_soaks_seconds": 10830.375553290003
+}

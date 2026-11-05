@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "utc": "2026-10-28T22:20:52.149184Z",
+  "dart": "3.13.2 (stable) (Tue Aug 25 01:01:12 2026 -0700) on \"macos_arm64\"",
+  "os": "Version 27.0.1 (Build 26A434)",
+  "processors": 4,
+  "runtime": "Dart AOT; Rust release; both transports in the same native asset",
+  "body_bytes": 120,
+  "checksum": 167483460,
+  "results": [
+    {
+      "workload": "sync_scalar_10000_calls",
+      "frb": {
+        "samples": 100,
+        "median_us": 1860.208,
+        "p95_us": 2011.0
+      },
+      "manual_ffi": {
+        "samples": 100,
+        "median_us": 23.75,
+        "p95_us": 30.25
+      }
+    },
+    {
+      "workload": "async_empty_payload",
+      "frb": {
+        "samples": 300,
+        "median_us": 26.667,
+        "p95_us": 40.292
+      },
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 47.958,
+        "p95_us": 73.958
+      }
+    },
+    {
+      "workload": "bytes_50_messages",
+      "frb": {
+        "samples": 300,
+        "median_us": 74.125,
+        "p95_us": 90.917
+      },
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 71.041,
+        "p95_us": 89.333
+      }
+    },
+    {
+      "workload": "typed_50_messages",
+      "frb": {
+        "samples": 300,
+        "median_us": 79.375,
+        "p95_us": 94.875
+      },
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 83.458,
+        "p95_us": 105.125
+      }
+    },
+    {
+      "workload": "bytes_500_messages",
+      "frb": {
+        "samples": 300,
+        "median_us": 310.25,
+        "p95_us": 353.417
+      },
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 217.916,
+        "p95_us": 244.0
+      }
+    },
+    {
+      "workload": "typed_500_messages",
+      "frb": {
+        "samples": 300,
+        "median_us": 464.542,
+        "p95_us": 517.375
+      },
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 372.291,
+        "p95_us": 426.666
+      }
+    },
+    {
+      "workload": "typed_1000_rooms",
+      "frb": {
+        "samples": 300,
+        "median_us": 391.416,
+        "p95_us": 456.459
+      },
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 337.042,
+        "p95_us": 384.834
+      }
+    },
+    {
+      "workload": "stream_32_batches_500_messages",
+      "frb": {
+        "samples": 50,
+        "median_us": 9231.791,
+        "p95_us": 9686.083
+      },
+      "manual_ffi": {
+        "samples": 50,
+        "median_us": 6321.75,
+        "p95_us": 6625.292
+      }
+    }
+  ]
+}

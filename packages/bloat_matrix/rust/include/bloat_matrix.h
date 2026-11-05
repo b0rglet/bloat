@@ -1,0 +1,42 @@
+#ifndef BLOAT_MATRIX_H
+#define BLOAT_MATRIX_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Desktop ABI v14; 64-bit only. See docs/native-ffi.md for the wire schema.
+ * Arguments are exclusively owned input buffers. request consumes them even
+ * on rejection. Free only inputs that were never submitted; never libc-free.
+ * post is Dart NativeApi.postCObject, VM API major 2, not a Dart callback.
+ * Replies are [request_id, kind, buffer_address, external_Uint8List_or_null].
+ * kind: 0=result, 1=stream item, 2=stream done, 3=typed CoreError.
+ * Each reply buffer is VM-owned and reclaimed by its external-data finalizer.
+ * ack releases backpressure and claims a returned resource, but never frees
+ * reply bytes. keep_alive MUST be a Dart FFI Handle to that external Uint8List.
+ * claim=0 discards any unclaimed resource. Cancelled replies still need ack.
+ * Streams allow four unacknowledged items. cancel is idempotent; completion of
+ * cancellation is the stream's terminal message, sent after native cleanup.
+ * Resource IDs are opaque, monotonic, never pointers. Release is idempotent.
+ */
+typedef struct BloatBuffer BloatBuffer;
+typedef struct _Dart_Handle *Dart_Handle;
+uint32_t bloat_abi_version(void);
+uint32_t bloat_scalar(uint32_t value);
+const BloatBuffer *bloat_buffer_new(size_t length);
+uint8_t *bloat_buffer_data(const BloatBuffer *input);
+void bloat_buffer_free(const BloatBuffer *input);
+bool bloat_buffer_ack(const BloatBuffer *reply, uint64_t claim,
+                       Dart_Handle keep_alive);
+uint64_t bloat_request(uint32_t operation, uint64_t resource,
+                        const BloatBuffer *input, uint64_t request_id,
+                        int64_t port, const void *post);
+void bloat_cancel(uint64_t token);
+void bloat_handle_release(uint64_t resource);
+void bloat_handle_finalize(void *resource_token);
+#ifdef __cplusplus
+}
+#endif
+#endif

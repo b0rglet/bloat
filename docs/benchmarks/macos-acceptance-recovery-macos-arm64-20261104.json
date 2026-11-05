@@ -1,0 +1,647 @@
+{
+  "schema": 1,
+  "date": "2026-11-04",
+  "scope": [
+    "One-hour headless reliability campaign",
+    "Real macOS quit, Dock reopen and scoped OS Keychain",
+    "Actual notification cold launch and permission denial",
+    "Previous-to-current encrypted store/app recovery"
+  ],
+  "findings": [
+    {
+      "id": "F40",
+      "status": "fixed",
+      "finding": "Interrupted sign-out cleanup could delete the final store key before archival.",
+      "change": "Archive before deleting the active credential during resumed logout; failure retains the key and signed-out retry state.",
+      "failed_before": ".tools/reviews/acceptance-20261104/archive-red.log",
+      "passed_after": ".tools/reviews/acceptance-20261104/archive-green.log",
+      "real_keychain_acceptance": ".tools/macos-quit/20261104T195831Z/report.json"
+    },
+    {
+      "id": "F41",
+      "status": "fixed",
+      "finding": "Temporary notification suspension for quit removed delivered cards and prevented notification-driven cold launch.",
+      "change": "Disable new delivery and cancel pending requests while retaining delivered cards. App policy explicitly clears cards when notifications are disabled or previews become private; logout still clears its scope.",
+      "failed_os_acceptance": ".tools/notification-lifecycle/20261104T194600Z/report.json",
+      "failed_policy_regression": ".tools/reviews/acceptance-20261104/notification-policy-red.log",
+      "passed_policy_regression": ".tools/reviews/acceptance-20261104/notification-policy-green.log",
+      "passed_os_acceptance": ".tools/notification-lifecycle/20261104T195023Z/report.json"
+    }
+  ],
+  "checks": {
+    "app": {
+      "passed": 385,
+      "log": ".tools/reviews/acceptance-20261104/app-tests-notifications.log",
+      "exit_code": 0
+    },
+    "plugin": {
+      "passed": 8,
+      "log": ".tools/reviews/acceptance-20261104/plugin-tests-notifications.log",
+      "exit_code": 0
+    },
+    "tools": {
+      "passed": 119,
+      "log": ".tools/reviews/acceptance-20261104/tool-tests-final.log",
+      "exit_code": 0
+    },
+    "analysis": {
+      "log": ".tools/reviews/acceptance-20261104/analyze-final3.log",
+      "exit_code": 0
+    },
+    "native_gates": {
+      "log": ".tools/reviews/acceptance-20261104/native-gates.log",
+      "exit_code": 0,
+      "scope": "Notification and drop gates executed; nested AppKit host compiled, runtime skipped."
+    },
+    "format_and_whitespace": "Changed Dart files format clean; git diff --check clean.",
+    "prior_rust_and_other_packages": {
+      "evidence": "docs/benchmarks/five-area-review-macos-arm64-20261104.json",
+      "scope": "Rust/ABI unchanged in this follow-up. Native process/transport suites ran repeatedly in the campaign."
+    }
+  },
+  "fast_quit": {
+    "evidence": ".tools/macos-quit/20261104T195831Z/report.json",
+    "result": {
+      "completed": true,
+      "samples": [
+        {
+          "phase": "chat",
+          "route": "keyboard",
+          "exit_ms": 98.11,
+          "exit_code": 0,
+          "user_initiated": true
+        },
+        {
+          "phase": "chat",
+          "route": "menu",
+          "exit_ms": 130.936,
+          "exit_code": 0,
+          "user_initiated": true
+        },
+        {
+          "phase": "held_keychain_acknowledgement",
+          "route": "keyboard",
+          "withdrawal_ms": 177.954,
+          "launchservices_reopen_same_owner": true
+        },
+        {
+          "phase": "hold",
+          "route": "keyboard",
+          "exit_ms": 90.409,
+          "exit_code": 0,
+          "user_initiated": true
+        },
+        {
+          "phase": "signout",
+          "route": "menu",
+          "exit_ms": 244.265,
+          "exit_code": 0,
+          "user_initiated": true
+        },
+        {
+          "phase": "signed_out",
+          "route": "keyboard",
+          "exit_ms": 132.897,
+          "exit_code": 0,
+          "user_initiated": true
+        }
+      ],
+      "actual_dock_window_reopen": true,
+      "held_save_observation": {
+        "post_events": true,
+        "visible_windows": 0,
+        "accessibility": true,
+        "activation_policy": 2,
+        "frontmost": false,
+        "withdrawal_ms": 177.954,
+        "user_intents": [
+          true
+        ]
+      },
+      "keychain_fixture_cleaned": true
+    },
+    "timing_scope": "Real AppKit keyboard/menu actions through process exit, including driver/control overhead. Held-save withdrawal is a separate window/activation-policy measurement, not process exit.",
+    "earlier_pass": ".tools/macos-quit/20261104T192804Z/report.json"
+  },
+  "notifications": {
+    "evidence": ".tools/notification-lifecycle/20261104T195023Z/report.json",
+    "result": {
+      "completed": true,
+      "quit_process_exited": true,
+      "retained_card_after_banner_expiry": true,
+      "actual_os_action": true,
+      "fresh_process": true,
+      "restored_same_account": true,
+      "correct_room_and_event": true,
+      "private_single_os_notification": true,
+      "secure_fixture_cleaned": true
+    },
+    "os_deny_result": {
+      "passed": true,
+      "fresh_identity": true,
+      "real_os_deny": true,
+      "repeat_request_does_not_prompt": true,
+      "correct_os_settings": true,
+      "fixture_settings_closed": true
+    },
+    "os_deny_log": ".tools/reviews/acceptance-20261104/notification-denial-final.log"
+  },
+  "headless_campaign": {
+    "started": "2026-11-04T19:29:23.067680Z",
+    "updated": "2026-11-04T20:29:54.047151Z",
+    "test_seconds": 3630.8334000000013,
+    "passed_runs": 47,
+    "failed_runs": 0,
+    "cases": {
+      "strict_limited_history": {
+        "passed_runs": 7,
+        "test_seconds": 351.764333
+      },
+      "limited_media_live": {
+        "passed_runs": 7,
+        "test_seconds": 210.804631
+      },
+      "process_recovery": {
+        "passed_runs": 7,
+        "test_seconds": 1889.573164
+      },
+      "concurrent_threads": {
+        "passed_runs": 7,
+        "test_seconds": 369.931026
+      },
+      "historical_media": {
+        "passed_runs": 7,
+        "test_seconds": 272.9174
+      },
+      "dendrite": {
+        "passed_runs": 6,
+        "test_seconds": 148.454501
+      },
+      "network_media_conditions": {
+        "passed_runs": 6,
+        "test_seconds": 387.388345
+      }
+    },
+    "report": ".tools/reviews/acceptance-20261104/campaign/report.json",
+    "resources": {
+      "scope": "Read-only 5-second RSS samples of the owned campaign process tree. Fresh fixtures per case; not a continuous UI heap/leak test. Parallel upgrade/build processes are excluded.",
+      "samples": 695,
+      "peak_rss_kib": 2919328,
+      "runs": {
+        "2": {
+          "peak_rss_kib": 1041856,
+          "samples": 64
+        },
+        "3": {
+          "peak_rss_kib": 1433280,
+          "samples": 11
+        },
+        "4": {
+          "peak_rss_kib": 1399920,
+          "samples": 7
+        },
+        "5": {
+          "peak_rss_kib": 955456,
+          "samples": 4
+        },
+        "6": {
+          "peak_rss_kib": 1287504,
+          "samples": 13
+        },
+        "7": {
+          "peak_rss_kib": 1224976,
+          "samples": 14
+        },
+        "8": {
+          "peak_rss_kib": 1348912,
+          "samples": 6
+        },
+        "9": {
+          "peak_rss_kib": 930144,
+          "samples": 49
+        },
+        "10": {
+          "peak_rss_kib": 1264128,
+          "samples": 9
+        },
+        "11": {
+          "peak_rss_kib": 1336560,
+          "samples": 8
+        },
+        "12": {
+          "peak_rss_kib": 2064000,
+          "samples": 10
+        },
+        "13": {
+          "peak_rss_kib": 1353968,
+          "samples": 13
+        },
+        "14": {
+          "peak_rss_kib": 900848,
+          "samples": 8
+        },
+        "15": {
+          "peak_rss_kib": 1330464,
+          "samples": 5
+        },
+        "16": {
+          "peak_rss_kib": 945792,
+          "samples": 54
+        },
+        "17": {
+          "peak_rss_kib": 2616928,
+          "samples": 17
+        },
+        "18": {
+          "peak_rss_kib": 1308320,
+          "samples": 7
+        },
+        "19": {
+          "peak_rss_kib": 771488,
+          "samples": 3
+        },
+        "20": {
+          "peak_rss_kib": 1213248,
+          "samples": 13
+        },
+        "21": {
+          "peak_rss_kib": 910384,
+          "samples": 8
+        },
+        "22": {
+          "peak_rss_kib": 1347392,
+          "samples": 6
+        },
+        "23": {
+          "peak_rss_kib": 1407456,
+          "samples": 60
+        },
+        "24": {
+          "peak_rss_kib": 1248640,
+          "samples": 11
+        },
+        "25": {
+          "peak_rss_kib": 2919328,
+          "samples": 14
+        },
+        "26": {
+          "peak_rss_kib": 1001920,
+          "samples": 4
+        },
+        "27": {
+          "peak_rss_kib": 1268768,
+          "samples": 13
+        },
+        "28": {
+          "peak_rss_kib": 828272,
+          "samples": 8
+        },
+        "29": {
+          "peak_rss_kib": 1272160,
+          "samples": 6
+        },
+        "30": {
+          "peak_rss_kib": 955936,
+          "samples": 49
+        },
+        "31": {
+          "peak_rss_kib": 1261760,
+          "samples": 8
+        },
+        "32": {
+          "peak_rss_kib": 1453888,
+          "samples": 6
+        },
+        "33": {
+          "peak_rss_kib": 932032,
+          "samples": 4
+        },
+        "34": {
+          "peak_rss_kib": 1258560,
+          "samples": 12
+        },
+        "35": {
+          "peak_rss_kib": 906000,
+          "samples": 8
+        },
+        "36": {
+          "peak_rss_kib": 1292800,
+          "samples": 6
+        },
+        "37": {
+          "peak_rss_kib": 941424,
+          "samples": 48
+        },
+        "38": {
+          "peak_rss_kib": 1265424,
+          "samples": 9
+        },
+        "39": {
+          "peak_rss_kib": 1321184,
+          "samples": 6
+        },
+        "40": {
+          "peak_rss_kib": 854896,
+          "samples": 4
+        },
+        "41": {
+          "peak_rss_kib": 1351792,
+          "samples": 12
+        },
+        "42": {
+          "peak_rss_kib": 911248,
+          "samples": 9
+        },
+        "43": {
+          "peak_rss_kib": 1293440,
+          "samples": 5
+        },
+        "44": {
+          "peak_rss_kib": 923792,
+          "samples": 49
+        },
+        "45": {
+          "peak_rss_kib": 1259344,
+          "samples": 9
+        },
+        "46": {
+          "peak_rss_kib": 1317808,
+          "samples": 6
+        }
+      }
+    },
+    "resource_observation_window": {
+      "first_sample": "2026-11-04T19:31:33.987478Z",
+      "last_sample": "2026-11-04T20:29:52.578335Z",
+      "note": "The RSS monitor began after the campaign; these timestamps delimit the sampled portion."
+    },
+    "scope": "Fresh disposable fixtures per suite, including encrypted process recovery, network/media faults, limited sync, threads, historical media and Dendrite. This is not a continuous foreground UI heap/retention test."
+  },
+  "foreground_attempt": {
+    "completed": false,
+    "reason": "Four native key-focus losses reached the recovery limit. User selected headless rerun plus brief desktop checks.",
+    "evidence": ".tools/performance/20261104T185831Z-retention/partial-report.json",
+    "start": "2026-11-04T19:00:24.444534Z",
+    "cycles": 190,
+    "framework_errors": 0,
+    "unhandled_async_errors": 0,
+    "native_focus_loss_count": 4,
+    "focus_recoveries": [
+      {
+        "elapsed_seconds": 674,
+        "duration_micros": 107435,
+        "recovered": true
+      },
+      {
+        "elapsed_seconds": 738,
+        "duration_micros": 107567,
+        "recovered": true
+      },
+      {
+        "elapsed_seconds": 1106,
+        "duration_micros": 115070,
+        "recovered": true
+      }
+    ],
+    "texts_painted": 760,
+    "thread_replies_painted": 38,
+    "exact_search_targets_painted": 190,
+    "outage_queue_roundtrips": 3,
+    "diagnostic_change": "Probe now reports fixed focus failure codes instead of generic StateError. No focus gate was relaxed.",
+    "limit": "This does not explain older unclassified failures or establish an hour of foreground performance."
+  },
+  "upgrade": {
+    "source_commit": "38e26ea6ff54e1f09ad8a594085575aa7a8430e6",
+    "evidence": ".tools/alpha-replacement/20261104T200341Z/report.json",
+    "result": {
+      "completed": true,
+      "scope": "prior_source_build_to_current_build_and_SIGKILL_recovery",
+      "cross_version_store_migration": true,
+      "current_native_lock": {
+        "release": "ee9cb58bd8a9",
+        "date": "2026-11-03",
+        "files": {
+          "aarch64-apple-darwin/libbloat_core.dylib": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+        }
+      },
+      "previous_native_lock": {
+        "release": "7aa91851fe64",
+        "date": "2026-11-01",
+        "files": {
+          "aarch64-apple-darwin/libbloat_core.dylib": "e70f9573d0e8a92b041840978efbdd7daae4558615b3355401b84c6fe16d8092"
+        }
+      },
+      "previous_app_code_sha256": "67c4556d62b4a1c5b618713956bc6975b1a3c1ca0f404c6ec8a7e9e06c4104a3",
+      "current_app_code_sha256": "81fd0676df7ed7d72e1fa32781d481f36205efe4dd55bb5bac55a0dc34c749ee",
+      "SIGKILL_confirmed": true,
+      "previous_app_preserved": true,
+      "normal_startup_restore": true,
+      "same_device": true,
+      "draft_and_layout_retained": true,
+      "read_progress_retained": true,
+      "encrypted_text_and_file_exactly_once": true,
+      "keychain_fixture_cleaned": true
+    },
+    "previous_native_audit": {
+      "abi": 13,
+      "external_build_paths_absent": true,
+      "native_loader_matches_locked_source": true,
+      "native_code_matches_locked_source": true,
+      "native_code_sha256": {
+        "aarch64-apple-darwin": "60c4db7b9e72df9c8d5aed69c7db23b6c9958ac917993e8be72951b44a17fd37"
+      },
+      "native_sections_match_locked_source": true,
+      "native_sections_sha256": {
+        "aarch64-apple-darwin": "1ac503eca5ca5de45fdb2c2efe04e30c431afe27be528a3416411d94e315b6c2"
+      }
+    },
+    "current_native_audit": {
+      "abi": 14,
+      "external_build_paths_absent": true,
+      "native_loader_matches_locked_source": true,
+      "native_code_matches_locked_source": true,
+      "native_code_sha256": {
+        "aarch64-apple-darwin": "6f6b819e01ab23d1959f15375c6af4a443efab26aa828849edab4c848bc27dcb"
+      },
+      "native_sections_match_locked_source": true,
+      "native_sections_sha256": {
+        "aarch64-apple-darwin": "06045a3a51f3afdc9098f473b6cdb7cd2ae4db5dcd3bdd5b230bce04f7c578bc"
+      }
+    },
+    "independent_native_upgrade": {
+      "completed": true,
+      "scope": "ABI 13 to 14 production native transport; encrypted store and durable queue, not OS Keychain or Flutter workspace",
+      "previous_process_killed": true,
+      "same_device": true,
+      "cached_encrypted_history": true,
+      "offline_queue_restored": true,
+      "encrypted_text_and_file_exactly_once": true,
+      "file_bytes_equal": true,
+      "credential_transport": "private pipes and process memory only"
+    },
+    "first_attempt": {
+      "evidence": ".tools/alpha-replacement/20261104T193033Z/report.json",
+      "completed": false,
+      "reason": "Changed ad-hoc signature required a macOS Keychain password prompt; cleanup with the original signed fixture then succeeded.",
+      "cleanup_log": ".tools/reviews/acceptance-20261104/upgrade-cleanup.log"
+    },
+    "interaction": "Rerun performed after the user agreed to handle macOS Keychain authorization locally. No password was supplied to tooling or chat.",
+    "limit": "Certifies this source/ABI transition only. Ad-hoc signature continuity is not unattended Developer ID upgrade acceptance; future SDK schemas remain untested."
+  },
+  "normal_release": {
+    "version": "0.1.0",
+    "build": "1",
+    "minimum_macos": "12.0",
+    "native_abi": 14,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "06045a3a51f3afdc9098f473b6cdb7cd2ae4db5dcd3bdd5b230bce04f7c578bc"
+    },
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "6f6b819e01ab23d1959f15375c6af4a443efab26aa828849edab4c848bc27dcb"
+    },
+    "native_external_build_paths_absent": true,
+    "main_sha256": "39be02e2ef61a4d7791388a925edcd5e3e21dbd2bef78d4efd87490d7c7fe016",
+    "native_bundled_sha256": "cd64dfcc7845a4053644e589ef2630519942a918d143201df4112200192ae943",
+    "hardened_runtime_verified": true,
+    "debugger_access_absent": true,
+    "library_validation_enabled": false,
+    "local_adhoc_library_validation_exception": true,
+    "signature_verified": true,
+    "fixture_entrypoints_absent": true
+  },
+  "artifact_cleanup": {
+    "completed": true,
+    "deleted": [
+      {
+        "path": ".tools/macos-quit/20261104T192339Z/Bloat Quit Acceptance.app",
+        "du_kib_before": 82796
+      },
+      {
+        "path": ".tools/macos-quit/20261104T192601Z/Bloat Quit Acceptance.app",
+        "du_kib_before": 82796
+      },
+      {
+        "path": ".tools/macos-quit/20261104T192804Z/Bloat Quit Acceptance.app",
+        "du_kib_before": 82796
+      },
+      {
+        "path": ".tools/macos-quit/20261104T195831Z/Bloat Quit Acceptance.app",
+        "du_kib_before": 82796
+      },
+      {
+        "path": ".tools/notification-lifecycle/20261104T194600Z/Bloat Notification Lifecycle.app",
+        "du_kib_before": 221264
+      },
+      {
+        "path": ".tools/notification-lifecycle/20261104T195023Z/Bloat Notification Lifecycle.app",
+        "du_kib_before": 221256
+      },
+      {
+        "path": ".tools/notification-automation/Bloat Notification Lifecycle.app",
+        "du_kib_before": 222872
+      },
+      {
+        "path": ".tools/alpha-replacement/20261104T193033Z/previous/Bloat.app",
+        "du_kib_before": 82336
+      },
+      {
+        "path": ".tools/alpha-replacement/20261104T193033Z/current/Bloat.app",
+        "du_kib_before": 82764
+      },
+      {
+        "path": ".tools/alpha-replacement/20261104T200341Z/previous/Bloat.app",
+        "du_kib_before": 82336
+      },
+      {
+        "path": ".tools/alpha-replacement/20261104T200341Z/current/Bloat.app",
+        "du_kib_before": 82764
+      },
+      {
+        "path": ".tools/native-desktop/Bloat Denial 70bc28bce037.app",
+        "du_kib_before": 98388
+      },
+      {
+        "path": ".tools/native-desktop/Bloat Denial ed33442e89ae.app",
+        "du_kib_before": 98388
+      },
+      {
+        "path": ".tools/native-desktop/Bloat Permission Denial 65f3f95bb740.app",
+        "du_kib_before": 98388
+      },
+      {
+        "path": ".tools/native-desktop/Bloat Permission Denial 7fafdf0b50fb.app",
+        "du_kib_before": 98388
+      },
+      {
+        "path": ".tools/native-desktop/Bloat Permission Denial.app",
+        "du_kib_before": 98388
+      },
+      {
+        "path": ".tools/reviews/acceptance-20261104/previous-source",
+        "du_kib_before": 1487792
+      }
+    ],
+    "scope": "Only this acceptance run's disposable fixture bundles and isolated prior-source build checkout. Logs, reports, source probes, trusted automation helper and normal app builds retained. du counts are not a claim of physical APFS space reclaimed."
+  },
+  "native_lock": {
+    "release": "ee9cb58bd8a9",
+    "date": "2026-11-03",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+    }
+  },
+  "tooling_fixes": [
+    {
+      "change": "Notification lifecycle copies to a fresh app directory to avoid stale overlaid framework resources.",
+      "failed_evidence": ".tools/notification-lifecycle/20261104T194412Z/report.json"
+    },
+    {
+      "change": "Permission automation uses unique fixture names, searches Apple notification UI instead of the fixture itself, scopes actions to the named group, opens Notification Center once when needed and closes the fixture Settings window.",
+      "failed_logs": [
+        ".tools/reviews/acceptance-20261104/notification-denial.log",
+        ".tools/reviews/acceptance-20261104/notification-denial-unique.log",
+        ".tools/reviews/acceptance-20261104/notification-denial-scoped.log"
+      ],
+      "passed_log": ".tools/reviews/acceptance-20261104/notification-denial-final.log"
+    },
+    {
+      "change": "Quit probe explicitly admits its held secure write and polls asynchronous OS withdrawal within its 300 ms limit.",
+      "calibration_failures": [
+        ".tools/reviews/acceptance-20261104/macos-quit-first.log",
+        ".tools/reviews/acceptance-20261104/macos-quit-archive-red.log"
+      ],
+      "note": "These are fixture failures, not before-fix evidence for F40."
+    }
+  ],
+  "limits": [
+    "Physical sleep/wake and lock-screen presentation were not exercised.",
+    "Only disposable loopback accounts and scoped test Keychain entries were used.",
+    "No project Python tooling was executed. No repository publication, remote mutation, shutdown helper or native hash bypass.",
+    "The large pre-existing worktree/index was preserved."
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/core/native_backend.dart": "4217ff730d0f9cab4936537eba9c89f5263f26b8b6ccb792947a74fd7702dedc",
+    "apps/bloat/lib/platform/desktop_services.dart": "3e77b9adc694e4a3ccbf0f1570982bc91e5f661a35257ce1a2efb3682bb264cd",
+    "apps/bloat/lib/dev/macos_quit_probe.dart": "c0da11df64738baa6f7eb7ebbbe46e7f2b41eea1d5739e0c1474172fbd024920",
+    "apps/bloat/lib/dev/notification_lifecycle_probe.dart": "4ed42d4d62a2c67404849884793a258d014da7a2d7e3f050429dcd0ac82a9018",
+    "apps/bloat/lib/dev/retention_probe.dart": "e168f26c32f0d1325ebbfa4ce6a55fd90d2dce14dc93563bfe2b2cd94320391c",
+    "apps/bloat/test/account_lifecycle_test.dart": "9353dd0fb3b3938756a1a8a94a4f2c7b5edbf5dc2d2809ec0cc904cc5b9be4f0",
+    "apps/bloat/test/desktop_services_test.dart": "14221f6f70fb3eb8aff5c1f65977080b5e1eb576727ceda990d4ea1b423298b0",
+    "packages/desktop_services/lib/desktop_services.dart": "1bbe57c8abb4de84f55191cb9d0effae7a8760536d749c5026654d7947fc3e4f",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift": "34a33b40d420741f044677f290cbbbb0e9acab8e557db4c7f094f210ace26134",
+    "tool/test_macos_quit.dart": "b8105fd382426cdf210ab61eee320e0fa837ee8f684368d55da5763a6ec3c50c",
+    "tool/macos_quit_driver.swift": "fd217c2ba4d990ccbb8ebaf3977f6413ae5bd753ed07830730fc5b76a4fcf99a",
+    "tool/test_alpha_replacement.dart": "b302bf562335e4adb504b2bbb6cbad5a96a70bb17ba81550324a87636422fbf8",
+    "tool/notification_lifecycle.dart": "053af666b5eb9f9c2cd93a7e34ceefe90a4916de71bfdbb8c23d56f9a63b04a6",
+    "tool/test_native_permission_denial.dart": "877a130d7ecbb62d1596c1d5cffa631dd597acd07ca557c7bcf7bdc9dbba2295",
+    "tool/native_ui_driver.swift": "498a13e0c5f41255d3f303b0e4fc70288502e457463c63a208ab9b768403a9f0",
+    "tool/run_reliability_campaign.dart": "f3efb45beed0b4f73927607550cfed16b216d3eabb33f182c15e87e21ab820a9",
+    "tool/package_alpha.dart": "01c5d9f1f997ee4a3fd1e52e1f4afca63b8c3d787dbc8fb95c78089211bda9fd",
+    ".tools/reviews/acceptance-20261104/native_upgrade.dart": "ef11012ed0fcc256fbe1d85c00ef5e5d6d858ba3cd7fe9c4a606dd8d0f8c383b",
+    ".tools/reviews/acceptance-20261104/upgrade_pipe.dart": "38d5337c49ce6adeedbab71aa262d5e08bc2de6ab75c811ea4038b58b494172d",
+    ".tools/reviews/acceptance-20261104/campaign_resources.dart": "e64e020691ef197194d9fa948d115582ab4226ec01e7909b4f5ccd71fe79d917"
+  }
+}

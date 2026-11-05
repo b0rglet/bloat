@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "date": "2026-10-31",
+  "phase": "post-UI cleanup, ABI 6",
+  "mode": "release",
+  "binding": "WidgetsFlutterBinding",
+  "workload": {
+    "joined_rooms": 1000,
+    "active_encrypted_rooms": 3,
+    "encrypted_messages_per_active_room": 200,
+    "fixed_dataset": true,
+    "seconds": 1800,
+    "note": "Real local Matrix account; this is not a 100000-event real-server history test."
+  },
+  "completed": true,
+  "foreground_uninterrupted": true,
+  "frame_budget": {
+    "period_micros": 16667,
+    "required_fraction": 0.99,
+    "builds_fraction": 0.9977991410536612,
+    "rasters_fraction": 1.0,
+    "passed": true
+  },
+  "summary": {
+    "sample_count": 1773,
+    "rss_start_mib": 247.296875,
+    "rss_end_mib": 242.5625,
+    "rss_peak_mib": 267.90625,
+    "rss_min_mib": 230.234375,
+    "rss_first_5min_mean_mib": 239.77916666666667,
+    "rss_last_5min_mean_mib": 240.00677083333332,
+    "cpu_percent_from_accumulated_time": 27.145809287311277,
+    "rss_5min_windows": [
+      {
+        "start_seconds": 0,
+        "mean_mib": 239.76968961148648,
+        "min_mib": 230.234375,
+        "max_mib": 267.90625
+      },
+      {
+        "start_seconds": 300,
+        "mean_mib": 238.72987288135593,
+        "min_mib": 232.484375,
+        "max_mib": 257.390625
+      },
+      {
+        "start_seconds": 600,
+        "mean_mib": 239.21225717905406,
+        "min_mib": 232.53125,
+        "max_mib": 259.4375
+      },
+      {
+        "start_seconds": 900,
+        "mean_mib": 239.47213983050847,
+        "min_mib": 233.21875,
+        "max_mib": 258.09375
+      },
+      {
+        "start_seconds": 1200,
+        "mean_mib": 239.48924788135594,
+        "min_mib": 233.375,
+        "max_mib": 256.6875
+      },
+      {
+        "start_seconds": 1500,
+        "mean_mib": 240.02552966101695,
+        "min_mib": 233.59375,
+        "max_mib": 258.828125
+      }
+    ]
+  },
+  "native_lock": {
+    "release": "60f0174e7642",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "11f899c18e0bfb852354e07369e2d01be407aa4fa48bedd960a31daf2d9a01a0"
+    }
+  },
+  "source_report": ".tools/performance/20261031T040039Z-retention/report.json",
+  "end": {
+    "cycles": 1048,
+    "switches": 3144,
+    "scroll_actions": 6288,
+    "composer_edits": 3144,
+    "first_sdk_batch": {
+      "count": 3144,
+      "bucket_width_micros": 1000,
+      "max_micros": 20820,
+      "p95_upper_micros": 7000,
+      "p99_upper_micros": 11000,
+      "over_16667_micros": 7
+    },
+    "first_visible_messages": {
+      "count": 3144,
+      "bucket_width_micros": 1000,
+      "max_micros": 51899,
+      "p95_upper_micros": 34000,
+      "p99_upper_micros": 40000,
+      "over_16667_micros": 3144
+    },
+    "first_decrypted_visible_messages": {
+      "count": 3144,
+      "bucket_width_micros": 1000,
+      "max_micros": 51918,
+      "p95_upper_micros": 34000,
+      "p99_upper_micros": 40000,
+      "over_16667_micros": 3144
+    },
+    "first_batches_with_missing_keys": 0,
+    "cached_switch_to_frame": {
+      "count": 3144,
+      "bucket_width_micros": 1000,
+      "max_micros": 43552,
+      "p95_upper_micros": 29000,
+      "p99_upper_micros": 32000,
+      "over_16667_micros": 2226
+    },
+    "builds": {
+      "count": 65429,
+      "bucket_width_micros": 100,
+      "max_micros": 21250,
+      "p95_upper_micros": 8700,
+      "p99_upper_micros": 14300,
+      "over_16667_micros": 144
+    },
+    "rasters": {
+      "count": 65429,
+      "bucket_width_micros": 100,
+      "max_micros": 11843,
+      "p95_upper_micros": 2000,
+      "p99_upper_micros": 2400,
+      "over_16667_micros": 0
+    }
+  }
+}

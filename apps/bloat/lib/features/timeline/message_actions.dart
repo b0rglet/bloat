@@ -1,0 +1,365 @@
+import '../../app/glass_widgets.dart';
+
+import 'dart:async';
+
+import '../../app/native_widgets.dart';
+
+import 'package:flutter/services.dart';
+
+import '../../core/chat_controller.dart';
+import '../../core/models.dart';
+
+/// Context actions stay outside the IRC columns. The button occupies the
+/// existing right gutter; pointer scrolling and text selection remain native.
+class MessageActions extends StatefulWidget {
+  const MessageActions({
+    super.key,
+    required this.controller,
+    required this.roomId,
+    required this.message,
+    this.draftKey,
+    required this.child,
+  });
+  final ChatController controller;
+  final String roomId;
+  final String? draftKey;
+  final ChatMessage message;
+  final Widget child;
+  @override
+  State<MessageActions> createState() => _MessageActionsState();
+}
+
+class _MessageActionsState extends State<MessageActions> {
+  bool _hover = false, _focus = false, _open = false;
+  final _buttonKey = GlobalKey();
+  final _actionFocus = FocusNode(debugLabel: 'Message actions');
+  static const _reactions = ['👍', '❤️', '😂', '🎉', '👀', '✅'];
+
+  @override
+  void dispose() {
+    _actionFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        showBloatNotice(
+          context,
+          error is ChatFailure
+              ? error.message
+              : 'Could not change this message. Try again.',
+        );
+      }
+    }
+  }
+
+  Future<String?> _customReaction() async {
+    var reaction = '';
+    final restore = widget.controller.obscureConversation();
+    try {
+      return await showBloatDialog<String>(
+        context: context,
+        builder: (context) => BloatDialog(
+          title: const Text('React to message'),
+          content: SizedBox(
+            width: 280,
+            child: BloatTextField(
+              autofocus: true,
+              maxLength: 16,
+              onChanged: (value) => reaction = value,
+              label: 'Emoji or short reaction',
+              onSubmitted: (value) {
+                if (value.trim().isNotEmpty) {
+                  Navigator.pop(context, value.trim());
+                }
+              },
+            ),
+          ),
+          actions: [
+            BloatTextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            BloatButton(
+              onPressed: () {
+                if (reaction.trim().isNotEmpty) {
+                  Navigator.pop(context, reaction.trim());
+                }
+              },
+              child: const Text('React'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      restore();
+    }
+  }
+
+  Future<void> _menu([Offset? point]) async {
+    if (_open) return;
+    _open = true;
+    final restore = widget.controller.obscureConversation();
+    final message = widget.message,
+        controller = widget.controller,
+        room = widget.roomId,
+        draftKey = widget.draftKey ?? widget.roomId;
+    final visibleReplies = controller.timeline.value.messages
+        .where((m) => m.threadRootId == message.eventId)
+        .length;
+    final count = message.threadReplyCount > visibleReplies
+        ? message.threadReplyCount
+        : visibleReplies;
+    final entries = <BloatMenuEntry<String>>[
+      if (message.kind == MessageKind.text)
+        const BloatMenuItem(value: 'copy', child: Text('Copy text')),
+      if (!controller.timeline.value.isThread &&
+          controller.canUseThreads &&
+          message.eventId != null)
+        BloatMenuItem(
+          value: 'thread',
+          child: Text(
+            message.threadRootId != null || count > 0
+                ? 'View thread ($count)'
+                : 'Reply in thread',
+          ),
+        ),
+      if (controller.canActOnMessages) ...[
+        if (message.canReply)
+          const BloatMenuItem(value: 'reply', child: Text('Reply')),
+        if (message.canEdit)
+          const BloatMenuItem(value: 'edit', child: Text('Edit message')),
+        if (message.canReact) ...[
+          const BloatMenuDivider(),
+          for (final key in _reactions)
+            BloatMenuItem(
+              value: 'react:$key',
+              child: Row(
+                children: [
+                  Text(key, style: const TextStyle(fontSize: 19)),
+                  const SizedBox(width: 12),
+                  Text(
+                    message.reactions.any((r) => r.key == key && r.selected)
+                        ? 'Remove reaction'
+                        : 'React',
+                  ),
+                ],
+              ),
+            ),
+          const BloatMenuItem(value: 'custom', child: Text('Other reaction…')),
+        ],
+        if (message.transactionId != null &&
+            message.status != SendStatus.sent) ...[
+          const BloatMenuDivider(),
+          if (message.status == SendStatus.failed)
+            const BloatMenuItem(value: 'retry', child: Text('Retry send')),
+          const BloatMenuItem(value: 'cancel', child: Text('Cancel send')),
+        ],
+        for (final change in message.pendingChanges) ...[
+          const BloatMenuDivider(),
+          BloatMenuItem<String>(
+            enabled: false,
+            child: Text(
+              '${change.kind[0].toUpperCase()}${change.kind.substring(1)} ${change.failed ? 'failed' : 'waiting to send'}',
+            ),
+          ),
+          if (change.canRetry)
+            BloatMenuItem(
+              value: 'retry-change:${change.transactionId}',
+              child: Text('Retry ${change.kind}'),
+            ),
+          BloatMenuItem(
+            value: 'cancel-change:${change.transactionId}',
+            child: Text('Cancel ${change.kind}'),
+          ),
+        ],
+        if (message.canRedact) ...[
+          const BloatMenuDivider(),
+          const BloatMenuItem(value: 'redact', child: Text('Remove message')),
+        ],
+      ],
+    ];
+    try {
+      if (entries.isEmpty) return;
+      final button =
+          _buttonKey.currentContext?.findRenderObject() as RenderBox?;
+      final action = await showBloatMenu<String>(
+        context: context,
+        position: point ?? button!.localToGlobal(Offset(0, button.size.height)),
+        items: entries,
+      );
+      if (!mounted || action == null) return;
+      if (action == 'copy') {
+        await Clipboard.setData(ClipboardData(text: message.body));
+      } else if (action == 'thread') {
+        final targetRoom = controller.rooms.value
+            .where((r) => r.id == room)
+            .firstOrNull;
+        if (targetRoom != null) {
+          await _run(
+            () => controller.openThread(
+              targetRoom,
+              message.threadRootId ?? message.eventId!,
+            ),
+          );
+        }
+      } else if (action == 'reply') {
+        await _run(() async => controller.beginReply(draftKey, message));
+      } else if (action == 'edit') {
+        await _run(() async => controller.beginEdit(draftKey, message));
+      } else if (action.startsWith('react:')) {
+        await _run(
+          () => controller.toggleReaction(room, message, action.substring(6)),
+        );
+      } else if (action == 'custom') {
+        final key = await _customReaction();
+        if (mounted && key != null) {
+          await _run(() => controller.toggleReaction(room, message, key));
+        }
+      } else if (action == 'retry') {
+        await _run(() => controller.retryMessage(room, message.transactionId!));
+      } else if (action == 'cancel') {
+        await _run(
+          () => controller.cancelMessage(room, message.transactionId!),
+        );
+      } else if (action.startsWith('retry-change:')) {
+        await _run(() => controller.retryMessage(room, action.substring(13)));
+      } else if (action.startsWith('cancel-change:')) {
+        await _run(() => controller.cancelMessage(room, action.substring(14)));
+      } else if (action == 'redact') {
+        final confirmed = await showBloatDialog<bool>(
+          context: context,
+          builder: (context) => BloatDialog(
+            title: const Text('Remove your message?'),
+            content: const Text(
+              'This removes the message for everyone in the conversation.',
+            ),
+            actions: [
+              BloatTextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Keep message'),
+              ),
+              BloatButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Remove message'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed == true && mounted) {
+          await _run(() => controller.redactMessage(room, message));
+        }
+      }
+    } finally {
+      // The popup may outlive its row after a room switch. Keep reads obscured
+      // until that route actually closes, rather than releasing on row dispose.
+      restore();
+      _open = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final message = widget.message;
+    if (message.kind != MessageKind.text &&
+        (!widget.controller.canActOnMessages ||
+            (message.pendingChanges.isEmpty &&
+                (message.transactionId == null ||
+                    message.status == SendStatus.sent)))) {
+      return widget.child;
+    }
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onSecondaryTapDown: (details) =>
+            unawaited(_menu(details.globalPosition)),
+        child: Stack(
+          children: [
+            widget.child,
+            Positioned(top: 0, right: 0, child: _actionButton(context)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _actionButton(BuildContext context) {
+    final colors = BloatTheme.of(context).colors;
+    final visible = _hover || _focus || _open;
+    void activate() => unawaited(_menu());
+    // Keep one focus target per row. A general button/shortcut hierarchy adds
+    // mount work even while its visual is hidden; these four activation keys
+    // need only Focus. The semantic action remains available before hover.
+    return Focus(
+      focusNode: _actionFocus,
+      onFocusChange: (value) => setState(() => _focus = value),
+      onKeyEvent: (_, event) {
+        final keyboard = HardwareKeyboard.instance;
+        if (keyboard.isControlPressed ||
+            keyboard.isAltPressed ||
+            keyboard.isMetaPressed) {
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        final activates = keyboard.isShiftPressed
+            ? key == LogicalKeyboardKey.f10
+            : key == LogicalKeyboardKey.enter ||
+                  key == LogicalKeyboardKey.space ||
+                  key == LogicalKeyboardKey.contextMenu;
+        if (!activates || event is KeyUpEvent) {
+          return KeyEventResult.ignored;
+        }
+        if (event is KeyDownEvent) activate();
+        return KeyEventResult.handled;
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Semantics(
+          button: true,
+          enabled: true,
+          label: 'Message actions',
+          onTap: activate,
+          child: GlassTooltip(
+            message: 'Message actions',
+            excludeFromSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: () {
+                _actionFocus.requestFocus();
+                activate();
+              },
+              child: SizedBox(
+                key: _buttonKey,
+                width: 20,
+                height: 23,
+                child: visible
+                    ? DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.surface,
+                          borderRadius: BorderRadius.circular(4),
+                          border: _focus
+                              ? Border.all(color: colors.accent)
+                              : null,
+                        ),
+                        child: Icon(
+                          CupertinoIcons.ellipsis,
+                          size: 17,
+                          color: colors.text,
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

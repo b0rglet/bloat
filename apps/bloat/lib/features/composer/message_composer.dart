@@ -1,0 +1,742 @@
+import '../../core/appearance.dart';
+
+import 'package:glass/glass.dart';
+
+import '../../app/glass_widgets.dart';
+import '../../app/symbols.dart';
+
+import 'dart:async';
+
+import '../../app/native_widgets.dart';
+
+import 'package:flutter/services.dart';
+
+import '../../core/chat_controller.dart';
+import '../../core/models.dart';
+import '../../core/message_actions_backend.dart';
+import '../../core/media_backend.dart';
+import '../../core/room_directory_backend.dart';
+import 'mention_query.dart';
+import '../../platform/desktop_services.dart';
+
+class MessageComposer extends StatefulWidget {
+  const MessageComposer({
+    super.key,
+    required this.controller,
+    required this.room,
+    this.desktop = const DesktopServices(),
+    this.draftKey,
+    this.threadRootId,
+    this.active = true,
+  });
+  final ChatController controller;
+  final ChatRoom room;
+  final DesktopServices desktop;
+  final String? draftKey, threadRootId;
+  final bool active;
+
+  @override
+  State<MessageComposer> createState() => _MessageComposerState();
+}
+
+class _MessageComposerState extends State<MessageComposer> {
+  late final TextEditingController _text;
+  final _focus = FocusNode();
+  String get _draftKey => widget.draftKey ?? widget.room.id;
+  Timer? _mentionTimer;
+  int _mentionGeneration = 0, _mentionIndex = 0;
+  MentionQuery? _query;
+  List<RoomPerson> _suggestions = const [];
+  String? _mentionError;
+
+  void _completeMention(RoomPerson person) {
+    final query = _query;
+    if (query == null) return;
+    _dismissMentions();
+    _text.value = insertMention(_text.value, query, person.id);
+    _focus.requestFocus();
+  }
+
+  void _dismissMentions() {
+    _mentionTimer?.cancel();
+    _mentionGeneration++;
+    _query = null;
+    _suggestions = const [];
+    _mentionError = null;
+    if (mounted) setState(() {});
+  }
+
+  void _updateMentions() {
+    final backend = widget.controller.backend;
+    final next = mentionQuery(_text.value);
+    if (next == _query) return;
+    _mentionTimer?.cancel();
+    final generation = ++_mentionGeneration;
+    _query = next;
+    _suggestions = const [];
+    _mentionError = null;
+    _mentionIndex = 0;
+    if (next == null || backend is! RoomDirectoryBackend) return;
+    _mentionTimer = Timer(const Duration(milliseconds: 150), () async {
+      try {
+        final directory = await (backend as RoomDirectoryBackend).roomDirectory(
+          widget.room.id,
+          query: next.query,
+        );
+        if (!mounted || generation != _mentionGeneration) return;
+        setState(
+          () => _suggestions = directory.members
+              .where(
+                (m) =>
+                    m.membership == 'join' &&
+                    m.id != widget.controller.backend.userId,
+              )
+              .take(5)
+              .toList(),
+        );
+      } catch (_) {
+        if (mounted && generation == _mentionGeneration) {
+          setState(
+            () => _mentionError = 'Member suggestions unavailable. You can still type a full Matrix ID.',
+          );
+        }
+      }
+    });
+  }
+
+  KeyEventResult _mentionKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        _text.value.composing.isValid && !_text.value.composing.isCollapsed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (_suggestions.isNotEmpty) {
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+          event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        setState(
+          () => _mentionIndex =
+              (_mentionIndex +
+                  (event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1)) %
+              _suggestions.length,
+        );
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.tab ||
+          event.logicalKey == LogicalKeyboardKey.enter) {
+        _completeMention(_suggestions[_mentionIndex]);
+        return KeyEventResult.handled;
+      }
+    }
+    if (_query != null && event.logicalKey == LogicalKeyboardKey.escape) {
+      _dismissMentions();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  bool _sending = false;
+  bool _syncing = false;
+  MessageComposition? _composition;
+  final _attachments = <PickedAttachment>[];
+  StreamSubscription<Map<dynamic, dynamic>>? _desktopEvents;
+  bool _queuingAttachments = false;
+
+  Future<void> _pick({bool paste = false}) async {
+    try {
+      _stage(await widget.desktop.pickAttachments(paste: paste));
+    } catch (_) {
+      _attachmentError(
+        'Could not read the attachment. Files must be at most 16 MiB.',
+      );
+    }
+  }
+
+  void _attachmentError(String text) {
+    if (mounted) {
+      showBloatNotice(context, text);
+    }
+  }
+
+  void _stage(List<PickedAttachment> values) {
+    if (!mounted || values.isEmpty) return;
+    if (_attachments.length + values.length > 4) {
+      _attachmentError('Choose up to four attachments at a time.');
+      return;
+    }
+    setState(() => _attachments.addAll(values));
+  }
+
+  bool get _canAttach =>
+      widget.controller.backend is MediaBackend &&
+      (widget.threadRootId == null ||
+          widget.controller.backend is ThreadMediaBackend);
+
+  Future<void> _sendAttachments() =>
+      widget.controller.finishBeforeShutdown(_queueAttachments, isSend: true);
+
+  Future<void> _queueAttachments() async {
+    final backend = widget.controller.backend;
+    if (!_canAttach || _queuingAttachments || _composition != null) {
+      return;
+    }
+    final generation = widget.controller.timelineGeneration;
+    setState(() => _queuingAttachments = true);
+    try {
+      for (final attachment in _attachments.toList()) {
+        if (!widget.controller.acceptingSends) return;
+        if (widget.threadRootId case final root?) {
+          await (backend as ThreadMediaBackend).sendThreadAttachment(
+            widget.room.id,
+            root,
+            attachment.name,
+            attachment.mime,
+            attachment.bytes,
+          );
+        } else {
+          await (backend as MediaBackend).sendAttachment(
+            widget.room.id,
+            attachment.name,
+            attachment.mime,
+            attachment.bytes,
+          );
+        }
+        if (!mounted) return;
+        setState(() => _attachments.remove(attachment));
+      }
+      await widget.controller.revealQueuedMessages(
+        widget.room.id,
+        generation: generation,
+      );
+    } catch (error) {
+      _attachmentError(
+        error is ChatFailure
+            ? error.message
+            : 'Could not queue the attachment. Your selection has been kept.',
+      );
+    } finally {
+      if (mounted) setState(() => _queuingAttachments = false);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(
+      text: widget.controller.composerTextFor(_draftKey),
+    )..addListener(_changed);
+    _composition = widget.controller.compositionFor(_draftKey);
+    _focus.addListener(_attachmentFocusChanged);
+    if (_canAttach) {
+      _desktopEvents = widget.desktop.events.listen((event) {
+        if (!widget.active ||
+            event['type'] != 'attachments' ||
+            (widget.controller.attachmentComposer.value ?? widget.room.id) !=
+                _draftKey ||
+            !widget.controller.attachmentDrops.accepts(
+              target: _draftKey,
+              context: event['dropContext'],
+              epoch: event['dropEpoch'],
+            )) {
+          return;
+        }
+        try {
+          _stage(PickedAttachment.decode(event['files'] as List));
+        } catch (_) {
+          _attachmentError(
+            'Could not read dropped files. Choose up to four files, each up to 16 MiB.',
+          );
+        }
+      });
+    }
+    widget.controller.compositions.addListener(_compositionChanged);
+    _syncFocus(request: widget.threadRootId != null);
+  }
+
+  void _attachmentFocusChanged() {
+    if (_focus.hasFocus && widget.active) {
+      widget.controller.focusAttachmentComposer(_draftKey);
+    }
+  }
+
+  void _syncFocus({bool request = true}) {
+    if (!widget.active &&
+        widget.controller.attachmentComposer.value == _draftKey) {
+      widget.controller.focusAttachmentComposer(widget.room.id);
+    }
+    _focus.canRequestFocus = widget.active;
+    if (widget.active && request) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.active) _focus.requestFocus();
+      });
+    } else if (_focus.hasFocus) {
+      _focus.unfocus();
+    }
+  }
+
+  @override
+  void didUpdateWidget(MessageComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _syncFocus();
+  }
+
+  void _changed() {
+    if (_syncing) return;
+    if (!widget.controller.saveComposerText(_draftKey, _text.text)) {
+      _syncFromController();
+      _attachmentError(
+        'This input exceeds the saved-draft limit. The previous text is kept; finish another draft or paste a smaller selection.',
+      );
+    }
+    _updateMentions();
+    setState(() {});
+  }
+
+  void _syncFromController() {
+    final value = widget.controller.composerTextFor(_draftKey);
+    if (_text.text != value) {
+      _mentionTimer?.cancel();
+      _mentionGeneration++;
+      _query = null;
+      _suggestions = const [];
+      _mentionError = null;
+      _syncing = true;
+      _text.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+      _syncing = false;
+    }
+  }
+
+  void _compositionChanged() {
+    if (!mounted) return;
+    final next = widget.controller.compositionFor(_draftKey);
+    final focus =
+        next?.kind != _composition?.kind ||
+        next?.target.id != _composition?.target.id;
+    _composition = next;
+    _syncFromController();
+    setState(() {});
+    if (focus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.active) _focus.requestFocus();
+      });
+    }
+  }
+
+  bool get _invalidTarget => switch (_composition?.kind) {
+    CompositionKind.reply =>
+      !_composition!.targetLoaded || !_composition!.target.canReply,
+    CompositionKind.edit =>
+      !_composition!.targetLoaded || !_composition!.target.canEdit,
+    null => false,
+  };
+
+  Future<void> _loadOriginal() async {
+    final event = _composition?.target.eventId;
+    if (event == null) return;
+    try {
+      await widget.controller.navigateToEvent(widget.room, event);
+    } catch (error) {
+      _attachmentError(
+        error is ChatFailure
+            ? error.message
+            : 'Could not load the original message. Your text has been kept.',
+      );
+    }
+  }
+
+  Future<void> _send() async {
+    if (_sending ||
+        _invalidTarget ||
+        widget.controller.roomActions.value[widget.room.id]?.busy == true ||
+        _text.text.trim().isEmpty) {
+      return;
+    }
+    final body = _text.text;
+    setState(() => _sending = true);
+    try {
+      await widget.controller.submitMessage(
+        widget.room.id,
+        body,
+        draftKey: _draftKey,
+        threadRootId: widget.threadRootId,
+      );
+      if (!mounted) return;
+      _syncFromController();
+      _focus.requestFocus();
+    } catch (error) {
+      if (mounted) {
+        showBloatNotice(
+          context,
+          error is ChatFailure
+              ? error.message
+              : 'Could not queue your message. Your draft has been kept.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_desktopEvents?.cancel());
+    _mentionTimer?.cancel();
+    _mentionGeneration++;
+    _text.removeListener(_changed);
+    widget.controller.compositions.removeListener(_compositionChanged);
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: widget.controller.roomActions,
+    builder: (context, actions, _) =>
+        _buildComposer(context, actions[widget.room.id]?.busy == true),
+  );
+
+  Widget _buildComposer(BuildContext context, bool blocked) {
+    final colors = BloatTheme.of(context).colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(
+        children: [
+          if (_suggestions.isNotEmpty || _mentionError != null)
+            TextFieldTapRegion(
+              child: Container(
+                key: const ValueKey('mention-suggestions'),
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: colors.mutedSurface,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: _mentionError != null
+                    ? Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          _mentionError!,
+                          style: BloatTheme.of(context).text.small,
+                        ),
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final (index, person) in _suggestions.indexed)
+                            Semantics(
+                              selected: index == _mentionIndex,
+                              button: true,
+                              label: 'Mention ${person.name}, ${person.id}',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                key: ValueKey('mention-${person.id}'),
+                                onTap: () => _completeMention(person),
+                                child: Container(
+                                  color: index == _mentionIndex
+                                      ? colors.accent.withValues(alpha: .14)
+                                      : null,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 5,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          person.name,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Flexible(
+                                        child: Text(
+                                          person.id,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: BloatTheme.of(context)
+                                              .text
+                                              .small,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+            ),
+          if (_attachments.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final file in _attachments)
+                          BloatAttachmentTag(
+                            label: Text(
+                              file.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onDeleted: _queuingAttachments
+                                ? null
+                                : () =>
+                                      setState(() => _attachments.remove(file)),
+                          ),
+                      ],
+                    ),
+                  ),
+                  BloatTextButton(
+                    onPressed:
+                        blocked || _queuingAttachments || _composition != null
+                        ? null
+                        : _sendAttachments,
+                    child: Text(
+                      _queuingAttachments ? 'Queuing…' : 'Send attachments',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_composition != null)
+            Container(
+              key: const ValueKey('composer-context'),
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(left: 12, top: 6, bottom: 6),
+              decoration: BoxDecoration(
+                color: colors.mutedSurface,
+                border: Border(
+                  left: BorderSide(color: colors.accent, width: 2),
+                ),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _composition!.kind == CompositionKind.edit
+                        ? CupertinoIcons.pencil
+                        : CupertinoIcons.arrowshape_turn_up_left,
+                    size: 17,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _composition!.kind == CompositionKind.edit
+                              ? 'Editing your message'
+                              : 'Replying to ${_composition!.target.senderName}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          !_composition!.targetLoaded
+                              ? 'The original message needs to be loaded before sending.'
+                              : _invalidTarget
+                              ? 'This message can no longer be changed. Your text is kept below.'
+                              : _composition!.target.body,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.secondaryText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!_composition!.targetLoaded &&
+                      _composition!.target.eventId != null)
+                    BloatTextButton(
+                      onPressed: _loadOriginal,
+                      child: const Text('Load original'),
+                    ),
+                  BloatIconButton(
+                    tooltip: _composition!.kind == CompositionKind.edit
+                        ? 'Cancel editing (Escape)'
+                        : 'Cancel reply (Escape)',
+                    onPressed: () =>
+                        widget.controller.cancelComposition(_draftKey),
+                    icon: const Icon(CupertinoIcons.xmark, size: 17),
+                  ),
+                ],
+              ),
+            ),
+          GlassSurface(
+            key: const ValueKey('composer-glass'),
+            padding: const EdgeInsets.fromLTRB(11, 3, 5, 3),
+            borderRadius: BorderRadius.circular(8),
+            shadow: false,
+            focused: _focus.hasFocus,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (_canAttach)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: BloatIconButton(
+                      tooltip: 'Attach files',
+                      onPressed:
+                          blocked || _queuingAttachments || _composition != null
+                          ? null
+                          : () => _pick(),
+                      icon: const BloatSymbolIcon(BloatSymbol.attach, size: 17),
+                    ),
+                  ),
+                Expanded(
+                  child: Focus(
+                    onFocusChange: (focused) {
+                      if (!focused) _dismissMentions();
+                    },
+                    onKeyEvent: (_, event) {
+                      if (_mentionKey(event) == KeyEventResult.handled) {
+                        return KeyEventResult.handled;
+                      }
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.keyV &&
+                          HardwareKeyboard.instance.isMetaPressed &&
+                          HardwareKeyboard.instance.isShiftPressed &&
+                          _canAttach) {
+                        unawaited(_pick(paste: true));
+                        return KeyEventResult.handled;
+                      }
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.escape &&
+                          !_text.value.composing.isValid &&
+                          _composition != null) {
+                        widget.controller.cancelComposition(_draftKey);
+                        return KeyEventResult.handled;
+                      }
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.enter &&
+                          !HardwareKeyboard.instance.isShiftPressed &&
+                          !HardwareKeyboard.instance.isAltPressed &&
+                          (widget.controller.workspace.appearance.sendKey ==
+                                  SendKey.enter ||
+                              HardwareKeyboard.instance.isMetaPressed ||
+                              HardwareKeyboard.instance.isControlPressed) &&
+                          !_text.value.composing.isValid) {
+                        unawaited(_send());
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: Actions(
+                      actions: <Type, Action<Intent>>{
+                        if (_canAttach)
+                          PasteTextIntent: _AttachmentPasteAction(
+                            desktop: widget.desktop,
+                            stage: _stage,
+                            alive: () => mounted,
+                            onError: () => _attachmentError(
+                              'Could not paste the attachment.',
+                            ),
+                          ),
+                      },
+                      child: BloatTextField(
+                        key: const ValueKey('message-input'),
+                        controller: _text,
+                        enabled: !blocked,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 7,
+                        keyboardType: TextInputType.multiline,
+                        textCapitalization: TextCapitalization.sentences,
+                        placeholder: widget.threadRootId == null
+                            ? 'Message ${widget.room.name}'
+                            : 'Reply in thread',
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        chrome: false,
+                        style: const TextStyle(fontSize: 13, height: 1.5),
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: BloatIconButton.filled(
+                    key: const ValueKey('send-message'),
+                    tooltip: _composition?.kind == CompositionKind.edit
+                        ? 'Save edit'
+                        : widget.controller.workspace.appearance.sendKey ==
+                              SendKey.enter
+                        ? 'Send message (Enter)'
+                        : 'Send message (⌘/Ctrl Enter)',
+                    onPressed:
+                        blocked ||
+                            _sending ||
+                            _invalidTarget ||
+                            _text.text.trim().isEmpty
+                        ? null
+                        : _send,
+
+                    icon: _sending
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: BloatActivityIndicator(),
+                          )
+                        : Icon(
+                            _composition?.kind == CompositionKind.edit
+                                ? CupertinoIcons.checkmark
+                                : CupertinoIcons.arrow_up,
+                            size: 17,
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AttachmentPasteAction extends Action<PasteTextIntent> {
+  _AttachmentPasteAction({
+    required this.desktop,
+    required this.stage,
+    required this.alive,
+    required this.onError,
+  });
+  final DesktopServices desktop;
+  final ValueChanged<List<PickedAttachment>> stage;
+  final bool Function() alive;
+  final VoidCallback onError;
+  @override
+  Object? invoke(PasteTextIntent intent) {
+    final fallback = callingAction;
+    unawaited(_paste(intent, fallback));
+    return null;
+  }
+
+  Future<void> _paste(
+    PasteTextIntent intent,
+    Action<PasteTextIntent>? fallback,
+  ) async {
+    try {
+      final files = await desktop.pickAttachments(paste: true);
+      if (!alive()) return;
+      if (files.isEmpty) {
+        fallback?.invoke(intent);
+      } else {
+        stage(files);
+      }
+    } catch (_) {
+      if (alive()) onError();
+    }
+  }
+}

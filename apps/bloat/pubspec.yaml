@@ -1,0 +1,31 @@
+name: bloat
+description: "A responsive desktop Matrix client."
+publish_to: 'none'
+version: 0.1.0+1
+resolution: workspace
+
+environment:
+  sdk: ^3.13.2
+
+dependencies:
+  cupertino_icons: 2.0.0
+  cryptography: 2.9.0
+  flutter:
+    sdk: flutter
+  bloat_matrix: ^0.1.0
+  desktop_services: ^0.1.0
+  glass: ^0.1.0
+  flutter_secure_storage: 10.3.1
+  path_provider: 2.1.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  vm_service: 15.4.0
+  flutter_lints: ^6.0.0
+
+flutter:
+  config:
+    enable-swift-package-manager: true

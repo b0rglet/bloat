@@ -1,0 +1,85 @@
+{
+  "scope": "Bloat daily-use batch; disposable local accounts only",
+  "platform": {
+    "model": "VirtualMac2,1",
+    "macos": "27.0.1",
+    "architecture": "arm64"
+  },
+  "native_lock": {
+    "release": "a23b27e04c3f",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "9854137754f5ca737262107f93ad45a23f68ee788c8ffeeaf9ce540f9db637c6"
+    }
+  },
+  "checks": {
+    "app_tests": 191,
+    "package_tests": 12,
+    "rust_unit_tests": 21,
+    "expected_ignored_rust_tests": 2,
+    "encrypted_recovery_core": 1,
+    "process_regressions": 19,
+    "directory_mentions_process_tests": 2,
+    "conditions_tests": 4,
+    "sliding_classic_comparison": 1,
+    "local_tls_federation": 1,
+    "macos_encrypted_ui_workflow": 1,
+    "macos_native_bridge_checks": 6,
+    "public_abi_maintenance_and_room_operations": true,
+    "clippy_strict": true,
+    "independent_source_hash_match": true,
+    "sleep_fixture_graceful_cancellation": true
+  },
+  "resilience_fixture": {
+    "joined_encrypted_rooms": 50,
+    "encrypted_files_1_mib": 11,
+    "controlled_request_latency_seconds": 0.25,
+    "offline_queue_byte_equality": true,
+    "duplicate_sends": false
+  },
+  "sync_scope": {
+    "production": "classic",
+    "comparison": "fresh recovered device with SDK SyncService on Synapse 1.164.1; classic peer",
+    "live_owner_switching": "not enabled; reused classic store comparison produced missing-key messages"
+  },
+  "federation_scope": {
+    "servers": 2,
+    "implementation": "Synapse 1.164.1",
+    "network": "IPv4 loopback; TLS federation; fixture-only trust",
+    "checks": [
+      "private encrypted creation",
+      "invite and acceptance",
+      "Megolm text both directions",
+      "m.mentions",
+      "encrypted file bytes"
+    ]
+  },
+  "physical_sleep_wake": {
+    "status": "unverified",
+    "direct_sleep_exit_code": 71,
+    "direct_sleep_error": "0xe00002e2",
+    "system_events_and_apple_menu_requested": true,
+    "os_sleep_event_observed": false,
+    "os_wake_event_observed": false,
+    "sleep_uuid": null,
+    "isolated_credentials_and_store_removed": true
+  },
+  "github_interactions": false,
+  "normal_builds": {
+    "Debug": {
+      "strict_signature": true,
+      "fixture_entrypoints_absent": true,
+      "native_abi": 8
+    },
+    "Profile": {
+      "strict_signature": true,
+      "fixture_entrypoints_absent": true,
+      "native_abi": 8
+    },
+    "Release": {
+      "strict_signature": true,
+      "fixture_entrypoints_absent": true,
+      "native_abi": 8
+    }
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "schema": 2,
+  "utc": "2026-10-28T23:58:02.091806Z",
+  "dart": "3.13.2 (stable) (Tue Aug 25 01:01:12 2026 -0700) on \"macos_arm64\"",
+  "os": "Version 27.0.1 (Build 26A434)",
+  "runtime": "Dart AOT; dnix source-built Rust release; production manual ABI",
+  "checksum": 6583088100,
+  "results": [
+    {
+      "workload": "sync_scalar_10000_calls",
+      "manual_ffi": {
+        "samples": 100,
+        "median_us": 20.792,
+        "p95_us": 25.083
+      }
+    },
+    {
+      "workload": "async_unit",
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 35.459,
+        "p95_us": 43.834
+      }
+    },
+    {
+      "workload": "bytes_50_messages",
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 62.042,
+        "p95_us": 84.375
+      }
+    },
+    {
+      "workload": "typed_50_messages",
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 68.458,
+        "p95_us": 88.75
+      }
+    },
+    {
+      "workload": "bytes_500_messages",
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 242.542,
+        "p95_us": 320.625
+      }
+    },
+    {
+      "workload": "typed_500_messages",
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 348.875,
+        "p95_us": 437.834
+      }
+    },
+    {
+      "workload": "typed_1000_rooms",
+      "manual_ffi": {
+        "samples": 300,
+        "median_us": 317.375,
+        "p95_us": 414.167
+      }
+    },
+    {
+      "workload": "stream_32_batches_500_messages",
+      "manual_ffi": {
+        "samples": 50,
+        "median_us": 6295.625,
+        "p95_us": 6497.042
+      }
+    }
+  ]
+}

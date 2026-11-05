@@ -1,0 +1,58 @@
+{
+  "completed": true,
+  "mode": "release",
+  "workload": "1000 fixture rooms, 100000 virtual history, 500 displayed in each of ten active rooms; no Matrix account/network",
+  "binding": "WidgetsFlutterBinding",
+  "prepared": {
+    "pid": 37561
+  },
+  "start": {
+    "pid": 37561,
+    "start": "2026-10-31T05:41:07.379097Z",
+    "binding": "WidgetsFlutterBinding",
+    "rooms": 1000,
+    "virtual_history": 100000,
+    "displayed_messages_per_room": 500,
+    "seconds": 60
+  },
+  "end": {
+    "pid": 37561,
+    "end": "2026-10-31T05:42:07.442297Z",
+    "cycles": 138,
+    "builds": {
+      "count": 2683,
+      "bucket_width_micros": 100,
+      "max_micros": 19115,
+      "p95_upper_micros": 8800,
+      "p99_upper_micros": 13200,
+      "over_16667_micros": 8
+    },
+    "rasters": {
+      "count": 2683,
+      "bucket_width_micros": 100,
+      "max_micros": 8428,
+      "p95_upper_micros": 2000,
+      "p99_upper_micros": 2400,
+      "over_16667_micros": 0
+    },
+    "switch_to_frame": {
+      "count": 138,
+      "bucket_width_micros": 1000,
+      "max_micros": 41336,
+      "p95_upper_micros": 34000,
+      "p99_upper_micros": 37000,
+      "over_16667_micros": 136
+    }
+  },
+  "native_lock": {
+    "release": "fbee5120e3a5",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "491e5266042254b0bab896a4a209da3e810a04f9ba813fdf1c93dd82f7b28a31"
+    }
+  },
+  "frame_budget": {
+    "builds": 0.997018263138278,
+    "rasters": 1.0
+  }
+}

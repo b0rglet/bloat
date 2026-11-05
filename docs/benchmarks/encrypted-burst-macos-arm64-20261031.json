@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "mode": "profile",
+  "workload": "real_encrypted_matrix",
+  "frame_policy": "fullyLive",
+  "completed": true,
+  "stage": "measure",
+  "pid": 33764,
+  "started": "2026-10-31T05:18:50.231468Z",
+  "finished": "2026-10-31T05:20:57.597566Z",
+  "soak_seconds": 60,
+  "idle_seconds": 1,
+  "display_refresh_hz": 60.0,
+  "window_logical_width": 1180.0,
+  "window_logical_height": 780.0,
+  "frames": {
+    "setup": {
+      "build_ms": {
+        "count": 25,
+        "p50": 0.129,
+        "p95": 6.13,
+        "p99": 10.179,
+        "max": 10.179
+      },
+      "raster_ms": {
+        "count": 25,
+        "p50": 1.974,
+        "p95": 8.472,
+        "p99": 10.766,
+        "max": 10.766
+      },
+      "over_16_667_ms": 0
+    },
+    "encrypted_history_and_switch": {
+      "build_ms": {
+        "count": 199,
+        "p50": 0.121,
+        "p95": 5.129,
+        "p99": 11.497,
+        "max": 11.877
+      },
+      "raster_ms": {
+        "count": 199,
+        "p50": 1.768,
+        "p95": 2.112,
+        "p99": 2.386,
+        "max": 2.557
+      },
+      "over_16_667_ms": 0
+    },
+    "encrypted_burst_typing_scrolling": {
+      "build_ms": {
+        "count": 1879,
+        "p50": 0.948,
+        "p95": 3.908,
+        "p99": 4.399,
+        "max": 8.158
+      },
+      "raster_ms": {
+        "count": 1879,
+        "p50": 1.814,
+        "p95": 2.205,
+        "p99": 2.37,
+        "max": 26.553
+      },
+      "over_16_667_ms": 1
+    },
+    "offline_queue_and_reconnect": {
+      "build_ms": {
+        "count": 872,
+        "p50": 0.126,
+        "p95": 0.221,
+        "p99": 1.57,
+        "max": 3.632
+      },
+      "raster_ms": {
+        "count": 872,
+        "p50": 1.828,
+        "p95": 3.235,
+        "p99": 3.819,
+        "max": 6.206
+      },
+      "over_16_667_ms": 0
+    },
+    "cached_session_restore": {
+      "build_ms": {
+        "count": 34,
+        "p50": 0.152,
+        "p95": 6.841,
+        "p99": 13.021,
+        "max": 13.021
+      },
+      "raster_ms": {
+        "count": 34,
+        "p50": 1.75,
+        "p95": 2.315,
+        "p99": 2.358,
+        "max": 2.358
+      },
+      "over_16_667_ms": 0
+    },
+    "encrypted_switch_scroll_memory_soak": {
+      "build_ms": {
+        "count": 3640,
+        "p50": 0.123,
+        "p95": 1.934,
+        "p99": 7.579,
+        "max": 13.788
+      },
+      "raster_ms": {
+        "count": 3640,
+        "p50": 1.785,
+        "p95": 2.058,
+        "p99": 2.246,
+        "max": 13.612
+      },
+      "over_16_667_ms": 0
+    },
+    "idle": {
+      "build_ms": {
+        "count": 7,
+        "p50": 0.123,
+        "p95": 0.822,
+        "p99": 0.822,
+        "max": 0.822
+      },
+      "raster_ms": {
+        "count": 7,
+        "p50": 1.711,
+        "p95": 1.911,
+        "p99": 1.911,
+        "max": 1.911
+      },
+      "over_16_667_ms": 0
+    }
+  },
+  "cold_room_switch_ms": {
+    "count": 12,
+    "p50": 82.31,
+    "p95": 86.169,
+    "p99": 86.169,
+    "max": 86.169
+  },
+  "warm_room_switch_ms": {
+    "count": 54,
+    "p50": 83.481,
+    "p95": 85.335,
+    "p99": 86.222,
+    "max": 86.222
+  },
+  "fresh_process_cached_restore_to_decrypted_timeline_ms": 1114.924,
+  "peer_messages_queued_in_burst": 440,
+  "reconnect_and_ack_ms": 14670.319,
+  "cached_restore_to_decrypted_timeline_ms": 878.895,
+  "soak_cycles": 54,
+  "machine": "Apple M2 Max (Virtual)",
+  "macos": "27.0.1",
+  "resource_method": "Host ps every second; whole-process RSS including Dart, Flutter engine and any in-process SDK. CPU is ps recent-usage estimate. Harness overhead included. Peer and server are separate processes.",
+  "native_lock": {
+    "release": "fbee5120e3a5",
+    "date": "2026-10-31",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "491e5266042254b0bab896a4a209da3e810a04f9ba813fdf1c93dd82f7b28a31"
+    }
+  },
+  "source_report": ".tools/performance/20261031T051745Z/report.json"
+}

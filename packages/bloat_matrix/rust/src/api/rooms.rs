@@ -1,0 +1,473 @@
+use std::sync::atomic::Ordering;
+
+use matrix_sdk::{
+    Room, RoomMemberships, RoomState,
+    ruma::{
+        MatrixToUri, MatrixUri, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId, RoomId,
+        RoomOrAliasId, UserId, api::error::ErrorKind, matrix_uri::MatrixId,
+    },
+};
+
+use super::{session::ChatSession, types::*};
+
+fn invalid(message: &str) -> CoreError {
+    CoreError::new(CoreErrorKind::InvalidInput, message, false)
+}
+
+fn linked_id(value: &str) -> Option<(MatrixId, Vec<OwnedServerName>)> {
+    if let Ok(uri) = value.parse::<MatrixToUri>() {
+        return Some((uri.id().clone(), uri.via().to_vec()));
+    }
+    value
+        .parse::<MatrixUri>()
+        .ok()
+        .map(|uri| (uri.id().clone(), uri.via().to_vec()))
+}
+
+pub(super) fn user_target(value: &str) -> Result<OwnedUserId, CoreError> {
+    let value = value.trim();
+    if value.len() <= 4096 {
+        if let Ok(user) = UserId::parse(value) {
+            return Ok(user);
+        }
+        if let Some((MatrixId::User(user), _)) = linked_id(value) {
+            return Ok(user);
+        }
+    }
+    Err(invalid(
+        "Enter a complete Matrix user ID, such as @name:example.org, or a Matrix user link.",
+    ))
+}
+
+fn room_target(value: &str) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), CoreError> {
+    let value = value.trim();
+    if value.len() > 4096 {
+        return Err(invalid("This room address is too long."));
+    }
+    if let Ok(room) = RoomOrAliasId::parse(value) {
+        return Ok((room, vec![]));
+    }
+    if let Some((id, via)) = linked_id(value) {
+        if via.len() > 10 {
+            return Err(invalid(
+                "This Matrix link contains too many routing servers.",
+            ));
+        }
+        let room = match id {
+            MatrixId::Room(id) => Some(id.into()),
+            MatrixId::RoomAlias(alias) => Some(alias.into()),
+            MatrixId::Event(room, _) => Some(room),
+            _ => None,
+        };
+        if let Some(room) = room {
+            return Ok((room, via));
+        }
+    }
+    Err(invalid(
+        "Enter a room alias (#room:example.org), a room ID, or a Matrix room link.",
+    ))
+}
+
+pub(super) fn action_error(action: &str, error: &matrix_sdk::Error) -> CoreError {
+    if super::session::session_token_is_invalid(error) {
+        return CoreError::new(
+            CoreErrorKind::SessionExpired,
+            "Your session has expired. Sign in again before managing rooms.",
+            false,
+        );
+    }
+    let (kind, message, retryable) = match error.client_api_error_kind() {
+        Some(ErrorKind::Forbidden) => (CoreErrorKind::RoomUnavailable, "You do not have permission for this action. The room may be private or the invitation may have changed.".to_owned(), false),
+        Some(ErrorKind::NotFound) => (CoreErrorKind::RoomUnavailable, "This room or user could not be found. Check the address and try again.".to_owned(), false),
+        Some(ErrorKind::LimitExceeded { .. }) => (CoreErrorKind::Network, "The homeserver is rate limiting requests. Wait a moment and try again.".to_owned(), true),
+        _ => (CoreErrorKind::Network, format!("Could not {action}. Check your connection and try again."), true),
+    };
+    CoreError::new(kind, &message, retryable)
+}
+
+pub(super) async fn summary(room: &Room) -> RoomSummary {
+    // LatestEvents is lazy; register joined rooms so cached summaries have a
+    // real event fence and react to new arrivals before receipt echoes.
+    let _ = room
+        .client()
+        .latest_events()
+        .await
+        .listen_to_room(room.room_id())
+        .await;
+    let receipts = room.read_receipts();
+    let space_children = if room.is_space() {
+        room.get_state_events_static::<matrix_sdk::ruma::events::space::child::SpaceChildEventContent>()
+            .await.unwrap_or_default().into_iter().filter_map(|raw| raw.deserialize().ok())
+            .filter(|event| event.as_sync().and_then(|event| event.as_original()).is_some_and(|event| !event.content.via.is_empty()))
+            .map(|event| event.state_key().to_string()).take(2000).collect()
+    } else {
+        Vec::new()
+    };
+    RoomSummary {
+        is_space: room.is_space(),
+        space_children,
+        id: room.room_id().to_string(),
+        name: room
+            .display_name()
+            .await
+            .map(|name| name.to_string())
+            .unwrap_or_else(|_| room.room_id().to_string()),
+        topic: room.topic().unwrap_or_default(),
+        encrypted: room.encryption_state().is_encrypted(),
+        unread_count: receipts.num_unread.min(u32::MAX as u64) as u32,
+        notification_count: receipts.num_notifications.min(u32::MAX as u64) as u32,
+        mention_count: receipts.num_mentions.min(u32::MAX as u64) as u32,
+        marked_unread: room.is_marked_unread(),
+        latest_event_id: room.latest_event().event_id().map(|id| id.to_string()),
+        read_event_id: receipts
+            .latest_active
+            .map(|receipt| receipt.event_id.to_string()),
+        fully_read_event_id: room.fully_read_event_id().map(|id| id.to_string()),
+    }
+}
+
+impl ChatSession {
+    /// Resolve a permalink without joining a room or moving read markers.
+    pub async fn resolve_message_link(&self, value: String) -> Result<MessageLocation, CoreError> {
+        self.ensure_open()?;
+        if value.len() > 4096 {
+            return Err(invalid("This Matrix link is too long."));
+        }
+        let Some((MatrixId::Event(room, event), via)) = linked_id(value.trim()) else {
+            return Err(invalid("Enter a Matrix message link."));
+        };
+        if via.len() > 10 {
+            return Err(invalid("Too many routing servers."));
+        }
+        let room_id = if room.is_room_id() {
+            RoomId::parse(room.as_str()).map_err(|_| invalid("Invalid room ID."))?
+        } else {
+            let alias = matrix_sdk::ruma::RoomAliasId::parse(room.as_str())
+                .map_err(|_| invalid("Invalid room alias."))?;
+            self.client
+                .resolve_room_alias(&alias)
+                .await
+                .map_err(|error| action_error("resolve this room", &error.into()))?
+                .room_id
+        };
+        self.room(room_id.as_str())?;
+        Ok(MessageLocation {
+            room_id: room_id.to_string(),
+            event_id: event.to_string(),
+        })
+    }
+
+    pub(super) async fn lock_room(
+        &self,
+        room_id: &str,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, CoreError> {
+        let id = RoomId::parse(room_id).map_err(|_| invalid("Invalid room ID."))?;
+        let lock = self
+            .room_locks
+            .lock()
+            .await
+            .entry(id.to_string())
+            .or_default()
+            .clone();
+        let guard = lock.lock_owned().await;
+        self.ensure_open()?;
+        Ok(guard)
+    }
+
+    pub(super) async fn changed(&self, room: Option<&Room>) -> RoomChange {
+        let room = if let Some(room) = room {
+            Some(summary(room).await)
+        } else {
+            None
+        };
+        let revision = self.action_revision.fetch_add(1, Ordering::SeqCst) + 1;
+        self.room_changes.notify_one();
+        RoomChange { revision, room }
+    }
+
+    async fn encrypted_dm(&self, room: &Room, other: &UserId) -> Result<bool, CoreError> {
+        if room.state() != RoomState::Joined || room.active_members_count() > 2 {
+            return Ok(false);
+        }
+        let members = room
+            .members(RoomMemberships::ACTIVE)
+            .await
+            .map_err(|error| action_error("check this conversation", &error))?;
+        if !members.iter().any(|member| member.user_id() == other)
+            || members
+                .iter()
+                .any(|member| member.user_id() != other && member.user_id() != room.own_user_id())
+        {
+            return Ok(false);
+        }
+        Ok(room
+            .latest_encryption_state()
+            .await
+            .map_err(|error| action_error("check conversation encryption", &error))?
+            .is_encrypted())
+    }
+
+    pub async fn start_direct_message(&self, user: String) -> Result<RoomChange, CoreError> {
+        self.ensure_open()?;
+        let user = user_target(&user)?;
+        if self.client.user_id() == Some(&user) {
+            return Err(invalid("Choose another Matrix user for this conversation."));
+        }
+        // Serialize creation within this session, including double-clicks and
+        // a retry after room creation succeeded but its encryption check failed.
+        let mut created = self.dm_creations.lock().await;
+        self.ensure_open()?;
+        let cached = created
+            .get(user.as_str())
+            .and_then(|id| self.client.get_room(id));
+        let mut candidates = cached.into_iter().collect::<Vec<_>>();
+        candidates.extend(self.client.get_dm_rooms(&user));
+        for room in candidates {
+            if self.encrypted_dm(&room, &user).await? {
+                return Ok(self.changed(Some(&room)).await);
+            }
+        }
+        let room = self.client.create_dm(&user).await.map_err(|error| {
+            action_error(
+                "start the conversation; check your room list before retrying",
+                &error,
+            )
+        })?;
+        created.insert(user.to_string(), room.room_id().to_owned());
+        self.room_changes.notify_one();
+        if !room
+            .latest_encryption_state()
+            .await
+            .map_err(|error| {
+                action_error(
+                    "confirm the new conversation's encryption; wait for sync before retrying",
+                    &error,
+                )
+            })?
+            .is_encrypted()
+        {
+            return Err(CoreError::new(
+                CoreErrorKind::RoomUnavailable,
+                "Encryption could not be confirmed. This conversation has not been opened.",
+                true,
+            ));
+        }
+        Ok(self.changed(Some(&room)).await)
+    }
+
+    pub async fn join_room(&self, target: String) -> Result<RoomChange, CoreError> {
+        self.ensure_open()?;
+        let (target, via) = room_target(&target)?;
+        let room = self
+            .client
+            .join_room_by_id_or_alias(&target, &via)
+            .await
+            .map_err(|error| action_error("join this room", &error))?;
+        room.request_encryption_state().await.map_err(|error| {
+            action_error(
+                "check the joined room; it may already appear in your room list",
+                &error,
+            )
+        })?;
+        Ok(self.changed(Some(&room)).await)
+    }
+
+    pub async fn accept_invitation(&self, room_id: String) -> Result<RoomChange, CoreError> {
+        self.ensure_open()?;
+        let _guard = self.lock_room(&room_id).await?;
+        let id = RoomId::parse(room_id).map_err(|_| invalid("Invalid room ID."))?;
+        let room = self
+            .client
+            .get_room(&id)
+            .ok_or_else(|| invalid("This invitation is no longer available."))?;
+        // Preserve direct-invite intent before /join races with sync changing
+        // the room to Joined. The SDK's post-join DM check can otherwise miss it.
+        let direct_inviter = if room.state() == RoomState::Invited
+            && room
+                .is_direct()
+                .await
+                .map_err(|error| action_error("check this invitation", &error.into()))?
+        {
+            room.invite_details()
+                .await
+                .ok()
+                .map(|details| details.inviter_id)
+        } else {
+            None
+        };
+        if room.state() == RoomState::Invited {
+            room.join()
+                .await
+                .map_err(|error| action_error("accept this invitation", &error))?;
+        } else if room.state() != RoomState::Joined {
+            return Err(invalid("This invitation is no longer available."));
+        }
+        room.request_encryption_state().await.map_err(|error| {
+            action_error(
+                "check the joined room; it may already appear in your room list",
+                &error,
+            )
+        })?;
+        if let Some(inviter) = direct_inviter {
+            room.set_is_direct(true)
+                .await
+                .map_err(|error| action_error("remember the direct conversation", &error))?;
+            self.dm_creations
+                .lock()
+                .await
+                .insert(inviter.to_string(), id);
+        }
+        Ok(self.changed(Some(&room)).await)
+    }
+
+    pub async fn decline_invitation(&self, room_id: String) -> Result<RoomChange, CoreError> {
+        self.ensure_open()?;
+        let _guard = self.lock_room(&room_id).await?;
+        let id = RoomId::parse(room_id).map_err(|_| invalid("Invalid room ID."))?;
+        if let Some(room) = self.client.get_room(&id) {
+            match room.state() {
+                RoomState::Invited => room
+                    .leave()
+                    .await
+                    .map_err(|error| action_error("decline this invitation", &error))?,
+                RoomState::Joined => {
+                    return Err(invalid(
+                        "This invitation has already been accepted. Open the conversation to leave it.",
+                    ));
+                }
+                _ => {}
+            }
+        }
+        Ok(self.changed(None).await)
+    }
+
+    pub async fn leave_room(&self, room_id: String) -> Result<RoomChange, CoreError> {
+        self.ensure_open()?;
+        let _guard = self.lock_room(&room_id).await?;
+        let id = RoomId::parse(room_id).map_err(|_| invalid("Invalid room ID."))?;
+        if let Some(room) = self.client.get_room(&id) {
+            match room.state() {
+                RoomState::Joined => {
+                    let (pending, _) = room.send_queue().subscribe().await.map_err(|_| {
+                        CoreError::new(
+                            CoreErrorKind::Storage,
+                            "Could not check queued messages. Try again before leaving.",
+                            true,
+                        )
+                    })?;
+                    if !pending.is_empty() {
+                        return Err(invalid(
+                            "This room has queued messages. Reconnect and let them send before leaving.",
+                        ));
+                    }
+                    room.leave()
+                        .await
+                        .map_err(|error| action_error("leave this room", &error))?;
+                }
+                RoomState::Invited => {
+                    return Err(invalid("Accept or decline this invitation first."));
+                }
+                _ => {}
+            }
+        }
+        self.client.latest_events().await.forget_room(&id).await;
+        Ok(self.changed(None).await)
+    }
+
+    pub(super) async fn invitation_summaries(&self) -> Vec<RoomInvitation> {
+        let mut invitations = Vec::new();
+        for room in self.client.invited_rooms() {
+            let details = room.invite_details().await.ok();
+            let inviter_id = details
+                .as_ref()
+                .map(|invite| invite.inviter_id.to_string())
+                .unwrap_or_default();
+            let inviter_name = details
+                .as_ref()
+                .and_then(|invite| invite.inviter.as_ref())
+                .and_then(|member| member.display_name())
+                .unwrap_or(&inviter_id)
+                .to_owned();
+            invitations.push(RoomInvitation {
+                id: room.room_id().to_string(),
+                name: room
+                    .display_name()
+                    .await
+                    .map(|name| name.to_string())
+                    .unwrap_or_else(|_| room.room_id().to_string()),
+                inviter_id,
+                inviter_name,
+                encrypted: room.encryption_state().is_encrypted(),
+                is_direct: room.is_direct().await.unwrap_or(false),
+            });
+        }
+        invitations.sort_by_cached_key(|invite| invite.name.to_lowercase());
+        invitations
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn room_addresses_are_parsed_as_matrix_identifiers_only() {
+        assert_eq!(
+            room_target(" #chat:example.org ").unwrap().0.as_str(),
+            "#chat:example.org"
+        );
+        let (id, via) =
+            room_target("https://matrix.to/#/!room:example.org?via=example.org").unwrap();
+        assert_eq!(id.as_str(), "!room:example.org");
+        assert_eq!(via[0].as_str(), "example.org");
+        assert_eq!(
+            room_target("matrix:r/chat:example.org?action=join")
+                .unwrap()
+                .0
+                .as_str(),
+            "#chat:example.org"
+        );
+        assert_eq!(
+            room_target("https://matrix.to/#/%23bloat-public%3Abloat.local?via=bloat.local")
+                .unwrap()
+                .0
+                .as_str(),
+            "#bloat-public:bloat.local"
+        );
+        assert_eq!(
+            room_target("https://matrix.to/#/!room:example.org/$event")
+                .unwrap()
+                .0
+                .as_str(),
+            "!room:example.org"
+        );
+        for input in [
+            "@bob:example.org",
+            "https://untrusted.invalid/#/#chat:example.org",
+            "chat",
+            "",
+        ] {
+            assert!(room_target(input).is_err());
+        }
+    }
+    #[test]
+    fn direct_message_targets_require_a_complete_user_id() {
+        assert_eq!(
+            user_target(" @bob:example.org ").unwrap().as_str(),
+            "@bob:example.org"
+        );
+        assert_eq!(
+            user_target("https://matrix.to/#/@bob:example.org")
+                .unwrap()
+                .as_str(),
+            "@bob:example.org"
+        );
+        for input in [
+            "bob",
+            "#room:example.org",
+            "https://untrusted.invalid/@bob:example.org",
+            "",
+        ] {
+            assert!(user_target(input).is_err());
+        }
+    }
+}

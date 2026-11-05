@@ -1,0 +1,290 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/read_state.dart';
+
+// Deliberately opposite lexical/timestamp order: only timeline order is valid.
+const ids = [r'$z', r'$y', r'$b', r'$a'];
+ChatRoom room({
+  String? latest,
+  String? read = r'$z',
+  String? fully = r'$z',
+  int unread = 3,
+  bool reminder = false,
+}) => ChatRoom(
+  id: '!room:test',
+  name: 'Room',
+  unreadCount: unread,
+  notificationCount: unread,
+  mentionCount: 1,
+  latestEventId: latest ?? ids.last,
+  readEventId: read,
+  fullyReadEventId: fully,
+  markedUnread: reminder,
+);
+ChatMessage message(
+  String id, {
+  MessageKind kind = MessageKind.text,
+  bool highlighted = false,
+}) => ChatMessage(
+  id: id,
+  eventId: id,
+  senderId: '@other:test',
+  senderName: 'Other',
+  body: id,
+  timestamp: DateTime(2030).subtract(Duration(days: ids.indexOf(id) + 1)),
+  kind: kind,
+  highlighted: highlighted,
+);
+void window(
+  ReadTracker tracker,
+  ChatRoom value, {
+  List<String> events = ids,
+  bool start = true,
+}) {
+  tracker.roomUpdate(value);
+  tracker.timelineUpdate(
+    TimelineState(
+      room: value,
+      messages: events
+          .map((id) => message(id, highlighted: id == r'$b'))
+          .toList(),
+      readEventId: value.readEventId,
+      fullyReadEventId: value.fullyReadEventId,
+      readStartKnown: start,
+    ),
+  );
+}
+
+void viewed(ReadTracker tracker, String id) =>
+    tracker.recordVisible('!room:test', MessageVisibility(id, 0, 1, 1));
+
+void main() {
+  late ReadTracker tracker;
+  setUp(() => tracker = ReadTracker({}));
+  tearDown(() => tracker.dispose());
+
+  test('viewed progress clears counts immediately and stale SDK counts cannot restore them', () {
+    final raw = room();
+    window(tracker, raw);
+    viewed(tracker, r'$y');
+    expect(tracker.project(raw).unreadCount, 2);
+    expect(tracker.firstUnread(raw.id), r'$b');
+    viewed(tracker, r'$b');
+    viewed(tracker, r'$a');
+    expect(tracker.forRoom(raw.id)!.fullyRead, r'$a');
+    tracker.roomUpdate(raw);
+    expect(tracker.project(raw).unreadCount, 0);
+    expect(tracker.project(raw).notificationCount, 0);
+    expect(tracker.project(raw).mentionCount, 0);
+    expect(tracker.firstUnread(raw.id), isNull);
+    expect(tracker.forRoom(raw.id)!.pending, isTrue);
+  });
+
+  test('reading above the live end leaves newer messages unread', () {
+    final raw = room();
+    window(tracker, raw);
+    viewed(tracker, r'$y');
+    expect(tracker.forRoom(raw.id)!.seen, r'$y');
+    expect(tracker.forRoom(raw.id)!.fullyRead, r'$y');
+    expect(tracker.project(raw).unreadCount, 2);
+  });
+
+  test(
+    'an SDK marker before the first displayed message anchors contiguous reads',
+    () {
+      final raw = room(read: r'$hidden-member', fully: r'$hidden-member');
+      window(tracker, raw, events: ids.skip(1).toList());
+      viewed(tracker, r'$y');
+      expect(tracker.forRoom(raw.id)!.fullyRead, r'$y');
+      expect(tracker.project(raw).unreadCount, 2);
+    },
+  );
+
+  test('seen receipts cross a gap without advancing fully read or erasing unseen messages', () {
+    final raw = room();
+    window(tracker, raw);
+    viewed(tracker, r'$a');
+    expect(tracker.forRoom(raw.id)!.seen, r'$a');
+    expect(tracker.forRoom(raw.id)!.fullyRead, r'$z');
+    final echo = room(read: r'$a', unread: 0);
+    tracker.roomUpdate(echo);
+    expect(tracker.project(echo).unreadCount, 2);
+    expect(tracker.firstUnread(raw.id), r'$y');
+    viewed(tracker, r'$y');
+    viewed(tracker, r'$b');
+    expect(tracker.forRoom(raw.id)!.fullyRead, r'$a');
+    expect(tracker.project(echo).unreadCount, 0);
+  });
+
+  test('a fresh device preserves another device’s gap and follows its fully-read advance', () {
+    final gap = room(read: r'$a', unread: 0);
+    window(tracker, gap);
+    expect(tracker.project(gap).unreadCount, 2);
+    expect(tracker.firstUnread(gap.id), r'$y');
+    final read = room(read: r'$a', fully: r'$a', unread: 0);
+    tracker.roomUpdate(read);
+    expect(tracker.project(read).unreadCount, 0);
+    expect(tracker.firstUnread(read.id), isNull);
+  });
+
+  test('new arrivals remain unread while the previously viewed batch is awaiting sync', () {
+    final raw = room();
+    window(tracker, raw);
+    for (final id in ids.skip(1)) {
+      viewed(tracker, id);
+    }
+    const fresh = r'$0-new';
+    final incoming = room(latest: fresh, unread: 4);
+    tracker.roomUpdate(incoming);
+    expect(tracker.project(incoming).unreadCount, 1);
+    window(tracker, incoming, events: [...ids, fresh]);
+    expect(tracker.project(incoming).unreadCount, 1);
+    expect(tracker.firstUnread(incoming.id), fresh);
+  });
+
+  test('partial/tall messages require contiguous viewed coverage and reset on reflow', () {
+    window(tracker, room());
+    expect(
+      tracker.recordVisible(
+        '!room:test',
+        const MessageVisibility(r'$y', .5, 1, 1),
+      ),
+      isFalse,
+    );
+    expect(tracker.locallyViewed('!room:test', r'$y'), isFalse);
+    // Resizing cannot combine fragments from a previous layout.
+    expect(
+      tracker.recordVisible(
+        '!room:test',
+        const MessageVisibility(r'$y', 0, .5, 2),
+      ),
+      isFalse,
+    );
+    expect(
+      tracker.recordVisible(
+        '!room:test',
+        const MessageVisibility(r'$y', .5, 1, 2),
+      ),
+      isTrue,
+    );
+    expect(tracker.locallyViewed('!room:test', r'$y'), isTrue);
+  });
+
+  test('undecryptable placeholders never count as read content', () {
+    final raw = room();
+    tracker.roomUpdate(raw);
+    tracker.timelineUpdate(
+      TimelineState(
+        room: raw,
+        readStartKnown: true,
+        readEventId: r'$z',
+        fullyReadEventId: r'$z',
+        messages: [
+          message(r'$z'),
+          message(r'$y', kind: MessageKind.missingKeys),
+        ],
+      ),
+    );
+    expect(
+      tracker.recordVisible(raw.id, const MessageVisibility(r'$y', 0, 1, 1)),
+      isFalse,
+    );
+    expect(tracker.locallyViewed(raw.id, r'$y'), isFalse);
+  });
+
+  test('offline sparse progress survives serialization and delayed acknowledgements', () {
+    final raw = room();
+    window(tracker, raw);
+    viewed(tracker, r'$a');
+    final submitted = tracker.forRoom(raw.id)!;
+    viewed(tracker, r'$y');
+    tracker.acknowledge(raw.id, submitted);
+    expect(tracker.forRoom(raw.id)!.pending, isTrue);
+    final restored = ReadTracker(
+      tracker.progress.map(
+        (key, value) =>
+            MapEntry(key, RoomReadProgress.fromJson(value.toJson())),
+      ),
+    );
+    addTearDown(restored.dispose);
+    window(restored, raw);
+    expect(restored.project(raw).unreadCount, 1);
+    expect(restored.firstUnread(raw.id), r'$b');
+    expect(restored.forRoom(raw.id)!.pending, isTrue);
+  });
+
+  test('unknown history is retained rather than cleared by viewing the loaded tail', () {
+    final raw = room(read: r'$outside', fully: r'$outside', unread: 40);
+    window(tracker, raw, start: false);
+    for (final id in ids) {
+      viewed(tracker, id);
+    }
+    expect(tracker.forRoom(raw.id)!.fullyRead, r'$outside');
+    expect(tracker.project(raw).unreadCount, 36);
+  });
+
+  test(
+    'mark unread remains a reminder without fabricating unread messages',
+    () {
+      final raw = room(read: r'$a', fully: r'$a', unread: 0);
+      window(tracker, raw);
+      tracker.remind(raw.id);
+      expect(tracker.project(raw).markedUnread, isTrue);
+      expect(tracker.project(raw).unreadCount, 0);
+      tracker.clearReminderWhenViewed(raw.id);
+      expect(tracker.project(raw).markedUnread, isFalse);
+      expect(tracker.forRoom(raw.id)!.reminderPending, isTrue);
+      tracker.acknowledge(raw.id, tracker.forRoom(raw.id)!);
+      tracker.roomUpdate(raw); // Echo releases the local override.
+      final remoteReminder = room(
+        read: r'$a',
+        fully: r'$a',
+        unread: 0,
+        reminder: true,
+      );
+      tracker.roomUpdate(remoteReminder);
+      expect(tracker.project(remoteReminder).markedUnread, isTrue);
+    },
+  );
+  test(
+    'another device private position is never queued for public sharing',
+    () {
+      final raw = room();
+      window(tracker, raw);
+      final remote = room(read: r'$a', fully: r'$a', unread: 0);
+      tracker.roomUpdate(remote);
+      tracker.sharePreferenceChanged();
+      expect(tracker.forRoom(raw.id)!.seen, isNull);
+      expect(tracker.forRoom(raw.id)!.pending, isFalse);
+      viewed(tracker, r'$y');
+      expect(tracker.forRoom(raw.id)!.seen, r'$y');
+      expect(tracker.forRoom(raw.id)!.pending, isTrue);
+    },
+  );
+  test('viewing continues when an offline pending position leaves the bounded tail', () {
+    final raw = room();
+    window(tracker, raw);
+    viewed(tracker, r'$y');
+    expect(tracker.forRoom(raw.id)!.pending, isTrue);
+    const next = r'$next';
+    final incoming = room(latest: next, unread: 4);
+    window(tracker, incoming, events: [r'$b', r'$a', next], start: false);
+    viewed(tracker, next);
+    expect(tracker.forRoom(raw.id)!.seen, next);
+    expect(tracker.forRoom(raw.id)!.pending, isTrue);
+    expect(tracker.firstUnread(raw.id), r'$b');
+  });
+  test('unseen gaps survive rolling out of the window and follow remote full reads', () {
+    final raw = room();
+    window(tracker, raw, start: false);
+    viewed(tracker, r'$b');
+    viewed(tracker, r'$a');
+    final next = room(read: r'$a', unread: 0);
+    window(tracker, next, events: [r'$b', r'$a'], start: false);
+    expect(tracker.forRoom(raw.id)!.olderUnread, 1);
+    expect(tracker.project(next).unreadCount, 1);
+    final remote = room(read: r'$a', fully: r'$a', unread: 0);
+    tracker.roomUpdate(remote);
+    expect(tracker.project(remote).unreadCount, 0);
+  });
+}

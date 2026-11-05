@@ -1,0 +1,93 @@
+import Foundation
+
+struct DesktopAction: Equatable {
+  let scope: String
+  let target: String
+  let marker: String
+  var wire: [String: String] { ["scope": scope, "target": target, "marker": marker] }
+}
+
+struct DesktopBadgeRequest: Equatable {
+  let epoch: UInt64
+  let revision: UInt64
+}
+
+// Main-thread state shared by notification submission and presentation checks.
+// Identifiers have no account, protocol, or read-receipt meaning here.
+final class NotificationGate {
+  private(set) var epoch: UInt64 = 0
+  private(set) var configuration: UInt64 = 0
+  private(set) var scope: String?
+  private(set) var bound = false
+  private(set) var enabled = false
+  private(set) var sound = true
+  private(set) var badge = true
+  private(set) var seen: [String]
+  private(set) var actions: [DesktopAction] = []
+  private var handled: [DesktopAction] = []
+  private var viewed: [String] = []
+  private var latest: [String: String] = [:]
+  private var target: String?
+  private var suppress = false
+  private var badgeRevision: UInt64 = 0
+
+  init(seen: [String] = []) { self.seen = Array(seen.suffix(512)) }
+  func configure(enabled: Bool, sound: Bool, badge: Bool) {
+    epoch &+= 1
+    configuration = epoch
+    self.enabled = enabled; self.sound = sound; self.badge = badge
+  }
+  func bind(_ scope: String?) {
+    epoch &+= 1; bound = true; self.scope = scope
+    latest.removeAll(); viewed.removeAll(); target = nil; suppress = false
+    actions.removeAll { $0.scope != scope }
+  }
+  func updateView(target: String?, suppress: Bool) { self.target = target; self.suppress = suppress }
+  private func key(_ scope: String, _ marker: String) -> String { scope + "|" + marker }
+  func permitted(scope: String, target: String, marker: String, focused: Bool) -> Bool {
+    enabled && self.scope == scope && !viewed.contains(key(scope, marker)) &&
+      !(focused && self.target == target && suppress)
+  }
+  func begin(scope: String, target: String, marker: String, configuration: UInt64, focused: Bool) -> UInt64? {
+    guard enabled, self.scope == scope, self.configuration == configuration else { return nil }
+    let id = key(scope, marker)
+    guard !seen.contains(id), !viewed.contains(id) else { return nil }
+    seen.append(id); seen = Array(seen.suffix(512))
+    guard permitted(scope: scope, target: target, marker: marker, focused: focused) else { return nil }
+    latest[target] = marker
+    return epoch
+  }
+  func current(epoch: UInt64, scope: String, target: String, marker: String, focused: Bool) -> Bool {
+    self.epoch == epoch && latest[target] == marker && permitted(scope: scope, target: target, marker: marker, focused: focused)
+  }
+  func markViewed(_ markers: [String]) {
+    guard let scope = scope else { return }
+    for marker in markers {
+      let id = key(scope, marker)
+      if !viewed.contains(id) { viewed.append(id) }
+    }
+    viewed = Array(viewed.suffix(1000))
+  }
+  func canRemove(target: String, markers: Set<String>) -> Bool { latest[target].map(markers.contains) ?? true }
+  func forget(target: String) { latest.removeValue(forKey: target) }
+  func clear() { epoch &+= 1; actions.removeAll(); latest.removeAll() }
+  func beginBadgeUpdate() -> DesktopBadgeRequest {
+    badgeRevision &+= 1
+    return DesktopBadgeRequest(epoch: epoch, revision: badgeRevision)
+  }
+  func currentBadgeUpdate(_ request: DesktopBadgeRequest) -> Bool {
+    request.epoch == epoch && request.revision == badgeRevision
+  }
+  @discardableResult func enqueue(_ action: DesktopAction) -> Bool {
+    // Unbound startup can receive an OS action before Dart restores its scope.
+    guard !action.scope.isEmpty, !action.target.isEmpty,
+      !bound || scope == action.scope,
+      !handled.contains(action) else { return false }
+    handled.append(action); handled = Array(handled.suffix(64))
+    actions.append(action); actions = Array(actions.suffix(32))
+    return true
+  }
+  func takeActions() -> [[String: String]] {
+    let result = actions.map(\.wire); actions.removeAll(); return result
+  }
+}

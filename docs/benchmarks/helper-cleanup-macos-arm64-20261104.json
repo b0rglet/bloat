@@ -1,0 +1,262 @@
+{
+  "schema": 1,
+  "date": "2026-11-04",
+  "scope": "Remove the unused background helper and retired Python environments; fix a process-exit race found during cleanup verification.",
+  "removed": [
+    "apps/bloat/lib/dev/owner_link.dart",
+    "apps/bloat/integration_test/owner_probe.dart",
+    "tool/test_owner_link.dart",
+    "tool/test_owner_quit.dart",
+    "docs/background-owner-prototype.md",
+    "docs/benchmarks/background-owner-macos-arm64-20261104.json",
+    ".tools/owner-quit",
+    ".tools/reviews/owner-prototype-20261104",
+    ".tools/matrix-test-server",
+    ".tools/matrix-oauth-server"
+  ],
+  "generated_storage_reclaimed_kib": 383744,
+  "retained": "The shared OAuth issuer fixture remains necessary for quit/refresh acceptance and is renamed to tool/lib/quit_auth_fixture.dart. Unused prototype counters and offline mode were removed. Historical quit source hashes retain their original names with an explanatory note.",
+  "exit_fix": {
+    "observed": "Two pre-fix quit runs aborted after reporting saved=true. The crash stack reaches Flow::fail/post -> Dart_PostCObject -> Dart VM allocation during engine teardown.",
+    "failure_logs": [
+      ".tools/reviews/helper-cleanup-20261104/native-refresh.log",
+      ".tools/reviews/helper-cleanup-20261104/native-refresh-retry.log"
+    ],
+    "sanitized_crash": ".tools/reviews/helper-cleanup-20261104/native-crash-summary.json",
+    "cause": "FlutterEngine observes NSApplicationWillTerminateNotification and shuts down the Dart VM while unfinished native requests can still post. Dart native API documentation permits posting only before Dart_Cleanup.",
+    "change": "After Flutter returns terminateNow, the macOS delegate calls Darwin._exit so the entire process ends before engine teardown. Checked local saves still precede the normal approval, cancellation/reopen keeps the VM alive, and no background helper or send/refresh wait is added.",
+    "repeated_quit": "Repeated menu or Cmd+Q actions are ignored while the first quit is pending, preventing Flutter termination-handler reentry from bypassing its asynchronous save response."
+  },
+  "checks": {
+    "app": {
+      "passed": 377,
+      "exit_code": 0,
+      "log": ".tools/reviews/helper-cleanup-20261104/app-tests.log"
+    },
+    "tools": {
+      "passed": 119,
+      "exit_code": 0,
+      "removed_prototype_tests": 7,
+      "log": ".tools/reviews/helper-cleanup-20261104/tools.log"
+    },
+    "analysis": {
+      "exit_code": 0,
+      "log": ".tools/reviews/helper-cleanup-20261104/analyze.log",
+      "changed_tools_reanalyzed": true
+    },
+    "combined_native_suite": {
+      "exit_code": 0,
+      "command": "dart .tools/reviews/helper-cleanup-20261104/native_suite.dart",
+      "log": ".tools/reviews/helper-cleanup-20261104/native-suite.log",
+      "refresh": {
+        "passed": true,
+        "budget_ms": 300,
+        "samples": [
+          {
+            "route": "keyboard",
+            "process_exit_ms": 9.642,
+            "refresh_response_held_until_after_exit": true,
+            "cold_encrypted_draft_restore": true,
+            "automatic_session_recovery": true
+          },
+          {
+            "route": "menu",
+            "process_exit_ms": 9.632,
+            "refresh_response_held_until_after_exit": true,
+            "cold_encrypted_draft_restore": true,
+            "automatic_session_recovery": true
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q/menu to actual process exit through production QuitCoordinator and NativeBackend while real SDK OAuth refresh waits on a loopback issuer.",
+        "limitations": [
+          "RAM fixture vault; no OS Keychain or visible app.",
+          "Synthetic issuer permits reuse of the interrupted refresh token. Providers rejecting all saved tokens can require fresh interactive sign-in.",
+          "No background helper; local persistence remains checked."
+        ]
+      },
+      "sends": {
+        "passed": true,
+        "user_quit_budget_ms": 300,
+        "samples": [
+          {
+            "mode": "held",
+            "route": "keyboard",
+            "exit_ms": 15.404,
+            "user_initiated": true,
+            "draft_restored": true,
+            "durable_send_delivered_after_restart": false
+          },
+          {
+            "mode": "held",
+            "route": "menu",
+            "exit_ms": 8.566,
+            "user_initiated": true,
+            "draft_restored": true,
+            "durable_send_delivered_after_restart": false
+          },
+          {
+            "mode": "held",
+            "route": "system",
+            "exit_ms": 282.895,
+            "user_initiated": false,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          },
+          {
+            "mode": "queued",
+            "route": "keyboard",
+            "exit_ms": 10.775,
+            "user_initiated": true,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          },
+          {
+            "mode": "queued",
+            "route": "menu",
+            "exit_ms": 13.175,
+            "user_initiated": true,
+            "draft_restored": false,
+            "durable_send_delivered_after_restart": true
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q/menu flags user intent; pending controller send uses gated SDK intake. Actual encrypted workspace, durable SDK queue, process exit, cold restore and peer delivery are exercised.",
+        "limitations": [
+          "RAM vault and disposable loopback accounts; no OS Keychain or physical input.",
+          "System route calls NSApplication.terminate directly, without simulating OS logout or shutdown.",
+          "Held intake is injected before the SDK call; queued-send cases use the real SDK offline queue.",
+          "An unacknowledged send may be lost on exit; preserved draft text is not an automatic resend."
+        ]
+      },
+      "presentation": {
+        "budget_ms": 300,
+        "passed": true,
+        "samples": [
+          {
+            "route": "keyboard",
+            "restored": false,
+            "withdrawal_ms": 10.769,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "keyboard",
+            "restored": true,
+            "withdrawal_ms": 9.724,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "menu",
+            "restored": false,
+            "withdrawal_ms": 12.175,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "menu",
+            "restored": true,
+            "withdrawal_ms": 7.724,
+            "held_after_withdrawal_ms": 2000
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q key equivalent and menu action, production AppQuitPresentation and QuitCoordinator, offscreen window withdrawal, held admitted work, real NativeBackend encrypted saves and cold restore.",
+        "limitations": [
+          "No visible app, physical keyboard input or OS Keychain.",
+          "Process remains alive while critical work drains; no helper is launched.",
+          "Finite samples do not establish a hard real-time guarantee or Dock animation timing."
+        ]
+      }
+    },
+    "repeated_quit_with_held_local_work": {
+      "exit_code": 0,
+      "command": "dart tool/test_quit_presentation.dart",
+      "log": ".tools/reviews/helper-cleanup-20261104/repeated-quit.log",
+      "result": {
+        "budget_ms": 300,
+        "passed": true,
+        "samples": [
+          {
+            "route": "keyboard",
+            "restored": false,
+            "withdrawal_ms": 9.334,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "keyboard",
+            "restored": true,
+            "withdrawal_ms": 7.913,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "menu",
+            "restored": false,
+            "withdrawal_ms": 9.567,
+            "held_after_withdrawal_ms": 2000
+          },
+          {
+            "route": "menu",
+            "restored": true,
+            "withdrawal_ms": 6.791,
+            "held_after_withdrawal_ms": 2000
+          }
+        ],
+        "scope": "Release AppKit Cmd+Q key equivalent and menu action, production AppQuitPresentation and QuitCoordinator, offscreen window withdrawal, held admitted work, real NativeBackend encrypted saves and cold restore.",
+        "limitations": [
+          "No visible app, physical keyboard input or OS Keychain.",
+          "Process remains alive while critical work drains; no helper is launched.",
+          "Finite samples do not establish a hard real-time guarantee or Dock animation timing."
+        ]
+      }
+    },
+    "normal_release": {
+      "audit": {
+        "version": "0.1.0",
+        "build": "1",
+        "minimum_macos": "12.0",
+        "native_abi": 14,
+        "native_loader_matches_locked_source": true,
+        "native_code_matches_locked_source": true,
+        "native_sections_match_locked_source": true,
+        "native_sections_sha256": {
+          "aarch64-apple-darwin": "06045a3a51f3afdc9098f473b6cdb7cd2ae4db5dcd3bdd5b230bce04f7c578bc"
+        },
+        "native_code_sha256": {
+          "aarch64-apple-darwin": "6f6b819e01ab23d1959f15375c6af4a443efab26aa828849edab4c848bc27dcb"
+        },
+        "native_external_build_paths_absent": true,
+        "main_sha256": "572bc7534022800d1883743cabf0b69da8ab194060dad24f813a665fe5b08a11",
+        "native_bundled_sha256": "cd64dfcc7845a4053644e589ef2630519942a918d143201df4112200192ae943",
+        "hardened_runtime_verified": true,
+        "debugger_access_absent": true,
+        "library_validation_enabled": false,
+        "local_adhoc_library_validation_exception": true,
+        "signature_verified": true,
+        "fixture_entrypoints_absent": true
+      },
+      "build_exit_code": 0,
+      "audit_exit_code": 0
+    },
+    "diff_check": {
+      "exit_code": 0
+    }
+  },
+  "limitations": [
+    "Native fixtures use disposable loopback accounts, private pipes and RAM credential storage. Presentation uses an offscreen window; no physical input or real OS Keychain acceptance was performed.",
+    "Direct process exit deliberately skips remaining engine/AppKit teardown after Flutter approval; required app saves must remain before that approval.",
+    "No Rust, vendor, C ABI or native hash-lock changes; broad Rust suites were not repeated."
+  ],
+  "source_sha256": {
+    "apps/bloat/macos/Runner/AppQuitPresentation.swift": "e08d16af8ee5b80cd77e9ffff59c952741c26eb6e63bb6733c056044a4bdda1b",
+    "apps/bloat/macos/Runner/AppDelegate.swift": "adb3a7772ad87ddc988de68c698eaa88dd9fe56eb076b645fde329391333d7ba",
+    "tool/quit_probe_host.swift": "6e3e95c139b76815878fef4a20ce77dc3a74ced8866165c465ec314884ce2280",
+    "tool/check_tools.sh": "187957ce2eccab88fd8c84125b3a01c0b34e3c7c481d120d04387f743a90bfc4",
+    "tool/lib/quit_auth_fixture.dart": "f68d7114fba6cf45047f3995a9cc9ee5cc99d440cd49d180690cdf402acf41e8",
+    "tool/test_quit_refresh.dart": "ab2fd1e45fb0b30c5ec07b7ad0da3ea817c73df7716233c4cda78dae65955a39",
+    "tool/test_quit_presentation.dart": "14fcf4b627b3d7928eb2cee885252824b7aabe713c9b7a11cbe5f535bae482f3",
+    "packages/bloat_matrix/dnix.lock": "b6eba64537d1e990a9b009e1c06eb636337d32ccbe67d437a4fc05ce56ed79fa"
+  },
+  "native_lock": {
+    "release": "ee9cb58bd8a9",
+    "date": "2026-11-03",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "baeb052949ebd283872102e686a1bbb120f062c6764954c4ade7a3997f0c0eb8"
+    }
+  }
+}

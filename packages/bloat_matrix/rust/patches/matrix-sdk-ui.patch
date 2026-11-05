@@ -1,0 +1,891 @@
+diff -ruN a/.cargo_vcs_info.json b/.cargo_vcs_info.json
+--- a/.cargo_vcs_info.json
++++ b/.cargo_vcs_info.json
+@@ -1,6 +0,0 @@
+-{
+-  "git": {
+-    "sha1": "b18166c68bb958a21f0bca8b2d8320cb53583362"
+-  },
+-  "path_in_vcs": "crates/matrix-sdk-ui"
+-}
+\ No newline at end of file
+diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
+--- a/BLOAT-PATCH.md
++++ b/BLOAT-PATCH.md
+@@ -0,0 +1,41 @@
++# Private timeline coherence patches
++
++Published matrix-sdk-ui 0.19.1 source snapshot, Cargo registry package SHA-256:
++`e43a190b56df060b5a901d0e783e04002612981d1fef9562a44bf69330bb5257`. Original copyright headers are retained; LICENSE is Apache-2.0.
++
++Three independently reproduced bugs are fixed without changing public APIs:
++
++* Construction ignored the snapshot paired with the room-cache subscription and
++  read another snapshot after asynchronous setup. An intervening sync event was
++  then applied twice. The builder now passes its paired snapshot into the private
++  live-focus initializer. A test-only per-builder gate deterministically delivers
++  a real mocked sync during construction: the original code yields two copies,
++  the patched code one. Production has no gate field or wait.
++* A timeline clear preserved local echoes by removing visible remote items. Hidden
++  remote metadata survived, so later index-based Set/Remove updates addressed the
++  wrong event. Clear now also resets remote metadata, preserving the actual local
++  echoes. A regression starts with an invisible reaction and a pending send,
++  clears, then verifies the next remote update and the unchanged pending send.
++* Lag recovery installed a cache snapshot but kept the old receiver, whose
++  retained diffs were already represented by that snapshot. Room, thread,
++  event-focused and pinned consumers now retain the replacement subscriber
++  paired atomically with the reset snapshot; thread reset errors terminate the
++  consumer instead of continuing with stale state. An actual SDK room-cache
++  regression overflows its 32-update channel with 40 SDK sync-to-cache updates,
++  then runs the real controller/update task through a post-reset fence. Before
++  the fix it yields 73 events instead of 41 by replaying the retained 32 updates.
++  A matching thread-cache regression covers thread recovery. These are SDK
++  cache/controller tests with synthetic events, not a Tokio-only channel model
++  or a packaged Bloat account/isolate acceptance test.
++
++SDK ownership of crypto, sync, local echoes, and queue persistence is unchanged.
++No Dart/Flutter repair, periodic reset, parallel store or runtime dependency is
++added. The strict encrypted outage/media regression requires all expected IDs and
++bodies in the already open live timeline; search/event-context reads cannot heal
++or substitute for that check.
++
++The independent upstream test workspace has its own lock and uses the same
++private SDK/common/observer patches. tool/check.sh runs these regressions
++with build outputs outside vendor/. Root Cargo.lock retains the existing runtime
++versions. All source files remain pinned dnix native inputs with mandatory hash
++verification. Keep this patch private; no GitHub interaction is authorized.
+diff -ruN a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1128,8 +1128,6 @@
+ [[package]]
+ name = "eyeball"
+ version = "0.8.8"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d93bd0ebf93d61d6332d3c09a96e97975968a44e19a64c947bde06e6baff383f"
+ dependencies = [
+  "futures-core",
+  "readlock",
+@@ -2323,8 +2321,6 @@
+ [[package]]
+ name = "matrix-sdk"
+ version = "0.19.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e"
+ dependencies = [
+  "anymap2",
+  "as_variant",
+@@ -2416,8 +2412,6 @@
+ [[package]]
+ name = "matrix-sdk-common"
+ version = "0.19.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "457c2b3c8995cb0f20b882ece41f5a31f07e4e556bafbe37c2c8f3f2d02f638f"
+ dependencies = [
+  "eyeball-im",
+  "futures-core",
+@@ -2549,8 +2543,6 @@
+ [[package]]
+ name = "matrix-sdk-sqlite"
+ version = "0.19.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34"
+ dependencies = [
+  "as_variant",
+  "async-trait",
+@@ -2568,6 +2560,7 @@
+  "serde",
+  "serde_json",
+  "serde_path_to_error",
++ "sha2 0.10.9",
+  "thiserror 2.0.20",
+  "tokio",
+  "tracing",
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -326,3 +326,11 @@
+     "cfg(tarpaulin_include)",
+     "cfg(ruma_unstable_exhaustive_types)",
+ ]
++
++# Keep upstream regression dependencies outside the Bloat runtime workspace.
++[workspace]
++[patch.crates-io]
++matrix-sdk-sqlite = { path = "../matrix-sdk-sqlite" }
++matrix-sdk = { path = "../matrix-sdk" }
++matrix-sdk-common = { path = "../matrix-sdk-common" }
++eyeball = { path = "../eyeball" }
+diff -ruN a/LICENSE b/LICENSE
+--- a/LICENSE
++++ b/LICENSE
+@@ -0,0 +1,202 @@
++
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "[]"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright [yyyy] [name of copyright owner]
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff -ruN a/src/timeline/builder.rs b/src/timeline/builder.rs
+--- a/src/timeline/builder.rs
++++ b/src/timeline/builder.rs
+@@ -52,6 +52,8 @@
+ 
+     /// An optional prefix for internal IDs.
+     internal_id_prefix: Option<String>,
++    #[cfg(test)]
++    before_initialize: Option<Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
+ }
+ 
+ impl TimelineBuilder {
+@@ -62,6 +64,8 @@
+             unable_to_decrypt_hook: None,
+             focus: TimelineFocus::Live { hide_threaded_events: false },
+             internal_id_prefix: None,
++            #[cfg(test)]
++            before_initialize: None,
+         }
+     }
+ 
+@@ -161,7 +165,9 @@
+         )
+     )]
+     pub async fn build(self) -> Result<Timeline, Error> {
+-        let Self { room, settings, unable_to_decrypt_hook, focus, internal_id_prefix } = self;
++        let Self { room, settings, unable_to_decrypt_hook, focus, internal_id_prefix,
++            #[cfg(test)] before_initialize,
++        } = self;
+ 
+         // Subscribe the event cache to sync responses, in case we hadn't done it yet.
+         let client = room.client();
+@@ -170,7 +176,12 @@
+ 
+         let room_id = room.room_id();
+         let (room_event_cache, event_cache_drop) = event_cache.room(room_id).await?;
+-        let (_, event_subscriber) = room_event_cache.subscribe().await?;
++        let (initial_events, event_subscriber) = room_event_cache.subscribe().await?;
++        #[cfg(test)]
++        if let Some(gate) = before_initialize {
++            gate.0.notify_one();
++            gate.1.notified().await;
++        }
+ 
+         let is_room_encrypted = room
+             .latest_encryption_state()
+@@ -198,7 +209,7 @@
+             controller.handle_active_call_update(initial_active_call_info.clone()).await;
+         }
+ 
+-        let InitFocusResult { focus_task, has_events } = controller.init_focus().await?;
++        let InitFocusResult { focus_task, has_events } = controller.init_focus(initial_events).await?;
+ 
+         let room_update_join_handle = room
+             .client()
+@@ -309,5 +320,65 @@
+         }
+ 
+         Ok(timeline)
++    }
++}
++
++#[cfg(test)]
++mod bloat_tests {
++    use super::*;
++    use matrix_sdk::test_utils::mocks::MatrixMockServer;
++    use matrix_sdk_test::{JoinedRoomBuilder, async_test, event_factory::EventFactory};
++    use ruma::{event_id, room_id, user_id};
++
++    #[async_test]
++    async fn test_bloat_build_during_sync_uses_one_snapshot_and_subscription() {
++        let server = MatrixMockServer::new().await;
++        let client = server.client_builder().build().await;
++        let room_id = room_id!("!construction:bloat.test");
++        let room = server.sync_joined_room(&client, room_id).await;
++        let gate = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
++        let mut builder = TimelineBuilder::new(&room);
++        builder.before_initialize = Some(gate.clone());
++        let task = tokio::spawn(builder.build());
++        gate.0.notified().await;
++        let f = EventFactory::new()
++            .room(room_id)
++            .sender(user_id!("@bob:bloat.test"));
++        server
++            .sync_room(
++                &client,
++                JoinedRoomBuilder::new(room_id).add_timeline_event(
++                    f.text_msg("During construction")
++                        .event_id(event_id!("$during"))
++                        .into_raw_sync(),
++                ),
++            )
++            .await;
++        let (cache, _handles) = room.event_cache().await.unwrap();
++        tokio::time::timeout(std::time::Duration::from_secs(5), async {
++            while !cache
++                .events()
++                .await
++                .unwrap()
++                .iter()
++                .any(|e| e.event_id().as_deref() == Some(event_id!("$during")))
++            {
++                tokio::task::yield_now().await;
++            }
++        })
++        .await
++        .unwrap();
++        gate.1.notify_one();
++        let timeline = task.await.unwrap().unwrap();
++        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
++        let items = timeline.items().await;
++        assert_eq!(
++            items
++                .iter()
++                .filter_map(|i| i.as_event())
++                .filter(|i| i.event_id() == Some(event_id!("$during")))
++                .count(),
++            1
++        );
+     }
+ }
+diff -ruN a/src/timeline/controller/mod.rs b/src/timeline/controller/mod.rs
+--- a/src/timeline/controller/mod.rs
++++ b/src/timeline/controller/mod.rs
+@@ -1448,11 +1448,12 @@
+     ///
+     /// Should be called only once after creation of the [`TimelineController`],
+     /// with all its fields set.
+-    pub(super) async fn init_focus(&self) -> Result<InitFocusResult, Error> {
++    pub(super) async fn init_focus(&self, initial_live_events: Vec<TimelineEvent>) -> Result<InitFocusResult, Error> {
+         match self.focus.deref() {
+             TimelineFocusKind::Live { event_cache, .. } => {
+-                // Retrieve the cached events, and add them to the timeline.
+-                let events = event_cache.events().await?;
++                // Use the snapshot paired atomically with the builder's subscription.
++                // Reading the cache again would replay intervening sync events twice.
++                let events = initial_live_events;
+ 
+                 let has_events = !events.is_empty();
+ 
+diff -ruN a/src/timeline/controller/observable_items.rs b/src/timeline/controller/observable_items.rs
+--- a/src/timeline/controller/observable_items.rs
++++ b/src/timeline/controller/observable_items.rs
+@@ -234,6 +234,12 @@
+         self.all_remote_events
+     }
+ 
++    /// Discard all remote metadata after removing the remote timeline items.
++    /// Hidden state, reactions and filtered thread replies have metadata too.
++    pub fn clear_remote_event_metadata(&mut self) {
++        self.all_remote_events.clear();
++    }
++
+     /// Remove a remote event at the `event_index` position.
+     ///
+     /// Not to be confused with removing a timeline item!
+diff -ruN a/src/timeline/controller/state_transaction.rs b/src/timeline/controller/state_transaction.rs
+--- a/src/timeline/controller/state_transaction.rs
++++ b/src/timeline/controller/state_transaction.rs
+@@ -956,6 +956,11 @@
+                 }
+             });
+ 
++            // Hidden remote events have no timeline item to visit above. Their
++            // metadata must be cleared too, or subsequent index-based cache
++            // diffs address stale events while pending local echoes are kept.
++            self.items.clear_remote_event_metadata();
++
+             // Remove adjacent date dividers.
+             let mut idx = 0;
+             while idx < self.items.len() {
+diff -ruN a/src/timeline/tasks/bloat_tests.rs b/src/timeline/tasks/bloat_tests.rs
+--- a/src/timeline/tasks/bloat_tests.rs
++++ b/src/timeline/tasks/bloat_tests.rs
+@@ -0,0 +1,254 @@
++// Copyright 2025 The Matrix.org Foundation C.I.C.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++use std::time::Duration;
++
++use matrix_sdk::{
++    Client, Room, deserialized_responses::TimelineEvent, test_utils::mocks::MatrixMockServer,
++};
++use matrix_sdk_base::sync::{JoinedRoomUpdate, RoomUpdates, Timeline};
++use matrix_sdk_test::{async_test, event_factory::EventFactory};
++use ruma::{EventId, OwnedEventId, room_id, user_id};
++
++use super::*;
++use crate::timeline::controller::TimelineSettings;
++
++async fn append(client: &Client, room: &Room, event: TimelineEvent) {
++    let mut updates = RoomUpdates::default();
++    updates.joined.insert(
++        room.room_id().to_owned(),
++        JoinedRoomUpdate {
++            timeline: Timeline {
++                events: vec![event],
++                ..Default::default()
++            },
++            ..Default::default()
++        },
++    );
++    // The SDK's real sync-to-cache insertion, persistence and publication
++    // path, not a separate broadcast-channel or vector-diff model.
++    client
++        .event_cache()
++        .handle_room_updates(updates)
++        .await
++        .unwrap();
++}
++
++async fn wait_for_event(controller: &TimelineController, id: &EventId) {
++    tokio::time::timeout(Duration::from_secs(5), async {
++        loop {
++            if controller
++                .items()
++                .await
++                .iter()
++                .any(|item| item.as_event().and_then(|event| event.event_id()) == Some(id))
++            {
++                break;
++            }
++            tokio::task::yield_now().await;
++        }
++    })
++    .await
++    .expect("cache update task did not reach the expected event");
++}
++
++#[async_test]
++async fn test_bloat_room_overflow_replaces_snapshot_and_subscription() {
++    let server = MatrixMockServer::new().await;
++    let client = server.client_builder().build().await;
++    let room = server
++        .sync_joined_room(&client, room_id!("!lag:bloat.test"))
++        .await;
++    client.event_cache().subscribe().unwrap();
++    let (cache, _owner) = room.event_cache().await.unwrap();
++    let (_, subscriber) = cache.subscribe().await.unwrap();
++    let (_, mut witness) = cache.subscribe().await.unwrap();
++    let controller = TimelineController::new(
++        room.clone(),
++        &TimelineFocus::Live {
++            hide_threaded_events: false,
++        },
++        client.event_cache(),
++        None,
++        None,
++        false,
++        TimelineSettings::default(),
++    )
++    .await
++    .unwrap();
++    let factory = EventFactory::new()
++        .room(room.room_id())
++        .sender(user_id!("@peer:bloat.test"));
++    let mut expected = Vec::<OwnedEventId>::new();
++    for i in 0..40 {
++        let id = EventId::parse(format!("$lag-{i}")).unwrap();
++        append(
++            &client,
++            &room,
++            factory
++                .text_msg(format!("message {i}"))
++                .event_id(&id)
++                .into_event(),
++        )
++        .await;
++        expected.push(id);
++    }
++    // Prove the production SDK channel actually overflowed before starting
++    // its real update consumer. The witness leaves that consumer untouched.
++    assert!(matches!(
++        witness.try_recv(),
++        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
++    ));
++    let task = tokio::spawn(room_event_cache_updates_task(
++        cache,
++        controller.clone(),
++        subscriber,
++        TimelineFocus::Live {
++            hide_threaded_events: false,
++        },
++    ));
++    wait_for_event(&controller, expected.last().unwrap()).await;
++    // This event is published only after the reset snapshot was installed.
++    // Reaching it proves every stale queued diff was handled or discarded.
++    let fence = EventId::parse("$after-reset").unwrap();
++    append(
++        &client,
++        &room,
++        factory
++            .text_msg("after reset")
++            .event_id(&fence)
++            .into_event(),
++    )
++    .await;
++    wait_for_event(&controller, &fence).await;
++    task.abort();
++    let _ = task.await;
++    expected.push(fence);
++    let actual = controller
++        .items()
++        .await
++        .iter()
++        .filter_map(|item| {
++            item.as_event()
++                .and_then(|event| event.event_id())
++                .map(ToOwned::to_owned)
++        })
++        .collect::<Vec<_>>();
++    assert_eq!(
++        actual, expected,
++        "lag recovery replayed diffs already included in its snapshot"
++    );
++}
++
++#[async_test]
++async fn test_bloat_thread_overflow_replaces_snapshot_and_subscription() {
++    let server = MatrixMockServer::new().await;
++    let client = server
++        .client_builder()
++        .on_builder(|builder| {
++            builder.with_threading_support(matrix_sdk_base::ThreadingSupport::Enabled {
++                with_subscriptions: true,
++            })
++        })
++        .build()
++        .await;
++    let room = server
++        .sync_joined_room(&client, room_id!("!thread-lag:bloat.test"))
++        .await;
++    client.event_cache().subscribe().unwrap();
++    let factory = EventFactory::new()
++        .room(room.room_id())
++        .sender(user_id!("@peer:bloat.test"));
++    let root = EventId::parse("$thread-root").unwrap();
++    append(
++        &client,
++        &room,
++        factory.text_msg("root").event_id(&root).into_event(),
++    )
++    .await;
++    let (cache, _owner) = client
++        .event_cache()
++        .thread(room.room_id(), &root)
++        .await
++        .unwrap();
++    let (initial, subscriber) = cache.subscribe().await.unwrap();
++    let (_, mut witness) = cache.subscribe().await.unwrap();
++    let controller = TimelineController::new(
++        room.clone(),
++        &TimelineFocus::Thread {
++            root_event_id: root.clone(),
++        },
++        client.event_cache(),
++        None,
++        None,
++        false,
++        TimelineSettings::default(),
++    )
++    .await
++    .unwrap();
++    let mut expected = initial
++        .iter()
++        .filter_map(TimelineEvent::event_id)
++        .map(ToOwned::to_owned)
++        .collect::<Vec<_>>();
++    for i in 0..40 {
++        let id = EventId::parse(format!("$thread-lag-{i}")).unwrap();
++        append(
++            &client,
++            &room,
++            factory
++                .text_msg(format!("reply {i}"))
++                .event_id(&id)
++                .in_thread(&root, &root)
++                .into_event(),
++        )
++        .await;
++        expected.push(id);
++    }
++    assert!(matches!(
++        witness.try_recv(),
++        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
++    ));
++    let task = tokio::spawn(thread_updates_task(subscriber, cache, controller.clone()));
++    wait_for_event(&controller, expected.last().unwrap()).await;
++    let fence = EventId::parse("$thread-after-reset").unwrap();
++    append(
++        &client,
++        &room,
++        factory
++            .text_msg("after reset")
++            .event_id(&fence)
++            .in_thread(&root, &root)
++            .into_event(),
++    )
++    .await;
++    wait_for_event(&controller, &fence).await;
++    task.abort();
++    let _ = task.await;
++    expected.push(fence);
++    let actual = controller
++        .items()
++        .await
++        .iter()
++        .filter_map(|item| {
++            item.as_event()
++                .and_then(|event| event.event_id())
++                .map(ToOwned::to_owned)
++        })
++        .collect::<Vec<_>>();
++    assert_eq!(
++        actual, expected,
++        "thread reset replayed diffs included in its snapshot"
++    );
++}
+diff -ruN a/src/timeline/tasks.rs b/src/timeline/tasks.rs
+--- a/src/timeline/tasks.rs
++++ b/src/timeline/tasks.rs
+@@ -62,7 +62,7 @@
+                 // The updates might have lagged, but the room event cache might have
+                 // events, so retrieve them and add them back again to the timeline,
+                 // after clearing it.
+-                let (initial_events, _) = match pinned_events_cache.subscribe().await {
++                let (initial_events, subscriber) = match pinned_events_cache.subscribe().await {
+                     Ok(initial_events) => initial_events,
+                     Err(err) => {
+                         error!(
+@@ -72,6 +72,7 @@
+                         break;
+                     }
+                 };
++                pinned_events_recv = subscriber;
+ 
+                 timeline_controller
+                     .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
+@@ -120,10 +121,11 @@
+                 // The updates might have lagged, but the room event cache might have
+                 // events, so retrieve them and add them back again to the timeline,
+                 // after clearing it.
+-                let Ok((initial_events, _)) = event_cache.subscribe().await else {
++                let Ok((initial_events, subscriber)) = event_cache.subscribe().await else {
+                     error!("Failed to subscribe to the event-focused cache");
+                     break;
+                 };
++                event_focused_events_recv = subscriber;
+ 
+                 timeline_controller
+                     .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
+@@ -164,7 +166,13 @@
+                 // The updates might have lagged, but the room event cache might
+                 // have events, so retrieve them and add them back again to the
+                 // timeline, after clearing it.
+-                _ = timeline_controller.init_with_thread_root(&event_cache).await;
++                match timeline_controller.init_with_thread_root(&event_cache).await {
++                    Ok((_, subscriber)) => thread_event_cache_subscriber = subscriber,
++                    Err(err) => {
++                        error!(?err, "Failed to reset the thread timeline after lag");
++                        break;
++                    }
++                }
+ 
+                 continue;
+             }
+@@ -223,8 +231,11 @@
+                 // The updates might have lagged, but the room event cache might have
+                 // events, so retrieve them and add them back again to the timeline,
+                 // after clearing it.
+-                let initial_events = match room_event_cache.events().await {
+-                    Ok(initial_events) => initial_events,
++                // Reset both halves of the same atomic cache subscription.
++                // The old receiver still contains diffs included in this
++                // snapshot; replaying them would duplicate or misindex items.
++                let (initial_events, subscriber) = match room_event_cache.subscribe().await {
++                    Ok(initial) => initial,
+                     Err(err) => {
+                         error!(
+                             ?err,
+@@ -233,6 +244,7 @@
+                         break;
+                     }
+                 };
++                room_event_cache_subscriber = subscriber;
+ 
+                 timeline_controller
+                     .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
+@@ -378,3 +390,6 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod bloat_tests;
+diff -ruN a/src/timeline/tests/basic.rs b/src/timeline/tests/basic.rs
+--- a/src/timeline/tests/basic.rs
++++ b/src/timeline/tests/basic.rs
+@@ -663,3 +663,57 @@
+     // threaded event is not part of the live timeline
+     assert_eq!(reaction_event_id, latest_event_id);
+ }
++
++#[async_test]
++async fn test_bloat_clear_with_local_echo_drops_hidden_remote_metadata() {
++    let timeline = TestTimeline::new().await;
++    let f = &timeline.factory;
++    timeline
++        .handle_live_event(f.text_msg("old").sender(*BOB).event_id(event_id!("$old")))
++        .await;
++    timeline
++        .handle_live_event(f.reaction(event_id!("$old"), "+1").sender(*BOB))
++        .await;
++    let transaction = timeline
++        .handle_local_event(
++            ruma::events::room::message::RoomMessageEventContent::text_plain("pending").into(),
++        )
++        .await;
++
++    timeline.controller.clear().await;
++    timeline
++        .handle_live_event(f.text_msg("new").sender(*BOB).event_id(event_id!("$new")))
++        .await;
++    timeline
++        .controller
++        .handle_remote_events_with_diffs(
++            vec![VectorDiff::Set {
++                index: 0,
++                value: f
++                    .text_msg("new, updated")
++                    .sender(*BOB)
++                    .event_id(event_id!("$new"))
++                    .into_event(),
++            }],
++            RemoteEventOrigin::Cache,
++        )
++        .await;
++    let items = timeline.controller.items().await;
++    let remote = items
++        .iter()
++        .filter_map(|item| item.as_event())
++        .find(|item| item.event_id() == Some(event_id!("$new")))
++        .unwrap();
++    assert_eq!(
++        remote.content().as_message().unwrap().body(),
++        "new, updated"
++    );
++    assert_eq!(
++        items
++            .iter()
++            .filter_map(|item| item.as_event())
++            .filter(|item| item.transaction_id() == Some(&transaction))
++            .count(),
++        1
++    );
++}

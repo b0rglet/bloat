@@ -1,0 +1,550 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'ffi/transport.dart';
+import 'ffi/wire.dart';
+import 'models.dart';
+
+class MatrixSdk {
+  static Future<void> initialize() async {
+    NativeTransport.instance;
+  }
+}
+
+Future<String> coreVersion() =>
+    NativeTransport.instance.call(0, 0, null, (r) => r.string());
+
+class ChatSession extends NativeHandle {
+  ChatSession._(super.id);
+
+  static Future<ChatSession> login({
+    required String homeserver,
+    required String username,
+    required String password,
+    required String dataPath,
+    required String storeSecret,
+  }) {
+    final w = WireWriter();
+    w.string(homeserver);
+    w.string(username);
+    w.string(password);
+    w.string(dataPath);
+    w.string(storeSecret);
+    return NativeTransport.instance.call(
+      1,
+      0,
+      w,
+      (r) => ChatSession._(r.u64()),
+    );
+  }
+
+  static Future<ChatSession> restore({
+    required String homeserver,
+    required String sessionJson,
+    required String dataPath,
+    required String storeSecret,
+  }) {
+    final w = WireWriter();
+    w.string(homeserver);
+    w.string(sessionJson);
+    w.string(dataPath);
+    w.string(storeSecret);
+    return NativeTransport.instance.call(
+      2,
+      0,
+      w,
+      (r) => ChatSession._(r.u64()),
+    );
+  }
+
+  Future<T> _call<T>(int op, WireWriter? w, T Function(WireReader) decode) =>
+      isReleased(this)
+      ? Future.error(released)
+      : NativeTransport.instance.call(
+          op,
+          handleId(this),
+          w,
+          decode,
+          owner: this,
+        );
+  Stream<T> _watch<T>(int op, WireWriter? w, T Function(WireReader) decode) =>
+      isReleased(this)
+      ? Stream.error(released)
+      : NativeTransport.instance.watch(
+          op,
+          handleId(this),
+          w,
+          decode,
+          owner: this,
+        );
+
+  /// Opens one independent side timeline, sharing this client's sync, crypto
+  /// and durable queue. Its shutdown/dispose closes only that view. Account and
+  /// sync operations are rejected; releasing the parent cancels the view too.
+  Future<ChatSession> createTimelineView() =>
+      _call(86, null, (r) => ChatSession._(r.u64()));
+
+  Future<ThreadPage> listThreads(String roomId, {String? from}) => _call(
+    87,
+    WireWriter()
+      ..string(roomId)
+      ..optionalString(from),
+    readThreadPage,
+  );
+
+  Future<MediaStorageUsage> mediaStorageUsage() =>
+      _call(75, null, readMediaStorageUsage);
+
+  Future<RoomMediaPage> roomMedia(String roomId, {String? from}) => _call(
+    89,
+    WireWriter()
+      ..string(roomId)
+      ..optionalString(from),
+    readRoomMediaPage,
+  );
+  Future<MediaStorageUsage> clearDownloadedMedia() =>
+      _call(76, null, readMediaStorageUsage);
+  Future<List<AccountDevice>> accountDevices() =>
+      _call(77, null, (r) => r.list(() => readAccountDevice(r)));
+  Future<DeviceRemoval> removeAccountDevice(String id, {String? password}) =>
+      _call(
+        78,
+        WireWriter()
+          ..string(id)
+          ..optionalString(password),
+        (r) => DeviceRemoval(passwordRequired: r.boolean()),
+      );
+  Stream<CachedSearchBatch> searchCachedMessages(
+    String query, {
+    String? roomId,
+  }) => _watch(
+    80,
+    WireWriter()
+      ..string(query)
+      ..optionalString(roomId),
+    readCachedSearchBatch,
+  );
+
+  Future<RoomDirectory> roomDirectory(String roomId, {String query = ''}) =>
+      _call(
+        81,
+        WireWriter()
+          ..string(roomId)
+          ..string(query),
+        readRoomDirectory,
+      );
+  Future<RoomChange> createPrivateRoom(String name, String topic) => _call(
+    82,
+    WireWriter()
+      ..string(name)
+      ..string(topic),
+    readRoomChange,
+  );
+  Future<void> inviteRoomMember(String roomId, String user) => _call(
+    83,
+    WireWriter()
+      ..string(roomId)
+      ..string(user),
+    (r) {},
+  );
+  Future<void> setRoomName(String roomId, String name) => _call(
+    84,
+    WireWriter()
+      ..string(roomId)
+      ..string(name),
+    (r) {},
+  );
+  Future<void> setRoomTopic(String roomId, String topic) => _call(
+    85,
+    WireWriter()
+      ..string(roomId)
+      ..string(topic),
+    (r) {},
+  );
+
+  Future<SessionRecord> sessionRecord() {
+    final w = WireWriter();
+    return _call(3, w, readSessionRecord);
+  }
+
+  Stream<List<VerificationOffer>> watchVerificationOffers() => _watch(
+    72,
+    null,
+    (r) => r.list(
+      () => VerificationOffer(
+        id: r.string(),
+        userId: r.string(),
+        deviceId: r.string(),
+      ),
+    ),
+  );
+  Future<DeviceVerification> acceptVerificationOffer(String id) =>
+      _call(73, WireWriter()..string(id), (r) => DeviceVerification._(r.u64()));
+  Future<void> rejectVerificationOffer(String id) =>
+      _call(74, WireWriter()..string(id), (r) {});
+
+  Stream<RoomUpdate> watchRooms() {
+    final w = WireWriter();
+    return _watch(4, w, readRoomUpdate);
+  }
+
+  Stream<TimelineUpdate> watchTimeline({
+    required String roomId,
+    required int subscriptionId,
+    String? eventId,
+    String? threadRootId,
+  }) {
+    final w = WireWriter();
+    w.string(roomId);
+    w.u32(subscriptionId);
+    w.optionalString(eventId);
+    w.optionalString(threadRootId);
+    return _watch(5, w, readTimelineUpdate);
+  }
+
+  Future<void> closeTimeline({required int subscriptionId}) {
+    final w = WireWriter();
+    w.u32(subscriptionId);
+    return _call(6, w, (r) {});
+  }
+
+  Future<bool> loadEarlier({required int subscriptionId}) {
+    final w = WireWriter();
+    w.u32(subscriptionId);
+    return _call(7, w, (r) => r.boolean());
+  }
+
+  Future<bool> loadNewer({required int subscriptionId}) {
+    final w = WireWriter()..u32(subscriptionId);
+    return _call(43, w, (r) => r.boolean());
+  }
+
+  Future<MessageLocation> resolveMessageLink(String link) {
+    final w = WireWriter()..string(link);
+    return _call(
+      44,
+      w,
+      (r) => MessageLocation(roomId: r.string(), eventId: r.string()),
+    );
+  }
+
+  Future<void> sendText({required String roomId, required String body}) {
+    final w = WireWriter();
+    w.string(roomId);
+    w.string(body);
+    return _call(8, w, (r) {});
+  }
+
+  Future<void> sendThreadAttachment({
+    required String roomId,
+    required String rootEventId,
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+  }) => _call(
+    88,
+    WireWriter()
+      ..string(roomId)
+      ..string(rootEventId)
+      ..string(name)
+      ..string(mime)
+      ..payload(bytes),
+    (r) {},
+  );
+
+  Future<void> sendThreadText({
+    required String roomId,
+    required String rootEventId,
+    required String body,
+  }) {
+    final w = WireWriter()
+      ..string(roomId)
+      ..string(rootEventId)
+      ..string(body);
+    return _call(70, w, (r) {});
+  }
+
+  Future<void> markThreadRead({
+    required String roomId,
+    required String rootEventId,
+    required String eventId,
+    required bool public,
+  }) {
+    final w = WireWriter()
+      ..string(roomId)
+      ..string(rootEventId)
+      ..string(eventId)
+      ..boolean(public);
+    return _call(71, w, (r) {});
+  }
+
+  Future<void> retryMessage({
+    required String roomId,
+    required String transactionId,
+  }) {
+    final w = WireWriter();
+    w.string(roomId);
+    w.string(transactionId);
+    return _call(9, w, (r) {});
+  }
+
+  Future<void> _messageAction(
+    int op,
+    String roomId,
+    String id, [
+    String? value,
+  ]) {
+    final w = WireWriter()
+      ..string(roomId)
+      ..string(id);
+    if (value != null) w.string(value);
+    return _call(op, w, (r) {});
+  }
+
+  /// [messageId] is the stable row ID from the current timeline, not a Matrix
+  /// event ID. Native code resolves it after local-echo acknowledgement races.
+  Future<void> replyMessage({
+    required String roomId,
+    required String messageId,
+    required String body,
+  }) => _messageAction(26, roomId, messageId, body);
+  Future<void> editMessage({
+    required String roomId,
+    required String messageId,
+    required String body,
+  }) => _messageAction(27, roomId, messageId, body);
+  Future<void> toggleReaction({
+    required String roomId,
+    required String messageId,
+    required String key,
+  }) => _messageAction(28, roomId, messageId, key);
+  Future<void> redactMessage({
+    required String roomId,
+    required String messageId,
+  }) => _messageAction(29, roomId, messageId);
+  Future<void> cancelMessage({
+    required String roomId,
+    required String transactionId,
+  }) => _messageAction(34, roomId, transactionId);
+  Future<void> fetchReplyDetails({
+    required String roomId,
+    required String messageId,
+  }) => _messageAction(35, roomId, messageId);
+
+  Future<void> sendAttachment({
+    required String roomId,
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+  }) => _call(
+    36,
+    WireWriter()
+      ..string(roomId)
+      ..string(name)
+      ..string(mime)
+      ..payload(bytes),
+    (r) {},
+  );
+
+  Future<Uint8List> downloadAttachment({
+    required String roomId,
+    required String messageId,
+    String? contentRevision,
+  }) => _call(
+    37,
+    WireWriter()
+      ..string(roomId)
+      ..string(messageId)
+      ..optionalString(contentRevision),
+    (r) => r.payload(),
+  );
+
+  /// Freeze SDK refresh and return a stable final record for secure persistence.
+  /// Call cancelShutdown on save failure, or shutdown after a successful save.
+  Future<SessionRecord> prepareShutdown() => _call(90, null, readSessionRecord);
+  Future<void> cancelShutdown() => _call(91, null, (r) {});
+
+  Future<void> shutdown() {
+    final w = WireWriter();
+    return _call(10, w, (r) {});
+  }
+
+  Future<void> logout() {
+    final w = WireWriter();
+    return _call(11, w, (r) {});
+  }
+
+  Stream<IncomingNotification> watchNotifications() {
+    final w = WireWriter();
+    return _watch(12, w, readIncomingNotification);
+  }
+
+  Future<void> markRoomRead({required String roomId, required String eventId}) {
+    final w = WireWriter();
+    w.string(roomId);
+    w.string(eventId);
+    return _call(13, w, (r) {});
+  }
+
+  Future<RoomChange> advanceReadState({
+    required String roomId,
+    required String seenEventId,
+    String? fullyReadEventId,
+    bool sharePublic = false,
+  }) => _call(
+    24,
+    WireWriter()
+      ..string(roomId)
+      ..string(seenEventId)
+      ..optionalString(fullyReadEventId)
+      ..boolean(sharePublic),
+    readRoomChange,
+  );
+  Future<RoomChange> setRoomUnread({
+    required String roomId,
+    required bool unread,
+  }) => _call(
+    25,
+    WireWriter()
+      ..string(roomId)
+      ..boolean(unread),
+    readRoomChange,
+  );
+
+  Future<AccountSecurity> securityStatus() {
+    final w = WireWriter();
+    return _call(14, w, readAccountSecurity);
+  }
+
+  Future<DeviceVerification> requestDeviceVerification() {
+    final w = WireWriter();
+    return _call(15, w, (r) => DeviceVerification._(r.u64()));
+  }
+
+  Future<void> recoverKeys({required String recoveryKey}) {
+    final w = WireWriter();
+    w.string(recoveryKey);
+    return _call(16, w, (r) {});
+  }
+
+  Future<String> enableKeyRecovery() {
+    final w = WireWriter();
+    return _call(17, w, (r) => r.string());
+  }
+
+  Stream<SessionRecord> watchSessionRecords() {
+    final w = WireWriter();
+    return _watch(18, w, readSessionRecord);
+  }
+
+  Future<RoomChange> startDirectMessage({required String user}) {
+    final w = WireWriter();
+    w.string(user);
+    return _call(19, w, readRoomChange);
+  }
+
+  Future<RoomChange> joinRoom({required String target}) {
+    final w = WireWriter();
+    w.string(target);
+    return _call(20, w, readRoomChange);
+  }
+
+  Future<RoomChange> acceptInvitation({required String roomId}) {
+    final w = WireWriter();
+    w.string(roomId);
+    return _call(21, w, readRoomChange);
+  }
+
+  Future<RoomChange> declineInvitation({required String roomId}) {
+    final w = WireWriter();
+    w.string(roomId);
+    return _call(22, w, readRoomChange);
+  }
+
+  Future<RoomChange> leaveRoom({required String roomId}) {
+    final w = WireWriter();
+    w.string(roomId);
+    return _call(23, w, readRoomChange);
+  }
+}
+
+class BrowserSignIn extends NativeHandle {
+  BrowserSignIn._(super.id);
+  static Future<BrowserSignIn> begin({
+    required String homeserver,
+    required String dataPath,
+    required String storeSecret,
+    String? clientId,
+  }) {
+    final w = WireWriter()
+      ..string(homeserver)
+      ..string(dataPath)
+      ..string(storeSecret)
+      ..optionalString(clientId);
+    return NativeTransport.instance.call(
+      30,
+      0,
+      w,
+      (r) => BrowserSignIn._(r.u64()),
+    );
+  }
+
+  Future<String> authorizationUrl() => isReleased(this)
+      ? Future.error(released)
+      : NativeTransport.instance.call(
+          31,
+          handleId(this),
+          null,
+          (r) => r.string(),
+          owner: this,
+        );
+  Future<ChatSession> finish({required String callbackUrl}) => isReleased(this)
+      ? Future.error(released)
+      : NativeTransport.instance.call(
+          32,
+          handleId(this),
+          WireWriter()..string(callbackUrl),
+          (r) => ChatSession._(r.u64()),
+          owner: this,
+        );
+  Future<void> cancel() => isReleased(this)
+      ? Future.value()
+      : NativeTransport.instance.call(
+          33,
+          handleId(this),
+          null,
+          (r) {},
+          owner: this,
+        );
+}
+
+class DeviceVerification extends NativeHandle {
+  DeviceVerification._(super.id);
+  Stream<VerificationUpdate> watch() => isReleased(this)
+      ? Stream.error(released)
+      : NativeTransport.instance.watch(
+          40,
+          handleId(this),
+          null,
+          readVerificationUpdate,
+          owner: this,
+        );
+  Future<void> confirm() => isReleased(this)
+      ? Future.error(released)
+      : NativeTransport.instance.call(
+          41,
+          handleId(this),
+          null,
+          (r) {},
+          owner: this,
+        );
+  Future<void> cancel({required bool mismatch}) => isReleased(this)
+      ? Future.value()
+      : NativeTransport.instance.call(
+          42,
+          handleId(this),
+          WireWriter()..boolean(mismatch),
+          (r) {},
+          owner: this,
+        );
+}

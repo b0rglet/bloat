@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$#" -gt 1 || ( "$#" -eq 1 && "${1:-}" != --headless ) ]]; then
+  echo 'Usage: bash tool/check.sh [--headless]' >&2
+  exit 2
+fi
+bloat_headless="${1:-}"
+cd "$(dirname "$0")/.."
+if [[ "$(uname -s)" == Darwin && -d /Applications/Xcode.app/Contents/Developer ]]; then
+  export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+fi
+dart analyze
+(cd apps/bloat && flutter test)
+(cd packages/bloat_matrix && dart test)
+(cd packages/desktop_services && flutter test)
+if [[ "$(uname -s)" == Darwin ]]; then
+  if [[ "$bloat_headless" == --headless ]]; then
+    bash tool/test_desktop_native.sh --headless
+  else
+    bash tool/test_desktop_native.sh
+  fi
+fi
+(cd packages/glass && flutter test)
+(cd packages/glass/example && flutter test)
+cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml -- --check
+cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --all-targets -- -D warnings
+cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked
+
+# Private SDK cancellation patch: compile the production library under Clippy
+# and run its upstream/common regressions with the same workspace lock.
+cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked -p matrix-sdk-common --lib -- -D warnings
+cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked -p matrix-sdk-common --lib
+
+# SDK observer cancellation must release the polling task even when the
+# publisher stays idle for the lifetime of a cached room.
+cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked -p eyeball --lib --features async-lock,tracing -- -D warnings
+cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked -p eyeball --features async-lock,tracing
+
+# Private SDK projection fixes: use the upstream test workspace without adding
+# its fixture dependencies to Bloat's runtime graph or native source inputs.
+export CARGO_TARGET_DIR="$PWD/.tools/sdk-tests-target"
+cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib -- -D warnings
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib media_store
+cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib -- -D warnings
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib event_cache
+cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml --locked --features matrix-sdk/sqlite,matrix-sdk/bundled-sqlite --lib -- -D warnings
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml --locked --features matrix-sdk/bundled-sqlite --lib
+dart tool/sdk_patches.dart
+bash tool/check_tools.sh
