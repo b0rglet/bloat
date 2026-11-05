@@ -21,8 +21,8 @@ class _QuitReopened implements Exception {
 }
 
 /// The production persistence/exit path, shared by the app and headless native
-/// quit acceptance. The latency budget is an acceptance criterion, never a
-/// timer that silently discards credentials or pending local writes.
+/// quit acceptance. Explicit user quit also has a native process deadline;
+/// checked preparation remains useful while that brief save window is open.
 const quitLatencyBudget = Duration(milliseconds: 300);
 
 class QuitCoordinator {
@@ -50,6 +50,31 @@ class QuitCoordinator {
   final bool disposeDesktop;
   final bool waitForSends;
   Future<void>? cleanup;
+  final _cleanupSteps = <Future<void> Function()>[];
+  Future<void>? _cleaning;
+
+  /// Retain the old owners until every cleanup succeeds. A committed reopen
+  /// can retry failed steps without repeating successful owner disposal.
+  Future<void> finishCleanup() =>
+      _cleaning ??= _finishCleanup().whenComplete(() => _cleaning = null);
+
+  Future<void> _finishCleanup() async {
+    Object? firstError;
+    StackTrace? firstStack;
+    await Future.wait<void>([
+      for (final step in _cleanupSteps.toList())
+        () async {
+          try {
+            await step();
+            _cleanupSteps.remove(step);
+          } catch (error, stack) {
+            firstError ??= error;
+            firstStack ??= stack;
+          }
+        }(),
+    ]);
+    if (firstError != null) Error.throwWithStackTrace(firstError!, firstStack!);
+  }
 
   Future<bool> run() async {
     final owner = controller;
@@ -126,23 +151,22 @@ class QuitCoordinator {
       onCommitted?.call();
       // Local saves have completed. Process-exit backends deliberately do not
       // wait for token refresh; full owner teardown runs as cleanup below.
-      cleanup = Future.wait<void>(
-        <Future<void> Function()>[
+      _cleanupSteps.addAll(<Future<void> Function()>[
+        () async {
+          await reads?.dispose();
+        },
+        () async {
+          await notifications?.dispose();
+        },
+        () async {
+          await owner?.dispose();
+        },
+        if (disposeDesktop)
           () async {
-            await reads?.dispose();
+            await desktop.invoke<void>('disposeNative');
           },
-          () async {
-            await notifications?.dispose();
-          },
-          () async {
-            await owner?.dispose();
-          },
-          if (disposeDesktop)
-            () async {
-              await desktop.invoke<void>('disposeNative');
-            },
-        ].map(Future<void>.sync),
-      );
+      ]);
+      cleanup = finishCleanup();
       // Process exit need not wait; a reopen after commit must wait for this
       // exact owner to close before attempting restoration in the same process.
       unawaited(cleanup!.catchError((Object _) {}));

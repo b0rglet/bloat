@@ -259,6 +259,7 @@ Future<void> runQuitHost(
     await File('${output.path}/results.json').writeAsString(
       prettyJson({
         'budget_ms': 300,
+        'native_user_quit_deadline_ms': 200,
         'passed': passed,
         'samples': samples,
         'scope':
@@ -268,6 +269,7 @@ Future<void> runQuitHost(
         'limitations': [
           'RAM fixture vault; no OS Keychain or OAuth rotation delay.',
           'Unsandboxed test host; no visible UI or physical keyboard input.',
+          'These cases require checked saves before the user deadline. Forced expiry during stalled saving is covered by test_quit_deadline.dart.',
           'Finite samples are not a hard real-time guarantee.',
         ],
       }),

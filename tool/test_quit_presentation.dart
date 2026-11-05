@@ -14,7 +14,9 @@ Future<void> exercise(
 ) async {
   final samples = <Map<String, dynamic>>[];
   await withPeerFixture('bloat-quit-presentation-', (fixture) async {
-    for (final route in ['keyboard', 'menu']) {
+    // Explicit user quit now has an enforced process deadline, exercised by
+    // test_quit_deadline.dart. A system request retains checked persistence.
+    for (final route in ['system']) {
       String? account;
       for (final restoring in [false, true]) {
         final host = QuitProbeHost(
@@ -56,12 +58,11 @@ Future<void> exercise(
               'Native quit presentation exceeded its budget or stayed visible.',
             );
           }
-          // A repeated Cmd+Q/menu action must not bypass Flutter's outstanding
-          // checked-save response and exit while local work is still held.
-          await host.send({'command': 'quit', 'route': route});
           await Future<void>.delayed(const Duration(seconds: 2));
           if (exited) {
-            throw const ToolFailure('Quit discarded admitted critical work.');
+            throw const ToolFailure(
+              'System quit discarded admitted critical work.',
+            );
           }
           await host.send({
             'command': 'control',
@@ -95,10 +96,11 @@ Future<void> exercise(
       'budget_ms': 300,
       'passed': true,
       'samples': samples,
-      'scope': 'Release AppKit Cmd+Q key equivalent and menu action, production AppQuitPresentation and QuitCoordinator, offscreen window withdrawal, held admitted work, real NativeBackend encrypted saves and cold restore.',
+      'scope': 'Release AppKit system termination request, production AppQuitPresentation and QuitCoordinator, offscreen window withdrawal, held admitted work, real NativeBackend encrypted saves and cold restore. Explicit user quit deadlines are covered by test_quit_deadline.dart.',
       'limitations': [
         'No visible app, physical keyboard input or OS Keychain.',
-        'Process remains alive while critical work drains; no helper is launched.',
+        'A system request remains alive while critical work drains; no helper is launched.',
+        'The system route calls NSApplication.terminate directly; it does not simulate OS logout or shutdown.',
         'Finite samples do not establish a hard real-time guarantee or Dock animation timing.',
       ],
     }),

@@ -239,6 +239,9 @@ Future<void> main() async {
     }
     chat.saveDraft(room, 'macOS quit draft $generation');
     if (phase == 'hold') {
+      // The forced user-quit deadline may abandon the later held save. Cold
+      // restoration must assert a draft that was durable before that hold.
+      await chat.flushLocalStateChecked();
       vault.holdNextSave = () async {
         await control({'kind': 'save_held'});
       };
@@ -255,20 +258,6 @@ Future<void> main() async {
       'restored': !initial,
       'cached_history': chat.timeline.value.messages.isNotEmpty,
     });
-    if (phase == 'hold') {
-      await control({'kind': 'wait_reopened'});
-      await until(() {
-        final home = widget<BloatApplication>()?.home;
-        return home is ExcludeFocus && !home.excluding;
-      });
-      if (widget<DesktopShell>()?.controller != chat ||
-          await vault.read() == null) {
-        throw StateError(
-          'Reopen replaced the live owner or lost its credential.',
-        );
-      }
-      await control({'kind': 'reopened', 'same_owner': true});
-    }
     await Completer<void>().future;
   } catch (error) {
     debugPrint(

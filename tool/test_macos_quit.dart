@@ -32,7 +32,12 @@ Future<void> _run() async {
   final app = '$output/Bloat Quit Acceptance.app';
   final driver = '$output/macos-quit-driver';
   final samples = <Map<String, dynamic>>[];
-  final report = <String, dynamic>{'completed': false, 'samples': samples};
+  final report = <String, dynamic>{
+    'completed': false,
+    'native_user_quit_deadline_ms': 200,
+    'observed_exit_budget_ms': 300,
+    'samples': samples,
+  };
   OwnedProcess? process;
   Future<void> cleanup() async {
     if (!File('$app/Contents/MacOS/Bloat').existsSync()) return;
@@ -112,7 +117,6 @@ Future<void> _run() async {
       var ready = Completer<Map<String, dynamic>>();
       final intents = <bool>[];
       final held = Completer<void>(), release = Completer<void>();
-      final reopenProceed = Completer<void>(), reopened = Completer<void>();
       late final FaultProxy proxy;
       proxy = await FaultProxy.create(
         fixture.server.url,
@@ -136,14 +140,6 @@ Future<void> _run() async {
             case 'save_held':
               held.complete();
               await release.future;
-            case 'wait_reopened':
-              await reopenProceed.future;
-            case 'reopened':
-              requireTool(
-                value['same_owner'] == true,
-                'Reopen lost its account owner.',
-              );
-              reopened.complete();
             case 'network':
               await proxy.setOnline(value['online'] == true);
             default:
@@ -228,45 +224,10 @@ Future<void> _run() async {
               report['actual_dock_window_reopen'] = true;
             }
             if (phase == 'hold') {
-              final watch = Stopwatch()..start();
-              await ui(test.route, child.pid);
+              // The fixture saved its draft before holding a completed OS
+              // Keychain write's acknowledgement. Keep the acknowledgement
+              // held until after actual process death, without reopening.
               await held.future.timeout(const Duration(seconds: 5));
-              var hidden = await ui('state', child.pid);
-              // CGEvent posting is asynchronous. Observe the OS transition,
-              // rather than assuming the event was handled when posting returns.
-              while ((hidden['visible_windows'] != 0 ||
-                      hidden['activation_policy'] != 2) &&
-                  watch.elapsed < const Duration(milliseconds: 300)) {
-                await Future<void>.delayed(const Duration(milliseconds: 5));
-                hidden = await ui('state', child.pid);
-              }
-              final withdrawalMs = watch.elapsedMicroseconds / 1000;
-              report['held_save_observation'] = {
-                ...hidden,
-                'withdrawal_ms': withdrawalMs,
-                'user_intents': List<bool>.of(intents),
-              };
-              requireTool(
-                hidden['visible_windows'] == 0 &&
-                    hidden['activation_policy'] == 2 &&
-                    withdrawalMs < 300,
-                'Held save did not withdraw the app within 300 ms.',
-              );
-              await command(['/usr/bin/open', '-a', app]);
-              await eventually(
-                () async =>
-                    (await ui('state', child.pid))['visible_windows'] > 0,
-              );
-              release.complete();
-              reopenProceed.complete();
-              await reopened.future.timeout(const Duration(seconds: 10));
-              samples.add({
-                'phase': 'held_keychain_acknowledgement',
-                'route': test.route,
-                'withdrawal_ms': withdrawalMs,
-                'launchservices_reopen_same_owner': true,
-              });
-              await foregroundProbe(child.pid, output);
             }
             final watch = Stopwatch()..start();
             await ui(test.route, child.pid);
@@ -282,6 +243,16 @@ Future<void> _run() async {
               intents.isNotEmpty && intents.every((value) => value),
               'An actual user quit route was classified as a system exit.',
             );
+            if (phase == 'hold') {
+              requireTool(
+                !release.isCompleted,
+                'Held save was released before process exit.',
+              );
+              report['held_keychain_acknowledgement'] = {
+                'exit_ms': ms,
+                'held_until_after_process_exit': true,
+              };
+            }
             samples.add({
               'phase': phase,
               'route': test.route,
@@ -301,7 +272,6 @@ Future<void> _run() async {
         }
       } finally {
         if (!release.isCompleted) release.complete();
-        if (!reopenProceed.isCompleted) reopenProceed.complete();
         await process?.stop();
         await proxy.setOnline(true);
         await cleanup();

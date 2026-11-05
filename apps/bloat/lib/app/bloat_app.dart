@@ -62,7 +62,7 @@ class _BloatAppState extends State<BloatApp> {
   bool _reopening = false;
   bool _restartAfterQuit = false;
   bool _quitFailureVisible = false;
-  Future<void>? _quitCleanup;
+  Future<void> Function()? _quitCleanup;
   Future<void>? _restoration;
   ChatBackend? _pendingBackend;
   bool _exitApproved = false;
@@ -89,11 +89,9 @@ class _BloatAppState extends State<BloatApp> {
   Future<AppExitResponse> _requestExit() {
     if (_exiting != null) return _exiting!;
     if (_restartAfterQuit) {
-      // Restoration still owns the transition from the sealed account. Do not
-      // start another teardown with a temporarily absent controller.
-      return widget.quitPresentation.finish().then(
-        (_) => AppExitResponse.cancel,
-      );
+      // A fresh user quit must still end the process while the old owner is
+      // closing. System requests retain the checked restoration transition.
+      return _exitDuringRestoration();
     }
     _quitIntent = QuitIntent();
     setState(() => _exitPending = true);
@@ -120,6 +118,16 @@ class _BloatAppState extends State<BloatApp> {
         });
   }
 
+  Future<AppExitResponse> _exitDuringRestoration() async {
+    if (await widget.quitPresentation.isUserInitiated()) {
+      _exitApproved = true;
+      _closePendingBackend();
+      return AppExitResponse.exit;
+    }
+    await widget.quitPresentation.finish();
+    return AppExitResponse.cancel;
+  }
+
   Future<AppExitResponse> _exit() async {
     final intent = _quitIntent!;
     final userInitiated = await widget.quitPresentation.isUserInitiated();
@@ -130,7 +138,13 @@ class _BloatAppState extends State<BloatApp> {
       notifications: _notifications,
       desktop: widget.desktopServices,
       onCommitted: _unbindAttachmentDrops,
-      onSaveFailure: _quitFailure,
+      onSaveFailure: (failure) async {
+        if (intent.reopenRequested) return QuitDecision.keepOpen;
+        // Explicit quit has a short native deadline. Do not reopen the app or
+        // wait for a dialog when its best-effort local save fails.
+        if (userInitiated) return QuitDecision.discard;
+        return _quitFailure(failure);
+      },
       onPreparing: widget.quitPresentation.begin,
       intent: intent,
       // A reopen arriving during commit may restore in this process. The OS
@@ -142,7 +156,7 @@ class _BloatAppState extends State<BloatApp> {
     await widget.quitPresentation.finish();
     if (committed) {
       // Commit cannot be undone. Close the old account before a cold restore.
-      _quitCleanup = quit.cleanup;
+      _quitCleanup = quit.finishCleanup;
       _restartAfterQuit = true;
       // Let Flutter finish notifying its snapshot of lifecycle observers before
       // unmounting the old input widgets and their observers.
@@ -159,7 +173,7 @@ class _BloatAppState extends State<BloatApp> {
       _notifications = null;
     });
     await _restore();
-    if (!mounted) return;
+    if (!mounted || _exitApproved) return;
     setState(() {
       _restartAfterQuit = false;
       _exitPending = false;
@@ -282,7 +296,7 @@ class _BloatAppState extends State<BloatApp> {
 
   Future<void> _finishQuitCleanup() async {
     if (_quitCleanup == null) return;
-    await _quitCleanup;
+    await _quitCleanup!();
     _quitCleanup = null;
     try {
       await widget.desktopServices.invoke<void>('suspendNotifications', {
@@ -303,6 +317,7 @@ class _BloatAppState extends State<BloatApp> {
     });
     try {
       await _finishQuitCleanup();
+      if (_exitApproved) return;
       final backend =
           _pendingBackend ??
           await (widget.restoreSession ?? NativeBackend.restore)();

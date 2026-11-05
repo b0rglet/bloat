@@ -137,13 +137,14 @@ Future<void> exercise(
   await File('${output.path}/results.json').writeAsString(
     prettyJson({
       'passed': true,
+      'native_user_quit_deadline_ms': 200,
       'budget_ms': 300,
       'samples': samples,
       'scope': 'Release AppKit Cmd+Q/menu to actual process exit through production QuitCoordinator and NativeBackend while real SDK OAuth refresh waits on a loopback issuer.',
       'limitations': [
         'RAM fixture vault; no OS Keychain or visible app.',
         'Synthetic issuer permits reuse of the interrupted refresh token. Providers rejecting all saved tokens can require fresh interactive sign-in.',
-        'No background helper; local persistence remains checked.',
+        'No background helper. These successful samples complete checked local saves within the user quit deadline; expiry may interrupt pending writes.',
       ],
     }),
   );

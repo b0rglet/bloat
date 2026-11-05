@@ -19,13 +19,18 @@ import 'thread_panes_test.dart' show settleController;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 
 class _UserQuit extends QuitPresentation {
+  VoidCallback? _onReopen;
+  @override
+  void attach(VoidCallback onReopen) => _onReopen = onReopen;
+  @override
+  void dispose() => _onReopen = null;
   @override
   Future<bool> isUserInitiated() async => true;
+  void reopen() => _onReopen!();
 }
 
 class _Backend extends WorkspaceTestBackend implements ProcessExitBackend {
-  Completer<void>? writeGate;
-  bool fail = false;
+  Completer<void>? writeGate, prepareGate;
   int commits = 0;
   @override
   Future<void> saveWorkspace(WorkspaceSnapshot value) async {
@@ -35,7 +40,7 @@ class _Backend extends WorkspaceTestBackend implements ProcessExitBackend {
 
   @override
   Future<void> prepareProcessExit() async {
-    if (fail) throw StateError('Synthetic local save failure');
+    await prepareGate?.future;
   }
 
   @override
@@ -163,10 +168,11 @@ void main() {
     tester,
   ) async {
     final backend = _Backend()
-      ..fail = true
+      ..prepareGate = Completer<void>()
       ..sendGate = Completer<void>();
+    final presentation = _UserQuit();
     await tester.pumpWidget(
-      BloatApp(initialBackend: backend, quitPresentation: _UserQuit()),
+      BloatApp(initialBackend: backend, quitPresentation: presentation),
     );
     await tester.pumpAndSettle();
     final controller = tester
@@ -178,11 +184,15 @@ void main() {
       'Continue after cancelled quit',
     );
     final exit = _exit(tester);
-    await tester.pumpAndSettle();
-    expect(find.text('Changes could not be saved'), findsOneWidget);
-    await tester.tap(find.text('Keep open'));
+    await tester.pump();
+    expect(controller.acceptingSends, isFalse);
+    expect(backend.sendGate!.isCompleted, isFalse);
+    presentation.reopen();
+    backend.prepareGate!.complete();
     await tester.pumpAndSettle();
     expect(await exit, {'response': 'cancel'});
+    expect(backend.commits, 0);
+    expect(find.text('Changes could not be saved'), findsNothing);
     expect(controller.acceptingSends, isTrue);
     backend.sendGate!.complete();
     await settleController(tester, sending);
@@ -192,45 +202,42 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  test(
-    'user quit skips side-pane sends but waits for a local sign-out marker',
-    () async {
-      final backend = PaneBackend();
-      final owner = ChatController(backend)..start();
-      await owner.selectRoom(firstRoom);
-      await owner.openThread(firstRoom, r'$root');
-      final pane = owner.threadPanel.value!;
-      final view = backend.views.single..sendGate = Completer<void>();
-      final key = pane.timeline.value.draftKey;
-      pane.saveDraft(key, 'Pending thread reply');
-      final sending = pane.submitMessage(
-        firstRoom.id,
-        'Pending thread reply',
-        draftKey: key,
-        threadRootId: r'$root',
-      );
-      final marker = Completer<void>();
-      final marking = owner.finishBeforeShutdown(() => marker.future);
-      var finished = false;
-      final quit = QuitCoordinator(
-        controller: owner,
-        waitForSends: false,
-        onSaveFailure: (_) async => QuitDecision.keepOpen,
-      );
-      final exit = quit.run().then((value) {
-        finished = true;
-        return value;
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(finished, isFalse);
-      marker.complete();
-      expect(await exit.timeout(const Duration(milliseconds: 300)), isTrue);
-      expect(view.sendGate!.isCompleted, isFalse);
-      expect(backend.saved!.drafts[key], 'Pending thread reply');
-      view.sendGate!.complete();
-      await sending;
-      await marking;
-      await quit.cleanup;
-    },
-  );
+  test('pre-deadline preparation skips side-pane sends and checks a local sign-out marker', () async {
+    final backend = PaneBackend();
+    final owner = ChatController(backend)..start();
+    await owner.selectRoom(firstRoom);
+    await owner.openThread(firstRoom, r'$root');
+    final pane = owner.threadPanel.value!;
+    final view = backend.views.single..sendGate = Completer<void>();
+    final key = pane.timeline.value.draftKey;
+    pane.saveDraft(key, 'Pending thread reply');
+    final sending = pane.submitMessage(
+      firstRoom.id,
+      'Pending thread reply',
+      draftKey: key,
+      threadRootId: r'$root',
+    );
+    final marker = Completer<void>();
+    final marking = owner.finishBeforeShutdown(() => marker.future);
+    var finished = false;
+    final quit = QuitCoordinator(
+      controller: owner,
+      waitForSends: false,
+      onSaveFailure: (_) async => QuitDecision.keepOpen,
+    );
+    final exit = quit.run().then((value) {
+      finished = true;
+      return value;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(finished, isFalse);
+    marker.complete();
+    expect(await exit.timeout(const Duration(milliseconds: 300)), isTrue);
+    expect(view.sendGate!.isCompleted, isFalse);
+    expect(backend.saved!.drafts[key], 'Pending thread reply');
+    view.sendGate!.complete();
+    await sending;
+    await marking;
+    await quit.cleanup;
+  });
 }

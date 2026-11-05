@@ -75,6 +75,28 @@ contains commands, source hashes, initial test corrections and limits. Physical
 GUI, OS-vault and accessibility acceptance remain separate; this run does not
 claim a newly audited release app bundle or a full authentication-provider rerun.
 
+### Bounded user quit and retryable cleanup (2026-11-05)
+
+Current user policy supersedes the waiting behavior recorded in the earlier
+quit phases below. Cmd+Q and application-menu Quit start a 200 ms deadline in
+the app's native macOS code, before Flutter handles the request. Graceful local
+saves may complete within that interval; a separate dispatch queue inside the
+same process forces exit when the deadline expires, even if the main thread
+or a write is blocked. Repeated Quit does not extend the interval. No helper
+process or token-refresh/send barrier is involved. Unfinished writes may be
+abandoned. User quit does not display a save-failure dialog.
+
+Explicit reopening cancels the deadline. System/unclassified termination keeps
+the checked-save behavior. When reopening races an already-committed quit,
+cleanup retains the old session until its failed stages can be retried and
+completed. Completed teardown stages and notifier disposal happen once; a
+replacement session is opened only after the old owner closes. A new user Quit
+during this recovery still receives the native deadline.
+
+See [development status](development.md#quit-latency-2026-11-05) for current
+validation commands and the [dated results](benchmarks/bounded-user-quit-macos-arm64-20261105.json).
+Historical benchmark records keep their original scope.
+
 ### Fast quit, first phase (2026-11-03)
 
 Cmd+Q and the application menu share the checked `QuitCoordinator` path. This
@@ -93,7 +115,7 @@ scenario to respect the homeserver's per-account login limit. See the
 [validation record](benchmarks/fast-quit-macos-arm64-20261103.json) for timings
 and the distinction between this test host and the packaged app with OS Keychain.
 
-**The strict worst-case process-exit requirement remains open.** The first phase
+**At this phase, the strict worst-case process-exit requirement remained open.** The first phase
 allowed message intake to wait up to 45 seconds and session preparation had a
 45-second refresh limit (both removed from user-initiated quit by the policy
 updates below),
@@ -126,8 +148,8 @@ disposable loopback accounts. It does not measure physical display/Dock
 animation latency or certify OS Keychain behavior. See the
 [validation record](benchmarks/visible-fast-quit-macos-arm64-20261104.json).
 
-This implements fast **visible** quit. A blocked secure write can still keep
-the original process alive while checked local persistence finishes.
+This phase implemented fast **visible** quit. A blocked secure write could still
+keep the original process alive while checked local persistence finished.
 
 ### Quit without waiting for token refresh (2026-11-04)
 

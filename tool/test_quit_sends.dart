@@ -156,6 +156,7 @@ Future<void> exercise(
   await File('${output.path}/results.json').writeAsString(
     prettyJson({
       'passed': true,
+      'native_user_quit_deadline_ms': 200,
       'user_quit_budget_ms': 300,
       'samples': samples,
       'scope': 'Release AppKit Cmd+Q/menu flags user intent; pending controller send uses gated SDK intake. Actual encrypted workspace, durable SDK queue, process exit, cold restore and peer delivery are exercised.',

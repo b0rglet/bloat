@@ -621,6 +621,8 @@ class ChatController {
   int _lastSequence = -1;
   bool _disposed = false;
   Future<void>? _disposal;
+  final _disposalSteps = <Future<void> Function()>[];
+  bool _presentationDisposed = false;
 
   void start() {
     if (backend is IncomingVerificationBackend) {
@@ -1928,9 +1930,10 @@ class ChatController {
         }
       });
 
-  Future<void> dispose() => _disposal ??= _dispose();
-  Future<void> _dispose() async {
-    if (_disposed) return;
+  Future<void> dispose() =>
+      _disposal ??= _dispose().whenComplete(() => _disposal = null);
+
+  void _prepareDisposal() {
     _disposed = true;
     if (_parent == null) {
       attachmentComposer.removeListener(_attachmentDropChanged);
@@ -1938,22 +1941,20 @@ class ChatController {
       selection.removeListener(_refreshInspectorBusy);
       attachmentDrops.dispose();
     }
-    Object? firstError;
-    StackTrace? firstStack;
-    Future<void> attempt(Future<void> Function() action) async {
-      try {
-        await action();
-      } catch (error, stack) {
-        firstError ??= error;
-        firstStack ??= stack;
-      }
-    }
-
+    // Capture the owners before disposing presentation state. Retried actions
+    // must never read a disposed notifier or reopen a detached thread pane.
     if (_parent == null && backend is ConcurrentTimelineBackend) {
-      await attempt(() => closeThread());
+      ++_threadIntent;
+      final closingThread = _closingThread;
+      final pane = threadPanel.value;
+      threadPanel.value = null;
+      _disposalSteps.add(() async => await closingThread);
+      if (pane != null) _disposalSteps.add(pane.dispose);
     }
-    if (_parent != null) await attempt(flushLocalState);
-    await attempt(() async {
+    if (_parent != null) {
+      _disposalSteps.add(_workspaceOwner._workspaceWriter.flush);
+    }
+    _disposalSteps.add(() async {
       try {
         await _workspaceWriter.close();
       } catch (_) {
@@ -1964,26 +1965,53 @@ class ChatController {
         rethrow;
       }
     });
+    final timelineSubscription = _timelineSubscription;
+    _timelineSubscription = null;
     if (_parent != null) {
-      await attempt(() => backend.closeTimeline(_generation));
-      await attempt(() async {
-        await _timelineSubscription?.cancel();
-      });
-      _timelineSubscription = null;
+      final generation = _generation;
+      _disposalSteps.add(() => backend.closeTimeline(generation));
+      if (timelineSubscription != null) {
+        _disposalSteps.add(timelineSubscription.cancel);
+      }
     }
-    await attempt(backend.shutdown);
+    _disposalSteps.add(backend.shutdown);
     if (_parent == null && backend is ConcurrentTimelineBackend) {
-      await attempt(() => _openingThread);
+      final openingThread = _openingThread;
+      _disposalSteps.add(() async => await openingThread);
     }
-    await attempt(() async {
-      await _roomSubscription?.cancel();
-    });
-    await attempt(() async {
-      await _timelineSubscription?.cancel();
-    });
-    await attempt(() async {
-      await _verificationSubscription?.cancel();
-    });
+    final roomSubscription = _roomSubscription;
+    _roomSubscription = null;
+    if (roomSubscription != null) _disposalSteps.add(roomSubscription.cancel);
+    if (_parent == null && timelineSubscription != null) {
+      _disposalSteps.add(timelineSubscription.cancel);
+    }
+    final verificationSubscription = _verificationSubscription;
+    _verificationSubscription = null;
+    if (verificationSubscription != null) {
+      _disposalSteps.add(verificationSubscription.cancel);
+    }
+  }
+
+  Future<void> _dispose() async {
+    if (!_disposed) _prepareDisposal();
+    Object? firstError;
+    StackTrace? firstStack;
+    for (final action in _disposalSteps.toList()) {
+      try {
+        await action();
+        _disposalSteps.remove(action);
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    }
+    _disposePresentation();
+    if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
+  }
+
+  void _disposePresentation() {
+    if (_presentationDisposed) return;
+    _presentationDisposed = true;
     threadSidebarOpen.dispose();
     inspectorPage.dispose();
     inspectorBusy.dispose();
@@ -2015,6 +2043,5 @@ class ChatController {
     if (_parent == null) roomActions.dispose();
     if (_parent == null) compositions.dispose();
     if (_parent == null) messageRequests.dispose();
-    if (firstError != null) Error.throwWithStackTrace(firstError!, firstStack!);
   }
 }

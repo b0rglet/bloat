@@ -174,6 +174,7 @@ class NativeBackend
   bool _preparingShutdown = false;
   int _recordGeneration = 0;
   Future<void>? _shutdownPreparation;
+  Future<void>? _shutdown;
   Future<void>? _processExitPreparation;
   bool _processExitPrepared = false, _processExitCommitted = false;
   LogoutCleanup? _logoutCleanup;
@@ -1177,7 +1178,10 @@ class NativeBackend
   }
 
   @override
-  Future<void> shutdown() async {
+  Future<void> shutdown() =>
+      _shutdown ??= _shutdownOnce().whenComplete(() => _shutdown = null);
+
+  Future<void> _shutdownOnce() async {
     if (_closed) return;
     if (_timelineOnly) {
       _closed = true;

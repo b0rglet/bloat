@@ -1,0 +1,198 @@
+{
+  "date": "2026-11-05",
+  "source_parent": "2818b36db7579dcf24630e5518d40b80742830e5",
+  "completed": true,
+  "policy": "Cmd+Q and application-menu Quit allow a 200 ms save window, then a native background queue ends the whole process. Only explicit reopen cancels. No helper process. Pending writes may be abandoned.",
+  "cleanup": "Committed reopen retains the original account until retryable failed cleanup stages finish. Completed stages and notifier disposal run once. The detached error observer receives Future<void>.",
+  "checks": {
+    "focused_quit_tests": 36,
+    "new_regressions": 7,
+    "headless_suite": "bash tool/check.sh --headless: pass",
+    "dart_flutter_tests": {
+      "app": 428,
+      "matrix_package": 15,
+      "desktop_plugin": 10,
+      "glass": 78,
+      "showcase": 10,
+      "tooling": 131,
+      "total": 672
+    },
+    "rust_tests": {
+      "core": 66,
+      "sdk_common": 166,
+      "eyeball": 18,
+      "sqlite_media": 30,
+      "sdk_event_cache": 91,
+      "sdk_ui": 363,
+      "total": 734,
+      "core_live_server_ignored": 2
+    },
+    "dart_analyze": "pass",
+    "flutter_analyze": "pass",
+    "rust_format_and_clippy": "pass",
+    "sdk_patch_reconstruction_and_license_inventory": "pass",
+    "normal_release_build_and_audit": "pass; restored in test_quit_refresh.dart finally",
+    "review": "Root plus independent native and Dart reviews; no remaining blockers in this change."
+  },
+  "watchdog_process_tests": {
+    "passed": true,
+    "native_deadline_ms": 200,
+    "observed_exit_budget_ms": 250,
+    "samples": [
+      {
+        "scenario": "stalled",
+        "route": "keyboard",
+        "exit_ms": 205.284,
+        "exit_code": 0
+      },
+      {
+        "scenario": "stalled",
+        "route": "menu",
+        "exit_ms": 204.452,
+        "exit_code": 0
+      },
+      {
+        "scenario": "blocked",
+        "route": "keyboard",
+        "exit_ms": 204.232,
+        "exit_code": 0
+      },
+      {
+        "scenario": "blocked",
+        "route": "menu",
+        "exit_ms": 204.44,
+        "exit_code": 0
+      },
+      {
+        "scenario": "repeated",
+        "route": "keyboard",
+        "exit_ms": 206.944,
+        "exit_code": 0
+      },
+      {
+        "scenario": "repeated",
+        "route": "menu",
+        "exit_ms": 207.083,
+        "exit_code": 0
+      },
+      {
+        "scenario": "reopen",
+        "route": "keyboard",
+        "exit_ms": 474.517,
+        "exit_code": 0
+      },
+      {
+        "scenario": "reopen",
+        "route": "menu",
+        "exit_ms": 456.74,
+        "exit_code": 0
+      },
+      {
+        "scenario": "restore",
+        "route": "keyboard",
+        "exit_ms": 204.659,
+        "exit_code": 0
+      },
+      {
+        "scenario": "restore",
+        "route": "menu",
+        "exit_ms": 205.392,
+        "exit_code": 0
+      },
+      {
+        "scenario": "finish",
+        "route": "keyboard",
+        "exit_ms": 207.94,
+        "exit_code": 0
+      },
+      {
+        "scenario": "finish",
+        "route": "menu",
+        "exit_ms": 204.149,
+        "exit_code": 0
+      },
+      {
+        "scenario": "approved",
+        "route": "keyboard",
+        "exit_ms": 34.175,
+        "exit_code": 0
+      },
+      {
+        "scenario": "approved",
+        "route": "menu",
+        "exit_ms": 33.181,
+        "exit_code": 0
+      },
+      {
+        "scenario": "pending-system",
+        "route": "keyboard",
+        "exit_ms": 206.729,
+        "exit_code": 0
+      },
+      {
+        "scenario": "pending-system",
+        "route": "menu",
+        "exit_ms": 206.988,
+        "exit_code": 0
+      },
+      {
+        "scenario": "system",
+        "route": "system",
+        "exit_ms": 476.693,
+        "exit_code": 0
+      }
+    ],
+    "scope": "Production AppQuitPresentation, AppKit Cmd+Q key equivalent/menu, delayed termination reply and blocked main thread; independent parent measures actual child-process death.",
+    "limitations": [
+      "No Flutter engine, account, OS Keychain, visible window or physical input.",
+      "Finite scheduling samples do not establish an OS hard real-time guarantee."
+    ]
+  },
+  "release_refresh_process_tests": {
+    "passed": true,
+    "native_user_quit_deadline_ms": 200,
+    "budget_ms": 300,
+    "samples": [
+      {
+        "route": "keyboard",
+        "process_exit_ms": 7.892,
+        "refresh_response_held_until_after_exit": true,
+        "cold_encrypted_draft_restore": true,
+        "automatic_session_recovery": true
+      },
+      {
+        "route": "menu",
+        "process_exit_ms": 7.556,
+        "refresh_response_held_until_after_exit": true,
+        "cold_encrypted_draft_restore": true,
+        "automatic_session_recovery": true
+      }
+    ],
+    "scope": "Release AppKit Cmd+Q/menu to actual process exit through production QuitCoordinator and NativeBackend while real SDK OAuth refresh waits on a loopback issuer.",
+    "limitations": [
+      "RAM fixture vault; no OS Keychain or visible app.",
+      "Synthetic issuer permits reuse of the interrupted refresh token. Providers rejecting all saved tokens can require fresh interactive sign-in.",
+      "No background helper. These successful samples complete checked local saves within the user quit deadline; expiry may interrupt pending writes."
+    ]
+  },
+  "native_matrix_abi": 15,
+  "native_matrix_hash_changed": false,
+  "limits": [
+    "The 200 ms deadline applies to explicit Cmd+Q/application-menu Quit. Unknown/system termination retains checked saves.",
+    "Watchdog probes use production native quit code and actual child-process death without a Flutter engine, visible windows or OS Keychain.",
+    "Release refresh acceptance uses real SDK operations against disposable loopback fixtures with a RAM vault; no real account, visible GUI or OS Keychain acceptance was run.",
+    "The optional packaged Keychain and checked-system presentation tools were updated and analyzed, but their full acceptance campaigns were not rerun in this change.",
+    "Finite process timing samples do not establish an operating-system hard real-time guarantee."
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/app/bloat_app.dart": "adbbf5f394e329a689c601c2c73e18ca17c8ee1c6e96ad0e84598744c5ff36d2",
+    "apps/bloat/lib/app/quit_coordinator.dart": "a1f0d4f3f9ef0f099b9b3488980e80fae431ec7cff6fd6fb1fb1a61b82a8f4d3",
+    "apps/bloat/lib/core/chat_controller.dart": "64b99be39dada0eff6f4a34372912b577452aa08bf7e97e6a4ab6868c0f08a07",
+    "apps/bloat/lib/core/native_backend.dart": "d26e587487499cd9614c6a1365fc5c1190dffc3af609b9a8995ac51c632a733d",
+    "apps/bloat/macos/Runner/AppQuitPresentation.swift": "84c50e8017d47f53061c1e2dfd2c6c242cb29d9cda2c1284108713a2a1940e04",
+    "apps/bloat/test/quit_cleanup_retry_test.dart": "c8035c990031127365f29fc5e68007cbb24c78ba1b93959251ae8fbba09b9689",
+    "apps/bloat/test/quit_pending_send_test.dart": "881b31d56f8fccc2b2e5ada9ba1ce8229666f7bcb0c1189457da81f51e1a2005",
+    "tool/native_quit_deadline.swift": "cfca15bc381c20ca3e0d9e9b70cb705c0d0e4451da161997343af7f1baf3a4f4",
+    "tool/test_quit_deadline.dart": "746b98972b37db35a92871d9021c18818eb1a569d8b89d8cbec48b1b08b44162"
+  }
+}

@@ -71,23 +71,49 @@ assets. Preparing either does not change repository visibility or publish it.
 The current native inventory covers Apple Silicon macOS; review dependency
 coverage when adding another supported platform.
 
-## Quit latency (2026-11-03)
+## Quit latency (2026-11-05)
 
-The target for Cmd+Q and application-menu Quit is 300 ms. Both use
-`QuitCoordinator`: withdraw the app, freeze the current drafts, save the
-workspace and currently available session, then commit. User-initiated quit
-does not wait for pending sends or token refresh. Required local writes remain
-checked. After commit, cleanup starts without holding up the exit response.
-The checked-save failure dialog remains available.
+Cmd+Q and application-menu Quit arm a **200 ms native process-exit deadline**
+before requesting Flutter shutdown. Windows and Dock/application-switcher
+presence are withdrawn immediately. `QuitCoordinator` attempts to save current
+drafts and the available session, without waiting for pending sends or token
+refresh. If Flutter approves sooner, the process exits immediately. Otherwise
+an independent native dispatch queue ends the whole process at the deadline,
+including when the main thread or a secure write is stalled. Repeated Quit
+actions do not extend the deadline. No helper process is launched.
+
+User quit may abandon unfinished local writes as well as sends and refreshes.
+A save failure does not reopen the window or display a dialog during user quit.
+An explicit reopen cancels the deadline and resumes the existing cancellation
+or recovery path. Unknown/system termination retains checked saves and its
+retry/keep-open/discard dialog.
+
+If reopening races a committed quit, the previous session must finish closing
+before another session is restored. Failed cleanup retains that owner and its
+unfinished stages; Retry runs those stages again without repeating completed
+teardown or disposing UI notifiers twice. A new user Quit during recovery still
+receives the native deadline.
 
 ```sh
 cd apps/bloat
 flutter test test/fast_quit_test.dart test/shutdown_workspace_test.dart test/checked_shutdown_test.dart
 cd ../..
+dart tool/test_quit_deadline.dart
 dart tool/test_quit_latency.dart
 ```
 
-The Dart tool builds a disposable headless Release AppKit host, exercises both
+The deadline test uses the production native quit class in child AppKit
+processes. It measures actual process exit for menu/key-equivalent actions,
+stalled replies and blocked main-thread work, and covers repeated quit,
+explicit reopen and checked system termination. It needs no windows, Matrix
+server, Flutter engine or Keychain. Results are scheduler measurements; the
+native deadline is 200 ms.
+The [2026-11-05 validation record](benchmarks/bounded-user-quit-macos-arm64-20261105.json)
+records all 17 native process cases, the Release SDK refresh/cold-restore cases,
+and the full headless checks. Forced exits were observed at 204–208 ms; the
+Release refresh cases exited in under 8 ms through both user routes.
+
+The latency tool builds a disposable headless Release AppKit host, exercises both
 menu paths while idle, immediately after typing, offline and with 200 existing
 9 KB drafts, and verifies state with a new process after each initial quit.
 It measures through process exit and requires every sample below 300 ms.
@@ -98,22 +124,16 @@ in `finally`; the release audit rejects the probe entrypoint. Results are in
 `.tools/quit-latency/results.json`, with dated evidence in
 [`fast-quit-macos-arm64-20261103.json`](benchmarks/fast-quit-macos-arm64-20261103.json).
 
-This is not a universal deadline: blocked storage and secure writes remain
-checked before exit in the production app. User-initiated quit now skips
-in-flight message intake as described below. OS-vault and visible packaged-app
-acceptance remain separate from the headless probe.
-
-The normal macOS app now hides its windows and Dock/application-switcher
-presence before those checked saves. The same process stays alive until saving
-finishes. Run `dart tool/test_quit_presentation.dart` for the offscreen Release
-window-withdrawal test: both quit routes must withdraw in under 300 ms while
-admitted work remains held for two seconds, then pass checked exit and cold
-restore. Run `flutter test test/quit_presentation_test.dart` in `apps/bloat` for
-held writes, save failure/retry and reopening around native commit. Notification
-delivery pauses without persisting a preference change and resumes on cancelled
-quit. This is fast visible quit, not unconditional process exit or a helper.
-The test restores and audits the normal Release app in `finally`; results are
-in [the dated record](benchmarks/visible-fast-quit-macos-arm64-20261104.json).
+OS-vault and visible packaged-app acceptance remain separate from the headless
+probe. The 2026-11-03/04 timing records describe earlier policies that allowed
+the hidden process to finish blocked writes; they do not validate the current
+200 ms deadline. Run `flutter test test/quit_presentation_test.dart` in
+`apps/bloat` for held writes, save failure/retry and reopening around native
+commit. Notification delivery pauses without persisting a preference change
+and resumes on cancelled quit.
+`dart tool/test_quit_presentation.dart` now tests held writes and cold restore
+through the checked system route; user deadlines are covered by
+`test_quit_deadline.dart`.
 
 Normal app quit now uses `ProcessExitBackend` to save the currently available
 session without waiting for token refresh. Run `dart tool/test_quit_refresh.dart`
@@ -132,8 +152,10 @@ send acknowledgement cannot erase text during final saving. Attachment batches
 stop starting further files. Work already committed to the SDK's durable queue
 is retained for restart; unfinished intake and unstored attachment selections
 may be lost. Preserved text is a draft, never an automatic resend. Required
-local writes, including the manual sign-out flag, remain checked. Termination
-without an explicit user-quit action retains the conservative send drain.
+local writes are attempted within the user-quit deadline. Manual sign-out still
+records its intent before revocation, and an already-persisted intent prevents
+automatic sign-in after restart. Termination without an explicit user-quit
+action retains the conservative send drain.
 
 Run `dart tool/test_quit_sends.dart` for Release Cmd+Q/menu process-exit timings
 with gated send intake, encrypted draft recovery and real offline queued-message
