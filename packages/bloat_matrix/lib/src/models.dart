@@ -88,6 +88,7 @@ class IncomingNotification {
     required this.timestampMs,
     required this.noisy,
     required this.highlighted,
+    this.threadRootId,
   });
   final MessageAuthenticity authenticity;
   final String roomId;
@@ -99,6 +100,7 @@ class IncomingNotification {
   final int timestampMs;
   final bool noisy;
   final bool highlighted;
+  final String? threadRootId;
 }
 
 class RoomChange {

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:cryptography/dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
@@ -249,11 +252,17 @@ class DesktopServices {
         case 'deliver':
           if (_notificationsSuspended) return false as T;
           final preferences = _configured ?? const NotificationPreferences();
+          final replacementKey = const DartSha256().hashSync(
+            utf8.encode(
+              jsonEncode([a['account'], a['visibilityTarget'] ?? a['room']]),
+            ),
+          );
           value = await _platform.notifications.post(
             os.DesktopNotification(
-              identifier: '${a['account']}|${a['room']}',
+              identifier: base64Url.encode(replacementKey.bytes),
               scope: a['account'] as String,
               target: a['room'] as String,
+              visibilityTarget: a['visibilityTarget'] as String?,
               marker: a['event'] as String,
               title: preferences.previews ? a['title'] as String : 'Bloat',
               body: preferences.previews ? a['body'] as String : 'New message',

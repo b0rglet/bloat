@@ -132,6 +132,7 @@ IncomingNotification readIncomingNotification(WireReader r) =>
       noisy: r.boolean(),
       highlighted: r.boolean(),
       authenticity: MessageAuthenticity.values[r.u32()],
+      threadRootId: r.optional(r.string),
     );
 RoomChange readRoomChange(WireReader r) =>
     RoomChange(revision: r.u32(), room: r.optional(() => readRoomSummary(r)));

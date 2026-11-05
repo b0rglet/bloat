@@ -65,6 +65,7 @@ Future<void> main() async {
   ChatSession? parent, view;
   StreamSubscription<RoomUpdate>? rooms;
   StreamSubscription<TimelineUpdate>? mainSub, threadSub;
+  StreamSubscription<IncomingNotification>? notifications;
   bool passed = false;
   try {
     final c = jsonDecode(
@@ -98,8 +99,15 @@ Future<void> main() async {
 
     Object? error;
     List<RoomSummary> summaries = [];
+    final receivedNotifications = <IncomingNotification>[];
     parent = await login(c, '');
     marker('session_open');
+    notifications = parent.watchNotifications().listen((value) {
+      if (value.body == 'Concurrent room message' ||
+          value.body == 'Concurrent peer reply') {
+        receivedNotifications.add(value);
+      }
+    }, onError: (Object e) => error = e);
     rooms = parent.watchRooms().listen(
       (u) => summaries = u.rooms,
       onError: (Object e) => error = e,
@@ -177,6 +185,43 @@ Future<void> main() async {
       () => error,
     );
     check(!thread.any((m) => m.body == 'Concurrent room message'));
+    await until(
+      () =>
+          receivedNotifications.any(
+            (n) => n.body == 'Concurrent room message',
+          ) &&
+          receivedNotifications.any((n) => n.body == 'Concurrent peer reply'),
+      () => error,
+      'ABI notification decoding for encrypted room and thread messages',
+    );
+    final roomNotice = receivedNotifications.firstWhere(
+      (n) => n.body == 'Concurrent room message',
+    );
+    final threadNotice = receivedNotifications.firstWhere(
+      (n) => n.body == 'Concurrent peer reply',
+    );
+    check(
+      roomNotice.roomId == room &&
+          roomNotice.threadRootId == null &&
+          roomNotice.eventId ==
+              main
+                  .singleWhere((m) => m.body == 'Concurrent room message')
+                  .eventId,
+      'Ordinary notification changed its room, event or thread scope',
+    );
+    check(
+      threadNotice.roomId == room &&
+          threadNotice.threadRootId == root &&
+          threadNotice.eventId ==
+              thread
+                  .singleWhere((m) => m.body == 'Concurrent peer reply')
+                  .eventId,
+      'Encrypted thread notification lost its validated thread root',
+    );
+    notifications.pause();
+    await notifications.cancel().timeout(const Duration(seconds: 10));
+    notifications = null;
+    marker('thread_notifications_decoded_and_cancelled');
     await view.sendThreadText(
       roomId: room,
       rootEventId: root,
@@ -553,6 +598,7 @@ Future<void> main() async {
     await threadSub?.cancel();
     await mainSub?.cancel();
     await rooms?.cancel();
+    await notifications?.cancel();
     view?.dispose();
     parent?.dispose();
     stdout.writeln(jsonEncode({'bloat_threads': true, 'passed': passed}));

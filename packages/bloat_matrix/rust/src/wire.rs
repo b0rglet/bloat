@@ -63,7 +63,8 @@ record!(
     timestamp_ms,
     noisy,
     highlighted,
-    authenticity
+    authenticity,
+    thread_root_id
 );
 record!(RoomChange, revision, room);
 record!(

@@ -1,7 +1,9 @@
 # Native build and ABI
 
-Current review remediation uses **ABI 14**, adding opaque attachment revisions,
-revision-bound downloads and checked shutdown operations. Version 13 added SDK
+Current review remediation uses **ABI 15**, adding an optional thread root to
+incoming notifications so visibility checks distinguish a thread from its room.
+Version 14 added opaque attachment revisions, revision-bound downloads and
+checked shutdown operations. Version 13 added SDK
 authenticity facts to message/quote/thread/search/media/notification records. Rust writers and private
 Dart readers advance together; older native libraries are rejected. Historical
 ABI numbers below describe their original validation records.
@@ -67,8 +69,8 @@ upstream dnix; cross-build Windows on Linux.
 
 The native library is `bloat_core`, the package is `bloat_matrix`, and the
 exported C symbols use the prefix `bloat_`. The wire schema
-is version 14, adding attachment revisions and the shutdown preparation/cancel
-operations. Version 13 added SDK authenticity metadata to messages, previews,
+is version 15, adding thread scope to incoming notifications. Version 14 added
+attachment revisions and the shutdown preparation/cancel operations. Version 13 added SDK authenticity metadata to messages, previews,
 search, media and notifications. Version 12 added SDK-decrypted room-media pages,
 thread read counts and durable thread media.
 
@@ -208,9 +210,9 @@ unclaimed resource when messages are dropped during isolate shutdown. Failed
 posts reclaim their buffers immediately. Input buffers have separate ownership:
 `request` always consumes them, including on rejection.
 
-## Wire schema v14
+## Wire schema v15
 
-The exported ABI version and reply frame-version byte are `14`; request arguments have no prefix.
+The exported ABI version and reply frame-version byte are `15`; request arguments have no prefix.
 Integers are little endian. Boolean and enum tags are u32. Strings are u32 UTF-8
 byte length followed by bytes; lists are u32 element count followed by elements;
 options are u32 tag 0/1 and an optional value. Request/resource IDs are u64;
@@ -219,6 +221,11 @@ decimals are u16. Record field order is
 explicit in `rust/src/wire.rs` and `lib/src/ffi/wire.dart`. Readers reject invalid
 tags, truncated data, oversized lists, malformed UTF-8, and trailing bytes.
 Core failures use the public typed `CoreError`; panic details are not exported.
+
+`IncomingNotification` appends optional `thread_root_id` after `authenticity`.
+Rust derives it from SDK-decrypted `m.room.message` thread relations and validates
+the event ID. An unresolved encrypted event's outer relation is not used to
+suppress an alert for a visible conversation.
 
 Operation numbers are private and change only with the ABI version:
 

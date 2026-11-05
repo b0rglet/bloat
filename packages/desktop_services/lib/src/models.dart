@@ -94,9 +94,14 @@ class DesktopNotification {
     required this.title,
     required this.body,
     this.sound = false,
+    this.visibilityTarget,
   });
   final String identifier, scope, target, marker, title, body;
   final bool sound;
+
+  /// Optional focus-suppression context. Routing and marker cleanup use
+  /// [target]; replacement uses [identifier]. Defaults to [target] when absent.
+  final String? visibilityTarget;
 }
 
 class NotificationAction {

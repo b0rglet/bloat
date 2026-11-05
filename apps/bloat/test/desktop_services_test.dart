@@ -18,6 +18,67 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  test('conversation replacements are stable and opaque while routing keeps room and event', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    final posts = <Map>[];
+    messenger.setMockMethodCallHandler(platform, (call) async {
+      if (call.method == 'notifications.post') {
+        posts.add(call.arguments as Map);
+        return true;
+      }
+      return null;
+    });
+    try {
+      await desktop.invoke<bool>('deliver', {
+        'account': 'account',
+        'room': 'room',
+        'event': 'reply',
+        'visibilityTarget': r'room/thread/$thread-root',
+        'title': 'Title',
+        'body': 'Body',
+        'noisy': true,
+      });
+      expect(posts.single['target'], 'room');
+      expect(posts.single['marker'], 'reply');
+      expect(posts.single['visibilityTarget'], r'room/thread/$thread-root');
+      final threadIdentifier = posts.single['identifier'] as String;
+      expect(threadIdentifier, isNot(contains(r'$thread-root')));
+      expect(threadIdentifier, isNot(contains('account')));
+      await desktop.invoke<bool>('deliver', {
+        'account': 'account',
+        'room': 'room',
+        'event': 'newer-reply',
+        'visibilityTarget': r'room/thread/$thread-root',
+        'title': 'Title',
+        'body': 'Body',
+        'noisy': true,
+      });
+      expect(posts.last['identifier'], threadIdentifier);
+      await desktop.invoke<bool>('deliver', {
+        'account': 'account',
+        'room': 'room',
+        'event': 'main',
+        'title': 'Title',
+        'body': 'Body',
+        'noisy': true,
+      });
+      expect(posts.last['target'], 'room');
+      expect(posts.last['identifier'], isNot(threadIdentifier));
+      await desktop.invoke<bool>('deliver', {
+        'account': 'another-account',
+        'room': 'room',
+        'event': 'other-reply',
+        'visibilityTarget': r'room/thread/$thread-root',
+        'title': 'Title',
+        'body': 'Body',
+        'noisy': true,
+      });
+      expect(posts.last['identifier'], isNot(threadIdentifier));
+    } finally {
+      await desktop.invoke<void>('disposeNative');
+    }
+  });
+
   test(
     'quit suspension disables native posts without persisting preferences',
     () async {

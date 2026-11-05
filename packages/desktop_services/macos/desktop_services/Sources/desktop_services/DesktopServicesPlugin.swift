@@ -292,12 +292,16 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       return value.scope == scope && value.target == target && (!read || markers.contains(value.marker))
     }
     center.getDeliveredNotifications { [weak self] values in DispatchQueue.main.async {
-      guard let self = self, !self.disposed, self.gate.epoch == epoch, !read || self.gate.canRemove(target: target, markers: markers) else { return }
-      self.center.removeDeliveredNotifications(withIdentifiers: values.filter { matches($0.request.content) }.map { $0.request.identifier })
+      guard let self = self, !self.disposed, self.gate.epoch == epoch else { return }
+      self.center.removeDeliveredNotifications(withIdentifiers: values.filter {
+        matches($0.request.content) && (!read || self.gate.canRemove(identifier: $0.request.identifier, markers: markers))
+      }.map { $0.request.identifier })
     }}
     center.getPendingNotificationRequests { [weak self] values in DispatchQueue.main.async {
-      guard let self = self, !self.disposed, self.gate.epoch == epoch, !read || self.gate.canRemove(target: target, markers: markers) else { return }
-      self.center.removePendingNotificationRequests(withIdentifiers: values.filter { matches($0.content) }.map(\.identifier))
+      guard let self = self, !self.disposed, self.gate.epoch == epoch else { return }
+      self.center.removePendingNotificationRequests(withIdentifiers: values.filter {
+        matches($0.content) && (!read || self.gate.canRemove(identifier: $0.identifier, markers: markers))
+      }.map(\.identifier))
     }}
   }
   private func post(_ args: [String: Any], _ reply: @escaping FlutterResult) {
@@ -305,12 +309,14 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       let target = args["target"] as? String, let marker = args["marker"] as? String,
       !identifier.isEmpty, !scope.isEmpty, !target.isEmpty, !marker.isEmpty else { reply(error("invalidInput", "Notification routing identifiers are required.")); return }
     guard let revision = args["configuration"] as? NSNumber else { reply(error("invalidInput", "A notification configuration revision is required.")); return }
-    let epoch = gate.begin(scope: scope, target: target, marker: marker, configuration: revision.uint64Value, focused: focused)
+    let visibilityTarget = args["visibilityTarget"] as? String ?? target
+    guard !visibilityTarget.isEmpty else { reply(error("invalidInput", "A notification visibility target must not be empty.")); return }
+    let epoch = gate.begin(scope: scope, target: target, marker: marker, identifier: identifier, visibilityTarget: visibilityTarget, configuration: revision.uint64Value, focused: focused)
     UserDefaults.standard.set(gate.seen, forKey: seenKey)
     guard let epoch = epoch else { reply(false); return }
     center.getNotificationSettings { [weak self] settings in DispatchQueue.main.async {
       guard let self = self, !self.disposed else { return }
-      guard self.gate.current(epoch: epoch, scope: scope, target: target, marker: marker, focused: self.focused),
+      guard self.gate.current(epoch: epoch, scope: scope, target: target, marker: marker, identifier: identifier, focused: self.focused),
         settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { reply(false); return }
       let content = UNMutableNotificationContent()
       content.title = args["title"] as? String ?? ""
@@ -320,8 +326,8 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       if self.gate.sound && settings.soundSetting == .enabled && args["sound"] as? Bool == true { content.sound = .default }
       self.center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { [weak self] failure in DispatchQueue.main.async {
         guard let self = self, !self.disposed else { return }
-        if !self.gate.current(epoch: epoch, scope: scope, target: target, marker: marker, focused: self.focused) {
-          if self.gate.scope != scope || self.gate.canRemove(target: target, markers: [marker]) {
+        if !self.gate.current(epoch: epoch, scope: scope, target: target, marker: marker, identifier: identifier, focused: self.focused) {
+          if self.gate.scope != scope || self.gate.canRemove(identifier: identifier, markers: [marker]) {
             self.center.removeDeliveredNotifications(withIdentifiers: [identifier])
           }
           reply(false); return
@@ -335,7 +341,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     DispatchQueue.main.async { [weak self] in
       guard let self = self, !self.disposed, let action = self.action(notification.request.content.userInfo),
         let epoch = notification.request.content.userInfo["desktopServicesEpoch"] as? NSNumber,
-        self.gate.current(epoch: epoch.uint64Value, scope: action.scope, target: action.target, marker: action.marker, focused: self.focused) else { completion([]); return }
+        self.gate.current(epoch: epoch.uint64Value, scope: action.scope, target: action.target, marker: action.marker, identifier: notification.request.identifier, focused: self.focused) else { completion([]); return }
       var options: UNNotificationPresentationOptions = [.banner, .list]
       if notification.request.content.sound != nil { options.insert(.sound) }
       completion(options)

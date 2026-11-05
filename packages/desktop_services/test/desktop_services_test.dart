@@ -131,6 +131,40 @@ void main() {
       ('scope', 'target', 'marker'),
     );
   });
+  test(
+    'visibility context is independent of opaque routing and read cleanup',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'notifications.post' ? true : null;
+      });
+      await desktop.notifications.updateView(
+        target: 'main',
+        suppressWhileFocused: true,
+      );
+      await desktop.notifications.post(
+        const DesktopNotification(
+          identifier: 'card',
+          scope: 'scope',
+          target: 'group',
+          marker: 'reply',
+          visibilityTarget: 'side',
+          title: 'Private',
+          body: 'New item',
+        ),
+      );
+      await desktop.notifications.markViewed('group', ['reply']);
+      expect(calls[0].arguments, {'target': 'main', 'suppress': true});
+      final post = calls[1].arguments as Map;
+      expect(post['target'], 'group');
+      expect(post['visibilityTarget'], 'side');
+      expect(post['marker'], 'reply');
+      expect(calls[2].arguments, {
+        'target': 'group',
+        'markers': ['reply'],
+      });
+    },
+  );
   test('browser callbacks must match the requested route; remote HTTP never starts', () async {
     final callback = Uri.parse('private-app:/auth/callback');
     await expectLater(

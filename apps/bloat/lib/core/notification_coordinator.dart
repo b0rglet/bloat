@@ -6,6 +6,7 @@ import '../platform/desktop_services.dart';
 import 'account_backend.dart';
 import 'models.dart';
 import 'chat_controller.dart';
+import 'thread_backend.dart';
 
 class NotificationCoordinator {
   NotificationCoordinator(
@@ -161,12 +162,16 @@ class NotificationCoordinator {
         !status.value.preferences.enabled ||
         !status.value.authorized ||
         (status.value.preferences.mentionsOnly && !event.highlighted) ||
-        _viewing(event.roomId) ||
+        _viewing(event) ||
         controller.reads.locallyViewed(event.roomId, event.eventId)) {
       return;
     }
-    final previous = _pending[event.roomId];
-    _pending[event.roomId] = IncomingMessageNotification(
+    // Keep independently visible conversations separate while coalescing.
+    // A main-room message must not replace a pending hidden thread mention
+    // and then drop the entire bucket when the main room gains focus.
+    final target = _visibilityTarget(event);
+    final previous = _pending.remove(target);
+    _pending[target] = IncomingMessageNotification(
       roomId: event.roomId,
       eventId: event.eventId,
       roomName: event.roomName,
@@ -178,28 +183,40 @@ class NotificationCoordinator {
       timestamp: event.timestamp,
       noisy: event.noisy || (previous?.noisy ?? false),
       highlighted: event.highlighted || (previous?.highlighted ?? false),
+      threadRootId: event.threadRootId,
     );
-    _timers[event.roomId]?.cancel();
-    _timers[event.roomId] = Timer(
+    _timers[target]?.cancel();
+    _timers[target] = Timer(
       const Duration(milliseconds: 350),
-      () => unawaited(_deliver(event.roomId)),
+      () => unawaited(_deliver(target)),
     );
   }
 
-  bool _viewing(String room) =>
+  // A room's live end contains only main-timeline messages. Thread replies
+  // require their own actual read coverage, including when both panes are open.
+  // An undecrypted notification has unknown threading and is not readable yet.
+  bool _viewing(IncomingMessageNotification event) =>
+      event.threadRootId == null &&
+      event.body != null &&
       _focused &&
       controller.viewAtLiveEnd.value &&
       !controller.conversationObscured.value &&
-      controller.selection.value?.id == room;
-  Future<void> _deliver(String room) async {
-    _timers.remove(room);
-    final event = _pending.remove(room);
+      controller.selection.value?.id == event.roomId;
+  String _visibilityTarget(IncomingMessageNotification event) =>
+      conversationKey(
+        event.roomId,
+        event.threadRootId ?? (event.body == null ? '' : null),
+      );
+
+  Future<void> _deliver(String target) async {
+    _timers.remove(target);
+    final event = _pending.remove(target);
     if (_disposed ||
         _quitting ||
         event == null ||
-        _departedRooms.contains(room) ||
-        _viewing(room) ||
-        controller.reads.locallyViewed(room, event.eventId) ||
+        _departedRooms.contains(event.roomId) ||
+        _viewing(event) ||
+        controller.reads.locallyViewed(event.roomId, event.eventId) ||
         !status.value.preferences.enabled ||
         !status.value.authorized ||
         status.value.preferences.mentionsOnly && !event.highlighted) {
@@ -208,8 +225,9 @@ class NotificationCoordinator {
     try {
       await desktop.invoke<bool>('deliver', {
         'account': source!.notificationAccountId,
-        'room': room,
+        'room': event.roomId,
         'event': event.eventId,
+        'visibilityTarget': _visibilityTarget(event),
         'title': '${event.senderName} — ${event.roomName}',
         'body': event.authenticity.warning == null
             ? (event.body ?? 'New encrypted message')
@@ -240,12 +258,11 @@ class NotificationCoordinator {
   Timer? _clearTimer, _badgeTimer;
   void _readsChanged() {
     if (_disposed || source == null) return;
-    for (final room in controller.reads.progress.keys) {
-      final pending = _pending[room];
-      if (pending != null &&
-          controller.reads.locallyViewed(room, pending.eventId)) {
-        _pending.remove(room);
-        _timers.remove(room)?.cancel();
+    for (final entry in _pending.entries.toList()) {
+      final pending = entry.value;
+      if (controller.reads.locallyViewed(pending.roomId, pending.eventId)) {
+        _pending.remove(entry.key);
+        _timers.remove(entry.key)?.cancel();
       }
     }
     _clearTimer ??= Timer(const Duration(milliseconds: 40), () {
@@ -282,8 +299,14 @@ class NotificationCoordinator {
     final joined = controller.rooms.value.map((room) => room.id).toSet();
     for (final room in _knownRooms.difference(joined)) {
       _departedRooms.add(room);
-      _timers.remove(room)?.cancel();
-      _pending.remove(room);
+      for (final key
+          in _pending.entries
+              .where((entry) => entry.value.roomId == room)
+              .map((entry) => entry.key)
+              .toList()) {
+        _timers.remove(key)?.cancel();
+        _pending.remove(key);
+      }
       unawaited(
         desktop
             .invoke<void>('clearRoom', {'room': room})

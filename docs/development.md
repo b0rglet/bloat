@@ -611,7 +611,10 @@ and drafts exist only in memory.
   alerts, and Dock unread counts. The SDK supplies push-rule-filtered events;
   Bloat suppresses own messages, first-sync history, old reconnect events, and
   the focused conversation at its visible live end. Events are deduplicated and
-  bursts coalesce to the latest notification per room. Native code checks focus
+  bursts coalesce to the latest notification per conversation. Thread replies
+  retain separate alerts from the main room; only rendered replies are cleared
+  as read. Replacement identifiers hash the account and conversation, so added
+  thread context remains in memory rather than OS routing metadata. Native code checks focus
   and authorization again before delivery, uses ordinary interruption priority,
   and leaves Focus/alert style to macOS.
 - Notification clicks bring the window forward and select the correct account's

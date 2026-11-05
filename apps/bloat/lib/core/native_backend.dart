@@ -342,6 +342,7 @@ class NativeBackend
           timestampKnown: isKnownMatrixTimestamp(event.timestampMs),
           noisy: event.noisy,
           highlighted: event.highlighted,
+          threadRootId: event.threadRootId,
         ),
       );
 

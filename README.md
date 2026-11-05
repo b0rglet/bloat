@@ -105,6 +105,8 @@ default, and opens the conversation when a notification is clicked. Closing
 the window keeps sync running; use Quit (⌘Q) to stop the app and notifications.
 Hiding previews hides visible content; the OS still retains routing identifiers
 needed to open and deduplicate notifications.
+Bursts replace the latest alert for each conversation; thread replies keep a
+separate alert from the main room, so viewing the room does not hide unseen replies.
 Browser login uses the system authentication browser. OAuth servers that require
 pre-registration need a client ID in Advanced browser settings. Historical
 Keycloak/Synapse and delegated MAS results remain recorded in development
@@ -190,7 +192,7 @@ Room details now includes searchable members and permission-aware name/topic and
 invitation controls. Type `@` in the composer for member completion (arrows,
 Tab/Enter, Escape); selected IDs become explicit Matrix user mentions. The
 compose menu also creates private encrypted rooms. These features use the SDK
-and its durable send queue through the private manual ABI v14.
+and its durable send queue through the private manual ABI v15.
 
 For interactive local testing, run `bash tool/matrix_server.sh serve`. It starts
 an unfederated server at `http://127.0.0.1:8008`, creates `@alice:bloat.dev` and

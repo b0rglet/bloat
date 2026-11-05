@@ -26,7 +26,9 @@ final class NotificationGate {
   private(set) var actions: [DesktopAction] = []
   private var handled: [DesktopAction] = []
   private var viewed: [String] = []
-  private var latest: [String: String] = [:]
+  // Replacement identity is independent of routing/cleanup groups. Two cards
+  // in one group may represent independently visible content.
+  private var latest: [String: (target: String, marker: String, visibilityTarget: String)] = [:]
   private var target: String?
   private var suppress = false
   private var badgeRevision: UInt64 = 0
@@ -44,21 +46,22 @@ final class NotificationGate {
   }
   func updateView(target: String?, suppress: Bool) { self.target = target; self.suppress = suppress }
   private func key(_ scope: String, _ marker: String) -> String { scope + "|" + marker }
-  func permitted(scope: String, target: String, marker: String, focused: Bool) -> Bool {
+  func permitted(scope: String, target: String, marker: String, visibilityTarget: String? = nil, focused: Bool) -> Bool {
     enabled && self.scope == scope && !viewed.contains(key(scope, marker)) &&
-      !(focused && self.target == target && suppress)
+      !(focused && self.target == (visibilityTarget ?? target) && suppress)
   }
-  func begin(scope: String, target: String, marker: String, configuration: UInt64, focused: Bool) -> UInt64? {
+  func begin(scope: String, target: String, marker: String, identifier: String? = nil, visibilityTarget: String? = nil, configuration: UInt64, focused: Bool) -> UInt64? {
     guard enabled, self.scope == scope, self.configuration == configuration else { return nil }
     let id = key(scope, marker)
     guard !seen.contains(id), !viewed.contains(id) else { return nil }
     seen.append(id); seen = Array(seen.suffix(512))
-    guard permitted(scope: scope, target: target, marker: marker, focused: focused) else { return nil }
-    latest[target] = marker
+    guard permitted(scope: scope, target: target, marker: marker, visibilityTarget: visibilityTarget, focused: focused) else { return nil }
+    latest[identifier ?? target] = (target, marker, visibilityTarget ?? target)
     return epoch
   }
-  func current(epoch: UInt64, scope: String, target: String, marker: String, focused: Bool) -> Bool {
-    self.epoch == epoch && latest[target] == marker && permitted(scope: scope, target: target, marker: marker, focused: focused)
+  func current(epoch: UInt64, scope: String, target: String, marker: String, identifier: String? = nil, focused: Bool) -> Bool {
+    let value = latest[identifier ?? target]
+    return self.epoch == epoch && value?.target == target && value?.marker == marker && permitted(scope: scope, target: target, marker: marker, visibilityTarget: value?.visibilityTarget, focused: focused)
   }
   func markViewed(_ markers: [String]) {
     guard let scope = scope else { return }
@@ -68,8 +71,8 @@ final class NotificationGate {
     }
     viewed = Array(viewed.suffix(1000))
   }
-  func canRemove(target: String, markers: Set<String>) -> Bool { latest[target].map(markers.contains) ?? true }
-  func forget(target: String) { latest.removeValue(forKey: target) }
+  func canRemove(identifier: String, markers: Set<String>) -> Bool { latest[identifier].map { markers.contains($0.marker) } ?? true }
+  func forget(target: String) { latest = latest.filter { $0.value.target != target } }
   func clear() { epoch &+= 1; actions.removeAll(); latest.removeAll() }
   func beginBadgeUpdate() -> DesktopBadgeRequest {
     badgeRevision &+= 1

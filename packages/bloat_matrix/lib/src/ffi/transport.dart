@@ -55,7 +55,7 @@ class _Job<T> {
 /// replies dropped during isolate shutdown, without calling a stale callback.
 class NativeTransport {
   NativeTransport() {
-    if (NativeApi.majorVersion != 2 || ffi.bloat_abi_version() != 14) {
+    if (NativeApi.majorVersion != 2 || ffi.bloat_abi_version() != 15) {
       throw StateError('Unsupported Matrix native ABI.');
     }
     _port = RawReceivePort(_receive, 'Bloat Matrix')..keepIsolateAlive = false;
@@ -100,7 +100,7 @@ class NativeTransport {
       if (job == null || job.cancelled) return;
       if (kind == 2) return;
       if (job.owner?._disposed == true) throw released;
-      if (bytes == null || bytes.isEmpty || bytes[0] != 14) {
+      if (bytes == null || bytes.isEmpty || bytes[0] != 15) {
         throw const FormatException('Invalid native frame.');
       }
       final reader = WireReader(Uint8List.sublistView(bytes, 1));

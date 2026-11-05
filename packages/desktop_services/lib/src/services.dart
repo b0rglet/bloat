@@ -122,6 +122,7 @@ class DesktopNotifications {
         'identifier': value.identifier,
         'scope': value.scope,
         'target': value.target,
+        'visibilityTarget': value.visibilityTarget ?? value.target,
         'marker': value.marker,
         'title': value.title,
         'body': value.body,

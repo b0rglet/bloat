@@ -5,6 +5,30 @@ import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:bloat_matrix/bloat_matrix.dart';
 
 void main() {
+  test('ABI 15 notification threading follows trust without changing routing identity', () {
+    for (final root in [null, r'$thread-root']) {
+      final writer = WireWriter()
+        ..string('!room:test')
+        ..string(r'$reply')
+        ..string('Room')
+        ..string('@peer:test')
+        ..string('Peer')
+        ..optionalString('Body');
+      writer.bytes.add(Uint8List(8));
+      writer
+        ..boolean(true)
+        ..boolean(true)
+        ..u32(MessageAuthenticity.verified.index)
+        ..optionalString(root);
+      final reader = WireReader(writer.finish());
+      final notification = readIncomingNotification(reader);
+      reader.finish();
+      expect(notification.roomId, '!room:test');
+      expect(notification.eventId, r'$reply');
+      expect(notification.authenticity, MessageAuthenticity.verified);
+      expect(notification.threadRootId, root);
+    }
+  });
   test(
     'media metadata pages preserve encryption, thread targets and cursors',
     () {
@@ -145,7 +169,7 @@ void main() {
     expect(() => WireReader(Uint8List(1)).finish(), throwsFormatException);
   });
 
-  test('ABI 14 message actions, trust and thread metadata preserve independent states', () {
+  test('ABI 15 message actions, trust and thread metadata preserve independent states', () {
     final w = WireWriter()
       ..string('stable-row')
       ..optionalString('event')

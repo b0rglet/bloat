@@ -226,6 +226,7 @@ pub struct IncomingNotification {
     pub noisy: bool,
     pub highlighted: bool,
     pub authenticity: Authenticity,
+    pub thread_root_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]

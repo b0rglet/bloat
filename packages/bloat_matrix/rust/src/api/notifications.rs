@@ -19,6 +19,22 @@ use tokio::sync::broadcast;
 use super::{session::ChatSession, types::*};
 use crate::ffi::StreamSink;
 
+fn notification_thread_root(event: &serde_json::Value) -> Option<String> {
+    // SDK notification handlers provide decrypted message content when keys
+    // are available. Never trust the outer relation of an unresolved encrypted
+    // event to decide which visible conversation may suppress its alert.
+    if event["type"].as_str()? != "m.room.message" {
+        return None;
+    }
+    let relation = &event["content"]["m.relates_to"];
+    if relation["rel_type"].as_str()? != "m.thread" {
+        return None;
+    }
+    matrix_sdk::ruma::EventId::parse(relation["event_id"].as_str()?)
+        .ok()
+        .map(|id| id.to_string())
+}
+
 pub(super) async fn install(
     client: &Client,
     sender: broadcast::Sender<IncomingNotification>,
@@ -126,6 +142,7 @@ pub(super) async fn install(
                     authenticity
                 };
                 let _ = sender.send(IncomingNotification {
+                    thread_root_id: notification_thread_root(&json),
                     authenticity,
                     room_id: room.room_id().to_string(),
                     event_id: event_id.to_owned(),
@@ -161,5 +178,46 @@ impl ChatSession {
         self.advance_read_state(room_id, event_id.clone(), Some(event_id), false)
             .await
             .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::notification_thread_root;
+    use serde_json::json;
+
+    #[test]
+    fn decrypted_thread_notification_names_its_validated_root() {
+        let event = json!({"type":"m.room.message","content":{
+            "body":"thread reply", "m.relates_to":{
+                "rel_type":"m.thread", "event_id":"$thread:localhost",
+                "m.in_reply_to":{"event_id":"$reply:localhost"}
+            }
+        }});
+        assert_eq!(
+            notification_thread_root(&event).as_deref(),
+            Some("$thread:localhost")
+        );
+    }
+
+    #[test]
+    fn ordinary_replies_and_invalid_roots_do_not_claim_a_thread() {
+        for relation in [
+            json!({"m.in_reply_to":{"event_id":"$reply:localhost"}}),
+            json!({"rel_type":"m.replace", "event_id":"$original:localhost"}),
+            json!({"rel_type":"m.thread", "event_id":"invalid"}),
+            json!({"rel_type":"m.thread", "event_id":42}),
+        ] {
+            let event = json!({"type":"m.room.message","content":{"m.relates_to":relation}});
+            assert_eq!(notification_thread_root(&event), None);
+        }
+    }
+
+    #[test]
+    fn unresolved_encrypted_notification_ignores_unauthenticated_outer_relation() {
+        let event = json!({"type":"m.room.encrypted","content":{
+            "m.relates_to":{"rel_type":"m.thread", "event_id":"$spoofed:localhost"}
+        }});
+        assert_eq!(notification_thread_root(&event), None);
     }
 }

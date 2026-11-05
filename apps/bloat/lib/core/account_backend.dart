@@ -54,11 +54,13 @@ class IncomingMessageNotification {
     this.body,
     this.noisy = false,
     this.highlighted = false,
+    this.threadRootId,
   });
   final MessageAuthenticity authenticity;
   final bool timestampKnown;
   final String roomId, eventId, roomName, senderId, senderName;
   final String? body;
+  final String? threadRootId;
   final DateTime timestamp;
   final bool noisy, highlighted;
 }
