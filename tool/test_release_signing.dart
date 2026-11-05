@@ -109,7 +109,7 @@ class TestPackager extends AlphaPackager {
     await context.assertLocked();
     context.events.add('audit');
     expect(await File('${app.path}/normal-app').exists(), isTrue);
-    return {'native_abi': 13};
+    return {'native_abi': 16};
   }
 }
 
@@ -287,7 +287,7 @@ void main() {
           nativeAudit: (_) async {
             calls++;
             return {
-              'abi': 13,
+              'abi': 16,
               'native_loader_matches_locked_source': true,
               'native_code_matches_locked_source': true,
               'native_sections_match_locked_source': true,
@@ -299,7 +299,7 @@ void main() {
         );
         expect(calls, 1);
         expect(receipt['fixture_entrypoints_absent'], isTrue);
-        expect(receipt['native_abi'], 13);
+        expect(receipt['native_abi'], 16);
       },
     );
   });
@@ -364,7 +364,7 @@ void main() {
             await File('${root.path}/.tools/alpha/current/manifest.json')
                 .readAsString(),
           )['native_abi'],
-          13,
+          16,
         );
         await withDesktopBuildLock(() async {}, root: root);
       },

@@ -428,6 +428,7 @@ class NativeBackend
           nextBatch: page.nextBatch,
           scanned: page.scanned,
           missingKeys: page.missingKeys,
+          skippedItems: page.skippedItems,
           items: page.items
               .map(
                 (item) => ChatMessage(

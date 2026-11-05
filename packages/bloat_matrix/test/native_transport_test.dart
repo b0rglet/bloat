@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:isolate';
 
 import 'package:test/test.dart';
 import 'package:bloat_matrix/bloat_matrix.dart';
 import 'package:bloat_matrix/transport_benchmark.dart';
 import 'package:bloat_matrix/src/ffi/transport.dart';
+import 'package:bloat_matrix/src/ffi/bindings.dart' as ffi;
 import 'package:bloat_matrix/src/ffi/wire.dart';
 
 Future<void> _busyIsolate(SendPort port) async {
@@ -17,6 +19,24 @@ Future<void> _busyIsolate(SendPort port) async {
 }
 
 void main() {
+  test(
+    'loaded native library exports ABI 16 and rejects a schema mismatch',
+    () {
+      final actual = ffi.bloat_abi_version();
+      expect(actual, 16);
+      validateNativeAbi(
+        libraryVersion: actual,
+        dartApiMajor: NativeApi.majorVersion,
+      );
+      expect(
+        () => validateNativeAbi(
+          libraryVersion: actual - 1,
+          dartApiMajor: NativeApi.majorVersion,
+        ),
+        throwsStateError,
+      );
+    },
+  );
   test(
     'manual native ABI returns typed errors and ordered bounded snapshots',
     () async {

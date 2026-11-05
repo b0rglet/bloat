@@ -73,6 +73,7 @@ Future<void> main() async {
     String? cursor;
     var pages = 0;
     var missingKeys = 0;
+    var skippedItems = 0;
     final tokens = <String>{};
     do {
       var page = await session.roomMedia(room, from: cursor);
@@ -83,6 +84,7 @@ Future<void> main() async {
         page = await session.roomMedia(room, from: cursor);
       }
       missingKeys += page.missingKeys;
+      skippedItems += page.skippedItems;
       if (page.scanned > 100 || page.items.length > 100) {
         throw StateError('Unbounded media page.');
       }
@@ -95,9 +97,12 @@ Future<void> main() async {
       }
       if (++pages > 20) throw StateError('Media history did not terminate.');
     } while (cursor != null);
-    if (pages < 6 || found.length != 2 || !found.containsKey(old)) {
+    if (pages < 6 ||
+        found.length != 2 ||
+        !found.containsKey(old) ||
+        skippedItems != 0) {
       throw StateError(
-        'Historical media incomplete: pages=$pages files=${found.length} old=${found.containsKey(old)} missing_keys=$missingKeys.',
+        'Historical media incomplete: pages=$pages files=${found.length} old=${found.containsKey(old)} missing_keys=$missingKeys skipped_items=$skippedItems.',
       );
     }
     final item = found[old]!;

@@ -65,6 +65,8 @@ class MediaHistoryController extends ChangeNotifier {
       if (_disposed) return;
       if (result.items.length > 100 ||
           result.scanned > 100 ||
+          result.skippedItems < 0 ||
+          result.skippedItems > result.scanned ||
           result.nextBatch != null && result.nextBatch == token) {
         throw const ChatFailure(
           'The server returned an invalid media page. Try refreshing.',

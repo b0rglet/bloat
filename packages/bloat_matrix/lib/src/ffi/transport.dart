@@ -55,9 +55,10 @@ class _Job<T> {
 /// replies dropped during isolate shutdown, without calling a stale callback.
 class NativeTransport {
   NativeTransport() {
-    if (NativeApi.majorVersion != 2 || ffi.bloat_abi_version() != 15) {
-      throw StateError('Unsupported Matrix native ABI.');
-    }
+    validateNativeAbi(
+      libraryVersion: ffi.bloat_abi_version(),
+      dartApiMajor: NativeApi.majorVersion,
+    );
     _port = RawReceivePort(_receive, 'Bloat Matrix')..keepIsolateAlive = false;
   }
   static NativeTransport? _instance;
@@ -100,10 +101,7 @@ class NativeTransport {
       if (job == null || job.cancelled) return;
       if (kind == 2) return;
       if (job.owner?._disposed == true) throw released;
-      if (bytes == null || bytes.isEmpty || bytes[0] != 15) {
-        throw const FormatException('Invalid native frame.');
-      }
-      final reader = WireReader(Uint8List.sublistView(bytes, 1));
+      final reader = readNativeFrame(bytes);
       if (kind == 3) {
         final error = readCoreError(reader);
         reader.finish();
@@ -114,7 +112,7 @@ class NativeTransport {
         if (value is NativeHandle) claim = value._id;
         // Acknowledge while the external typed data is guaranteed reachable by
         // the Handle argument; its native finalizer owns the bytes until GC.
-        if (!ffi.bloat_buffer_ack(packet, claim, bytes)) {
+        if (!ffi.bloat_buffer_ack(packet, claim, bytes!)) {
           if (value is NativeHandle) value.dispose();
           throw const FormatException('Unowned native handle.');
         }

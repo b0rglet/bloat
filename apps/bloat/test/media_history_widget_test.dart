@@ -8,6 +8,7 @@ import 'package:bloat/core/media_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/features/media/attachment_view.dart';
+import 'package:bloat/features/media/media_history_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
@@ -46,7 +47,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final backend = GalleryFake();
+      final backend = GalleryFake()..history.skippedItems = 2;
       final main = ChatController(backend)..start();
       await main.selectRoom(firstRoom);
       backend.publish(main, 'Active chat');
@@ -62,6 +63,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('file-0.bin'), findsOneWidget);
+      expect(find.text('2 items could not be loaded.'), findsOneWidget);
       expect(
         main.timeline.value.messages.any((m) => m.id == 'media-0'),
         isFalse,
@@ -82,13 +84,90 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('file-1.bin'), findsOneWidget);
       expect(find.text('Offline. Try again.'), findsOneWidget);
+      expect(find.text('2 items could not be loaded.'), findsOneWidget);
       backend.history.fail = false;
+      backend.history.skippedItems = 0;
       await tester.tap(find.text('Retry loading media'));
       await tester.pumpAndSettle();
       expect(find.text('file-2.bin'), findsOneWidget);
+      expect(find.text('2 items could not be loaded.'), findsNothing);
+      expect(backend.history.calls, [null, '1', '2', '2']);
       await tester.tap(find.text('Newest'));
       await tester.pumpAndSettle();
       expect(find.text('file-0.bin'), findsOneWidget);
+      expect(backend.downloads, 0);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await settleController(tester, main.dispose());
+    },
+  );
+
+  testWidgets(
+    'refresh replaces the skipped-item notice beside available files',
+    (tester) async {
+      final backend = GalleryFake()..history.skippedItems = 2;
+      final main = ChatController(backend);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: MediaHistoryView(controller: main, room: firstRoom),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('file-0.bin'), findsOneWidget);
+      expect(find.text('2 items could not be loaded.'), findsOneWidget);
+      expect(find.text('No shared media yet'), findsNothing);
+
+      backend.history.skippedItems = 1;
+      await tester.tap(findGlassTooltip('Refresh media'));
+      await tester.pumpAndSettle();
+      expect(find.text('file-0.bin'), findsOneWidget);
+      expect(find.text('1 item could not be loaded.'), findsOneWidget);
+      expect(find.text('2 items could not be loaded.'), findsNothing);
+
+      backend.history.skippedItems = 0;
+      await tester.tap(findGlassTooltip('Refresh media'));
+      await tester.pumpAndSettle();
+      expect(find.text('file-0.bin'), findsOneWidget);
+      expect(find.text('1 item could not be loaded.'), findsNothing);
+      expect(backend.history.calls, [null, null, null]);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await settleController(tester, main.dispose());
+    },
+  );
+
+  testWidgets(
+    'an entirely skipped page stays honest and can browse older media',
+    (tester) async {
+      final backend = GalleryFake();
+      backend.history
+        ..empty = true
+        ..hasOlder = false
+        ..skippedItems = 3;
+      final main = ChatController(backend);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: MediaHistoryView(controller: main, room: firstRoom),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3 items could not be loaded.'), findsOneWidget);
+      expect(find.text('No media could be loaded'), findsOneWidget);
+      expect(find.text('No shared media yet'), findsNothing);
+
+      backend.history.hasOlder = true;
+      await tester.tap(findGlassTooltip('Refresh media'));
+      await tester.pumpAndSettle();
+      expect(find.text('No media could be loaded'), findsOneWidget);
+      backend.history
+        ..empty = false
+        ..skippedItems = 0;
+      await tester.tap(findGlassTooltip('Earlier'));
+      await tester.pumpAndSettle();
+      expect(find.text('file-1.bin'), findsOneWidget);
+      expect(find.text('Page 2'), findsOneWidget);
+      expect(find.text('3 items could not be loaded.'), findsNothing);
+      expect(backend.history.calls, [null, null, '1']);
       expect(backend.downloads, 0);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());

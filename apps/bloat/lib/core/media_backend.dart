@@ -8,10 +8,11 @@ class MediaHistoryPage {
     this.nextBatch,
     required this.scanned,
     this.missingKeys = 0,
+    this.skippedItems = 0,
   });
   final List<ChatMessage> items;
   final String? nextBatch;
-  final int scanned, missingKeys;
+  final int scanned, missingKeys, skippedItems;
 }
 
 abstract interface class MediaHistoryBackend {

@@ -1,7 +1,9 @@
 # Native build and ABI
 
-Current review remediation uses **ABI 15**, adding an optional thread root to
-incoming notifications so visibility checks distinguish a thread from its room.
+Current review remediation uses **ABI 16**, adding a skipped-item count to room
+media pages so one invalid attachment revision does not block other items.
+Version 15 added an optional thread root to incoming notifications so visibility
+checks distinguish a thread from its room.
 Version 14 added opaque attachment revisions, revision-bound downloads and
 checked shutdown operations. Version 13 added SDK
 authenticity facts to message/quote/thread/search/media/notification records. Rust writers and private
@@ -69,7 +71,8 @@ upstream dnix; cross-build Windows on Linux.
 
 The native library is `bloat_core`, the package is `bloat_matrix`, and the
 exported C symbols use the prefix `bloat_`. The wire schema
-is version 15, adding thread scope to incoming notifications. Version 14 added
+is version 16, adding skipped-item counts to room media pages. Version 15 added
+thread scope to incoming notifications. Version 14 added
 attachment revisions and the shutdown preparation/cancel operations. Version 13 added SDK authenticity metadata to messages, previews,
 search, media and notifications. Version 12 added SDK-decrypted room-media pages,
 thread read counts and durable thread media.
@@ -210,9 +213,9 @@ unclaimed resource when messages are dropped during isolate shutdown. Failed
 posts reclaim their buffers immediately. Input buffers have separate ownership:
 `request` always consumes them, including on rejection.
 
-## Wire schema v15
+## Wire schema v16
 
-The exported ABI version and reply frame-version byte are `15`; request arguments have no prefix.
+The exported ABI version and reply frame-version byte are `16`; request arguments have no prefix.
 Integers are little endian. Boolean and enum tags are u32. Strings are u32 UTF-8
 byte length followed by bytes; lists are u32 element count followed by elements;
 options are u32 tag 0/1 and an optional value. Request/resource IDs are u64;
@@ -221,6 +224,13 @@ decimals are u16. Record field order is
 explicit in `rust/src/wire.rs` and `lib/src/ffi/wire.dart`. Readers reject invalid
 tags, truncated data, oversized lists, malformed UTF-8, and trailing bytes.
 Core failures use the public typed `CoreError`; panic details are not exported.
+
+`RoomMediaPage` appends a u32 `skipped_items` after `missing_keys` (Dart:
+`skippedItems` after `missingKeys`). It counts candidates whose attachment
+revision checks exceed their bounds or receive an invalid/repeating cursor.
+These candidates are omitted without falling back to unchecked older content.
+The page keeps its valid items and next cursor. Transport and whole-page
+failures still return a typed error so the same page can be retried.
 
 `IncomingNotification` appends optional `thread_root_id` after `authenticity`.
 Rust derives it from SDK-decrypted `m.room.message` thread relations and validates
@@ -267,8 +277,11 @@ including validated replacement identity and metadata. It contains no media URL
 or key. Previews and saves carry that revision to operation 37, which rejects a
 stale revision before downloading. Gallery history uses SDK-decrypted events
 and SDK replacement validity checks to project edits onto the original event ID.
-Bounded relation pagination also resolves edits outside the gallery page; a
-limit or invalid cursor produces a typed error rather than stale content.
+Bounded relation pagination also resolves edits outside the gallery page.
+An oversized revision response, invalid/repeating cursor or exhausted revision
+limit omits that candidate from gallery metadata and increments `skipped_items`.
+Direct downloads still return a typed error for these failures. Neither path
+serves unchecked older content, and network failures remain retryable.
 
 Room summaries carry separate message, notification, and mention counts, the
 unread reminder, and SDK event positions. Timeline rows carry public readers and

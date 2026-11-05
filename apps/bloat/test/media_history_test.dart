@@ -7,8 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 class PagedMediaFake implements MediaHistoryBackend {
   final calls = <String?>[];
-  bool fail = false;
-  int missingKeys = 0;
+  bool fail = false, empty = false, hasOlder = true;
+  int missingKeys = 0, skippedItems = 0;
   Completer<MediaHistoryPage>? pending;
   @override
   Future<MediaHistoryPage> roomMedia(String roomId, {String? from}) async {
@@ -18,25 +18,27 @@ class PagedMediaFake implements MediaHistoryBackend {
     final index = from == null ? 0 : int.parse(from);
     return MediaHistoryPage(
       items: [
-        ChatMessage(
-          id: 'media-$index',
-          eventId: '\$media-$index',
-          senderId: '@peer:test',
-          senderName: 'Peer',
-          body: 'file-$index.bin',
-          timestamp: DateTime(2026),
-          attachment: Attachment(
-            name: 'file-$index.bin',
-            mime: 'application/octet-stream',
-            size: 512,
-            image: false,
-            encrypted: true,
+        if (!empty)
+          ChatMessage(
+            id: 'media-$index',
+            eventId: '\$media-$index',
+            senderId: '@peer:test',
+            senderName: 'Peer',
+            body: 'file-$index.bin',
+            timestamp: DateTime(2026),
+            attachment: Attachment(
+              name: 'file-$index.bin',
+              mime: 'application/octet-stream',
+              size: 512,
+              image: false,
+              encrypted: true,
+            ),
           ),
-        ),
       ],
       scanned: 100,
       missingKeys: missingKeys,
-      nextBatch: '${index + 1}',
+      skippedItems: skippedItems,
+      nextBatch: hasOlder ? '${index + 1}' : null,
     );
   }
 }
@@ -126,6 +128,35 @@ void main() {
       await pending;
       expect(notifications, 1);
       expect(model.page, isNull);
+    },
+  );
+
+  test(
+    'invalid skipped counts preserve the page and its retry cursor',
+    () async {
+      for (final skipped in [-1, 101]) {
+        final backend = PagedMediaFake();
+        final model = MediaHistoryController(backend, '!room:test');
+        await model.refresh();
+        final visible = model.page;
+        backend.skippedItems = skipped;
+        await model.older();
+        expect(model.page, same(visible));
+        expect(model.pageNumber, 1);
+        expect(model.error, contains('invalid media page'));
+
+        backend
+          ..skippedItems = 100
+          ..empty = true;
+        await model.retry();
+        expect(model.pageNumber, 2);
+        expect(model.page!.items, isEmpty);
+        expect(model.page!.skippedItems, 100);
+        expect(model.canLoadOlder, isTrue);
+        expect(model.error, isNull);
+        expect(backend.calls, [null, '1', '1']);
+        model.dispose();
+      }
     },
   );
 }

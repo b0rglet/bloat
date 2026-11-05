@@ -140,6 +140,15 @@ class _MediaHistoryViewState extends State<MediaHistoryView> {
                                 'Some media is waiting for encryption keys.',
                           ),
                         ),
+                      if (page != null && page.skippedItems > 0)
+                        SliverToBoxAdapter(
+                          child: _MediaNotice(
+                            icon: CupertinoIcons.exclamationmark_circle,
+                            message: page.skippedItems == 1
+                                ? '1 item could not be loaded.'
+                                : '${page.skippedItems} items could not be loaded.',
+                          ),
+                        ),
                       if (page == null && _history.loading)
                         const SliverFillRemaining(
                           hasScrollBody: false,
@@ -149,14 +158,18 @@ class _MediaHistoryViewState extends State<MediaHistoryView> {
                         SliverFillRemaining(
                           hasScrollBody: false,
                           child: MediaHistoryEmpty(
-                            title:
-                                _history.canLoadOlder || _history.pageNumber > 1
+                            title: page.skippedItems > 0
+                                ? 'No media could be loaded'
+                                : _history.canLoadOlder ||
+                                      _history.pageNumber > 1
                                 ? 'No media on this page'
                                 : 'No shared media yet',
                             detail: _history.canLoadOlder
                                 ? 'Browse earlier history to find more files and images.'
                                 : _history.canLoadNewer
                                 ? 'Browse newer history to see shared files and images.'
+                                : page.skippedItems > 0
+                                ? 'Try refreshing this page.'
                                 : 'Files and images shared in this room appear here.',
                           ),
                         )

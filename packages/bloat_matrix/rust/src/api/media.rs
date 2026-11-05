@@ -260,6 +260,36 @@ struct CanonicalMedia {
     thread_root: Option<String>,
 }
 
+enum MediaResolutionError {
+    Revision(RevisionFailure),
+    Request(CoreError),
+}
+
+enum RevisionFailure {
+    OversizedChunk,
+    InvalidCursor,
+    TooManyPages,
+}
+
+impl MediaResolutionError {
+    fn into_core_error(self) -> CoreError {
+        match self {
+            Self::Request(error) => error,
+            Self::Revision(failure) => invalid(match failure {
+                RevisionFailure::OversizedChunk => {
+                    "The server returned too many attachment revisions."
+                }
+                RevisionFailure::InvalidCursor => {
+                    "The server returned an invalid attachment revision cursor."
+                }
+                RevisionFailure::TooManyPages => {
+                    "This attachment has too many revisions to load safely."
+                }
+            }),
+        }
+    }
+}
+
 fn is_original_message(event: &TimelineEvent) -> bool {
     matches!(event.raw().deserialize(), Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(message)))
         if message.as_original().is_some_and(|message| !matches!(message.content.relates_to, Some(Relation::Replacement(_)))))
@@ -272,7 +302,7 @@ fn is_original_message(event: &TimelineEvent) -> bool {
 async fn canonical_media(
     room: &Room,
     original: TimelineEvent,
-) -> Result<Option<CanonicalMedia>, CoreError> {
+) -> Result<Option<CanonicalMedia>, MediaResolutionError> {
     let authenticity = super::presentation::event_authenticity(&original, room);
     let Some(content) = TimelineItemContent::from_event(room, original.clone()).await else {
         return Ok(None);
@@ -307,15 +337,15 @@ async fn canonical_media(
             )
             .await
             .map_err(|_| {
-                CoreError::new(
+                MediaResolutionError::Request(CoreError::new(
                     CoreErrorKind::Network,
                     "Could not check the latest attachment revision. Retry loading media.",
                     true,
-                )
+                ))
             })?;
         if result.chunk.len() > 64 {
-            return Err(invalid(
-                "The server returned too many attachment revisions.",
+            return Err(MediaResolutionError::Revision(
+                RevisionFailure::OversizedChunk,
             ));
         }
         for edit in result.chunk {
@@ -370,14 +400,14 @@ async fn canonical_media(
                 from = Some(token)
             }
             _ => {
-                return Err(invalid(
-                    "The server returned an invalid attachment revision cursor.",
+                return Err(MediaResolutionError::Revision(
+                    RevisionFailure::InvalidCursor,
                 ));
             }
         }
     }
-    Err(invalid(
-        "This attachment has too many revisions to load safely.",
+    Err(MediaResolutionError::Revision(
+        RevisionFailure::TooManyPages,
     ))
 }
 
@@ -417,6 +447,7 @@ impl ChatSession {
             next_batch: response.end.filter(|token| token != &response.start),
             items: Vec::new(),
             missing_keys: 0,
+            skipped_items: 0,
         };
         // Keep request concurrency independent of the 100-event page size.
         let mut candidates = stream::iter(response.chunk)
@@ -442,7 +473,7 @@ impl ChatSession {
                         return Ok((None, false));
                     };
                     let name = super::presentation::sender_name(&room, &sender).await;
-                    Ok::<_, CoreError>((
+                    Ok::<_, MediaResolutionError>((
                         Some(RoomMediaItem {
                             authenticity: resolved.authenticity,
                             event_id,
@@ -459,7 +490,18 @@ impl ChatSession {
             .buffered(2);
         while let Some(candidate) = candidates.next().await {
             self.ensure_open()?;
-            let (item, missing_keys) = candidate?;
+            let (item, missing_keys) = match candidate {
+                Ok(value) => value,
+                // These bounded checks permanently reject this candidate, not
+                // the history page. Never substitute its unchecked original.
+                Err(MediaResolutionError::Revision(_)) => {
+                    page.skipped_items += 1;
+                    continue;
+                }
+                // Transport, session and other SDK request failures leave the
+                // entire page retryable at its original history cursor.
+                Err(MediaResolutionError::Request(error)) => return Err(error),
+            };
             if missing_keys {
                 page.missing_keys += 1;
             }
@@ -618,7 +660,8 @@ impl ChatSession {
                 )
             })?;
             let resolved = canonical_media(&room, event)
-                .await?
+                .await
+                .map_err(MediaResolutionError::into_core_error)?
                 .ok_or_else(|| invalid("This attachment is no longer available."))?;
             (resolved.content, resolved.edit_id)
         };
@@ -661,3 +704,7 @@ impl ChatSession {
 #[cfg(test)]
 #[path = "media_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "media_gallery_tests.rs"]
+mod gallery_tests;

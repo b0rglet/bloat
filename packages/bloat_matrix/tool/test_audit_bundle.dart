@@ -218,7 +218,7 @@ void main() {
     await File('${package.path}/rust/include/bloat_matrix.h')
         .create(recursive: true);
     await File('${package.path}/rust/include/bloat_matrix.h')
-        .writeAsString('Desktop ABI v13');
+        .writeAsString('Desktop ABI v16');
     await File('${package.path}/dnix.lock').writeAsString('{"files":{}}');
     final binary = File(
       '${root.path}/Bloat.app/Contents/Frameworks/bloat_core.framework/Versions/A/bloat_core',
@@ -240,7 +240,7 @@ void main() {
         },
         loadAbi: (_) {
           loaded = true;
-          return 13;
+          return 16;
         },
       ),
       fails('architecture count'),
@@ -256,7 +256,7 @@ void main() {
         actual = library(installName: '@rpath/bloat_core.framework/bloat_core');
     final header = File('${package.path}/rust/include/bloat_matrix.h');
     await header.create(recursive: true);
-    await header.writeAsString('Desktop ABI v13');
+    await header.writeAsString('Desktop ABI v16');
     await File('${package.path}/dnix.lock').writeAsString(
       jsonEncode({
         'files': {'aarch64-apple-darwin/libbloat_core.dylib': digest(source)},
@@ -285,11 +285,33 @@ void main() {
       },
       loadAbi: (_) {
         calls.add('load');
-        return 13;
+        return 16;
       },
     );
     expect(calls, ['dependencies', 'signature', 'load']);
-    expect(result['abi'], 13);
+    expect(result['abi'], 16);
+    for (final mismatched in [15, 17]) {
+      calls.clear();
+      await expectLater(
+        auditBundle(
+          Directory('${root.path}/Bloat.app'),
+          package: package,
+          captureCommand: (_) async {
+            calls.add('dependencies');
+            return '\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)';
+          },
+          verifyCommand: (_) async {
+            calls.add('signature');
+          },
+          loadAbi: (_) {
+            calls.add('load');
+            return mismatched;
+          },
+        ),
+        fails('ABI does not match the package schema'),
+      );
+      expect(calls, ['dependencies', 'signature', 'load']);
+    }
     await cached.writeAsBytes([...source, 0]);
     calls.clear();
     await expectLater(

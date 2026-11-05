@@ -3,6 +3,24 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
+const nativeAbiVersion = 16;
+
+void validateNativeAbi({
+  required int libraryVersion,
+  required int dartApiMajor,
+}) {
+  if (dartApiMajor != 2 || libraryVersion != nativeAbiVersion) {
+    throw StateError('Unsupported Matrix native ABI.');
+  }
+}
+
+WireReader readNativeFrame(Uint8List? bytes) {
+  if (bytes == null || bytes.isEmpty || bytes[0] != nativeAbiVersion) {
+    throw const FormatException('Invalid native frame.');
+  }
+  return WireReader(Uint8List.sublistView(bytes, 1));
+}
+
 class WireReader {
   WireReader(this.bytes) : data = ByteData.sublistView(bytes);
   final Uint8List bytes;
@@ -268,6 +286,7 @@ RoomMediaPage readRoomMediaPage(WireReader r) => RoomMediaPage(
   nextBatch: r.optional(r.string),
   scanned: r.u32(),
   missingKeys: r.u32(),
+  skippedItems: r.u32(),
 );
 AccountDevice readAccountDevice(WireReader r) => AccountDevice(
   id: r.string(),

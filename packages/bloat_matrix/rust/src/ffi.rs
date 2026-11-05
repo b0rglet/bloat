@@ -66,7 +66,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 15;
+const ABI_VERSION: u32 = 16;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -844,6 +844,12 @@ pub unsafe extern "C" fn bloat_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exported_abi_matches_the_current_header() {
+        assert_eq!(bloat_abi_version(), 16);
+        assert!(include_str!("../include/bloat_matrix.h").contains("Desktop ABI v16;"));
+    }
 
     #[test]
     fn dart_major_two_layout_matches_64_bit_headers() {

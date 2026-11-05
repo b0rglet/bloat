@@ -75,6 +75,26 @@ contains commands, source hashes, initial test corrections and limits. Physical
 GUI, OS-vault and accessibility acceptance remain separate; this run does not
 claim a newly audited release app bundle or a full authentication-provider rerun.
 
+### Media gallery failure isolation (2026-11-05)
+
+Room media pages isolate permanently invalid per-item revision checks:
+oversized relation responses, invalid/repeating cursors and revision-page limits.
+Those candidates are omitted and counted, while valid metadata and the next
+history cursor remain usable. Network and page-level failures retain the
+existing retry path. SDK edit checks remain intact, and direct downloads still
+reject unresolved revisions instead of serving an unchecked older attachment.
+
+ABI 16 appends the skipped-item count to `RoomMediaPage`. The app displays a
+small notice, preserves paging on empty skipped pages, and replaces the count
+when refreshed. Missing encryption keys retain their separate recovery behavior.
+
+The [validation record](benchmarks/media-gallery-failure-isolation-macos-arm64-20261105.json)
+records 431 app, 17 package, 131 tooling and 73 Rust tests passing (two
+server-dependent Rust tests ignored), both matching native source builds,
+encrypted-media probes and the ARM64 Release audit. It also records the initial
+build-lock timeout and unsupported Intel build attempt, followed by successful
+checks with the corrected invocation.
+
 ### Bounded user quit and retryable cleanup (2026-11-05)
 
 Current user policy supersedes the waiting behavior recorded in the earlier

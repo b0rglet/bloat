@@ -214,7 +214,14 @@ record!(
     thread_root,
     authenticity
 );
-record!(RoomMediaPage, items, next_batch, scanned, missing_keys);
+record!(
+    RoomMediaPage,
+    items,
+    next_batch,
+    scanned,
+    missing_keys,
+    skipped_items
+);
 record!(
     AccountDevice,
     id,
@@ -271,3 +278,25 @@ record!(
 record!(ThreadReadCounts, unread, mentions);
 record!(ThreadSummary, root, latest, reply_count, read_counts);
 record!(ThreadPage, items, next_batch);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_page_encodes_skipped_items_after_missing_keys() {
+        let page = RoomMediaPage {
+            items: vec![],
+            next_batch: None,
+            scanned: 100,
+            missing_keys: 3,
+            skipped_items: 7,
+        };
+        let mut bytes = Vec::new();
+        page.write(&mut bytes);
+        assert_eq!(
+            bytes,
+            [0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 3, 0, 0, 0, 7, 0, 0, 0]
+        );
+    }
+}

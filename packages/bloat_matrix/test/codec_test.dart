@@ -5,7 +5,34 @@ import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:bloat_matrix/bloat_matrix.dart';
 
 void main() {
-  test('ABI 15 notification threading follows trust without changing routing identity', () {
+  test('ABI 16 rejects mismatched libraries, VM APIs and reply frames', () {
+    expect(nativeAbiVersion, 16);
+    validateNativeAbi(libraryVersion: 16, dartApiMajor: 2);
+    for (final version in [0, 15, 17]) {
+      expect(
+        () => validateNativeAbi(libraryVersion: version, dartApiMajor: 2),
+        throwsStateError,
+      );
+    }
+    for (final version in [1, 3]) {
+      expect(
+        () => validateNativeAbi(libraryVersion: 16, dartApiMajor: version),
+        throwsStateError,
+      );
+    }
+    for (final frame in [
+      null,
+      Uint8List(0),
+      Uint8List.fromList([15]),
+      Uint8List.fromList([17]),
+    ]) {
+      expect(() => readNativeFrame(frame), throwsFormatException);
+    }
+    final frame = readNativeFrame(Uint8List.fromList([16, 7, 0, 0, 0]));
+    expect(frame.u32(), 7);
+    frame.finish();
+  });
+  test('ABI 16 notification threading follows trust without changing routing identity', () {
     for (final root in [null, r'$thread-root']) {
       final writer = WireWriter()
         ..string('!room:test')
@@ -29,54 +56,57 @@ void main() {
       expect(notification.threadRootId, root);
     }
   });
-  test(
-    'media metadata pages preserve encryption, thread targets and cursors',
-    () {
-      final writer = WireWriter()
-        ..u32(1)
-        ..string(r'$file')
-        ..string('@peer:test')
-        ..string('Peer 🦀')
-        ..u32(123)
-        ..u32(0)
-        ..string('image.png')
-        ..string('image/png')
-        ..u32(2048)
-        ..u32(0)
-        ..boolean(true)
-        ..boolean(true)
-        ..u32(0)
-        ..u32(0)
-        ..u32(0)
-        ..u32(0)
-        ..string('opaque-media-revision')
-        ..optionalString(r'$thread')
-        ..u32(MessageAuthenticity.verified.index)
-        ..optionalString('older')
-        ..u32(100)
-        ..u32(3);
-      final bytes = writer.finish();
-      final reader = WireReader(bytes);
-      final page = readRoomMediaPage(reader);
-      reader.finish();
-      expect(page.items.single.threadRoot, r'$thread');
-      expect(page.items.single.attachment.encrypted, isTrue);
-      expect(page.items.single.attachment.size, 2048);
-      expect(
-        page.items.single.attachment.contentRevision,
-        'opaque-media-revision',
-      );
-      expect(page.items.single.senderName, 'Peer 🦀');
-      expect(page.nextBatch, 'older');
-      expect(page.missingKeys, 3);
+  test('ABI 16 media pages preserve skipped count, encryption, thread targets and cursors', () {
+    final writer = WireWriter()
+      ..u32(1)
+      ..string(r'$file')
+      ..string('@peer:test')
+      ..string('Peer 🦀')
+      ..u32(123)
+      ..u32(0)
+      ..string('image.png')
+      ..string('image/png')
+      ..u32(2048)
+      ..u32(0)
+      ..boolean(true)
+      ..boolean(true)
+      ..u32(0)
+      ..u32(0)
+      ..u32(0)
+      ..u32(0)
+      ..string('opaque-media-revision')
+      ..optionalString(r'$thread')
+      ..u32(MessageAuthenticity.verified.index)
+      ..optionalString('older')
+      ..u32(100)
+      ..u32(3)
+      ..u32(7);
+    final bytes = writer.finish();
+    final reader = WireReader(bytes);
+    final page = readRoomMediaPage(reader);
+    reader.finish();
+    expect(page.items.single.threadRoot, r'$thread');
+    expect(page.items.single.attachment.encrypted, isTrue);
+    expect(page.items.single.attachment.size, 2048);
+    expect(
+      page.items.single.attachment.contentRevision,
+      'opaque-media-revision',
+    );
+    expect(page.items.single.senderName, 'Peer 🦀');
+    expect(page.nextBatch, 'older');
+    expect(page.scanned, 100);
+    expect(page.missingKeys, 3);
+    expect(page.skippedItems, 7);
+    // Reject a partial count and the previous ABI's entire missing field.
+    for (var removed = 1; removed <= 4; removed++) {
       expect(
         () => readRoomMediaPage(
-          WireReader(Uint8List.sublistView(bytes, 0, bytes.length - 1)),
+          WireReader(Uint8List.sublistView(bytes, 0, bytes.length - removed)),
         ),
         throwsRangeError,
       );
-    },
-  );
+    }
+  });
   test('thread pages preserve optional SDK unread and mention counts', () {
     final writer = WireWriter()..u32(2);
     void preview(String id) {
@@ -169,7 +199,7 @@ void main() {
     expect(() => WireReader(Uint8List(1)).finish(), throwsFormatException);
   });
 
-  test('ABI 15 message actions, trust and thread metadata preserve independent states', () {
+  test('ABI 16 message actions, trust and thread metadata preserve independent states', () {
     final w = WireWriter()
       ..string('stable-row')
       ..optionalString('event')

@@ -1062,6 +1062,15 @@ whole-machine sleep behavior on physical hardware.
 
 ## Search, Spaces and historical media reliability
 
+The media gallery reports skipped items when one candidate has an oversized
+revision list, an invalid/repeating revision cursor, or more revision pages than
+the safety bound allows. Valid items and page navigation remain available;
+an entirely skipped page does not claim that the room has never shared media.
+Refreshing replaces the notice with the new page's result. Network failures
+retain the existing page and retry the requested cursor. SDK edit validation
+and revision-bound downloads remain authoritative; no unchecked old attachment
+is used as a fallback. ABI 16 carries the per-page skipped count.
+
 The left rail now exposes joined Matrix Spaces directly, including nested
 Spaces and an All conversations view. Changing the group filters the room list
 without closing the active chat or losing its draft. Opening a room outside the

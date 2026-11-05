@@ -1,0 +1,88 @@
+{
+  "date": "2026-11-05",
+  "source_parent": "86948ef3d0d82b114ce472c850d2d72a3b25cfec",
+  "finding": "A5",
+  "behavior": "Gallery pages omit and count candidates with oversized revision responses, invalid/repeating revision cursors or exhausted revision-page limits. Valid items and history cursors remain usable. Request/page failures preserve retry, and downloads still reject unresolved revisions without serving unchecked older bytes.",
+  "native": {
+    "abi": 16,
+    "target": "aarch64-apple-darwin",
+    "release": "103f4906a66d",
+    "sha256": "f4e29ecd016a903af12808fd3cad256889828f79bca56927811ad3091b57d287",
+    "reference_build": "pass",
+    "independent_build": "pass; hash matches dnix.lock"
+  },
+  "checks": {
+    "dart_analyze": "pass",
+    "flutter_analyze": "pass",
+    "rust_format": "pass",
+    "rust_clippy_all_targets_warnings_denied": "pass",
+    "license_inventory": "pass",
+    "rust_tests": {
+      "passed": 73,
+      "ignored_live_server": 2
+    },
+    "app_tests": 431,
+    "package_tests": 17,
+    "tooling_tests": 131,
+    "gallery_rust_regressions": 5,
+    "media_revisions_probe": "pass; six encrypted media edit/cache/redaction scenarios",
+    "media_history_probe": "pass; >500 events, encrypted byte equality, key recovery, live search/context and redaction",
+    "review": "Root and independent Rust, ABI and app reviews; no remaining blockers found in this change.",
+    "normal_arm64_release_build": "pass"
+  },
+  "coverage_limits": [
+    "Malformed-revision skips are exercised with the real Rust SDK against bounded loopback HTTP fixtures, nonzero Rust/Dart wire tests and Flutter widget tests. The live public-ABI encrypted fixtures exercise normal revision/history behavior with zero skipped items.",
+    "Unchanged Glass, desktop-plugin and vendored-SDK suites were not rerun for A5; their prior A3 results are separate.",
+    "No foreground GUI, real user account or OS-vault acceptance was run for A5."
+  ],
+  "corrected_check_attempts": [
+    "The first app-test invocation timed out waiting five minutes for the shared native-hook lock while the independent source build was running. No app tests ran in that invocation. The full suite passed after builds completed.",
+    "The first direct Release command omitted the documented FLUTTER_MACOS_ARM64_ONLY=true setting and was rejected because no Intel native hash is locked. The supported ARM64 command was used for the final build."
+  ],
+  "source_sha256": {
+    "packages/bloat_matrix/rust/src/api/media.rs": "0beaec1ec3fbecc66a111dadc510b36be9fc321c2d70984418173192578e626c",
+    "packages/bloat_matrix/rust/src/api/media_gallery_tests.rs": "f9de3108fb4e8cd880496c60d5082f1ecb45f356f29b2d458a826e71e48a5b46",
+    "packages/bloat_matrix/rust/src/api/types.rs": "67f2c0732826e8facfd55a59b111eaea3088e2c847ba149c154871fdcf059dc1",
+    "packages/bloat_matrix/rust/src/wire.rs": "14c9da603441b94639419842153c80c2b2683ebdb022bd845fd920749b6980e1",
+    "packages/bloat_matrix/rust/src/ffi.rs": "c0979ab96e921edbfc815686efbff6e8154a31614e66289521ac320a4b73bc86",
+    "packages/bloat_matrix/lib/src/ffi/wire.dart": "e99a0765d7ebc63d4ddfc5fec08a81553bfe6e32c5bfe71af78aeccf5a2fe4b7",
+    "packages/bloat_matrix/lib/src/ffi/transport.dart": "45fd40e8f809df88ca4d2a40022cef501ec44250e015a759488f30e460e7e611",
+    "apps/bloat/lib/core/media_history.dart": "b3130b77d194797d6e1792f2861b02ad1c380a65f05297ba4b13c82847bf63b4",
+    "apps/bloat/lib/features/media/media_history_view.dart": "06779619642cd9e363f9ca498b7ca22779d7cb3029f9eadaa9e7eec66dc23efc",
+    "packages/bloat_matrix/dnix.lock": "92011501dedf73f35988b4efe3188403cf6b807f275a6bced8e0ec56f5d7bb75"
+  },
+  "completed": true,
+  "release_audit": {
+    "bundle_identifier": "dev.slopbot.bloat",
+    "version": "0.1.0",
+    "build": "1",
+    "minimum_macos": "12.0",
+    "native_abi": 16,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "1860eb20fe2dd1a339b7cd89d7873b157759d3a7cacca4df0b26601ff3ce6d75"
+    },
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "7b81d621e13581bc7afc292d17323baf3f658ed95e421207cd198c62d0adafbb"
+    },
+    "native_external_build_paths_absent": true,
+    "main_sha256": "2c5b4ab3fd38db742a315c791de1e9e33b373aa08dc3f5d658fbc210a47bf4b8",
+    "native_bundled_sha256": "5b8af9be0cdf38c2617b42ea02d9590385b086a7aefeb096c6207f91d13ab4c0",
+    "hardened_runtime_verified": true,
+    "debugger_access_absent": true,
+    "library_validation_enabled": false,
+    "local_adhoc_library_validation_exception": true,
+    "signature_verified": true,
+    "fixture_entrypoints_absent": true
+  },
+  "commands": {
+    "environment": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer for Cargo, native hooks and macOS builds",
+    "rust": "cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml -- --check; cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --all-targets -- -D warnings; cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked",
+    "dart": "dart analyze; flutter analyze --no-pub (apps/bloat); flutter test --no-pub --reporter expanded (apps/bloat); dart test --reporter expanded (packages/bloat_matrix); bash tool/check_tools.sh",
+    "native_builds": "dart tool/update_native_lock.dart aarch64-apple-darwin; dart tool/verify_native.dart aarch64-apple-darwin (packages/bloat_matrix)",
+    "integration": "dart tool/test_media_revisions.dart; dart tool/test_media_history.dart",
+    "release": "FLUTTER_MACOS_ARM64_ONLY=true flutter build macos --release --no-pub (apps/bloat); bash tool/finalize_macos_app.sh apps/bloat/build/macos/Build/Products/Release/Bloat.app; dart tool/package_alpha.dart --audit-app apps/bloat/build/macos/Build/Products/Release/Bloat.app"
+  }
+}

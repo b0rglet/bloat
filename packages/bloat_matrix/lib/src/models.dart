@@ -298,10 +298,11 @@ class RoomMediaPage {
     this.nextBatch,
     required this.scanned,
     required this.missingKeys,
+    this.skippedItems = 0,
   });
   final List<RoomMediaItem> items;
   final String? nextBatch;
-  final int scanned, missingKeys;
+  final int scanned, missingKeys, skippedItems;
 }
 
 class TimelineUpdate {

@@ -276,6 +276,7 @@ pub struct RoomMediaPage {
     pub next_batch: Option<String>,
     pub scanned: u32,
     pub missing_keys: u32,
+    pub skipped_items: u32,
 }
 
 /// A validated message link into a room already joined by this account.
