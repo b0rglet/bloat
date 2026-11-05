@@ -21,6 +21,25 @@ struct Pending {
     offer: VerificationOffer,
     received: Instant,
 }
+
+// Acceptance advances the SDK request before its network send completes. The
+// same request cannot safely be accepted again after an error or cancellation.
+// End that attempt even if its FFI caller disappears before receiving a reply.
+struct AcceptanceAttempt {
+    request: Option<VerificationRequest>,
+    runtime: tokio::runtime::Handle,
+}
+impl Drop for AcceptanceAttempt {
+    fn drop(&mut self) {
+        if let Some(request) = self.request.take() {
+            self.runtime.spawn(async move {
+                // SDK cancellation changes local state before sending. Delivery
+                // is best effort while offline and must not hold up shutdown.
+                let _ = tokio::time::timeout(Duration::from_secs(2), request.cancel()).await;
+            });
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct VerificationInbox {
     pending: Mutex<BTreeMap<String, Pending>>,
@@ -138,11 +157,22 @@ impl ChatSession {
             .remove(&id)
             .ok_or_else(unavailable)?;
         self.verification_inbox.changed.notify_waiters();
+        let mut attempt = AcceptanceAttempt {
+            request: Some(pending.request.clone()),
+            runtime: tokio::runtime::Handle::current(),
+        };
         pending
             .request
             .accept_with_methods(vec![VerificationMethod::SasV1])
             .await
-            .map_err(|_| unavailable())?;
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Could not accept verification. This attempt has ended. Reconnect and start a new verification on the other device.",
+                    false,
+                )
+            })?;
+        attempt.request.take();
         Ok(DeviceVerification {
             request: pending.request,
             sas: Mutex::new(None),

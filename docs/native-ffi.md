@@ -407,6 +407,14 @@ the existing verification handle. An event handler captures a weak inbox owner
 and retained SDK requests use runtime-owned drops. Stream cancellation uses the
 same bounded transport and teardown path as other subscriptions.
 
+Acceptance advances the SDK request before sending its response. If that send
+fails, or its caller disappears, Rust ends the unusable attempt through SDK
+cancellation and gives explicit reconnect/start-new-verification guidance.
+It does not replay an already-accepted request or mislabel a network error as
+expiry. Cancellation delivery is best effort and bounded; process quit never
+waits for it. `dart tool/test_verification_recovery.dart` exercises the failed
+acceptance and a fresh SAS flow with an independent Matrix JS device.
+
 The app workspace writes version 4 and accepts versions 1–4. Appearance includes
 message size/density/send-key settings; compositions persist bounded target
 previews and separate edit buffers. Restored targets remain unsendable until a
