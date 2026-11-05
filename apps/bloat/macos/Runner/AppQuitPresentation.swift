@@ -6,13 +6,17 @@ import FlutterMacOS
 // the decision to approve exit; end the process only after that approval.
 final class AppQuitPresentation {
   private var channel: FlutterMethodChannel?
-  private var windows: [NSWindow] = []
+  private weak var mainWindow: NSWindow?
+  private var windows: [(window: NSWindow, minimized: Bool)] = []
   private var policy: NSApplication.ActivationPolicy = .regular
   private(set) var isWithdrawn = false
   private var attemptPending = false
   private(set) var userInitiated = false
 
-  func attach(_ messenger: FlutterBinaryMessenger) {
+  init(window: NSWindow? = nil) { mainWindow = window }
+
+  func attach(_ messenger: FlutterBinaryMessenger, window: NSWindow? = nil) {
+    if let window = window { mainWindow = window }
     let channel = FlutterMethodChannel(name: "dev.slopbot.bloat/quit", binaryMessenger: messenger)
     self.channel = channel
     channel.setMethodCallHandler { [weak self] call, reply in
@@ -57,7 +61,8 @@ final class AppQuitPresentation {
     isWithdrawn = true
     policy = NSApp.activationPolicy()
     windows = NSApp.windows.filter { $0.isVisible || $0.isMiniaturized }
-    for window in windows { window.orderOut(nil) }
+      .map { (window: $0, minimized: $0.isMiniaturized) }
+    for entry in windows { entry.window.orderOut(nil) }
     NSApp.hide(nil)
     NSApp.setActivationPolicy(.prohibited)
   }
@@ -66,15 +71,12 @@ final class AppQuitPresentation {
     guard isWithdrawn else { return }
     isWithdrawn = false
     NSApp.setActivationPolicy(policy)
-    for window in windows {
-      if window.isMiniaturized { window.deminiaturize(nil) }
-      window.makeKeyAndOrderFront(nil)
-    }
-    // Quit can start with the main window already closed.
-    if windows.isEmpty {
-      NSApp.windows.first(where: { $0.contentViewController is FlutterViewController })?
-        .makeKeyAndOrderFront(nil)
-    }
+    // Restore visible auxiliary windows without unminimizing them or letting
+    // an arbitrary window take focus from the save-failure dialog.
+    for entry in windows where !entry.minimized { entry.window.orderFront(nil) }
+    // The primary window may have been closed before quit, even when another
+    // window was visible. Its native content controller may wrap Flutter.
+    showMainWindow()
     windows.removeAll()
     NSApp.unhide(nil)
     NSApp.activate(ignoringOtherApps: true)
@@ -88,10 +90,15 @@ final class AppQuitPresentation {
     } else {
       // A save-failure dialog may already have restored the app, which the user
       // subsequently moved behind another application.
-      NSApp.windows.first(where: { $0.contentViewController is FlutterViewController })?
-        .makeKeyAndOrderFront(nil)
+      showMainWindow()
       NSApp.activate(ignoringOtherApps: true)
     }
     return true
+  }
+
+  func showMainWindow() {
+    guard let window = mainWindow else { return }
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
   }
 }

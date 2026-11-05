@@ -16,7 +16,8 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     desktopPreferences = DesktopPreferences(controller: flutterViewController)
-    (NSApp.delegate as? AppDelegate)?.quitPresentation.attach(flutterViewController.engine.binaryMessenger)
+    (NSApp.delegate as? AppDelegate)?.quitPresentation.attach(
+      flutterViewController.engine.binaryMessenger, window: self)
     self.isReleasedWhenClosed = false
 
     super.awakeFromNib()

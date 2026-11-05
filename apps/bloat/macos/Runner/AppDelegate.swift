@@ -20,7 +20,7 @@ class AppDelegate: FlutterAppDelegate {
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if quitPresentation.reopen() { return true }
-    NSApp.windows.first(where: { $0 is MainFlutterWindow })?.makeKeyAndOrderFront(nil)
+    quitPresentation.showMainWindow()
     NSApp.activate(ignoringOtherApps: true)
     return true
   }

@@ -4,6 +4,7 @@ if [[ "$#" -gt 1 || ( "$#" -eq 1 && "${1:-}" != --headless ) ]]; then
   echo 'Usage: bash tool/test_desktop_native.sh [--headless]' >&2
   exit 2
 fi
+
 bloat_native_headless="${1:-}"
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -23,3 +24,6 @@ if [[ "$bloat_native_headless" == --headless ]]; then
 else
   .tools/desktop-services/test-content-host
 fi
+
+# Uses prohibited activation and offscreen windows, including in headless checks.
+dart tool/test_quit_windows.dart

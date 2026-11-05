@@ -35,7 +35,6 @@ final class QuitProbeDelegate: FlutterAppDelegate {
     let owner = FlutterEngine(name: "quit-probe", project: project, allowHeadlessExecution: true)
     engine = owner
     guard owner.run(withEntrypoint: "main") else { exit(1) }
-    quitPresentation.attach(owner.binaryMessenger)
     if config["presentation"] as? Bool == true {
       // A borderless window far outside every display exercises orderOut
       // without presenting the app or sending physical input.
@@ -43,6 +42,7 @@ final class QuitProbeDelegate: FlutterAppDelegate {
       window.orderFrontRegardless()
       offscreenWindow = window
     }
+    quitPresentation.attach(owner.binaryMessenger, window: offscreenWindow)
     let channel = FlutterMethodChannel(name: "dev.slopbot.bloat/quit_probe", binaryMessenger: owner.binaryMessenger)
     relay = channel
     channel.setMethodCallHandler { [weak self] call, reply in
