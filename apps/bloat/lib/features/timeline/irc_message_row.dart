@@ -2,6 +2,8 @@ import '../../app/glass_widgets.dart';
 
 import '../../app/native_widgets.dart';
 
+import 'package:flutter/services.dart';
+
 import '../../core/models.dart';
 import 'timeline_layout.dart';
 import 'message_text.dart';
@@ -129,13 +131,15 @@ class MessageRow extends StatelessWidget {
                               IgnoreBaseline(
                                 child: Padding(
                                   padding: const EdgeInsets.only(bottom: 5),
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap:
+                                  child: _ReplyNavigation(
+                                    onActivate:
                                         onJumpToReply ??
                                         (reply.unavailable
                                             ? onLoadReply
                                             : null),
+                                    label: onJumpToReply != null
+                                        ? 'Go to replied message'
+                                        : 'Load replied message',
                                     child: Container(
                                       key: ValueKey(
                                         'reply-preview-${message.id}',
@@ -439,6 +443,74 @@ class MessageRow extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Adds keyboard navigation without replacing the quote's selectable content
+/// or changing the tap/drag recognizers used by the surrounding selection area.
+class _ReplyNavigation extends StatefulWidget {
+  const _ReplyNavigation({
+    required this.onActivate,
+    required this.label,
+    required this.child,
+  });
+  final VoidCallback? onActivate;
+  final String label;
+  final Widget child;
+
+  @override
+  State<_ReplyNavigation> createState() => _ReplyNavigationState();
+}
+
+class _ReplyNavigationState extends State<_ReplyNavigation> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final activate = widget.onActivate;
+    return Focus(
+      debugLabel: 'Replied message',
+      canRequestFocus: activate != null,
+      onFocusChange: (value) => setState(() => _focused = value),
+      onKeyEvent: (_, event) {
+        final keyboard = HardwareKeyboard.instance;
+        if (activate == null ||
+            keyboard.isMetaPressed ||
+            keyboard.isControlPressed ||
+            keyboard.isAltPressed ||
+            keyboard.isShiftPressed ||
+            (event.logicalKey != LogicalKeyboardKey.enter &&
+                event.logicalKey != LogicalKeyboardKey.space) ||
+            event is KeyUpEvent) {
+          return KeyEventResult.ignored;
+        }
+        if (event is KeyDownEvent) activate();
+        return KeyEventResult.handled;
+      },
+      child: Semantics(
+        button: activate == null ? null : true,
+        label: activate == null ? null : widget.label,
+        onTap: activate,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(3),
+            border: activate != null && _focused
+                ? Border.all(
+                    color: BloatTheme.of(context).colors.accent,
+                    width: 2,
+                  )
+                : null,
+          ),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: activate,
+            child: widget.child,
+          ),
+        ),
       ),
     );
   }

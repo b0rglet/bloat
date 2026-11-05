@@ -1,5 +1,6 @@
 import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/timeline/irc_message_row.dart';
@@ -37,6 +38,149 @@ void main() {
     await tester.tap(find.text('Original'));
     expect(jumped, isTrue);
   });
+
+  for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+    testWidgets('quoted replies support ${key.keyLabel} from keyboard focus', (
+      tester,
+    ) async {
+      final before = FocusNode(), after = FocusNode();
+      final semantics = tester.ensureSemantics();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        before.dispose();
+        after.dispose();
+      });
+      try {
+        var jumps = 0;
+        await tester.pumpWidget(
+          BloatApplication(
+            home: CupertinoPageScaffold(
+              child: Column(
+                children: [
+                  CupertinoButton(
+                    focusNode: before,
+                    onPressed: () {},
+                    child: const Text('Before'),
+                  ),
+                  BloatSelectionArea(
+                    child: MessageRow(
+                      message: _quotedMessage(),
+                      usernameColumnWidth: 100,
+                      onJumpToReply: () => jumps++,
+                    ),
+                  ),
+                  CupertinoButton(
+                    focusNode: after,
+                    onPressed: () {},
+                    child: const Text('After'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final quote = find.byKey(const ValueKey('reply-preview-reply'));
+        final bounds = tester.getRect(quote);
+        before.requestFocus();
+        await tester.pump();
+        // Traverse the actual selectable-region and quote focus targets.
+        for (var i = 0; i < 4; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+          if (FocusManager.instance.primaryFocus?.debugLabel ==
+                  'Replied message' ||
+              after.hasFocus) {
+            break;
+          }
+        }
+        expect(
+          after.hasFocus,
+          isFalse,
+          reason: 'The quote must be reachable before the following control.',
+        );
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'Replied message',
+        );
+        final action = find.bySemanticsLabel(RegExp('Go to replied message'));
+        final data = tester.getSemantics(action).getSemanticsData();
+        expect(data.flagsCollection.isButton, isTrue);
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+        expect(
+          tester.getRect(quote),
+          bounds,
+          reason: 'The focus ring must not resize the quote.',
+        );
+        final ring = tester
+            .widgetList<DecoratedBox>(
+              find.ancestor(of: quote, matching: find.byType(DecoratedBox)),
+            )
+            .where((box) => box.position == DecorationPosition.foreground)
+            .single;
+        expect((ring.decoration as BoxDecoration).border, isNotNull);
+        await tester.sendKeyDownEvent(key);
+        await tester.sendKeyRepeatEvent(key);
+        await tester.sendKeyUpEvent(key);
+        expect(
+          jumps,
+          1,
+          reason: 'Holding an activation key must not navigate repeatedly.',
+        );
+      } finally {
+        semantics.dispose();
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+
+  testWidgets(
+    'quoted-reply controls preserve selected text and do not activate on copy',
+    (tester) async {
+      var jumps = 0;
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: BloatSelectionArea(
+              child: MessageRow(
+                message: _quotedMessage(),
+                usernameColumnWidth: 100,
+                onJumpToReply: () => jumps++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final region = tester.state<SelectableRegionState>(
+        find.byType(SelectableRegion),
+      );
+      region.selectAll(SelectionChangedCause.keyboard);
+      await tester.pump();
+      region.contextMenuButtonItems
+          .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+          .onPressed!();
+      await tester.pumpAndSettle();
+      expect(copied, contains('Original'));
+      expect(copied, contains('Reply'));
+      expect(jumps, 0);
+    },
+  );
 
   testWidgets(
     'Matrix links preserve punctuation and use the current callback after a rebuild',
@@ -88,3 +232,18 @@ void main() {
     },
   );
 }
+
+ChatMessage _quotedMessage() => ChatMessage(
+  id: 'reply',
+  senderId: '@a:test',
+  senderName: 'A',
+  body: 'Reply',
+  timestamp: DateTime(2026),
+  reply: const ReplyPreview(
+    eventId: r'$original',
+    senderId: '@b:test',
+    senderName: 'B',
+    body: 'Original',
+    unavailable: false,
+  ),
+);
