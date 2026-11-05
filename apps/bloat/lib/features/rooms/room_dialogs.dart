@@ -195,13 +195,13 @@ class RoomDetailsDialog extends StatefulWidget {
     this.onThreads,
     this.onMembers,
     this.onMedia,
-    this.onBusyChanged,
+    this.onBeginOperation,
   });
   final ChatController controller;
   final ChatRoom room;
   final bool embedded;
   final VoidCallback? onThreads, onMembers, onMedia;
-  final ValueChanged<bool>? onBusyChanged;
+  final VoidCallback Function()? onBeginOperation;
   @override
   State<RoomDetailsDialog> createState() => _RoomDetailsDialogState();
 }
@@ -231,7 +231,7 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    widget.onBusyChanged?.call(true);
+    final finish = widget.onBeginOperation?.call();
     setState(() {
       _busy = true;
       _error = null;
@@ -249,7 +249,7 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
-      widget.onBusyChanged?.call(false);
+      finish?.call();
     }
   }
 

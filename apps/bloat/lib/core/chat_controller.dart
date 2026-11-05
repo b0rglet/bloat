@@ -56,6 +56,7 @@ class ChatController {
     if (_parent == null) {
       attachmentComposer.addListener(_attachmentDropChanged);
       conversationObscured.addListener(_attachmentDropChanged);
+      selection.addListener(_refreshInspectorBusy);
     }
     _drafts = _parent?._drafts ?? Map.of(_workspace.drafts);
     _editDrafts = _parent?._editDrafts ?? {};
@@ -959,8 +960,26 @@ class ChatController {
   final threadSidebarOpen = ValueNotifier(false);
   final inspectorPage = ValueNotifier(ConversationInspectorPage.threads);
   final inspectorBusy = ValueNotifier(false);
-  void setInspectorBusy(bool busy) {
-    if (!_disposed) inspectorBusy.value = busy;
+  final _inspectorOperations = <Object, String>{};
+
+  /// A completion belongs to its original room and operation, even when the
+  /// inspector has since rebuilt for another room or started another request.
+  VoidCallback beginInspectorOperation(String roomId) {
+    if (_disposed) return () {};
+    final token = Object();
+    _inspectorOperations[token] = roomId;
+    _refreshInspectorBusy();
+    return () {
+      if (_inspectorOperations.remove(token) != null) _refreshInspectorBusy();
+    };
+  }
+
+  void _refreshInspectorBusy() {
+    if (!_disposed) {
+      inspectorBusy.value = _inspectorOperations.containsValue(
+        selection.value?.id,
+      );
+    }
   }
 
   void showInspector(ConversationInspectorPage page) {
@@ -1916,6 +1935,7 @@ class ChatController {
     if (_parent == null) {
       attachmentComposer.removeListener(_attachmentDropChanged);
       conversationObscured.removeListener(_attachmentDropChanged);
+      selection.removeListener(_refreshInspectorBusy);
       attachmentDrops.dispose();
     }
     Object? firstError;
@@ -1967,6 +1987,7 @@ class ChatController {
     threadSidebarOpen.dispose();
     inspectorPage.dispose();
     inspectorBusy.dispose();
+    _inspectorOperations.clear();
     threadSidebarPage.dispose();
     threadPanel.dispose();
     threadTargetRoot.dispose();

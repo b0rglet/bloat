@@ -38,7 +38,6 @@ class _ConversationInspectorState extends State<ConversationInspector> {
     super.dispose();
   }
 
-  void _busy(bool value) => widget.controller.setInspectorBusy(value);
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
@@ -135,7 +134,8 @@ class _ConversationInspectorState extends State<ConversationInspector> {
                                       controller: controller,
                                       room: room,
                                       embedded: true,
-                                      onBusyChanged: _busy,
+                                      onBeginOperation: () => controller
+                                          .beginInspectorOperation(room.id),
                                       onThreads: controller.showThreads,
                                       onMembers: () => controller.showInspector(
                                         ConversationInspectorPage.members,
@@ -152,7 +152,10 @@ class _ConversationInspectorState extends State<ConversationInspector> {
                                                     as RoomDirectoryBackend,
                                             room: room,
                                             embedded: true,
-                                            onBusyChanged: _busy,
+                                            onBeginOperation: () => controller
+                                                .beginInspectorOperation(
+                                                  room.id,
+                                                ),
                                           )
                                         : const Center(
                                             child: Text(

@@ -14,12 +14,12 @@ class RoomDirectoryDialog extends StatefulWidget {
     required this.backend,
     required this.room,
     this.embedded = false,
-    this.onBusyChanged,
+    this.onBeginOperation,
   });
   final RoomDirectoryBackend backend;
   final ChatRoom room;
   final bool embedded;
-  final ValueChanged<bool>? onBusyChanged;
+  final VoidCallback Function()? onBeginOperation;
   @override
   State<RoomDirectoryDialog> createState() => _RoomDirectoryDialogState();
 }
@@ -78,7 +78,7 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
 
   Future<void> _change(Future<void> Function() action, String notice) async {
     if (_busy) return;
-    widget.onBusyChanged?.call(true);
+    final finish = widget.onBeginOperation?.call();
     setState(() {
       _busy = true;
       _error = null;
@@ -97,7 +97,7 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
-      widget.onBusyChanged?.call(false);
+      finish?.call();
     }
   }
 
