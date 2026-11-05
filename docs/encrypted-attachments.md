@@ -28,6 +28,14 @@ downloaded plaintext. Cache retention is configured for 256 MiB and hourly
 cleanup; SDK-pinned unsent uploads are retained even if cache limits are exceeded.
 Retention is a cleanup target, not a hard cap on total disk use or queued uploads.
 
+An authenticated download rejected with `M_UNKNOWN_TOKEN` asks the SDK to refresh
+the session and retries once with its current token. Concurrent downloads share
+successful recovery; token rotation and session-change persistence remain owned
+by the SDK. Authentication error bodies have an 8 KiB limit, and the retry keeps
+the same redirect and 16 MiB download limits. A missing/rejected refresh token
+reports an expired session; temporary refresh failures remain retryable. This
+recovery adds no wait to process quit.
+
 The macOS adapter reads files while their security-scoped grant is held. It
 rejects directories and over-limit reads, creates no staging files, and releases
 the grant afterward. Plaintext is written only by **Save…** to the user-selected

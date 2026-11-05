@@ -25,7 +25,7 @@ use matrix_sdk::{
 };
 use matrix_sdk_ui::timeline::{EventSendState, TimelineItemContent};
 use sha2::{Digest, Sha256};
-use tokio::sync::Semaphore;
+use tokio::sync::{Mutex, Semaphore};
 use zeroize::Zeroizing;
 
 use super::{session::ChatSession, types::*};
@@ -44,6 +44,7 @@ fn media_error() -> Error {
 pub(super) struct BoundedMediaFetcher {
     http: reqwest::Client,
     slots: Semaphore,
+    refresh: Mutex<()>,
 }
 impl BoundedMediaFetcher {
     pub fn new() -> Result<Arc<Self>, CoreError> {
@@ -56,8 +57,93 @@ impl BoundedMediaFetcher {
         Ok(Arc::new(Self {
             http,
             slots: Semaphore::new(2),
+            refresh: Mutex::new(()),
         }))
     }
+
+    async fn download(
+        &self,
+        client: &Client,
+        url: url::Url,
+        authenticated: bool,
+    ) -> Result<Vec<u8>, Error> {
+        for attempt in 0..=1 {
+            let token = if authenticated {
+                Some(Zeroizing::new(
+                    client.access_token().ok_or(Error::AuthenticationRequired)?,
+                ))
+            } else {
+                None
+            };
+            let mut request = self.http.get(url.clone());
+            if let Some(token) = &token {
+                request = request.bearer_auth(token.as_str());
+            }
+            let response = request.send().await.map_err(|_| media_error())?;
+            if authenticated && response.status() == reqwest::StatusCode::UNAUTHORIZED {
+                use matrix_sdk::ruma::api::{
+                    client::uiaa::UiaaResponse,
+                    error::{ErrorBody, ErrorKind, FromHttpResponseError, StandardErrorBody},
+                };
+                // Error responses are untrusted too; never buffer an unbounded
+                // body merely to decide whether SDK token recovery applies.
+                let bytes = bounded_bytes(response, 8 * 1024).await?;
+                let body: StandardErrorBody =
+                    serde_json::from_slice(&bytes).map_err(|_| media_error())?;
+                let unknown_token = matches!(body.kind, ErrorKind::UnknownToken { .. });
+                let error = matrix_sdk::HttpError::Api(Box::new(FromHttpResponseError::Server(
+                    UiaaResponse::MatrixError(matrix_sdk::ruma::api::error::Error::new(
+                        reqwest::StatusCode::UNAUTHORIZED,
+                        ErrorBody::Standard(body),
+                    )),
+                )));
+                if attempt != 0 || !unknown_token {
+                    return Err(error.into());
+                }
+                // Serialize recovery for this account's two download slots.
+                // A sibling download or SDK sync may already have rotated the
+                // rejected token. The SDK owns rotation, its refresh lock and
+                // session-change persistence; we only retry the bounded GET.
+                let _refresh = self.refresh.lock().await;
+                if client.access_token().as_deref() == token.as_ref().map(|v| v.as_str())
+                    && let Err(refresh_error) = client.refresh_access_token().await
+                {
+                    if matches!(
+                        refresh_error,
+                        matrix_sdk::RefreshTokenError::RefreshTokenRequired
+                    ) {
+                        return Err(error.into());
+                    }
+                    return Err(matrix_sdk::HttpError::RefreshToken(refresh_error).into());
+                }
+                continue;
+            }
+            if !response.status().is_success() {
+                return Err(media_error());
+            }
+            return bounded_bytes(response, MAX_MEDIA_BYTES).await;
+        }
+        unreachable!("the second download attempt always returns")
+    }
+}
+
+async fn bounded_bytes(response: reqwest::Response, maximum: usize) -> Result<Vec<u8>, Error> {
+    if response
+        .content_length()
+        .is_some_and(|n| n > maximum as u64)
+    {
+        return Err(media_error());
+    }
+    let mut stream = response.bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| media_error())?;
+        if bytes.len().saturating_add(chunk.len()) > maximum {
+            return Err(media_error());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 impl MediaFetcher for BoundedMediaFetcher {
     fn fetch_media_content<'a>(
@@ -90,28 +176,7 @@ impl MediaFetcher for BoundedMediaFetcher {
                 .pop_if_empty()
                 .extend(prefix.iter().filter(|part| !part.is_empty()).copied())
                 .extend([server.as_str(), media_id]);
-            let mut http_request = self.http.get(url);
-            if authenticated {
-                http_request =
-                    http_request.bearer_auth(client.access_token().ok_or_else(media_error)?);
-            }
-            let response = http_request.send().await.map_err(|_| media_error())?;
-            if !response.status().is_success()
-                || response
-                    .content_length()
-                    .is_some_and(|n| n > MAX_MEDIA_BYTES as u64)
-            {
-                return Err(media_error());
-            }
-            let mut stream = response.bytes_stream();
-            let mut bytes = Vec::new();
-            while let Some(chunk) = stream.next().await {
-                let chunk = chunk.map_err(|_| media_error())?;
-                if bytes.len().saturating_add(chunk.len()) > MAX_MEDIA_BYTES {
-                    return Err(media_error());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
+            let bytes = self.download(client, url, authenticated).await?;
             if let MediaSource::Encrypted(file) = &request.source {
                 let mut cursor = std::io::Cursor::new(bytes);
                 let mut decryptor = matrix_sdk_crypto::AttachmentDecryptor::new(
@@ -583,6 +648,16 @@ impl ChatSession {
             ));
         }
         self.client.media().get_media_content(&MediaRequestParameters { source, format: MediaFormat::File }, true).await
-            .map_err(|_| CoreError::new(CoreErrorKind::Network, "Could not download or verify this attachment. It may be unavailable or larger than 16 MiB.", true))
+            .map_err(|error| {
+                if super::session::session_token_is_invalid(&error) {
+                    CoreError::new(CoreErrorKind::SessionExpired, "Your session has expired. Sign in again before downloading attachments.", false)
+                } else {
+                    CoreError::new(CoreErrorKind::Network, "Could not download or verify this attachment. Check your connection and retry; it may also be unavailable or larger than 16 MiB.", true)
+                }
+            })
     }
 }
+
+#[cfg(test)]
+#[path = "media_tests.rs"]
+mod tests;
