@@ -85,8 +85,28 @@ class BuildTools {
     // build output before its error is observed by close().
     final file = await log.open(mode: FileMode.write);
     var failed = false;
+    final signals = <StreamSubscription<ProcessSignal>>[];
+    final cancelled = Completer<ProcessSignal>();
+    ProcessSignal? interruption;
+    runtime.ToolFailure interrupted() => runtime.ToolFailure(
+      'Build interrupted by $interruption.',
+      exitCode: 128 + interruption!.signalNumber,
+    );
     try {
       final isolated = !Platform.isWindows;
+      if (isolated) {
+        // Install cancellation before Process.start: the signal can arrive
+        // while the detached wrapper is still starting its process group.
+        for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
+          signals.add(
+            signal.watch().listen((value) {
+              if (interruption != null) return;
+              interruption = value;
+              cancelled.complete(value);
+            }),
+          );
+        }
+      }
       final arguments = isolated
           ? [
               Platform.resolvedExecutable,
@@ -102,6 +122,25 @@ class BuildTools {
         includeParentEnvironment: environment == null,
       );
       final child = process;
+      Future<void> stop() async {
+        void killGroup() {
+          if (isolated) {
+            DynamicLibrary.process().lookupFunction<
+              Int32 Function(Int32, Int32),
+              int Function(int, int)
+            >('kill')(-child.pid, ProcessSignal.sigkill.signalNumber);
+          }
+        }
+
+        killGroup();
+        child.kill(ProcessSignal.sigkill);
+        await child.exitCode;
+        // If cancellation beat setsid(), the first group kill could miss.
+        // The wrapper can no longer spawn after exit, so this second kill
+        // also covers a group/descendant created during that startup race.
+        killGroup();
+      }
+
       var pendingWrite = Future<void>.value();
       Future<void> pipe(Stream<List<int>> stream) async {
         await for (final bytes in stream) {
@@ -121,28 +160,27 @@ class BuildTools {
         child.stdin.close(),
       ], eagerError: true);
       try {
-        await completed;
+        await Future.any([
+          completed,
+          cancelled.future.then((_) => throw interrupted()),
+        ]);
+        if (interruption != null) throw interrupted();
       } catch (_) {
-        // The first output necessarily follows setsid() in the wrapper. Kill
-        // the full build tree before releasing the shared output lock.
-        if (isolated) {
-          DynamicLibrary.process().lookupFunction<
-            Int32 Function(Int32, Int32),
-            int Function(int, int)
-          >('kill')(-child.pid, ProcessSignal.sigkill.signalNumber);
-        }
-        child.kill(ProcessSignal.sigkill);
-        await child.exitCode;
+        // Keep the caller's shared-output lock until the owned build is dead
+        // and both output streams have settled, including signal cancellation.
+        await stop();
         try {
           await Future.wait([out, err]);
         } catch (_) {
           // Preserve a single sanitized failure after both streams settle.
         }
+        if (interruption != null) throw interrupted();
         throw runtime.ToolFailure(
           'Could not record ${command.first} output to ${log.path}.',
         );
       }
       final code = await child.exitCode;
+      if (interruption != null) throw interrupted();
       if (code != 0) {
         throw runtime.ToolFailure(
           '${command.first} failed; see ${log.path}.',
@@ -157,7 +195,12 @@ class BuildTools {
         await file.close();
       } catch (_) {
         if (!failed) rethrow;
+      } finally {
+        for (final signal in signals) {
+          await signal.cancel();
+        }
       }
+      if (!failed && interruption != null) throw interrupted();
     }
   }
 

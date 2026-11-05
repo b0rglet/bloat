@@ -138,4 +138,103 @@ Future<void> main(List<String> args) async {
       }
     },
   );
+
+  for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
+    test(
+      '$signal stops a detached build before releasing its output lock',
+      () async {
+        final source = File('${root.path}/interrupted.dart');
+        final childPid = File('${root.path}/child.pid');
+        final leafPid = File('${root.path}/leaf.pid');
+        final heartbeat = File('${root.path}/heartbeat');
+        final imports = jsonEncode(
+          File('${repoRoot.path}/tool/lib/build_tools.dart').uri.toString(),
+        );
+        await source.writeAsString(
+          '''
+import 'dart:async';
+import 'dart:io';
+import $imports;
+'''
+          r'''
+Future<void> main(List<String> args) async {
+  final root = args[1];
+  if (args.first == 'leaf') {
+    await File('$root/leaf.pid.next').writeAsString('$pid');
+    await File('$root/leaf.pid.next').rename('$root/leaf.pid');
+    var count = 0;
+    Timer.periodic(const Duration(milliseconds: 20), (_) {
+      File('$root/heartbeat').writeAsStringSync('${++count}');
+    });
+    await Completer<void>().future;
+  } else if (args.first == 'child') {
+    final leaf = await Process.start(Platform.resolvedExecutable,
+        [...Platform.executableArguments, Platform.script.toFilePath(), 'leaf', root]);
+    leaf.stdout.drain<void>();
+    leaf.stderr.drain<void>();
+    await leaf.stdin.close();
+    await File('$root/child.pid.next').writeAsString('$pid');
+    await File('$root/child.pid.next').rename('$root/child.pid');
+    await leaf.exitCode;
+  } else {
+    final tools = BuildTools(root: Directory(root));
+    exitCode = await reportTool(() => tools.locked(() => tools.logged(
+      [Platform.resolvedExecutable, ...Platform.executableArguments, Platform.script.toFilePath(), 'child', root],
+      File('$root/build.log'),
+    )));
+  }
+}
+''',
+        );
+        final owner = await Process.start(Platform.resolvedExecutable, [
+          '--packages=${repoRoot.path}/.dart_tool/package_config.json',
+          source.path,
+          'owner',
+          root.path,
+        ], workingDirectory: repoRoot.path);
+        final out = owner.stdout.drain<void>();
+        final err = owner.stderr.drain<void>();
+        int? child, leaf;
+        try {
+          // The silent build has spawned its own descendant but emitted no log
+          // output, so cancellation cannot rely on seeing a first output chunk.
+          await waitFor(
+            () =>
+                childPid.existsSync() &&
+                leafPid.existsSync() &&
+                heartbeat.existsSync(),
+          );
+          child = int.parse(await childPid.readAsString());
+          leaf = int.parse(await leafPid.readAsString());
+          await expectLater(
+            BuildTools(root: root).locked(() async {}),
+            throwsA(isA<ToolFailure>()),
+          );
+          expect(owner.kill(signal), isTrue);
+          expect(
+            await owner.exitCode.timeout(const Duration(seconds: 10)),
+            128 + signal.signalNumber,
+          );
+          await BuildTools(root: root).locked(() async {
+            final count = await heartbeat.readAsString();
+            await Future<void>.delayed(const Duration(milliseconds: 150));
+            expect(
+              await heartbeat.readAsString(),
+              count,
+              reason: 'No old build may write while another owns its lock.',
+            );
+            expect(await running(child!), isFalse);
+            expect(await running(leaf!), isFalse);
+          });
+        } finally {
+          owner.kill(ProcessSignal.sigkill);
+          if (child != null) Process.killPid(child, ProcessSignal.sigkill);
+          if (leaf != null) Process.killPid(leaf, ProcessSignal.sigkill);
+          await owner.exitCode;
+          await Future.wait([out, err]);
+        }
+      },
+      skip: Platform.isWindows,
+    );
+  }
 }
