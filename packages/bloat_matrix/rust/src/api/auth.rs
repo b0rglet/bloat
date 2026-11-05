@@ -81,26 +81,9 @@ fn auth_error() -> CoreError {
     )
 }
 
-fn discovery_http_is_retryable(error: &matrix_sdk::HttpError) -> bool {
-    match error {
-        matrix_sdk::HttpError::Cached(error) => discovery_http_is_retryable(error),
-        matrix_sdk::HttpError::Reqwest(error) => {
-            !error.is_builder() && !error.is_redirect() && !error.is_decode()
-        }
-        matrix_sdk::HttpError::Api(_) => error.as_client_api_error().is_some_and(|error| {
-            error.status_code.as_u16() == 429
-                || error.status_code.is_server_error()
-                || matches!(
-                    error.error_kind(),
-                    Some(matrix_sdk::ruma::api::error::ErrorKind::LimitExceeded(_))
-                )
-        }),
-        _ => false,
-    }
-}
-
 fn discovery_error(error: &OAuthDiscoveryError) -> CoreError {
-    if matches!(error, OAuthDiscoveryError::Http(error) if discovery_http_is_retryable(error)) {
+    if matches!(error, OAuthDiscoveryError::Http(error) if super::errors::http_is_retryable(error))
+    {
         CoreError::new(
             CoreErrorKind::Network,
             "Could not load the homeserver's browser sign-in configuration. Check your connection and try again.",

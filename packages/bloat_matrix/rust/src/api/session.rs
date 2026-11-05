@@ -36,6 +36,8 @@ const MAX_VISIBLE_MESSAGES: usize = 500;
 #[cfg(test)]
 mod action_tests;
 #[cfg(test)]
+mod login_tests;
+#[cfg(test)]
 mod process_tests;
 #[cfg(test)]
 mod shutdown_tests;
@@ -118,12 +120,14 @@ impl ChatSession {
             ));
         }
         let client = build_client(&homeserver, &data_path, &store_secret, true).await?;
-        client.matrix_auth().login_username(username.trim(), &password)
+        client
+            .matrix_auth()
+            .login_username(username.trim(), &password)
             .initial_device_display_name("Bloat desktop")
             .request_refresh_token()
-            .send().await
-            .map_err(|_| CoreError::new(CoreErrorKind::Authentication,
-                "Could not sign in. Check the server, credentials, and whether password login is supported.", false))?;
+            .send()
+            .await
+            .map_err(|error| super::errors::password_login_error(&error))?;
         Self::from_client(client).await
     }
 
@@ -1081,18 +1085,24 @@ pub(super) async fn build_client(
         .with_room_key_recipient_strategy(matrix_sdk_crypto::CollectStrategy::IdentityBasedStrategy)
         // Thread caches must ingest sync/decryption updates as well as local
         // echoes. Classic sync does not use experimental thread subscriptions.
-        .with_threading_support(matrix_sdk::ThreadingSupport::Enabled { with_subscriptions: false })
-        .media_fetcher(super::media::BoundedMediaFetcher::new()?).handle_refresh_tokens()
+        .with_threading_support(matrix_sdk::ThreadingSupport::Enabled {
+            with_subscriptions: false,
+        })
+        .media_fetcher(super::media::BoundedMediaFetcher::new()?)
+        .handle_refresh_tokens()
         // Return persistent failures to the sync owner/send queue. The SDK's
         // default unlimited HTTP retries can otherwise hide offline state forever.
         .request_config(RequestConfig::short_retry().max_retry_time(Duration::from_secs(8)))
         .with_encryption_settings(matrix_sdk::encryption::EncryptionSettings {
             auto_enable_cross_signing: false,
             auto_enable_backups: false,
-            backup_download_strategy: matrix_sdk::encryption::BackupDownloadStrategy::AfterDecryptionFailure,
+            backup_download_strategy:
+                matrix_sdk::encryption::BackupDownloadStrategy::AfterDecryptionFailure,
         })
-        .sqlite_store(path, Some(store_secret)).build().await
-        .map_err(|_| CoreError::new(CoreErrorKind::Storage, "Could not open the local store or discover the homeserver. Your existing data has been preserved.", true))?;
+        .sqlite_store(path, Some(store_secret))
+        .build()
+        .await
+        .map_err(super::errors::client_build_error)?;
     // Restore the normal policy on every process start, including after an
     // explicit cleanup was interrupted while using a temporary zero quota.
     client

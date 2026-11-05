@@ -1,4 +1,5 @@
 pub mod auth;
+mod errors;
 pub mod message_actions;
 pub mod notifications;
 pub mod read_state;
