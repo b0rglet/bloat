@@ -211,25 +211,31 @@ class _DesktopShellState extends State<DesktopShell> {
 
   Future<void> _signOut() async {
     final preview = widget.controller.backend.isPreview;
-    final confirmed = await showBloatDialog<bool>(
-      context: context,
-      builder: (context) => BloatDialog(
-        title: Text(preview ? 'Leave the preview?' : 'Sign out of Bloat?'),
-        content: Text(
-          preview ? 'Preview messages are kept only for this session.' : 'Queued messages will stop sending and unsent drafts will be lost. Local encryption data will be retained on this device.',
+    final reveal = widget.controller.obscureConversation();
+    bool? confirmed;
+    try {
+      confirmed = await showBloatDialog<bool>(
+        context: context,
+        builder: (context) => BloatDialog(
+          title: Text(preview ? 'Leave the preview?' : 'Sign out of Bloat?'),
+          content: Text(
+            preview ? 'Preview messages are kept only for this session.' : 'Queued messages will stop sending and unsent drafts will be lost. Local encryption data will be retained on this device.',
+          ),
+          actions: [
+            BloatTextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            BloatButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(preview ? 'Leave preview' : 'Sign out'),
+            ),
+          ],
         ),
-        actions: [
-          BloatTextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          BloatButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(preview ? 'Leave preview' : 'Sign out'),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      reveal();
+    }
     if (confirmed != true || !mounted) return;
     try {
       await widget.onLogout();
