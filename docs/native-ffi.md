@@ -119,15 +119,29 @@ only its presentation; parent shutdown also cancels the child. Closing a view
 never disables the SDK send queue. Reply ownership and four-buffer stream flow
 control are unchanged. A released view slot cannot be decremented twice.
 
-Closing a timeline subscription stops delivery to Flutter. Rust keeps a small
-LRU of three live SDK timelines and one event context, so revisiting a room
-preserves its loaded history without reconstructing/decrypting its SDK items.
+Closing a timeline subscription stops delivery to Flutter. Each presentation
+owner keeps a small LRU of three live SDK timelines and one event context, so
+revisiting a room preserves its loaded history without reconstructing/decrypting
+its SDK items.
 These SDK timelines continue processing sync, edits and late decryption while
 inactive; no second plaintext cache or Matrix state owner is added in Flutter.
 The two cache classes have independent eviction limits. Shutdown releases the
 cached owners, and finalizer-driven drops move them onto the owning runtime.
 The 500-row wire limit bounds the active presentation, not the SDK's entire
 event cache or every retained SDK timeline's item count.
+
+Unfinished live-room loads share those same three slots with completed
+timelines. The cache owns each initial SDK build, so cancelling its screen
+subscription can leave it finishing for a quick return. Requests for the same
+room share that build. Recency follows valid selections; a late completion
+cannot promote an old room or replace the current selection. Evicting a slot
+aborts its unfinished build, and session cancellation stops pending builds.
+Event/thread contexts retain their separate one-slot behavior. This does not
+prefetch unseen history or change the application's process-exit deadline.
+The [headless retention comparison](benchmarks/timeline-retention-macos-arm64-20261106.json)
+records the two-, three- and five-slot workload, its measurement limits, and
+the cancelled-initial-load/revisit check. Run it with
+`dart tool/profile_timeline_cache.dart` against disposable encrypted accounts.
 
 Row handles include a random SDK timeline namespace, retained with cached
 timelines and replaced when a timeline is rebuilt. A handle from another view

@@ -113,6 +113,12 @@ impl Worker {
         let session = self.session.as_ref().ok_or("Not initialized")?.clone();
         match text(args, "op")? {
             "record" => self.record().await,
+            "profile_timelines" => {
+                if !self.timelines.is_empty() {
+                    return Err("Timeline benchmark requires a fresh worker".into());
+                }
+                super::timeline_cache_measurement::run(&session, args).await
+            }
             "media_storage" | "clear_media" => {
                 let value=if args["op"]=="clear_media" {session.clear_downloaded_media().await}else{session.media_storage_usage().await}.map_err(core)?;
                 Ok(json!({"bytes":value.bytes,"known":value.known}))
@@ -393,6 +399,7 @@ impl Worker {
                     .open_timeline(
                         &session.room(room_id).map_err(core)?,
                         args["event"].as_str(),
+                        None,
                     )
                     .await
                     .map_err(core)?
@@ -561,10 +568,13 @@ impl Worker {
             "seed" => {
                 let room = session.room(text(args, "room")?).map_err(core)?;
                 let count = args["count"].as_u64().unwrap_or(0).min(1000);
+                let padding = "x".repeat(args["body_bytes"].as_u64().unwrap_or(0).min(8192) as usize);
                 // Fixture-only direct SDK sends await delivery. Keep sends in
                 // order across Megolm rotation, as the production queue does.
                 for index in 0..count {
-                    let mut content = RoomMessageEventContent::text_plain(format!("Navigation fixture {index}"));
+                    let body = if padding.is_empty() { format!("Navigation fixture {index}") }
+                        else { format!("Navigation fixture {index} {padding}") };
+                    let mut content = RoomMessageEventContent::text_plain(body);
                     if let Some(root) = args["root"].as_str() {
                         use matrix_sdk::ruma::events::{relation::Thread, room::message::Relation};
                         let root = matrix_sdk::ruma::EventId::parse(root).map_err(|_| "Invalid test thread")?;
@@ -671,6 +681,16 @@ impl Worker {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "private pipe worker, launched only by tool/test_matrix.sh"]
 async fn local_matrix_worker() {
+    run_worker().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "private single-thread worker for deterministic initial-load cancellation"]
+async fn local_matrix_single_thread_worker() {
+    run_worker().await;
+}
+
+async fn run_worker() {
     assert_eq!(std::env::var("BLOAT_TEST_WORKER").as_deref(), Ok("1"));
     let mut worker = Worker::default();
     // Standard test-harness output is ignored by the controller; only tagged JSON

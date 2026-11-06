@@ -236,4 +236,33 @@ Future<void> main(List<String> args) async {
       contains('"path":"/normal"'),
     );
   });
+
+  test(
+    'proxy request observation reports categories without identities',
+    () async {
+      final observed = <String>[];
+      final upstream = await listener((request) {
+        request.response.write('{}');
+        request.response.close();
+      });
+      final proxy = await FaultProxy.create(
+        'http://127.0.0.1:${upstream.port}',
+        onRequest: observed.add,
+      );
+      addTearDown(proxy.close);
+      for (final path in [
+        '/_matrix/client/v3/sync?since=private-token',
+        '/_matrix/client/v3/rooms/private-room/messages?from=private-token',
+        '/_matrix/client/v3/rooms/private-room/context/private-event',
+        '/_matrix/client/v3/keys/query',
+        '/_matrix/client/v3/account/whoami',
+      ]) {
+        expect(
+          await rawRequest(proxy.http.port, path),
+          startsWith('HTTP/1.1 200'),
+        );
+      }
+      expect(observed, ['sync', 'messages', 'context', 'keys', 'other']);
+    },
+  );
 }

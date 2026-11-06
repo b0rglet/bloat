@@ -514,12 +514,19 @@ class _ProxyConnection {
 /// Every normal request reaches the real homeserver. Faults change transport
 /// behavior only; the proxy never invents sync events or pagination cursors.
 class FaultProxy {
-  FaultProxy._(this.upstream, this.http, this.controlSecret, this.setupRoom);
+  FaultProxy._(
+    this.upstream,
+    this.http,
+    this.controlSecret,
+    this.setupRoom,
+    this.onRequest,
+  );
 
   static Future<FaultProxy> create(
     String upstream, {
     String? controlSecret,
     FutureOr<Map<String, dynamic>> Function(Map<String, dynamic>)? setupRoom,
+    void Function(String category)? onRequest,
   }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final proxy = FaultProxy._(
@@ -527,6 +534,7 @@ class FaultProxy {
       server,
       controlSecret,
       setupRoom,
+      onRequest,
     );
     proxy._requests = server.listen((request) {
       unawaited(
@@ -545,6 +553,7 @@ class FaultProxy {
   final String? controlSecret;
   final FutureOr<Map<String, dynamic>> Function(Map<String, dynamic>)?
   setupRoom;
+  final void Function(String category)? onRequest;
   late final StreamSubscription<HttpRequest> _requests;
   String get url => 'http://127.0.0.1:${http.port}';
   bool online = true;
@@ -591,6 +600,17 @@ class FaultProxy {
       return;
     }
     final path = request.uri.path;
+    onRequest?.call(
+      path.endsWith('/sync')
+          ? 'sync'
+          : path.endsWith('/messages')
+          ? 'messages'
+          : path.contains('/context/')
+          ? 'context'
+          : path.contains('/keys/')
+          ? 'keys'
+          : 'other',
+    );
     final response = request.response;
     if (path == '/__bloat_test__/network' || path == '/__bloat_test__/room') {
       if (!_equalSecret(request.headers.value('X-Bloat-Test-Control'))) {

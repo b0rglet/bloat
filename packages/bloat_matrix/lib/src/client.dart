@@ -214,6 +214,13 @@ class ChatSession extends NativeHandle {
     return _watch(4, w, readRoomUpdate);
   }
 
+  /// Subscription IDs increase within this owner. A newer selection supersedes
+  /// older streams, which may finish without emitting updates. Opening can
+  /// still fail before supersession is observed.
+  ///
+  /// Cancelling stops forwarding updates. Recently selected live-room initial
+  /// loads can finish in the bounded native cache until eviction or session
+  /// closure, allowing a quick return to reuse the same SDK timeline.
   Stream<TimelineUpdate> watchTimeline({
     required String roomId,
     required int subscriptionId,

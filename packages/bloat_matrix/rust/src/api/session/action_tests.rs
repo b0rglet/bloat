@@ -416,7 +416,7 @@ async fn scoped_action_handles(
     // rebuilt timelines. Even the same event must not accept another owner's
     // row handle; callers rebind by stable identity before issuing a mutation.
     let sdk_room = view.room(&room).unwrap();
-    let main = view.open_timeline(&sdk_room, None).await.unwrap();
+    let main = view.open_timeline(&sdk_room, None, None).await.unwrap();
     let main_target = local(&main, &view, |rows| {
         rows.iter().any(|row| row.event_id == event_id)
     })
@@ -426,10 +426,10 @@ async fn scoped_action_handles(
     .unwrap();
     assert!(Arc::ptr_eq(
         &main,
-        &view.open_timeline(&sdk_room, None).await.unwrap()
+        &view.open_timeline(&sdk_room, None, None).await.unwrap()
     ));
     *view.recent_timelines.lock().await = TimelineCache::default();
-    let side = view.open_timeline(&sdk_room, None).await.unwrap();
+    let side = view.open_timeline(&sdk_room, None, None).await.unwrap();
     let side_target = local(&side, &view, |rows| {
         rows.iter().any(|row| row.event_id == event_id)
     })

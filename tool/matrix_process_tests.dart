@@ -92,12 +92,15 @@ class Worker {
   static Future<Worker> start(
     String executable, {
     Map<String, String>? environment,
+    bool singleThread = false,
   }) => startCommand(
     [
       executable,
       '--ignored',
       '--exact',
-      'api::session::process_tests::local_matrix_worker',
+      singleThread
+          ? 'api::session::process_tests::local_matrix_single_thread_worker'
+          : 'api::session::process_tests::local_matrix_worker',
       '--nocapture',
       '--test-threads=1',
     ],

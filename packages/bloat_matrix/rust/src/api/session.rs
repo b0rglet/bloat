@@ -41,6 +41,8 @@ mod login_tests;
 mod process_tests;
 #[cfg(test)]
 mod shutdown_tests;
+#[cfg(test)]
+mod timeline_cache_measurement;
 
 pub struct ChatSession {
     pub(super) verification_inbox: Arc<super::verification_inbox::VerificationInbox>,
@@ -304,12 +306,18 @@ impl ChatSession {
         self.timeline_generation
             .fetch_max(subscription_id, Ordering::SeqCst);
         let room = self.room(&room_id)?;
-        let timeline = if let Some(root) = thread_root.as_deref() {
+        let opened = if let Some(root) = thread_root.as_deref() {
             self.open_thread_timeline(&room, root, event_id.as_deref())
-                .await?
+                .await
         } else {
-            self.open_timeline(&room, event_id.as_deref()).await?
+            self.open_timeline(&room, event_id.as_deref(), Some(subscription_id))
+                .await
         };
+        // A stale request must not promote an old room in the recent cache.
+        if self.timeline_generation.load(Ordering::SeqCst) != subscription_id {
+            return Ok(());
+        }
+        let timeline = opened?;
         let opened_us = trace.map(|start| start.elapsed().as_micros());
         let cancel = self.stop.child_token();
         {
@@ -441,10 +449,13 @@ impl ChatSession {
         &self,
         room: &matrix_sdk::Room,
         event_id: Option<&str>,
+        generation: Option<u32>,
     ) -> Result<Arc<Timeline>, CoreError> {
         self.ensure_open()?;
         let room_id = room.room_id().as_str();
-        if let Some(timeline) = self.recent_timelines.lock().await.get(room_id, event_id) {
+        if event_id.is_some()
+            && let Some(timeline) = self.recent_timelines.lock().await.get(room_id, event_id)
+        {
             return Ok(timeline);
         }
         let mut builder = room
@@ -472,9 +483,31 @@ impl ChatSession {
                 },
             });
         }
-        let timeline = builder.build().await.map(Arc::new).map_err(|_| CoreError::new(
+        let build = async move {
+            builder.build().await.map(Arc::new).map_err(|_| CoreError::new(
             CoreErrorKind::RoomUnavailable,
-            "Could not open this message or conversation. It may be unavailable or you may be offline.", true))?;
+            "Could not open this message or conversation. It may be unavailable or you may be offline.", true))
+        };
+        if event_id.is_none() {
+            let load = {
+                let mut recent = self.recent_timelines.lock().await;
+                self.ensure_open()?;
+                if generation
+                    .is_some_and(|value| value != self.timeline_generation.load(Ordering::SeqCst))
+                {
+                    return Err(CoreError::new(
+                        CoreErrorKind::RoomUnavailable,
+                        "The room selection changed.",
+                        false,
+                    ));
+                }
+                // The cache owns this bounded build. Cancelling its UI waiter
+                // does not discard a recently selected room's initial load.
+                recent.load(room_id, self.stop.clone(), build)
+            };
+            return load.resolve().await;
+        }
+        let timeline = build.await?;
         // Do not hold this mutex across SDK/network work. Concurrent slow opens
         // must not hold up a newer selection or repopulate a closed session.
         let mut recent = self.recent_timelines.lock().await;

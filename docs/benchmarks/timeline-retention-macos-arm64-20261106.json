@@ -1,0 +1,1447 @@
+{
+  "workload": "headless_encrypted_sdk_timeline_retention",
+  "completed": true,
+  "timestamp": "2026-11-06T16:38:53.617362Z",
+  "room_count": 5,
+  "encrypted_messages_per_room": 500,
+  "body_padding_bytes": 2048,
+  "worker_profile": "cargo test (debug)",
+  "measurement": "Native timeline open plus initial message projection, excluding Flutter frames and IPC. ready_with_history_us includes benchmark pagination and 100 ms polling while restoring previously viewed history; it is not UI latency.",
+  "memory": "Fresh worker per capacity; RSS sampled after each open with ps, not a true peak or isolated cache allocation. Shared SDK event cache, crypto and allocator retention after cache release are included.",
+  "network": "Actual loopback proxy request categories during measured phases; initialization and history warmup excluded.",
+  "results": [
+    {
+      "capacity": 2,
+      "phases": [
+        {
+          "baseline_rss_kib": 99136,
+          "cache_hits": 10,
+          "ending_rss_kib": 99472,
+          "peak_sampled_rss_kib": 99472,
+          "revisits": 10,
+          "samples": [
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1283,
+              "ready_rows": 500,
+              "ready_with_history_us": 1283,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1110,
+              "ready_rows": 500,
+              "ready_with_history_us": 1110,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1107,
+              "ready_rows": 500,
+              "ready_with_history_us": 1108,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1117,
+              "ready_rows": 500,
+              "ready_with_history_us": 1117,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1163,
+              "ready_rows": 500,
+              "ready_with_history_us": 1164,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1124,
+              "ready_rows": 500,
+              "ready_with_history_us": 1124,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1091,
+              "ready_rows": 500,
+              "ready_with_history_us": 1091,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1094,
+              "ready_rows": 500,
+              "ready_with_history_us": 1094,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1082,
+              "ready_rows": 500,
+              "ready_with_history_us": 1082,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1073,
+              "ready_rows": 500,
+              "ready_with_history_us": 1073,
+              "reused": true
+            }
+          ],
+          "working_set": 2,
+          "median_open_and_project_us": 1110,
+          "p95_open_and_project_us": 1283,
+          "max_open_and_project_us": 1283
+        },
+        {
+          "baseline_rss_kib": 99520,
+          "cache_hits": 0,
+          "ending_rss_kib": 103888,
+          "peak_sampled_rss_kib": 103888,
+          "revisits": 15,
+          "samples": [
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6314,
+              "ready_rows": 500,
+              "ready_with_history_us": 1078752,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5390,
+              "ready_rows": 500,
+              "ready_with_history_us": 1157507,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5429,
+              "ready_rows": 500,
+              "ready_with_history_us": 1143054,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5420,
+              "ready_rows": 500,
+              "ready_with_history_us": 1155444,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5874,
+              "ready_rows": 500,
+              "ready_with_history_us": 1158696,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 7250,
+              "ready_rows": 500,
+              "ready_with_history_us": 1154230,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5903,
+              "ready_rows": 500,
+              "ready_with_history_us": 1201815,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5733,
+              "ready_rows": 500,
+              "ready_with_history_us": 1152865,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5184,
+              "ready_rows": 500,
+              "ready_with_history_us": 1147553,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5581,
+              "ready_rows": 500,
+              "ready_with_history_us": 1149109,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5517,
+              "ready_rows": 500,
+              "ready_with_history_us": 1153312,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6184,
+              "ready_rows": 500,
+              "ready_with_history_us": 1166825,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5534,
+              "ready_rows": 500,
+              "ready_with_history_us": 1164609,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5325,
+              "ready_rows": 500,
+              "ready_with_history_us": 1167078,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5450,
+              "ready_rows": 500,
+              "ready_with_history_us": 991762,
+              "reused": false
+            }
+          ],
+          "working_set": 3,
+          "median_open_and_project_us": 5534,
+          "p95_open_and_project_us": 7250,
+          "max_open_and_project_us": 7250
+        },
+        {
+          "baseline_rss_kib": 103888,
+          "cache_hits": 0,
+          "ending_rss_kib": 103968,
+          "peak_sampled_rss_kib": 103968,
+          "revisits": 25,
+          "samples": [
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5635,
+              "ready_rows": 500,
+              "ready_with_history_us": 1156130,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5848,
+              "ready_rows": 500,
+              "ready_with_history_us": 1147826,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5976,
+              "ready_rows": 500,
+              "ready_with_history_us": 1165335,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5546,
+              "ready_rows": 500,
+              "ready_with_history_us": 1154416,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5311,
+              "ready_rows": 500,
+              "ready_with_history_us": 1151183,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5338,
+              "ready_rows": 500,
+              "ready_with_history_us": 1164565,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5464,
+              "ready_rows": 500,
+              "ready_with_history_us": 1141933,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5201,
+              "ready_rows": 500,
+              "ready_with_history_us": 1147522,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5207,
+              "ready_rows": 500,
+              "ready_with_history_us": 1148312,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5564,
+              "ready_rows": 500,
+              "ready_with_history_us": 1159495,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5516,
+              "ready_rows": 500,
+              "ready_with_history_us": 1157434,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 7797,
+              "ready_rows": 500,
+              "ready_with_history_us": 1158166,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 7245,
+              "ready_rows": 500,
+              "ready_with_history_us": 1191979,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5520,
+              "ready_rows": 500,
+              "ready_with_history_us": 1185337,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5441,
+              "ready_rows": 500,
+              "ready_with_history_us": 1190941,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5251,
+              "ready_rows": 500,
+              "ready_with_history_us": 1180571,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5936,
+              "ready_rows": 500,
+              "ready_with_history_us": 1274948,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6959,
+              "ready_rows": 500,
+              "ready_with_history_us": 1170382,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5745,
+              "ready_rows": 500,
+              "ready_with_history_us": 1184973,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5301,
+              "ready_rows": 500,
+              "ready_with_history_us": 1147747,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6238,
+              "ready_rows": 500,
+              "ready_with_history_us": 1321880,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6118,
+              "ready_rows": 500,
+              "ready_with_history_us": 1249974,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5508,
+              "ready_rows": 500,
+              "ready_with_history_us": 1171303,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5596,
+              "ready_rows": 500,
+              "ready_with_history_us": 1178576,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5589,
+              "ready_rows": 500,
+              "ready_with_history_us": 1167090,
+              "reused": false
+            }
+          ],
+          "working_set": 5,
+          "median_open_and_project_us": 5564,
+          "p95_open_and_project_us": 7245,
+          "max_open_and_project_us": 7797
+        }
+      ],
+      "rapid_cold_switches": [
+        {
+          "baseline_rss_kib": 98416,
+          "burst_start_to_latest_us": 8610,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 98688,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 8449,
+          "retained_rooms": 2,
+          "settled_rss_kib": 98720
+        },
+        {
+          "baseline_rss_kib": 98752,
+          "burst_start_to_latest_us": 28754,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 98752,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 28628,
+          "retained_rooms": 2,
+          "settled_rss_kib": 98752
+        },
+        {
+          "baseline_rss_kib": 98752,
+          "burst_start_to_latest_us": 9198,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 98752,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 9052,
+          "retained_rooms": 2,
+          "settled_rss_kib": 98752
+        },
+        {
+          "baseline_rss_kib": 98976,
+          "burst_start_to_latest_us": 8038,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 99040,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 7879,
+          "retained_rooms": 2,
+          "settled_rss_kib": 99040
+        },
+        {
+          "baseline_rss_kib": 99136,
+          "burst_start_to_latest_us": 8281,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 99136,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 8145,
+          "retained_rooms": 2,
+          "settled_rss_kib": 99136
+        }
+      ],
+      "released_rss_kib": 103968,
+      "elapsed_ms": 58766,
+      "http_requests": {
+        "sync": 4
+      }
+    },
+    {
+      "capacity": 3,
+      "phases": [
+        {
+          "baseline_rss_kib": 104016,
+          "cache_hits": 10,
+          "ending_rss_kib": 104608,
+          "peak_sampled_rss_kib": 104608,
+          "revisits": 10,
+          "samples": [
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1340,
+              "ready_rows": 500,
+              "ready_with_history_us": 1340,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1177,
+              "ready_rows": 500,
+              "ready_with_history_us": 1177,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1116,
+              "ready_rows": 500,
+              "ready_with_history_us": 1116,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1137,
+              "ready_rows": 500,
+              "ready_with_history_us": 1137,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1133,
+              "ready_rows": 500,
+              "ready_with_history_us": 1133,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1180,
+              "ready_rows": 500,
+              "ready_with_history_us": 1181,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1115,
+              "ready_rows": 500,
+              "ready_with_history_us": 1115,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1168,
+              "ready_rows": 500,
+              "ready_with_history_us": 1168,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1182,
+              "ready_rows": 500,
+              "ready_with_history_us": 1182,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1175,
+              "ready_rows": 500,
+              "ready_with_history_us": 1175,
+              "reused": true
+            }
+          ],
+          "working_set": 2,
+          "median_open_and_project_us": 1175,
+          "p95_open_and_project_us": 1340,
+          "max_open_and_project_us": 1340
+        },
+        {
+          "baseline_rss_kib": 104640,
+          "cache_hits": 15,
+          "ending_rss_kib": 107136,
+          "peak_sampled_rss_kib": 107136,
+          "revisits": 15,
+          "samples": [
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1389,
+              "ready_rows": 500,
+              "ready_with_history_us": 1389,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1287,
+              "ready_rows": 500,
+              "ready_with_history_us": 1287,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1165,
+              "ready_rows": 500,
+              "ready_with_history_us": 1165,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1162,
+              "ready_rows": 500,
+              "ready_with_history_us": 1162,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1153,
+              "ready_rows": 500,
+              "ready_with_history_us": 1153,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1313,
+              "ready_rows": 500,
+              "ready_with_history_us": 1313,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1250,
+              "ready_rows": 500,
+              "ready_with_history_us": 1250,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1603,
+              "ready_rows": 500,
+              "ready_with_history_us": 1603,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1345,
+              "ready_rows": 500,
+              "ready_with_history_us": 1345,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1224,
+              "ready_rows": 500,
+              "ready_with_history_us": 1224,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1120,
+              "ready_rows": 500,
+              "ready_with_history_us": 1120,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1243,
+              "ready_rows": 500,
+              "ready_with_history_us": 1243,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1565,
+              "ready_rows": 500,
+              "ready_with_history_us": 1565,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1375,
+              "ready_rows": 500,
+              "ready_with_history_us": 1375,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1271,
+              "ready_rows": 500,
+              "ready_with_history_us": 1271,
+              "reused": true
+            }
+          ],
+          "working_set": 3,
+          "median_open_and_project_us": 1271,
+          "p95_open_and_project_us": 1603,
+          "max_open_and_project_us": 1603
+        },
+        {
+          "baseline_rss_kib": 107152,
+          "cache_hits": 0,
+          "ending_rss_kib": 110688,
+          "peak_sampled_rss_kib": 110688,
+          "revisits": 25,
+          "samples": [
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5495,
+              "ready_rows": 500,
+              "ready_with_history_us": 1151402,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5445,
+              "ready_rows": 500,
+              "ready_with_history_us": 1169468,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5643,
+              "ready_rows": 500,
+              "ready_with_history_us": 1170441,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5992,
+              "ready_rows": 500,
+              "ready_with_history_us": 1179998,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6520,
+              "ready_rows": 500,
+              "ready_with_history_us": 1241412,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6464,
+              "ready_rows": 500,
+              "ready_with_history_us": 1137569,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5848,
+              "ready_rows": 500,
+              "ready_with_history_us": 1196940,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 7319,
+              "ready_rows": 500,
+              "ready_with_history_us": 1216640,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5410,
+              "ready_rows": 500,
+              "ready_with_history_us": 1157876,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5509,
+              "ready_rows": 500,
+              "ready_with_history_us": 1181373,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 7143,
+              "ready_rows": 500,
+              "ready_with_history_us": 1042114,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5604,
+              "ready_rows": 500,
+              "ready_with_history_us": 1167962,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5321,
+              "ready_rows": 500,
+              "ready_with_history_us": 1162518,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6332,
+              "ready_rows": 500,
+              "ready_with_history_us": 1171523,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5426,
+              "ready_rows": 500,
+              "ready_with_history_us": 1147636,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6415,
+              "ready_rows": 500,
+              "ready_with_history_us": 1176745,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5495,
+              "ready_rows": 500,
+              "ready_with_history_us": 1161564,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5474,
+              "ready_rows": 500,
+              "ready_with_history_us": 1138563,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5316,
+              "ready_rows": 500,
+              "ready_with_history_us": 1150925,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5824,
+              "ready_rows": 500,
+              "ready_with_history_us": 1171181,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5827,
+              "ready_rows": 500,
+              "ready_with_history_us": 1191390,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6019,
+              "ready_rows": 500,
+              "ready_with_history_us": 1156717,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 6073,
+              "ready_rows": 500,
+              "ready_with_history_us": 1204961,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5859,
+              "ready_rows": 500,
+              "ready_with_history_us": 1213726,
+              "reused": false
+            },
+            {
+              "initial_rows": 10,
+              "open_and_project_us": 5714,
+              "ready_rows": 500,
+              "ready_with_history_us": 1211664,
+              "reused": false
+            }
+          ],
+          "working_set": 5,
+          "median_open_and_project_us": 5824,
+          "p95_open_and_project_us": 7143,
+          "max_open_and_project_us": 7319
+        }
+      ],
+      "rapid_cold_switches": [
+        {
+          "baseline_rss_kib": 103328,
+          "burst_start_to_latest_us": 11237,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 103648,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 11089,
+          "retained_rooms": 3,
+          "settled_rss_kib": 103680
+        },
+        {
+          "baseline_rss_kib": 103760,
+          "burst_start_to_latest_us": 10984,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 103760,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 10866,
+          "retained_rooms": 3,
+          "settled_rss_kib": 103760
+        },
+        {
+          "baseline_rss_kib": 103840,
+          "burst_start_to_latest_us": 11017,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 103888,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 10872,
+          "retained_rooms": 3,
+          "settled_rss_kib": 103888
+        },
+        {
+          "baseline_rss_kib": 103888,
+          "burst_start_to_latest_us": 13440,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 103888,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 13296,
+          "retained_rooms": 3,
+          "settled_rss_kib": 103888
+        },
+        {
+          "baseline_rss_kib": 103920,
+          "burst_start_to_latest_us": 11624,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 103968,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 11488,
+          "retained_rooms": 3,
+          "settled_rss_kib": 103968
+        }
+      ],
+      "released_rss_kib": 110688,
+      "elapsed_ms": 41943,
+      "http_requests": {
+        "sync": 1
+      }
+    },
+    {
+      "capacity": 5,
+      "phases": [
+        {
+          "baseline_rss_kib": 122176,
+          "cache_hits": 10,
+          "ending_rss_kib": 122352,
+          "peak_sampled_rss_kib": 122352,
+          "revisits": 10,
+          "samples": [
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1425,
+              "ready_rows": 500,
+              "ready_with_history_us": 1425,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1164,
+              "ready_rows": 500,
+              "ready_with_history_us": 1164,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1166,
+              "ready_rows": 500,
+              "ready_with_history_us": 1166,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1175,
+              "ready_rows": 500,
+              "ready_with_history_us": 1175,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1207,
+              "ready_rows": 500,
+              "ready_with_history_us": 1207,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1277,
+              "ready_rows": 500,
+              "ready_with_history_us": 1277,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1129,
+              "ready_rows": 500,
+              "ready_with_history_us": 1129,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1137,
+              "ready_rows": 500,
+              "ready_with_history_us": 1137,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1098,
+              "ready_rows": 500,
+              "ready_with_history_us": 1098,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1086,
+              "ready_rows": 500,
+              "ready_with_history_us": 1086,
+              "reused": true
+            }
+          ],
+          "working_set": 2,
+          "median_open_and_project_us": 1166,
+          "p95_open_and_project_us": 1425,
+          "max_open_and_project_us": 1425
+        },
+        {
+          "baseline_rss_kib": 122368,
+          "cache_hits": 15,
+          "ending_rss_kib": 122464,
+          "peak_sampled_rss_kib": 122464,
+          "revisits": 15,
+          "samples": [
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1586,
+              "ready_rows": 500,
+              "ready_with_history_us": 1587,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1596,
+              "ready_rows": 500,
+              "ready_with_history_us": 1596,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1520,
+              "ready_rows": 500,
+              "ready_with_history_us": 1520,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1509,
+              "ready_rows": 500,
+              "ready_with_history_us": 1509,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1448,
+              "ready_rows": 500,
+              "ready_with_history_us": 1449,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1407,
+              "ready_rows": 500,
+              "ready_with_history_us": 1407,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1297,
+              "ready_rows": 500,
+              "ready_with_history_us": 1297,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1338,
+              "ready_rows": 500,
+              "ready_with_history_us": 1338,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1344,
+              "ready_rows": 500,
+              "ready_with_history_us": 1344,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1334,
+              "ready_rows": 500,
+              "ready_with_history_us": 1334,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1164,
+              "ready_rows": 500,
+              "ready_with_history_us": 1164,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1290,
+              "ready_rows": 500,
+              "ready_with_history_us": 1290,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1355,
+              "ready_rows": 500,
+              "ready_with_history_us": 1355,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1189,
+              "ready_rows": 500,
+              "ready_with_history_us": 1189,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1340,
+              "ready_rows": 500,
+              "ready_with_history_us": 1341,
+              "reused": true
+            }
+          ],
+          "working_set": 3,
+          "median_open_and_project_us": 1344,
+          "p95_open_and_project_us": 1596,
+          "max_open_and_project_us": 1596
+        },
+        {
+          "baseline_rss_kib": 122464,
+          "cache_hits": 25,
+          "ending_rss_kib": 124784,
+          "peak_sampled_rss_kib": 124784,
+          "revisits": 25,
+          "samples": [
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1416,
+              "ready_rows": 500,
+              "ready_with_history_us": 1416,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1438,
+              "ready_rows": 500,
+              "ready_with_history_us": 1438,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1306,
+              "ready_rows": 500,
+              "ready_with_history_us": 1307,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1299,
+              "ready_rows": 500,
+              "ready_with_history_us": 1299,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1310,
+              "ready_rows": 500,
+              "ready_with_history_us": 1310,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1304,
+              "ready_rows": 500,
+              "ready_with_history_us": 1304,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1353,
+              "ready_rows": 500,
+              "ready_with_history_us": 1353,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1271,
+              "ready_rows": 500,
+              "ready_with_history_us": 1271,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1138,
+              "ready_rows": 500,
+              "ready_with_history_us": 1138,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1118,
+              "ready_rows": 500,
+              "ready_with_history_us": 1118,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1223,
+              "ready_rows": 500,
+              "ready_with_history_us": 1223,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1256,
+              "ready_rows": 500,
+              "ready_with_history_us": 1256,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1170,
+              "ready_rows": 500,
+              "ready_with_history_us": 1170,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1177,
+              "ready_rows": 500,
+              "ready_with_history_us": 1177,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1232,
+              "ready_rows": 500,
+              "ready_with_history_us": 1232,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1206,
+              "ready_rows": 500,
+              "ready_with_history_us": 1206,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1247,
+              "ready_rows": 500,
+              "ready_with_history_us": 1247,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1317,
+              "ready_rows": 500,
+              "ready_with_history_us": 1317,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1238,
+              "ready_rows": 500,
+              "ready_with_history_us": 1238,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1224,
+              "ready_rows": 500,
+              "ready_with_history_us": 1224,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1180,
+              "ready_rows": 500,
+              "ready_with_history_us": 1180,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1191,
+              "ready_rows": 500,
+              "ready_with_history_us": 1191,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1300,
+              "ready_rows": 500,
+              "ready_with_history_us": 1300,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1206,
+              "ready_rows": 500,
+              "ready_with_history_us": 1206,
+              "reused": true
+            },
+            {
+              "initial_rows": 500,
+              "open_and_project_us": 1221,
+              "ready_rows": 500,
+              "ready_with_history_us": 1222,
+              "reused": true
+            }
+          ],
+          "working_set": 5,
+          "median_open_and_project_us": 1238,
+          "p95_open_and_project_us": 1416,
+          "max_open_and_project_us": 1438
+        }
+      ],
+      "rapid_cold_switches": [
+        {
+          "baseline_rss_kib": 121024,
+          "burst_start_to_latest_us": 18055,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 121632,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 17903,
+          "retained_rooms": 5,
+          "settled_rss_kib": 121664
+        },
+        {
+          "baseline_rss_kib": 121696,
+          "burst_start_to_latest_us": 13318,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 121712,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 13194,
+          "retained_rooms": 5,
+          "settled_rss_kib": 121712
+        },
+        {
+          "baseline_rss_kib": 121920,
+          "burst_start_to_latest_us": 20528,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 121920,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 20400,
+          "retained_rooms": 5,
+          "settled_rss_kib": 121920
+        },
+        {
+          "baseline_rss_kib": 121920,
+          "burst_start_to_latest_us": 13481,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 121920,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 13341,
+          "retained_rooms": 5,
+          "settled_rss_kib": 121920
+        },
+        {
+          "baseline_rss_kib": 122176,
+          "burst_start_to_latest_us": 20054,
+          "cancelled_pending_waiters": 4,
+          "foreground_rss_kib": 122176,
+          "initial_rows": 10,
+          "latest_open_and_project_us": 19926,
+          "retained_rooms": 5,
+          "settled_rss_kib": 122176
+        }
+      ],
+      "released_rss_kib": 124784,
+      "elapsed_ms": 12460,
+      "http_requests": {
+      }
+    }
+  ],
+  "initial_load_cancellation": {
+    "abandoned_waiter_completed_in_background": true,
+    "decrypted_rows": 100,
+    "initial_build_pending": true,
+    "same_timeline_reused": true,
+    "selected_second_room_completed": true,
+    "stale_selection_did_not_admit_or_displace": true
+  },
+  "selected_live_capacity": 3,
+  "decision": "Retain the current three-room budget, shared by ready and loading live timelines. It preserves a three-room working set while limiting retained SDK owners and rapid-load work. Five supports larger working sets with higher sampled process RSS; these measurements do not establish a globally optimal cap.",
+  "scope": "Initial SDK live-timeline hydration/decryption survives its UI waiter cancellation. Event/thread contexts retain a separate one-slot cache. No unseen-history prefetch, wire ABI or quit deadline change.",
+  "limits": [
+    "Native debug workers; not Flutter frame latency.",
+    "Warm underlying SDK event cache and crypto store after preparing all five encrypted histories.",
+    "RSS includes SDK state and allocator retention; samples can miss transient peaks and do not isolate per-room cache bytes.",
+    "Full-history readiness includes explicit benchmark pagination and polling; it is not actual UI latency.",
+    "One workload run; elapsed time differs between capacities, so raw sync request counts are not directly comparable traffic rates."
+  ],
+  "validation": {
+    "finding": "L2",
+    "source_parent": "bb2b5cbaa2daeaa1fd956df2eb6b17af35b1f8e0",
+    "checks": {
+      "rust_fmt": "pass",
+      "rust_clippy_all_targets_warnings_denied": "pass",
+      "rust_unit_tests": {
+        "passed": 91,
+        "ignored_requires_fixture": 3
+      },
+      "flutter_analyze": "pass",
+      "tooling_tests": 132,
+      "independent_review": "Cache, session integration, test workers, proxy observer and benchmark report reviewed; no blocker found.",
+      "app_tests": 470,
+      "package_tests": 26,
+      "encrypted_threads_public_abi": "pass: concurrent room/thread streams, scoped edits and receipts, encrypted attachments, 53-thread overview pagination, 520-message history bounded to 500 visible rows, historical reopen, paused-stream cancellation, offline queue survival, parent cancellation and isolate teardown",
+      "normal_arm64_release_build": "pass",
+      "release_bundle_audit": {
+        "abi": 17,
+        "external_build_paths_absent": true,
+        "native_loader_matches_locked_source": true,
+        "native_code_matches_locked_source": true,
+        "native_code_sha256": {
+          "aarch64-apple-darwin": "730cba66f5e1086c1bca8d1aae83c63271e4df434e9a582b515c053581dcd7ed"
+        },
+        "native_sections_match_locked_source": true,
+        "native_sections_sha256": {
+          "aarch64-apple-darwin": "dfb86aed57a5f7ae81c8ec668014a1e5bb96e802190a2c1a7d09d8f4a6cb24eb"
+        }
+      }
+    },
+    "source_sha256": {
+      "packages/bloat_matrix/rust/src/api/session.rs": "d5bc5ab0868de7a1ff3b99d473c85bbb17aa2623a356ece58fe2f15dfb48dbdf",
+      "packages/bloat_matrix/rust/src/api/timeline_cache.rs": "aadd440daf5b219d4b280ac2500a795bdf4ce047a0b60c1f3da9c63df565db12",
+      "packages/bloat_matrix/rust/src/api/session/action_tests.rs": "577455ca3bbbcf2f1b38be468120ea7761dcb02549bfa982658b5f99a4c71f1f",
+      "packages/bloat_matrix/rust/src/api/session/process_tests.rs": "b7d80bcad48e93f13cd0964f3d17e2a0c28ab4519d9ad4591a27f545d9f25d3e",
+      "packages/bloat_matrix/rust/src/api/session/timeline_cache_measurement.rs": "dae72fb1be63efcf153075e8c437291d3899cf60e85b1722bddff0de989c1c45",
+      "packages/bloat_matrix/lib/src/client.dart": "471cee6376d926a2da0bd107352fa07e4566f895095b8d43adcba2026c43d42f",
+      "tool/profile_timeline_cache.dart": "23d0fdd1ecc284c8e7eff125ebd219a6b2c4961a05644b7862158ca2fbff7dc8",
+      "tool/matrix_fixture.dart": "2b3621b46c62e8331e1ab8db554e59bdb9a9da1954e3b72a3e81c2dfc6b0dab2",
+      "tool/matrix_process_tests.dart": "37a31a8cc439433cbf57d7c3949f241b787aa715ea3c2bf7cd36af681a0e52fe",
+      "tool/test_matrix_fixture.dart": "b8cff1e67d81f9d5c7d0b66a36d0858750b64406788af3837501ef33a3d6aae1"
+    },
+    "coverage_limits": [
+      "Measurements use native debug workers and exclude Flutter frame delivery/IPC.",
+      "Three live slots per presentation owner; main and side view each have independent bounded caches.",
+      "No production account or foreground UI interaction; only disposable encrypted fixture accounts.",
+      "The initial benchmark setup required explicit pagination to prepare its 500-row histories; that setup attempt produced no measurements. The corrected full run passed.",
+      "Existing A7 notification acceptance changes remain local and excluded from this fix.",
+      "Release bundle audit covers local ad-hoc packaging, not notarized distribution. No new UI frame-time or process-quit timing measurement."
+    ],
+    "native": {
+      "release": "68ba6464c02a",
+      "date": "2026-11-06",
+      "files": {
+        "aarch64-apple-darwin/libbloat_core.dylib": "b426b3cce02e36312933b99de007b92b10fda17af938717317abe546117a91be"
+      },
+      "target": "aarch64-apple-darwin",
+      "abi": 17,
+      "reference_build": "pass",
+      "independent_build": "pass; matches dnix.lock"
+    }
+  }
+}
