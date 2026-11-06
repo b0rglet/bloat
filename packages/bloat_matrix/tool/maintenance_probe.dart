@@ -187,6 +187,24 @@ Future<void> main() async {
       invalidRejected = e.kind == CoreErrorKind.invalidInput;
     }
     if (!invalidRejected) throw StateError('Short search was accepted.');
+    for (final (roomId, kind) in [
+      ('not-a-room-id', CoreErrorKind.invalidInput),
+      ('!unknown-search-room:bloat.local', CoreErrorKind.roomUnavailable),
+    ]) {
+      marker('search_scope_${kind.name}');
+      CoreError? rejection;
+      try {
+        await session
+            .searchCachedMessages('cachedpear', roomId: roomId)
+            .first
+            .timeout(const Duration(seconds: 10));
+      } on CoreError catch (error) {
+        rejection = error;
+      }
+      if (rejection?.kind != kind || rejection!.retryable) {
+        throw StateError('Invalid search scope has the wrong error policy.');
+      }
+    }
     late StreamSubscription<CachedSearchBatch> paused;
     final ready = Completer<void>();
     paused = session.searchCachedMessages('cachedpear').listen((_) {
@@ -211,6 +229,7 @@ Future<void> main() async {
         'bloat_maintenance': true,
         'passed': true,
         'search_edits_redactions': true,
+        'search_scope_errors': true,
         'current_device_guard': true,
         'media_controls': true,
         'members_and_room_management': true,

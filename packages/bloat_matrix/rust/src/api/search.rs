@@ -177,12 +177,16 @@ impl ChatSession {
         let scope = room_id
             .map(RoomId::parse)
             .transpose()
-            .map_err(|_| failed())?;
+            .map_err(|_| CoreError::new(CoreErrorKind::InvalidInput, "Invalid room ID.", false))?;
         if scope
             .as_ref()
             .is_some_and(|id| self.client.get_room(id).is_none())
         {
-            return Err(failed());
+            return Err(CoreError::new(
+                CoreErrorKind::RoomUnavailable,
+                "This room is not available.",
+                false,
+            ));
         }
         let mut updates = self
             .client
