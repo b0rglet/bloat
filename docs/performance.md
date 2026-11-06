@@ -147,6 +147,45 @@ The [session's metadata refresh](../packages/bloat_matrix/rust/src/api/session.r
 also gates its 50 ms timer on dirty metadata rather than continuously publishing
 idle room summaries. No implementation change is needed for this finding.
 
+## Deferred profiling: loaded thread-directory pages (C7)
+
+Deferred by user decision on 2026-11-06. The
+[thread overview](../apps/bloat/lib/core/thread_overview.dart) refreshes from
+the first cursor through the loaded page depth while visible and online.
+Repeated requests are confirmed, but no slowdown has been measured. Retaining
+fresh server results also updates reply counts and removes obsolete entries.
+Measure realistic directory sizes and server latency before changing that policy.
+
+The separate N4 correctness issue, where activity during a slow in-flight fetch
+can lose its scheduled follow-up refresh, remains open. This performance
+deferral does not resolve or defer N4.
+
+## Deferred profiling: all-room viewed-set rebuilding (C8)
+
+Broader profiling deferred by user decision on 2026-11-06. The
+[notification coordinator](../apps/bloat/lib/core/notification_coordinator.dart)
+coalesces read changes, then visits tracked rooms and obtains each room's
+[bounded viewed-event set](../apps/bloat/lib/core/read_state.dart). The repeated
+set construction is confirmed; its cost has not been measured. Profile real
+room/read activity before introducing a dirty-room or delta-update mechanism.
+
+The confirmed repeated notification-clearing requests (N2) are a separate,
+approved targeted fix. Deferring broader scan optimization does not close N2.
+
+## Deferred profiling: aggregate draft validation (C9)
+
+Deferred by user decision on 2026-11-06. The ordinary
+[draft save path](../apps/bloat/lib/core/chat_controller.dart) copies the draft
+map and checks its full encoded size through
+[workspace admission](../apps/bloat/lib/core/workspace.dart). The
+[composer listener](../apps/bloat/lib/features/composer/message_composer.dart)
+can also run for selection or composition changes. This is bounded synchronous
+work, but no typing slowdown has been measured.
+
+Measure realistic saved-draft sizes before optimizing. Preserve the per-draft
+and aggregate storage bounds, including JSON escaping and UTF-8 byte semantics,
+so admitted drafts remain readable after restart.
+
 ## Profiling workflow
 
 Profiling drivers and diagnostic capture tools now use Dart directly. Python
