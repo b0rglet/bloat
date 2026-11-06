@@ -1,5 +1,27 @@
 # macOS application profiling
 
+## Deferred profiling: notification-rule reevaluation (C1)
+
+Deferred by user decision on 2026-11-06. The repeated work is confirmed in
+source, but its cost has not been measured and no user-visible slowdown has
+been established. Keep the implementation unchanged pending a decision to profile.
+
+The [native timeline loop](../packages/bloat_matrix/rust/src/api/session.rs)
+rebuilds the presentation snapshot and SDK push context on timeline updates and
+own-read-receipt changes. It reevaluates notification rules for non-own events
+in the bounded output window even when only the read position changed. These
+classifications support local unread/notification counts; the rule pass does
+not itself deliver desktop alerts.
+
+If revisited, measure receipt-only and busy-room updates before changing the
+implementation. Separate snapshot construction, push-context/rule work and
+delivery latency. Any reuse must account for changed notification rules, room
+state, edits and newly decrypted content; caching unchanged rows alone is not
+enough. Record the workload, source revision and measured impact before deciding
+whether added caching or invalidation logic is worthwhile.
+
+## Profiling workflow
+
 Profiling drivers and diagnostic capture tools now use Dart directly. Python
 execution is prohibited. Current real-server drivers use source-built Tuwunel
 1.9.4 (`dart tool/setup_tuwunel.dart`). The dated results linked below retain the
