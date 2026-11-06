@@ -121,6 +121,12 @@ Windows needs installer/identity and activation work alongside the plugin. Regis
 
 These are implementation plans, not claims of Linux/Windows validation on this Mac.
 
+The [2026-11-06 Windows preparation](windows-support.md) adds a concrete inventory,
+build/storage blockers and acceptance sequence. It proposes evaluating the OS
+toast/COM APIs first to preserve the source-only dependency boundary, with the
+Windows App SDK as an alternative requiring deployment review. Neither backend
+has been implemented or validated for Bloat on Windows.
+
 ## Performance and dependency implications
 
 Retain platform channels for low-frequency OS operations. Rust FFI remains appropriate for the Matrix SDK and media bytes, but moving notification requests through Rust would add lifecycle complexity without a demonstrated performance benefit. A package boundary does not change the underlying transport cost.

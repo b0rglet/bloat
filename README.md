@@ -30,6 +30,9 @@ runner scaffolds exist; their OS services, native build hashes and acceptance
 tests still need implementation. See the plugin's
 [platform boundaries](packages/desktop_services/README.md#platform-boundaries)
 before adding another platform.
+The [Windows preparation plan](docs/windows-support.md) inventories the native
+gaps, source-build path, notification activation and storage findings, with
+implementation stages and Windows-only acceptance gates.
 
 See [native builds and FFI](docs/native-ffi.md) for source-only build policy and
 ownership, and [transport benchmarks](docs/transport-benchmarks.md) for the

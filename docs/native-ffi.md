@@ -57,8 +57,11 @@ dart tool/update_native_lock.dart aarch64-apple-darwin
 dart tool/verify_native.dart aarch64-apple-darwin
 ```
 
-`verify_native.dart` bypasses the local artifact cache and does not update the
-lock. Keep the resulting lock under version control. A hash verifies byte
+`verify_native.dart` bypasses the package's local artifact cache and does not
+update the lock. On Apple targets this runs the source compiler again. The
+non-Apple path currently uses plain `nix build`, which can reuse a Nix store
+result; it needs forced derivation rebuilding before claiming an independent
+Windows/Linux compilation. Keep the resulting lock under version control. A hash verifies byte
 reproducibility against this project's reference; it is not a signature or a
 claim that the entire Flutter application is reproducible.
 
@@ -66,8 +69,14 @@ Source builds require Nix on Linux or an Apple Silicon Mac. Apple targets also
 require the exact configured Xcode locally. Only macOS ARM64 has a recorded
 native hash and validation on this machine. Intel macOS, Linux x64, and Windows
 x64 are declared future targets; they fail until their hashes are generated
-and their builds tested. Native Windows source builds are not supported by
-upstream dnix; cross-build Windows on Linux.
+and their builds tested. The current Bloat hook rejects native Windows hosts.
+Upstream dnix added a Windows-to-WSL source-build handoff on 2026-11-06, but
+Bloat's custom Dart runner has not adopted it; a flake pin update alone does
+not wire it in. The pinned flake already exposes Windows cross-build
+targets on Linux and Apple Silicon macOS; local evaluation confirms the macOS
+target exists, but Bloat's Windows compilation and runtime remain unverified.
+A Windows Flutter host needs that source-builder integration, not just
+a DLL hash. See the [Windows build preparation](windows-support.md#build-path-the-first-blocker).
 
 ## HTTP transport
 

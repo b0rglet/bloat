@@ -407,6 +407,14 @@ callback registration and runner-specific close/reopen/quit behavior. Separate
 platform packages can be introduced when a real port needs independent
 dependencies or maintenance; the current cleanup adds no new package.
 
+The [Windows native preparation plan](windows-support.md) (2026-11-06) records
+the initial x64 inventory, source-builder gap, notification backend/activation
+options, locked Windows vault durability findings and staged acceptance gates.
+This is local preparation with no Windows machine or virtualization available.
+No Windows capability, native hash or runtime validation is implied. The plan
+also corrects the earlier Linux-only cross-build guidance: the pinned dnix flake
+exposes a Windows target on Apple Silicon macOS, not yet compiled for Bloat.
+
 The pending repository work includes coupled changes, not disposable files:
 
 * SDK source/vendor patches, Cargo dependencies, the Dart/Rust ABI and native

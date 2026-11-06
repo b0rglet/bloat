@@ -9,6 +9,10 @@ Linux and Windows return empty capabilities and explicit `unsupported` errors.
 Their native implementations remain future work. macOS declares a minimum of
 12.0; the current real-OS acceptance machine runs 27.0.1.
 
+The [Windows preparation plan](../../docs/windows-support.md) records the native
+inventory, notification backend and activation options, host integration,
+credential-storage findings and acceptance gates before enabling this plugin.
+
 ## Platform boundaries
 
 `lib/desktop_services.dart` is the stable public entry point. Shared values and
