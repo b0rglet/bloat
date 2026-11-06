@@ -139,8 +139,7 @@ void main() {
         return call.method == 'notifications.post' ? true : null;
       });
       await desktop.notifications.updateView(
-        target: 'main',
-        suppressWhileFocused: true,
+        suppressedTargets: {'main', 'side'},
       );
       await desktop.notifications.post(
         const DesktopNotification(
@@ -154,7 +153,9 @@ void main() {
         ),
       );
       await desktop.notifications.markViewed('group', ['reply']);
-      expect(calls[0].arguments, {'target': 'main', 'suppress': true});
+      expect(calls[0].arguments, {
+        'targets': ['main', 'side'],
+      });
       final post = calls[1].arguments as Map;
       expect(post['target'], 'group');
       expect(post['visibilityTarget'], 'side');
@@ -163,6 +164,8 @@ void main() {
         'target': 'group',
         'markers': ['reply'],
       });
+      await desktop.notifications.updateView(suppressedTargets: {});
+      expect(calls[3].arguments, {'targets': <String>[]});
     },
   );
   test('browser callbacks must match the requested route; remote HTTP never starts', () async {

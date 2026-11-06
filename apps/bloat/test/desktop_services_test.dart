@@ -18,6 +18,30 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  test(
+    'visible conversations reach native together and can be cleared',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final views = <Map>[];
+      messenger.setMockMethodCallHandler(platform, (call) async {
+        if (call.method == 'notifications.view') {
+          views.add(call.arguments as Map);
+        }
+        return null;
+      });
+      await desktop.invoke<void>('view', {
+        'targets': ['main', 'thread'],
+      });
+      await desktop.invoke<void>('view', {'targets': <String>[]});
+      expect(views, [
+        {
+          'targets': ['main', 'thread'],
+        },
+        {'targets': <String>[]},
+      ]);
+    },
+  );
+
   test('conversation replacements are stable and opaque while routing keeps room and event', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     final posts = <Map>[];

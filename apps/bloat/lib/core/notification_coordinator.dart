@@ -27,6 +27,8 @@ class NotificationCoordinator {
   StreamSubscription<Map<dynamic, dynamic>>? _events;
   bool _focused = false, _disposed = false, _ready = false;
   bool _quitting = false;
+  ChatController? _pane;
+  Set<String>? _nativeTargets;
   int? _startupOpenNavigation;
   Set<String> _knownRooms = {};
   final _departedRooms = <String>{};
@@ -34,12 +36,43 @@ class NotificationCoordinator {
       ? controller.backend as NotificationBackend
       : null;
 
+  List<Listenable> _viewSignals(ChatController pane) => [
+    pane.selection,
+    pane.timeline,
+    pane.viewAtLiveEnd,
+    pane.visibility,
+  ];
+  List<Listenable> get _sidebarSignals => [
+    controller.threadSidebarOpen,
+    controller.inspectorPage,
+    controller.threadSidebarPage,
+    controller.threadTargetRoot,
+  ];
+
+  void _paneChanged() {
+    if (_pane case final previous?) {
+      for (final signal in _viewSignals(previous)) {
+        signal.removeListener(_viewChanged);
+      }
+    }
+    _pane = controller.threadPanel.value;
+    if (_pane case final pane?) {
+      for (final signal in _viewSignals(pane)) {
+        signal.addListener(_viewChanged);
+      }
+    }
+    _viewChanged();
+  }
+
   Future<void> start() async {
     if (source == null) return;
     final navigation = controller.navigationIntent;
     controller.rooms.addListener(_roomsChanged);
-    controller.selection.addListener(_viewChanged);
-    controller.viewAtLiveEnd.addListener(_viewChanged);
+    for (final signal in [..._viewSignals(controller), ..._sidebarSignals]) {
+      signal.addListener(_viewChanged);
+    }
+    controller.threadPanel.addListener(_paneChanged);
+    _paneChanged();
     controller.conversationObscured.addListener(_viewChanged);
     controller.reads.addListener(_readsChanged);
     _messages = source!.watchNotifications().listen(
@@ -86,6 +119,7 @@ class NotificationCoordinator {
     _applyStatus(next);
     _focused = next.focused;
     _viewChanged();
+    _readsChanged();
     _roomsChanged();
   }
 
@@ -192,16 +226,42 @@ class NotificationCoordinator {
     );
   }
 
-  // A room's live end contains only main-timeline messages. Thread replies
-  // require their own actual read coverage, including when both panes are open.
-  // An undecrypted notification has unknown threading and is not readable yet.
+  // Suppression follows displayed conversations independently of read dwell.
+  // Unknown encrypted events retain their separate, unclassified target.
+  Set<String> get _suppressedTargets {
+    final targets = <String>{};
+    if (controller.conversationObscured.value) return targets;
+    void include(ChatController pane) {
+      final room = pane.selection.value?.id, state = pane.timeline.value;
+      if (room == null || !pane.viewAtLiveEnd.value) return;
+      if (state.isThread &&
+          (state.loading ||
+              state.isHistorical ||
+              state.canLoadNewer ||
+              state.room?.id != room ||
+              pane.visibility.value.roomId != room ||
+              pane.visibility.value.generation != pane.timelineGeneration)) {
+        return;
+      }
+      targets.add(conversationKey(room, state.threadRootId));
+    }
+
+    include(controller);
+    final pane = _pane;
+    if (pane != null &&
+        controller.threadSidebarOpen.value &&
+        controller.inspectorPage.value == ConversationInspectorPage.threads &&
+        controller.threadSidebarPage.value == ThreadSidebarPage.thread &&
+        pane.selection.value?.id == controller.selection.value?.id &&
+        pane.timeline.value.threadRootId != null &&
+        pane.timeline.value.threadRootId == controller.threadTargetRoot.value) {
+      include(pane);
+    }
+    return targets;
+  }
+
   bool _viewing(IncomingMessageNotification event) =>
-      event.threadRootId == null &&
-      event.body != null &&
-      _focused &&
-      controller.viewAtLiveEnd.value &&
-      !controller.conversationObscured.value &&
-      controller.selection.value?.id == event.roomId;
+      _focused && _suppressedTargets.contains(_visibilityTarget(event));
   String _visibilityTarget(IncomingMessageNotification event) =>
       conversationKey(
         event.roomId,
@@ -241,17 +301,25 @@ class NotificationCoordinator {
 
   void _viewChanged() {
     if (_disposed || source == null) return;
-    unawaited(
-      desktop
-          .invoke<void>('view', {
-            'room': controller.selection.value?.id,
-            'latest':
-                controller.viewAtLiveEnd.value &&
-                !controller.conversationObscured.value,
-          })
-          .catchError((Object _) {}),
-    );
-    _readsChanged();
+    final targets = _suppressedTargets;
+    if (_ready && !setEquals(targets, _nativeTargets)) {
+      _nativeTargets = targets;
+      unawaited(
+        desktop.invoke<void>('view', {'targets': targets.toList()}).catchError((
+          Object _,
+        ) {
+          if (identical(_nativeTargets, targets)) _nativeTargets = null;
+        }),
+      );
+    }
+    // Once a focused conversation is displayed, discard its pending alert even
+    // if the user hides it again before the delivery timer fires.
+    if (_focused) {
+      for (final target in targets) {
+        _pending.remove(target);
+        _timers.remove(target)?.cancel();
+      }
+    }
   }
 
   final _cleared = <String, Set<String>>{};
@@ -392,8 +460,16 @@ class NotificationCoordinator {
     _clearTimer?.cancel();
     _badgeTimer?.cancel();
     controller.rooms.removeListener(_roomsChanged);
-    controller.selection.removeListener(_viewChanged);
-    controller.viewAtLiveEnd.removeListener(_viewChanged);
+    for (final signal in [..._viewSignals(controller), ..._sidebarSignals]) {
+      signal.removeListener(_viewChanged);
+    }
+    controller.threadPanel.removeListener(_paneChanged);
+    if (_pane case final pane?) {
+      for (final signal in _viewSignals(pane)) {
+        signal.removeListener(_viewChanged);
+      }
+    }
+    _pane = null;
     controller.conversationObscured.removeListener(_viewChanged);
     controller.reads.removeListener(_readsChanged);
     await _messages?.cancel();

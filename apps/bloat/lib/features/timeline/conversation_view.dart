@@ -239,12 +239,19 @@ class _ConversationViewState extends State<ConversationView> {
         controller.viewAtLiveEnd.value = false;
         return;
       }
-      controller.viewAtLiveEnd.value =
-          !widget.state.isReadContext &&
-          _scroll.hasClients &&
-          _scroll.offset <= 2;
+      final atLiveEnd =
+          !widget.state.isHistorical &&
+          !widget.state.canLoadNewer &&
+          ((widget.state.isThread &&
+                  widget.state.messages.isEmpty &&
+                  widget.state.error == null) ||
+              (_scroll.hasClients && _scroll.offset <= 2));
       final viewport = _viewportKey.currentContext?.findRenderObject();
-      if (viewport is! RenderBox || !viewport.hasSize) return;
+      if (viewport is! RenderBox || !viewport.hasSize) {
+        controller.visibility.value = const ConversationVisibility();
+        controller.viewAtLiveEnd.value = false;
+        return;
+      }
       var clip = viewport.localToGlobal(Offset.zero) & viewport.size;
       // The floating jump button can cover text at the bottom while reading
       // history. Do not count the obscured strip as viewed.
@@ -256,6 +263,7 @@ class _ConversationViewState extends State<ConversationView> {
         controller.viewAtLiveEnd.value = false;
         return;
       }
+      controller.viewAtLiveEnd.value = atLiveEnd;
       // Use the sliver's measured coordinates for each row. The one global
       // transform above rejects unpaintable viewports; individual rows do not
       // need GlobalKeys or repeated render-tree matrix walks on every frame.

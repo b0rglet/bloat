@@ -246,8 +246,7 @@ class DesktopServices {
           _bound = a['id'] != null;
         case 'view':
           await _platform.notifications.updateView(
-            target: a['room'] as String?,
-            suppressWhileFocused: a['latest'] == true,
+            suppressedTargets: (a['targets'] as List).cast<String>().toSet(),
           );
         case 'deliver':
           if (_notificationsSuspended) return false as T;

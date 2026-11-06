@@ -669,11 +669,21 @@ and drafts exist only in memory.
   Bloat suppresses own messages, first-sync history, old reconnect events, and
   the focused conversation at its visible live end. Events are deduplicated and
   bursts coalesce to the latest notification per conversation. Thread replies
-  retain separate alerts from the main room; only rendered replies are cleared
-  as read. Replacement identifiers hash the account and conversation, so added
-  thread context remains in memory rather than OS routing metadata. Native code checks focus
+  retain separate alerts from the main room. A displayed thread at its live end
+  suppresses its own alerts immediately while focused, independently of the
+  main pane and the read dwell. Hidden, historical or scrolled-away threads
+  remain eligible. Suppression does not mark messages read; only rendered
+  coverage advances reads. Pending alerts suppressed by a focused view are
+  discarded rather than replayed when the view closes, including during native
+  delivery callbacks. Unknown encrypted events retain a separate notification
+  target because their conversation is not yet classified.
+  Replacement identifiers hash the account and conversation, so added
+  thread context remains in memory rather than OS routing metadata. Native code
+  receives both visible conversation targets and checks focus
   and authorization again before delivery, uses ordinary interruption priority,
-  and leaves Focus/alert style to macOS.
+  and leaves Focus/alert style to macOS. See the
+  [visible-thread notification validation](benchmarks/visible-thread-notifications-macos-arm64-20261106.json)
+  for rendered-pane regressions and native delivery checks.
 - Notification clicks bring the window forward and select the correct account's
   room, including clicks received before session restoration completes. Routing
   payloads contain account/room/event IDs, never tokens or message content.

@@ -74,7 +74,9 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
         DispatchQueue.main.async { [weak self] in
           guard let self = self, !self.disposed else { return }
           self.attachWindow()
-          self.sink?(["type":"focus", "focused":self.focused])
+          let focused = self.focused
+          self.gate.updateFocus(focused)
+          self.sink?(["type":"focus", "focused":focused])
         }
       })
     }
@@ -198,7 +200,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       }}
       if scope == nil { NSApp.dockTile.badgeLabel = nil }
       reply(nil)
-    case "notifications.view": gate.updateView(target: args["target"] as? String, suppress: args["suppress"] as? Bool ?? false); reply(nil)
+    case "notifications.view": gate.updateView(targets: args["targets"] as? [String] ?? [], focused: focused); reply(nil)
     case "notifications.post": post(args, reply)
     case "notifications.markViewed": remove(args, read: true); reply(nil)
     case "notifications.clearTarget": remove(args, read: false); reply(nil)

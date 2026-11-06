@@ -71,7 +71,10 @@ treated as successful delivery or a cancelled picker.
 
 `DesktopNotification` contains an opaque scope, target, marker and stable
 identifier, plus caller-selected text and a sound request. Use a distinct stable
-identifier per scope/target; reusing it replaces that target's retained alert.
+identifier per independently replaceable card; reusing it replaces that card's
+retained alert. Its optional `visibilityTarget` identifies the content used for
+focus suppression and defaults to the routing/cleanup `target`. Multiple cards
+in one routing group can have different visibility targets.
 The caller owns preview text, mute/mention rules, aggregate unread count, and
 decisions about what was actually read. `post == true` means OS acceptance;
 Focus, sound and visible presentation remain OS decisions.
@@ -88,9 +91,14 @@ Each badge count update also invalidates previous settings lookups, including
 when the new count clears the badge.
 
 Pass viewed opaque markers to `markViewed`; an older marker cannot clear a newer
-unseen replacement. `updateView` supplies the caller's focused-target suppression
-decision. Native code rechecks focus, scope, configuration and viewed markers at
-delivery/presentation time. `setScope(null)` explicitly unbinds a logged-out
+unseen replacement. `updateView(suppressedTargets: {...})` replaces the set of
+opaque content targets suppressed while the window is focused. An empty set
+clears this suppression without marking anything read. Multiple visible content
+areas can be suppressed together while other targets in the same routing group
+remain eligible. Native code rechecks this set, focus, scope, configuration and
+viewed markers at delivery/presentation time. Once focused visibility suppresses
+a pending post, hiding that content or losing focus cannot replay it.
+`setScope(null)` explicitly unbinds a logged-out
 account, clears mismatched native actions and prevents stale actions from opening
 a window. It differs from the initial unbound startup state.
 

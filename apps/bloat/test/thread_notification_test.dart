@@ -108,8 +108,7 @@ void main() {
       );
       expect(controller.reads.locallyViewed(firstRoom.id, r'$reply'), isFalse);
       expect(desktop.calls.where((c) => c.$1 == 'view').last.$2, {
-        'room': firstRoom.id,
-        'latest': true,
+        'targets': [firstRoom.id],
       });
     },
   );

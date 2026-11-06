@@ -29,8 +29,7 @@ final class NotificationGate {
   // Replacement identity is independent of routing/cleanup groups. Two cards
   // in one group may represent independently visible content.
   private var latest: [String: (target: String, marker: String, visibilityTarget: String)] = [:]
-  private var target: String?
-  private var suppress = false
+  private var suppressedTargets: Set<String> = []
   private var badgeRevision: UInt64 = 0
 
   init(seen: [String] = []) { self.seen = Array(seen.suffix(512)) }
@@ -41,16 +40,25 @@ final class NotificationGate {
   }
   func bind(_ scope: String?) {
     epoch &+= 1; bound = true; self.scope = scope
-    latest.removeAll(); viewed.removeAll(); target = nil; suppress = false
+    latest.removeAll(); viewed.removeAll(); suppressedTargets.removeAll()
     actions.removeAll { $0.scope != scope }
   }
-  func updateView(target: String?, suppress: Bool) { self.target = target; self.suppress = suppress }
+  func updateView(targets: [String], focused: Bool) {
+    suppressedTargets = Set(targets)
+    updateFocus(focused)
+  }
+  func updateFocus(_ focused: Bool) {
+    // A post observed in focused visible content stays suppressed even if
+    // focus or the displayed targets change before an OS callback completes.
+    if focused { latest = latest.filter { !suppressedTargets.contains($0.value.visibilityTarget) } }
+  }
   private func key(_ scope: String, _ marker: String) -> String { scope + "|" + marker }
   func permitted(scope: String, target: String, marker: String, visibilityTarget: String? = nil, focused: Bool) -> Bool {
     enabled && self.scope == scope && !viewed.contains(key(scope, marker)) &&
-      !(focused && self.target == (visibilityTarget ?? target) && suppress)
+      !(focused && suppressedTargets.contains(visibilityTarget ?? target))
   }
   func begin(scope: String, target: String, marker: String, identifier: String? = nil, visibilityTarget: String? = nil, configuration: UInt64, focused: Bool) -> UInt64? {
+    updateFocus(focused)
     guard enabled, self.scope == scope, self.configuration == configuration else { return nil }
     let id = key(scope, marker)
     guard !seen.contains(id), !viewed.contains(id) else { return nil }
@@ -60,6 +68,7 @@ final class NotificationGate {
     return epoch
   }
   func current(epoch: UInt64, scope: String, target: String, marker: String, identifier: String? = nil, focused: Bool) -> Bool {
+    updateFocus(focused)
     let value = latest[identifier ?? target]
     return self.epoch == epoch && value?.target == target && value?.marker == marker && permitted(scope: scope, target: target, marker: marker, visibilityTarget: value?.visibilityTarget, focused: focused)
   }

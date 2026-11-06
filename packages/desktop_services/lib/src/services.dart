@@ -108,13 +108,13 @@ class DesktopNotifications {
   /// Null explicitly unbinds the account/scope; cold-start actions are buffered before the first binding.
   Future<void> setScope(String? scope) =>
       _invoke<void>('notifications.scope', {'scope': scope});
-  Future<void> updateView({
-    String? target,
-    required bool suppressWhileFocused,
-  }) => _invoke<void>('notifications.view', {
-    'target': target,
-    'suppress': suppressWhileFocused,
-  });
+
+  /// Replace the opaque content targets suppressed while the window is focused.
+  /// An empty set clears suppression without marking any content as read.
+  Future<void> updateView({required Set<String> suppressedTargets}) =>
+      _invoke<void>('notifications.view', {
+        'targets': suppressedTargets.toList(),
+      });
 
   /// True means accepted by the OS; it does not promise a visible banner or sound.
   Future<bool> post(DesktopNotification value) async =>

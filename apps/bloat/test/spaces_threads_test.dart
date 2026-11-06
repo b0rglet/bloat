@@ -51,7 +51,7 @@ class ThreadFixture extends ControlledBackend
 
 void main() {
   testWidgets(
-    'a visible thread tail cannot suppress notifications for the main room',
+    'a visible thread tail reports its own live end and event exposure',
     (tester) async {
       final backend = ThreadFixture();
       final controller = ChatController(backend)..start();
@@ -93,7 +93,8 @@ void main() {
         find.byKey(const ValueKey('message-body-reply-row')),
         findsOneWidget,
       );
-      expect(controller.viewAtLiveEnd.value, isFalse);
+      expect(controller.viewAtLiveEnd.value, isTrue);
+      expect(controller.timeline.value.threadRootId, r'$root');
       expect(
         controller.visibility.value.messages.map((s) => s.eventId),
         contains(r'$reply'),

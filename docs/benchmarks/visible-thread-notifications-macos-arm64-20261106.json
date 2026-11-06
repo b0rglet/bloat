@@ -1,0 +1,69 @@
+{
+  "date": "2026-11-06",
+  "source_parent": "bfc73d3a3cd68420c12886f19d5dba50f2760a52",
+  "finding": "B1 known visible-thread case, including native B2 delivery-time support",
+  "behavior": "Known, displayed live conversations suppress notifications independently of read dwell. Main and thread panes publish separate opaque targets. Empty rendered live threads suppress their first reply before its timeline row arrives. Focused visibility permanently cancels matching pending native posts. Hidden/historical conversations and unclassified encrypted notifications retain their prior eligibility; suppression does not mark messages read.",
+  "checks": {
+    "flutter_analyze": "pass",
+    "app_tests": 486,
+    "new_visible_thread_widget_tests": 15,
+    "plugin_tests": 10,
+    "original_coordinator_regression": "Expected failure: old coordinator delivers a known visible-thread alert after 400 ms with no read coverage. Fixed implementation passes in the final suite.",
+    "empty_thread_regression": "Expected failure before the empty-viewport refinement: first reply alerted while the root-only thread was displayed. Final rendered-widget test passes without publishing the reply row or marking it read.",
+    "rendered_read_dwell": "Reply paints 150 ms after notification input; no alert at 350 ms while it is still locally unread; normal read coverage matures later.",
+    "native_notification_gate": "pass: multiple visible targets, hidden siblings, native focus acquisition, view changes, delayed callbacks, no replay, scope/configuration invalidation and bounded queues",
+    "desktop_native_headless": "pass: notification/drop gates, AppKit host compilation, quit-window cases and 17 quit-deadline process cases",
+    "source_rebuild": "pass: cleaned native cache rebuilt from pinned source; bytes match unchanged dnix.lock",
+    "normal_arm64_release_build": "pass",
+    "release_bundle_audit": {
+      "abi": 17,
+      "external_build_paths_absent": true,
+      "native_loader_matches_locked_source": true,
+      "native_code_matches_locked_source": true,
+      "native_code_sha256": {
+        "aarch64-apple-darwin": "730cba66f5e1086c1bca8d1aae83c63271e4df434e9a582b515c053581dcd7ed"
+      },
+      "native_sections_match_locked_source": true,
+      "native_sections_sha256": {
+        "aarch64-apple-darwin": "dfb86aed57a5f7ae81c8ec668014a1e5bb96e802190a2c1a7d09d8f4a6cb24eb"
+      }
+    },
+    "independent_review": "App visibility/lifecycle, typed/native mapping and final empty-viewport/read-cleanup refinements reviewed; no blocker."
+  },
+  "native": {
+    "release": "68ba6464c02a",
+    "date": "2026-11-06",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "b426b3cce02e36312933b99de007b92b10fda17af938717317abe546117a91be"
+    },
+    "abi": 17,
+    "rust_source_changed": false
+  },
+  "initial_runs": [
+    "First regression fixture stalled before any assertion because setup futures crossed the real/fake clock boundary. This was not counted as regression evidence; setup moved into the widget test clock.",
+    "Rendered and legacy single-pane fixture cleanup needed the existing clock-aware cleanup helper for real async stream cancellation. Explicit deadlines bounded these attempts; no production changes were required for them.",
+    "Initial full suite passed 484 tests and failed one old assertion that threads never report live-end state. Updated that assertion to the new view contract; actual notification tests prove main-room and thread independence. Final full suite passed all 486 tests."
+  ],
+  "coverage_limits": [
+    "Headless validation: no real macOS banner, sound, permission dialog or user account was exercised.",
+    "The native gate is tested directly; Release compilation verifies the actual plugin bridge. The AppKit nested-host windowed runtime check was skipped by the headless suite.",
+    "Unclassified encrypted messages remain a separate policy decision; no blanket room suppression was added.",
+    "Rust, Matrix ABI, read-receipt dwell and process-exit deadline are unchanged. Unchanged Rust, Matrix public-ABI and Glass suites were not rerun for this app/plugin fix.",
+    "The Release audit covers local ad-hoc packaging, not notarized distribution.",
+    "Pre-existing A7 acceptance changes remain local. The staged plugin source excludes its unrelated DEBUG miniaturized-window diagnostic hunk."
+  ],
+  "committed_source_sha256": {
+    "apps/bloat/lib/core/notification_coordinator.dart": "1feecf0639a8f6cc9be039b6155413ac3c4d2038296310efe927933bd5ff0606",
+    "apps/bloat/lib/features/timeline/conversation_view.dart": "1e122500e14de275de3083ebea2332105ccd7b9cf6773f258392f0856fa6781b",
+    "apps/bloat/lib/platform/desktop_services.dart": "4415c5ee68b2a6bc9a4f89f80ff1045da27706e63c5a621f8d903d9703a4e122",
+    "apps/bloat/test/desktop_services_test.dart": "387a57790c2ed168038dce224f243cf5a6f67c6a88e09bf36832c84b7e220c35",
+    "apps/bloat/test/spaces_threads_test.dart": "6c3d9e3d32a6cd4e444ad534a4c50a93cf8165d23c2a78050196e680a39ed967",
+    "apps/bloat/test/thread_notification_test.dart": "188942cba1159db8fbaf32c2f3aa60db6d9ebe4a430938bca87ad82839441664",
+    "apps/bloat/test/visible_thread_notification_test.dart": "30238cde108bd30c303f54c8572e8b8f5c6d9edf9d8a0f420916e58ea22fbd86",
+    "packages/desktop_services/lib/src/services.dart": "348688590e10844b6399d5ea14477c69fe3a69d77523abdf992ae20b284038b3",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift": "8c9585a19c92d09bfd9059c26d5e2b632e80267364e77dce45589421d5fc7288",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/NotificationGate.swift": "7e2d25ded733b01ea0c1ce28ffda573b5e7f9042134f0191477601f0f8d88cd3",
+    "packages/desktop_services/test/desktop_services_test.dart": "fa7ac401ced2222e4279c6bf004f26dad6024c0cd917f6350e18e427558dc452",
+    "packages/desktop_services/test/native_gate.swift": "26e0c9f4c92e75f89cdbad0887fceab7cf5386fc76e6e6dc72b19c627c57470f"
+  }
+}
