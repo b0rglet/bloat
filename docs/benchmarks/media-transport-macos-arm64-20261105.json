@@ -1,0 +1,82 @@
+{
+  "date": "2026-11-05",
+  "source_parent": "416a6d979c0a0162513fbd26d5ef5342ce69e471",
+  "finding": "A11",
+  "behavior": "Account and bounded-media clients share user agent, TLS 1.2 minimum, HTTPS-only outside loopback, and validated extra roots. The loopback fixture CA now reaches encrypted media downloads. Operation-specific redirects, timeouts, concurrency, byte limits and SDK refresh/decryption ownership remain unchanged.",
+  "native": {
+    "abi": 17,
+    "target": "aarch64-apple-darwin",
+    "release": "1903e0fd9fe0",
+    "sha256": "f2e4dde01ca49727da087b1edf745a9af18bf9a04bbbc4c97199bb3ca1e93edf",
+    "reference_build": "pass",
+    "independent_build": "pass; hash matches dnix.lock"
+  },
+  "checks": {
+    "rust_format": "pass",
+    "rust_clippy_all_targets_warnings_denied": "pass",
+    "rust_tests": {
+      "passed": 86,
+      "ignored_live_server": 2
+    },
+    "new_native_regressions": "Media refuses all 301/302/303/307/308 redirects at both same and different origins; sends the shared user agent; production-configured media refuses plaintext HTTP before connecting.",
+    "flutter_analyze": "pass",
+    "app_tests": 441,
+    "package_tests": 26,
+    "tooling_tests": 131,
+    "tls_public_abi": "pass; fresh isolated clients reject untrusted CA and hostname mismatch; live handshake controls exclude unavailable fixture peers and prompt rejection deadline excludes native request timeout. Trusted login/key recovery, uncached encrypted download, and peer-verified encrypted upload preserve exact bytes.",
+    "existing_media_history_public_abi": "pass; historical encrypted media, byte equality, concurrent live search/context and redaction",
+    "independent_review": "Native implementation and final TLS fixture reviewed; no remaining blockers found.",
+    "normal_arm64_release_build": "pass"
+  },
+  "coverage_limits": [
+    "The confirmed mismatch was missing loopback fixture trust in media. No production HTTP downgrade or obsolete TLS negotiation was established in the original review.",
+    "Negative certificate cases exercise login through the public ABI, with independent TLS handshake controls. The successful uncached download exercises media trust. This is not a separate bad-certificate-at-download-time test.",
+    "Validation is macOS ARM64 only. Two server-dependent Rust tests remain ignored; real Tuwunel public-ABI probes ran separately.",
+    "Unchanged Glass, desktop-plugin and vendored-SDK suites were not rerun for A11. Prior A7 notification acceptance changes remain local and are excluded from this commit.",
+    "The release audit is for a local ad-hoc signed build, not a notarized distribution. No real account, GUI interaction or OS trust-store modification was used."
+  ],
+  "source_sha256": {
+    "packages/bloat_matrix/rust/src/api/session.rs": "a0882a0e1c552869ac75f0cc9d37ba3a09008b75b05481d830d8a0bdbbb2cb76",
+    "packages/bloat_matrix/rust/src/api/media.rs": "042acbb6600c69616067857d30446675135c702ee269a441f7ebd4504f84d1ee",
+    "packages/bloat_matrix/rust/src/api/media_tests.rs": "0d27cf7037576064452a13419ad1e12d135995845b5cc3bbf297019a15d62031",
+    "packages/bloat_matrix/rust/src/api/media_gallery_tests.rs": "7baf3397ac024d726bc21e6941fd28e2dfba157b6c656244d32807a1c0e0708e",
+    "packages/bloat_matrix/tool/media_transport_probe.dart": "70aee9b6d6dc1a0f7963f1a407f512c778e1c1359795aeb5ef2e85cee77cb5a5",
+    "tool/test_media_transport.dart": "7c726d9ba2e6126ed2dd9ef1c573fffbe18aa722e00e96cc728e3c4b45ba58b7",
+    "tool/lib/matrix_probe.dart": "5d7c8b858c224d9b0661d1f6ebef8ac17dd51b6f22bca7f4a5d8cc52d5235535",
+    "packages/bloat_matrix/dnix.lock": "680bcf6217433f75db2058a4e7c65f87b8d126814d0d3e8b7afbcbeb00927e16"
+  },
+  "release_audit": {
+    "bundle_identifier": "dev.slopbot.bloat",
+    "version": "0.1.0",
+    "build": "1",
+    "minimum_macos": "12.0",
+    "native_abi": 17,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "299c03251dc618788bca6389ff8e2dda2ca2e554fff608875cc94e507b5b08d0"
+    },
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "e20592ff9a2ee988aed37a2abfee8796d72dd08edceb04841faa767a4b917b26"
+    },
+    "native_external_build_paths_absent": true,
+    "main_sha256": "ece654bd9d4d4a6dc35e1d54074e73505e12c163da2d56989bee4078b3b01ef5",
+    "native_bundled_sha256": "03021695cbdbce378b0301ce914e1566ea3730a08335a2d3b663ac3ace859358",
+    "hardened_runtime_verified": true,
+    "debugger_access_absent": true,
+    "library_validation_enabled": false,
+    "local_adhoc_library_validation_exception": true,
+    "signature_verified": true,
+    "fixture_entrypoints_absent": true
+  },
+  "commands": {
+    "environment": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer",
+    "rust": "cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml -- --check; cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked; cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --all-targets -- -D warnings",
+    "native_builds": "dart tool/update_native_lock.dart aarch64-apple-darwin; dart tool/verify_native.dart aarch64-apple-darwin (packages/bloat_matrix)",
+    "dart": "flutter analyze --no-pub; flutter test --no-pub --reporter expanded (apps/bloat); dart test --reporter expanded (packages/bloat_matrix); bash tool/check_tools.sh",
+    "integration": "dart tool/test_media_transport.dart; dart tool/test_media_history.dart",
+    "release": "FLUTTER_MACOS_ARM64_ONLY=true flutter build macos --release --no-pub --target=lib/main.dart (apps/bloat); bash tool/finalize_macos_app.sh apps/bloat/build/macos/Build/Products/Release/Bloat.app; dart tool/package_alpha.dart --audit-app apps/bloat/build/macos/Build/Products/Release/Bloat.app"
+  },
+  "completed": true
+}

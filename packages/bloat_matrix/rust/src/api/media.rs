@@ -28,7 +28,10 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, Semaphore};
 use zeroize::Zeroizing;
 
-use super::{session::ChatSession, types::*};
+use super::{
+    session::{ChatSession, transport_client_builder},
+    types::*,
+};
 
 pub const MAX_MEDIA_BYTES: usize = 16 * 1024 * 1024;
 fn invalid(message: &str) -> CoreError {
@@ -47,8 +50,11 @@ pub(super) struct BoundedMediaFetcher {
     refresh: Mutex<()>,
 }
 impl BoundedMediaFetcher {
-    pub fn new() -> Result<Arc<Self>, CoreError> {
-        let http = reqwest::Client::builder()
+    pub fn new(
+        homeserver: &url::Url,
+        certificates: Option<Vec<reqwest::Certificate>>,
+    ) -> Result<Arc<Self>, CoreError> {
+        let http = transport_client_builder(homeserver, certificates)
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(120))

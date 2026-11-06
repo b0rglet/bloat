@@ -69,6 +69,22 @@ x64 are declared future targets; they fail until their hashes are generated
 and their builds tested. Native Windows source builds are not supported by
 upstream dnix; cross-build Windows on Linux.
 
+## HTTP transport
+
+Account requests and the bounded media downloader share the user agent,
+TLS 1.2 minimum, HTTPS requirement outside loopback, and validated extra roots.
+The opt-in loopback fixture CA reaches both clients without changing OS trust
+or disabling certificate/hostname checks. Account requests retain a 30-second
+timeout and same-origin redirects. Media still refuses all redirects, uses a
+15-second connect timeout and 120-second request timeout, allows two concurrent
+downloads, and caps a download at 16 MiB. SDK token refresh, decryption and
+encrypted media caching retain their existing ownership. This change keeps
+ABI 17 and the dependency graph unchanged.
+
+The [A11 validation record](benchmarks/media-transport-macos-arm64-20261105.json)
+contains the native build hashes, TLS and encrypted-media checks, test counts,
+release audit and coverage limits.
+
 ## ABI ownership
 
 The native library is `bloat_core`, the package is `bloat_matrix`, and the

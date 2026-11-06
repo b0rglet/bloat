@@ -77,6 +77,7 @@ Future<void> runJsonProbe(
   FutureOr<void> Function(Map<String, dynamic>, IOSink)? onRecord,
   bool closeInput = true,
   Directory? directory,
+  Map<String, String>? environment,
 }) async {
   final process = await Process.start(
     'dart',
@@ -84,6 +85,8 @@ Future<void> runJsonProbe(
     workingDirectory:
         (directory ?? Directory('${matrixRepoRoot.path}/packages/bloat_matrix'))
             .path,
+    environment: environment,
+    includeParentEnvironment: environment == null,
   );
   final errors = process.stderr.drain<void>();
   final watchdog = Timer(timeout, () => process.kill(ProcessSignal.sigkill));

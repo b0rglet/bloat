@@ -119,10 +119,11 @@ impl Fixture {
     }
 
     async fn session(&self) -> ChatSession {
+        let homeserver = url::Url::parse(&self.origin).unwrap();
         let client = Client::builder()
-            .homeserver_url(&self.origin)
+            .homeserver_url(homeserver.clone())
             .server_versions([MatrixVersion::V1_15])
-            .media_fetcher(BoundedMediaFetcher::new().unwrap())
+            .media_fetcher(BoundedMediaFetcher::new(&homeserver, None).unwrap())
             .with_encryption_settings(matrix_sdk::encryption::EncryptionSettings {
                 auto_enable_cross_signing: false,
                 auto_enable_backups: false,

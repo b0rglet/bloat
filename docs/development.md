@@ -1032,10 +1032,10 @@ Bloat's callback scheme in LaunchServices.
 
 The HTTPS fixture mints a disposable CA and IP certificate, and passes its
 public CA explicitly to its clients. `BLOAT_MATRIX_TEST_CA` adds that CA to the
-SDK client's roots only when the homeserver is loopback; remote homeservers
-reject this test setting. Invalid or empty files fail closed. OS trust is not
-changed, and certificate/hostname checks remain enabled. This is an internal
-auth-fixture setting, not an application preference. The ordinary server fixture
+SDK account and media clients' roots only when the homeserver is loopback;
+remote homeservers reject this test setting. Invalid or empty files fail closed.
+OS trust is not changed, and certificate/hostname checks remain enabled. This is an internal
+fixture setting, not an application preference. The ordinary server fixture
 and production default continue to use the normal trust configuration. This
 matters for logout: the OAuth library requires an HTTPS revocation endpoint,
 even when the rest of a development flow works over loopback HTTP.
@@ -1049,6 +1049,14 @@ sessions stay in the private child-process protocol and are not printed.
 ```sh
 dart tool/test_oauth_manual_abi.dart
 ```
+
+`dart tool/test_media_transport.dart` checks the shared account/media trust
+configuration against a disposable Tuwunel server behind the local HTTPS proxy.
+Separate public-ABI processes exercise untrusted-CA and wrong-hostname rejection,
+then trusted login, key recovery, an uncached encrypted download and an encrypted
+upload downloaded by the peer. Both transfers check exact bytes. Credentials
+use private stdin pipes; fixture certificates, accounts and stores are removed
+after the run. No system trust change or real account is needed.
 
 `bash tool/test_matrix_conditions.sh` adds 50 real encrypted room summaries and
 room revisits, a controlled 250 ms request delay with text/encrypted file/PNG

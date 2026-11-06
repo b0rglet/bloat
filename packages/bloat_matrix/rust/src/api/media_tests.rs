@@ -139,11 +139,12 @@ async fn fixture(mode: Mode, concurrent: usize, with_refresh: bool) -> (Fixture,
         refreshes,
         worker: Some(worker),
     };
+    let homeserver = url::Url::parse(&origin).unwrap();
     let client = Client::builder()
-        .homeserver_url(origin)
+        .homeserver_url(homeserver.clone())
         .server_versions([MatrixVersion::V1_11])
         .handle_refresh_tokens()
-        .media_fetcher(BoundedMediaFetcher::new().unwrap())
+        .media_fetcher(BoundedMediaFetcher::new(&homeserver, None).unwrap())
         .with_encryption_settings(matrix_sdk::encryption::EncryptionSettings {
             auto_enable_cross_signing: false,
             auto_enable_backups: false,
@@ -257,4 +258,94 @@ async fn unrelated_or_oversized_auth_errors_do_not_trigger_refresh() {
         assert_eq!(fixture.downloads.load(Ordering::SeqCst), 1);
         assert_eq!(fixture.refreshes.load(Ordering::SeqCst), 0);
     }
+}
+
+#[tokio::test]
+async fn media_transport_keeps_all_redirects_disabled_with_shared_connection_settings() {
+    for status in [301, 302, 303, 307, 308] {
+        for same_origin in [false, true] {
+            let server = TcpListener::bind("127.0.0.1:0").unwrap();
+            let other = TcpListener::bind("127.0.0.1:0").unwrap();
+            server.set_nonblocking(true).unwrap();
+            other.set_nonblocking(true).unwrap();
+            let origin =
+                url::Url::parse(&format!("http://{}", server.local_addr().unwrap())).unwrap();
+            let target = if same_origin {
+                origin.join("/redirected-media").unwrap().to_string()
+            } else {
+                format!("http://{}/redirected-media", other.local_addr().unwrap())
+            };
+            let accepting = server.try_clone().unwrap();
+            let worker = std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                let mut socket = loop {
+                    match accepting.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(error)
+                            if error.kind() == std::io::ErrorKind::WouldBlock
+                                && std::time::Instant::now() < deadline =>
+                        {
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(error) => panic!("Expected media transport request: {error}"),
+                    }
+                };
+                let request = receive(&mut socket);
+                assert!(request.starts_with("GET /media "));
+                assert!(request.lines().any(|line| {
+                    line.eq_ignore_ascii_case("authorization: Bearer synthetic-media-token")
+                }));
+                assert!(
+                    request
+                        .lines()
+                        .any(|line| { line.eq_ignore_ascii_case("user-agent: matrix-rust-sdk") })
+                );
+                socket
+                    .set_write_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                write!(socket, "HTTP/1.1 {status} Redirect\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            });
+            let fetcher = BoundedMediaFetcher::new(&origin, None).unwrap();
+            // Exercise the actual media HTTP client: auth allows same-origin
+            // redirects, whereas an authenticated media GET must never follow.
+            let response = tokio::time::timeout(
+                Duration::from_secs(2),
+                fetcher
+                    .http
+                    .get(origin.join("/media").unwrap())
+                    .bearer_auth("synthetic-media-token")
+                    .send(),
+            )
+            .await;
+            worker.join().unwrap();
+            assert_eq!(response.unwrap().unwrap().status().as_u16(), status);
+            for listener in [&server, &other] {
+                assert!(
+                    matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+                    "Media must not connect to a redirect target, even at the same origin"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn production_media_transport_refuses_plain_http_before_connecting() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let fetcher =
+        BoundedMediaFetcher::new(&url::Url::parse("https://example.test").unwrap(), None).unwrap();
+    let response = tokio::time::timeout(
+        Duration::from_secs(2),
+        fetcher
+            .http
+            .get(format!("http://{}/media", listener.local_addr().unwrap()))
+            .bearer_auth("synthetic-media-token")
+            .send(),
+    )
+    .await;
+    assert!(matches!(response, Ok(Err(error)) if error.is_builder()));
+    assert!(
+        matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+    );
 }

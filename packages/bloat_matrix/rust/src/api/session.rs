@@ -954,6 +954,22 @@ fn permits_redirect(first: &Url, next: &Url) -> bool {
         && (first.scheme() == "https" || first.scheme() == "http" && is_loopback_url(first))
 }
 
+/// Account and media transports share trust and transport requirements. Their
+/// redirect policies and request budgets remain specific to each operation.
+pub(super) fn transport_client_builder(
+    homeserver: &Url,
+    certificates: Option<Vec<reqwest::Certificate>>,
+) -> reqwest::ClientBuilder {
+    let mut builder = reqwest::Client::builder()
+        .user_agent("matrix-rust-sdk")
+        .min_tls_version(reqwest::tls::Version::TLS_1_2)
+        .https_only(!is_loopback_url(homeserver));
+    if let Some(certificates) = certificates {
+        builder = builder.tls_certs_merge(certificates);
+    }
+    builder
+}
+
 fn authentication_http_client(
     homeserver: &Url,
     certificates: Option<Vec<reqwest::Certificate>>,
@@ -975,22 +991,17 @@ fn authentication_http_client(
             attempt.error("A redirect changed the request origin or transport")
         }
     });
-    let mut builder = reqwest::Client::builder()
-        .user_agent("matrix-rust-sdk")
-        .min_tls_version(reqwest::tls::Version::TLS_1_2)
+    transport_client_builder(homeserver, certificates)
         .timeout(Duration::from_secs(30))
-        .https_only(!is_loopback_url(homeserver))
-        .redirect(policy);
-    if let Some(certificates) = certificates {
-        builder = builder.tls_certs_merge(certificates);
-    }
-    builder.build().map_err(|_| {
-        CoreError::new(
-            CoreErrorKind::Network,
-            "Could not configure secure account transport.",
-            false,
-        )
-    })
+        .redirect(policy)
+        .build()
+        .map_err(|_| {
+            CoreError::new(
+                CoreErrorKind::Network,
+                "Could not configure secure account transport.",
+                false,
+            )
+        })
 }
 
 // Opt-in root for the disposable loopback OAuth TLS fixture. This does not
@@ -1066,7 +1077,8 @@ pub(super) async fn build_client(
     }
     let test_ca = std::env::var_os("BLOAT_MATRIX_TEST_CA");
     let test_roots = local_test_certificates(&url, test_ca.as_deref().map(Path::new))?;
-    let http_client = authentication_http_client(&url, test_roots)?;
+    let http_client = authentication_http_client(&url, test_roots.clone())?;
+    let media_fetcher = super::media::BoundedMediaFetcher::new(&url, test_roots)?;
     let builder = if discover {
         Client::builder().server_name_or_homeserver_url(url.as_str())
     } else {
@@ -1085,7 +1097,7 @@ pub(super) async fn build_client(
         .with_threading_support(matrix_sdk::ThreadingSupport::Enabled {
             with_subscriptions: false,
         })
-        .media_fetcher(super::media::BoundedMediaFetcher::new()?)
+        .media_fetcher(media_fetcher)
         .handle_refresh_tokens()
         // Return persistent failures to the sync owner/send queue. The SDK's
         // default unlimited HTTP retries can otherwise hide offline state forever.
