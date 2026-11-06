@@ -38,7 +38,7 @@ cost under real read and reminder activity before changing the persistence polic
 
 ## Measured gallery revision requests (C3)
 
-Measured on 2026-11-06 using the public `ChatSession.roomMedia` API, real
+Baseline measured on 2026-11-06 using the public `ChatSession.roomMedia` API, real
 encrypted rooms and the hash-verified native library. The
 [aggregate report](benchmarks/media-history-macos-arm64-20261106.json) records
 the source/native identity, harness hashes, host, individual samples and controls.
@@ -61,9 +61,41 @@ expected canonical attachment IDs with no missing keys or skipped items.
 
 The edited case keeps its replacement outside the measured page and verifies
 the resulting encrypted attachment bytes before timing. Filtering out original
-text messages would lose that valid gallery entry. The measurement supports
-investigating a reduction in revision requests that preserves edits; no
-production optimization has been made for C3.
+text messages would lose that valid gallery entry.
+
+The [gallery edit filter](../packages/bloat_matrix/rust/src/api/media_edit_filter.rs)
+now uses the server's explicitly advertised reverse-relation filter to identify
+messages requiring revision lookups. A bounded unfiltered query establishes
+which originals the queried range actually covers, including servers with an
+exclusive cursor boundary. Only covered originals absent from a complete
+filtered result skip their per-message lookup. Missing edit summaries alone
+are never treated as evidence of no edits.
+
+Small pages and servers without the advertised filter keep the existing path.
+Malformed responses, incomplete pagination, request failures or the shared
+probe deadline also fall back to normal revision resolution. The query result
+is used only for the current call; there is no new edit cache. Download-time
+revision and encryption checks remain in the
+[existing resolver](../packages/bloat_matrix/rust/src/api/media.rs).
+
+The [follow-up measurement](benchmarks/media-history-filter-macos-arm64-20261106.json)
+repeated the same 27 samples on the same host. Text-only and mixed pages used
+three history requests and one revision request instead of 101 gallery requests;
+the edited case used four history requests and two revision requests. All
+correctness controls and cleanup passed. Median API completion times were:
+
+| Added delay per HTTP request | Text only | 10 attachments | Text edited into an attachment |
+| --- | ---: | ---: | ---: |
+| 0 ms | 26 ms | 28 ms | 29 ms |
+| 50 ms | 278 ms | 285 ms | 413 ms |
+| 150 ms | 690 ms | 703 ms | 1,020 ms |
+
+Two independent pinned native builds matched. Validation also passed 99 Rust
+unit tests, 489 app tests, 26 package tests, encrypted revision/history probes,
+analysis, formatting, Clippy, license checks and a macOS ARM64 Release bundle
+audit. Three existing fixture entrypoints/tests remain ignored by ordinary
+Rust unit invocation. The record distinguishes real-server coverage from the
+synthetic malformed-response cases and source-reviewed missing-edit-key path.
 
 Reproduce with `dart tool/setup_tuwunel.dart`,
 `dart tool/setup_matrix_interop.dart`, then

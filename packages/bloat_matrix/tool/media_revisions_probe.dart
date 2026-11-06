@@ -52,10 +52,14 @@ Future<void> main() => toolMain(() async {
         args: {'label': label, 'name': 'same.bin', 'bytes': bytes},
       );
     }
+    // Put the attachment inside a page with several originals, away from its
+    // cursor boundary, so fresh edit filtering is exercised on later revisions.
+    await peer.call('send_many', args: {'room': room, 'count': 5});
     final original = await peer.call(
       'media_send',
       args: {'room': room, 'label': 'first'},
     ) as String;
+    await peer.call('send_many', args: {'room': room, 'count': 5});
     checkMedia(
       await peer.call(
             'event_encrypted',

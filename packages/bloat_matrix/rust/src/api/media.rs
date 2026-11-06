@@ -33,6 +33,9 @@ use super::{
     types::*,
 };
 
+#[path = "media_edit_filter.rs"]
+mod edit_filter;
+
 pub const MAX_MEDIA_BYTES: usize = 16 * 1024 * 1024;
 fn invalid(message: &str) -> CoreError {
     CoreError::new(CoreErrorKind::InvalidInput, message, false)
@@ -308,6 +311,7 @@ fn is_original_message(event: &TimelineEvent) -> bool {
 async fn canonical_media(
     room: &Room,
     original: TimelineEvent,
+    resolve_revisions: bool,
 ) -> Result<Option<CanonicalMedia>, MediaResolutionError> {
     let authenticity = super::presentation::event_authenticity(&original, room);
     let Some(content) = TimelineItemContent::from_event(room, original.clone()).await else {
@@ -328,6 +332,16 @@ async fn canonical_media(
     let Some(id) = original.event_id() else {
         return Ok(None);
     };
+    // Only a complete, fresh reverse-relation query can bypass this lookup.
+    // Downloads always resolve revisions again before checking their identity.
+    if !resolve_revisions {
+        return Ok(Some(CanonicalMedia {
+            content,
+            authenticity,
+            edit_id: None,
+            thread_root,
+        }));
+    }
     let mut from = None;
     let mut cursors = HashSet::new();
     for _ in 0..8 {
@@ -448,6 +462,20 @@ impl ChatSession {
         if response.chunk.len() > 100 {
             return Err(invalid("The server returned an oversized history page."));
         }
+        let originals = response
+            .chunk
+            .iter()
+            .filter(|event| is_original_message(event))
+            .filter_map(|event| event.event_id().map(ToOwned::to_owned))
+            .collect();
+        let unedited = edit_filter::unedited_events(
+            &room,
+            from.as_deref(),
+            response.end.as_deref(),
+            &originals,
+        )
+        .await;
+        self.ensure_open()?;
         let mut page = RoomMediaPage {
             scanned: response.chunk.len() as u32,
             next_batch: response.end.filter(|token| token != &response.start),
@@ -459,6 +487,7 @@ impl ChatSession {
         let mut candidates = stream::iter(response.chunk)
             .map(|event| {
                 let room = room.clone();
+                let resolve_revisions = event.event_id().is_none_or(|id| !unedited.contains(id));
                 async move {
                     let (Some(id), Some(sender), Some(time)) =
                         (event.event_id(), event.sender(), event.timestamp())
@@ -467,7 +496,8 @@ impl ChatSession {
                     };
                     let event_id = id.to_string();
                     let timestamp_ms = u64::from(time.get()).min(i64::MAX as u64) as i64;
-                    let Some(resolved) = canonical_media(&room, event).await? else {
+                    let Some(resolved) = canonical_media(&room, event, resolve_revisions).await?
+                    else {
                         return Ok((None, false));
                     };
                     if resolved.content.is_unable_to_decrypt() {
@@ -665,7 +695,7 @@ impl ChatSession {
                     true,
                 )
             })?;
-            let resolved = canonical_media(&room, event)
+            let resolved = canonical_media(&room, event, true)
                 .await
                 .map_err(MediaResolutionError::into_core_error)?
                 .ok_or_else(|| invalid("This attachment is no longer available."))?;

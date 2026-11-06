@@ -21,6 +21,18 @@ use std::{
 
 const ROOM: &str = "!gallery:localhost";
 const SENDER: &str = "@fixture:localhost";
+const FILTER_IDS: [&str; 10] = [
+    "$first",
+    "$edited",
+    "$third",
+    "$fourth",
+    "$fifth",
+    "$sixth",
+    "$seventh",
+    "$eighth",
+    "$ninth",
+    "$boundary",
+];
 
 #[derive(Clone, Copy)]
 enum Relations {
@@ -36,6 +48,25 @@ enum Relations {
     Expired,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum EditFilter {
+    Supported,
+    Ignored,
+    Rejected,
+    Unavailable,
+    EmptyThenEdited,
+    RepeatedCursor,
+    TooManyPages,
+    Oversized,
+    MalformedId,
+    PartialMirror,
+    MalformedMirror,
+    SlowRequests,
+    ForeignRoom,
+    DuplicateAcrossPages,
+    MissingChunk,
+}
+
 struct ServerState {
     history: Vec<Value>,
     older: Vec<Value>,
@@ -45,6 +76,9 @@ struct ServerState {
     history_requests: Vec<Option<String>>,
     relation_requests: HashMap<String, usize>,
     downloads: Vec<String>,
+    edit_filter: Option<EditFilter>,
+    mirror_requests: Vec<(Option<String>, String)>,
+    filtered_requests: Vec<(Option<String>, String)>,
 }
 
 struct Fixture {
@@ -68,6 +102,9 @@ impl Fixture {
             history_requests: Vec::new(),
             relation_requests: HashMap::new(),
             downloads: Vec::new(),
+            edit_filter: None,
+            mirror_requests: Vec::new(),
+            filtered_requests: Vec::new(),
         }));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -96,11 +133,7 @@ impl Fixture {
                     continue;
                 };
                 let url = url::Url::parse(&format!("http://fixture{target}")).unwrap();
-                let path = url.path();
-                let from = url
-                    .query_pairs()
-                    .find_map(|(key, value)| (key == "from").then(|| value.into_owned()));
-                let response = serving.lock().unwrap().response(path, from);
+                let response = serving.lock().unwrap().response(&url);
                 if let Some((status, body)) = response {
                     let _ = write!(
                         socket,
@@ -120,9 +153,8 @@ impl Fixture {
 
     async fn session(&self) -> ChatSession {
         let homeserver = url::Url::parse(&self.origin).unwrap();
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .homeserver_url(homeserver.clone())
-            .server_versions([MatrixVersion::V1_15])
             .media_fetcher(BoundedMediaFetcher::new(&homeserver, None).unwrap())
             .with_encryption_settings(matrix_sdk::encryption::EncryptionSettings {
                 auto_enable_cross_signing: false,
@@ -133,10 +165,13 @@ impl Fixture {
                 RequestConfig::new()
                     .retry_limit(0)
                     .timeout(Duration::from_secs(2)),
-            )
-            .build()
-            .await
-            .unwrap();
+            );
+        // Existing fixtures deliberately have no advertised filter feature.
+        // Optimized fixtures exercise real SDK version discovery and caching.
+        if self.state.lock().unwrap().edit_filter.is_none() {
+            builder = builder.server_versions([MatrixVersion::V1_15]);
+        }
+        let client = builder.build().await.unwrap();
         client
             .restore_session(MatrixSession {
                 meta: matrix_sdk::SessionMeta {
@@ -171,7 +206,20 @@ impl Drop for Fixture {
 }
 
 impl ServerState {
-    fn response(&mut self, path: &str, from: Option<String>) -> Option<(u16, String)> {
+    fn response(&mut self, url: &url::Url) -> Option<(u16, String)> {
+        let path = url.path();
+        let query: HashMap<_, _> = url.query_pairs().into_owned().collect();
+        let from = query.get("from").cloned();
+        if path.ends_with("/versions") {
+            return Some((
+                200,
+                json!({
+                    "versions": ["v1.15"],
+                    "unstable_features": {"org.matrix.msc3440.stable": self.edit_filter.is_some()},
+                })
+                .to_string(),
+            ));
+        }
         if path.ends_with("/createRoom") {
             return Some((200, json!({"room_id": ROOM}).to_string()));
         }
@@ -184,10 +232,101 @@ impl ServerState {
                 ));
             }
             let older = from.as_deref() == Some("older-page");
+            if let (Some(mode), Some(to)) = (self.edit_filter, query.get("to")) {
+                if matches!(mode, EditFilter::SlowRequests) {
+                    // Each request fits the client's normal two-second HTTP
+                    // timeout; the pair exceeds the optional scan's budget.
+                    std::thread::sleep(Duration::from_millis(1200));
+                }
+                let filter: Value = serde_json::from_str(query.get("filter").unwrap()).unwrap();
+                let filtered = filter.get("related_by_rel_types").is_some();
+                if filtered {
+                    self.filtered_requests.push((from.clone(), to.clone()));
+                    if matches!(mode, EditFilter::MissingChunk) {
+                        return Some((200, json!({"start": from}).to_string()));
+                    }
+                } else {
+                    self.mirror_requests.push((from.clone(), to.clone()));
+                }
+                // Model an exclusive `to` boundary equal to the last event's
+                // cursor, as in Tuwunel. That event must remain unchecked.
+                let mut chunk: Vec<_> = self
+                    .history
+                    .iter()
+                    .take(self.history.len().saturating_sub(1))
+                    .cloned()
+                    .collect();
+                let mut end = None;
+                if filtered {
+                    if matches!(mode, EditFilter::Rejected | EditFilter::Unavailable) {
+                        return Some((
+                            if matches!(mode, EditFilter::Rejected) {400} else {503},
+                            json!({"errcode":"M_UNRECOGNIZED","error":"fixture filter unavailable"}).to_string(),
+                        ));
+                    }
+                    if !matches!(mode, EditFilter::Ignored) {
+                        chunk.retain(|event| {
+                            self.relations
+                                .get(event["event_id"].as_str().unwrap())
+                                .is_some_and(|mode| !matches!(mode, Relations::Empty))
+                        });
+                    }
+                    match mode {
+                        EditFilter::EmptyThenEdited if self.filtered_requests.len() == 1 => {
+                            chunk.clear();
+                            end = Some("filtered-next".to_owned());
+                        }
+                        EditFilter::RepeatedCursor => {
+                            chunk.clear();
+                            end = Some("filtered-repeat".to_owned());
+                        }
+                        EditFilter::TooManyPages => {
+                            chunk.clear();
+                            end = Some(format!("filtered-{}", self.filtered_requests.len()));
+                        }
+                        EditFilter::Oversized => {
+                            chunk = (0..101)
+                                .map(|index| original(&format!("$extra-{index}")))
+                                .collect()
+                        }
+                        EditFilter::MalformedId => chunk = vec![json!({"event_id": 42})],
+                        EditFilter::ForeignRoom => {
+                            for event in &mut chunk {
+                                event["room_id"] = json!("!another-room:localhost");
+                            }
+                        }
+                        EditFilter::DuplicateAcrossPages if self.filtered_requests.len() == 1 => {
+                            end = Some("filtered-next".to_owned());
+                        }
+                        _ => {}
+                    }
+                } else {
+                    match mode {
+                        EditFilter::PartialMirror => {
+                            chunk.truncate(1);
+                            end = Some("mirror-more".to_owned());
+                        }
+                        EditFilter::MalformedMirror => {
+                            chunk = vec![json!({"type":"m.room.message"})]
+                        }
+                        _ => {}
+                    }
+                }
+                return Some((
+                    200,
+                    json!({
+                        "start": from.as_deref().unwrap_or("response-start-not-reusable"),
+                        "end": end,
+                        "chunk": chunk,
+                        "state": [],
+                    })
+                    .to_string(),
+                ));
+            }
             return Some((
                 200,
                 json!({
-                    "start": from.as_deref().unwrap_or("initial-page"),
+                    "start": "response-start-not-reusable",
                     "end": if older { None } else { self.next_batch },
                     "chunk": if older { &self.older } else { &self.history },
                     "state": [],
@@ -300,6 +439,18 @@ fn file_content(name: &str) -> Value {
 
 fn original(id: &str) -> Value {
     json!({"type":"m.room.message","event_id":id,"room_id":ROOM,"sender":SENDER,"origin_server_ts":1,"content":file_content(&format!("original-{}",id.trim_start_matches('$')))})
+}
+
+fn text_original(id: &str) -> Value {
+    let mut event = original(id);
+    event["content"] = json!({"msgtype":"m.text", "body":"Original fixture text"});
+    event
+}
+
+fn filtered_fixture(mode: EditFilter) -> Fixture {
+    let fixture = Fixture::new(&FILTER_IDS, &[("$edited", Relations::Edited)]);
+    fixture.state.lock().unwrap().edit_filter = Some(mode);
+    fixture
 }
 
 fn edit(original: &str, id: &str, sender: &str, name: &str) -> Value {
@@ -482,5 +633,260 @@ async fn latest_validated_edit_wins_and_a_later_failure_never_serves_the_origina
         fixture.state.lock().unwrap().downloads,
         ["localhost/latest"]
     );
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn supported_reverse_filter_reduces_a_full_gallery_page_without_weakening_downloads() {
+    let fixture = Fixture::new(&[], &[]);
+    {
+        let mut state = fixture.state.lock().unwrap();
+        state.edit_filter = Some(EditFilter::Supported);
+        state.history = (0..100)
+            .map(|index| {
+                let id = format!("$item-{index}");
+                if index < 10 {
+                    original(&id)
+                } else {
+                    text_original(&id)
+                }
+            })
+            .collect();
+    }
+    let session = fixture.session().await;
+    let result = page(&session, "caller-cursor").await.unwrap();
+    assert_eq!(result.scanned, 100);
+    assert_eq!(result.items.len(), 10);
+    assert_eq!(result.missing_keys, 0);
+    assert_eq!(result.skipped_items, 0);
+    assert_eq!(result.next_batch.as_deref(), Some("older-page"));
+    {
+        let state = fixture.state.lock().unwrap();
+        assert_eq!(
+            state.relation_requests,
+            HashMap::from([("$item-99".to_owned(), 1)])
+        );
+        assert_eq!(
+            state.mirror_requests,
+            [(Some("caller-cursor".to_owned()), "older-page".to_owned())]
+        );
+        assert_eq!(state.filtered_requests, state.mirror_requests);
+        assert!(state.downloads.is_empty());
+    }
+
+    // A later edit must still be checked before a selected attachment is
+    // downloaded. The gallery's no-edit evidence is local to that one call.
+    let selected = result
+        .items
+        .iter()
+        .find(|item| item.event_id == "$item-0")
+        .unwrap();
+    fixture
+        .state
+        .lock()
+        .unwrap()
+        .relations
+        .insert("$item-0".to_owned(), Relations::Edited);
+    let changed = download(
+        &session,
+        "$item-0",
+        Some(selected.attachment.content_revision.clone()),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(changed.kind, CoreErrorKind::InvalidInput);
+    assert!(fixture.state.lock().unwrap().downloads.is_empty());
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn reverse_filter_preserves_text_to_media_edits_including_the_excluded_boundary() {
+    let fixture = filtered_fixture(EditFilter::Supported);
+    {
+        let mut state = fixture.state.lock().unwrap();
+        state.history[1] = text_original("$edited");
+        *state.history.last_mut().unwrap() = text_original("$boundary");
+        state
+            .relations
+            .insert("$boundary".to_owned(), Relations::Edited);
+    }
+    let session = fixture.session().await;
+    // No `from` must stay absent; the response's `start` is deliberately not
+    // a supported input cursor in this fixture.
+    let result = session.room_media(ROOM.to_owned(), None).await.unwrap();
+    assert_eq!(result.items.len(), 10);
+    assert_eq!(result.items[1].event_id, "$edited");
+    assert_eq!(result.items[1].attachment.name, "latest.bin");
+    assert_eq!(result.items.last().unwrap().event_id, "$boundary");
+    assert_eq!(result.items.last().unwrap().attachment.name, "latest.bin");
+    {
+        let state = fixture.state.lock().unwrap();
+        assert_eq!(
+            state.relation_requests,
+            HashMap::from([("$edited".to_owned(), 1), ("$boundary".to_owned(), 1),])
+        );
+        assert_eq!(state.mirror_requests, [(None, "older-page".to_owned())]);
+        assert_eq!(state.filtered_requests, state.mirror_requests);
+    }
+    // Refresh must observe a newly arriving edit, without waiting for sync or
+    // invalidating a second cache. Removing an edit must restore the original.
+    {
+        let mut state = fixture.state.lock().unwrap();
+        state
+            .relations
+            .insert("$first".to_owned(), Relations::Edited);
+        state.relations.remove("$edited");
+    }
+    let refreshed = page(&session, "caller-cursor").await.unwrap();
+    assert_eq!(refreshed.items.len(), 9);
+    assert_eq!(refreshed.items[0].event_id, "$first");
+    assert_eq!(refreshed.items[0].attachment.name, "latest.bin");
+    assert!(
+        refreshed
+            .items
+            .iter()
+            .all(|item| item.event_id != "$edited")
+    );
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_empty_filtered_page_with_a_cursor_does_not_hide_a_later_edit() {
+    let fixture = filtered_fixture(EditFilter::EmptyThenEdited);
+    fixture.state.lock().unwrap().history[1] = text_original("$edited");
+    let session = fixture.session().await;
+    let result = page(&session, "caller-cursor").await.unwrap();
+    assert_eq!(result.items.len(), 10);
+    assert_eq!(result.items[1].attachment.name, "latest.bin");
+    {
+        let state = fixture.state.lock().unwrap();
+        assert_eq!(
+            state.filtered_requests,
+            [
+                (Some("caller-cursor".to_owned()), "older-page".to_owned()),
+                (Some("filtered-next".to_owned()), "older-page".to_owned()),
+            ]
+        );
+        assert_eq!(
+            state.relation_requests,
+            HashMap::from([("$edited".to_owned(), 1), ("$boundary".to_owned(), 1),])
+        );
+    }
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn unsupported_or_unproven_filter_results_keep_all_original_revision_checks() {
+    for mode in [
+        EditFilter::Ignored,
+        EditFilter::Rejected,
+        EditFilter::Unavailable,
+        EditFilter::RepeatedCursor,
+        EditFilter::TooManyPages,
+        EditFilter::Oversized,
+        EditFilter::MalformedId,
+        EditFilter::MalformedMirror,
+        EditFilter::ForeignRoom,
+        EditFilter::DuplicateAcrossPages,
+        EditFilter::MissingChunk,
+    ] {
+        let fixture = filtered_fixture(mode);
+        fixture.state.lock().unwrap().history[1] = text_original("$edited");
+        let session = fixture.session().await;
+        let result = page(&session, "caller-cursor").await.unwrap();
+        assert_eq!(result.items.len(), 10, "mode: {mode:?}");
+        assert_eq!(
+            result.items[1].attachment.name, "latest.bin",
+            "mode: {mode:?}"
+        );
+        assert_eq!(result.skipped_items, 0, "mode: {mode:?}");
+        {
+            let state = fixture.state.lock().unwrap();
+            assert_eq!(
+                state.relation_requests,
+                FILTER_IDS
+                    .into_iter()
+                    .map(|id| (id.to_owned(), 1))
+                    .collect::<HashMap<_, _>>(),
+                "mode: {mode:?}"
+            );
+            assert!(state.filtered_requests.len() <= 2, "mode: {mode:?}");
+            assert!(state.mirror_requests.len() <= 1, "mode: {mode:?}");
+            assert!(state.downloads.is_empty());
+        }
+        session.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn partial_mirror_coverage_never_marks_uncovered_events_as_unedited() {
+    let fixture = filtered_fixture(EditFilter::PartialMirror);
+    fixture.state.lock().unwrap().history[1] = text_original("$edited");
+    let session = fixture.session().await;
+    let result = page(&session, "caller-cursor").await.unwrap();
+    assert_eq!(result.items.len(), 10);
+    assert_eq!(result.items[1].attachment.name, "latest.bin");
+    assert_eq!(
+        fixture.state.lock().unwrap().relation_requests,
+        FILTER_IDS
+            .into_iter()
+            .skip(1)
+            .map(|id| (id.to_owned(), 1))
+            .collect::<HashMap<_, _>>()
+    );
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn optional_filter_has_one_deadline_across_its_requests() {
+    let fixture = filtered_fixture(EditFilter::SlowRequests);
+    let session = fixture.session().await;
+    let result = page(&session, "caller-cursor").await.unwrap();
+    assert_eq!(result.items.len(), 10);
+    assert_eq!(result.items[1].attachment.name, "latest.bin");
+    {
+        let state = fixture.state.lock().unwrap();
+        assert_eq!(state.mirror_requests.len(), 1);
+        assert_eq!(state.filtered_requests.len(), 1);
+        // Completing both slow requests would skip the unchanged roots. The
+        // shared deadline must instead discard all negative scan evidence.
+        assert_eq!(state.relation_requests.len(), 10);
+        assert!(state.relation_requests.values().all(|count| *count == 1));
+    }
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn small_pages_and_unadvertised_servers_bypass_optional_filter_requests() {
+    for count in [2, 8] {
+        for advertised in [false, true] {
+            let fixture = Fixture::new(&FILTER_IDS[..count], &[("$edited", Relations::Edited)]);
+            if advertised {
+                fixture.state.lock().unwrap().edit_filter = Some(EditFilter::Supported);
+            }
+            let session = fixture.session().await;
+            let result = page(&session, "caller-cursor").await.unwrap();
+            assert_eq!(result.items.len(), count);
+            {
+                let state = fixture.state.lock().unwrap();
+                assert_eq!(state.relation_requests.len(), count);
+                assert!(state.mirror_requests.is_empty());
+                assert!(state.filtered_requests.is_empty());
+            }
+            session.shutdown().await;
+        }
+    }
+    let fixture = Fixture::new(&FILTER_IDS, &[]);
+    let session = fixture.session().await;
+    assert_eq!(
+        page(&session, "caller-cursor").await.unwrap().items.len(),
+        10
+    );
+    {
+        let state = fixture.state.lock().unwrap();
+        assert_eq!(state.relation_requests.len(), 10);
+        assert!(state.mirror_requests.is_empty());
+        assert!(state.filtered_requests.is_empty());
+    }
     session.shutdown().await;
 }

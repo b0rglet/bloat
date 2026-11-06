@@ -2,7 +2,7 @@
   "schema": 1,
   "target": "aarch64-apple-darwin",
   "scope": "target-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
-  "cargo_lock_sha256": "02de639fc5384e6d76fd41e9bff471d000e6f03e2049033e6b3f082a1b220975",
+  "cargo_lock_sha256": "c98850689d03125021a02452b75fcb0abafe9972e5d434cc2945f34b508b0f86",
   "supplement_provenance": {
     "schema": 1,
     "ruma": {
