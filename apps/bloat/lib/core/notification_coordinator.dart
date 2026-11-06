@@ -227,7 +227,8 @@ class NotificationCoordinator {
   }
 
   // Suppression follows displayed conversations independently of read dwell.
-  // Unknown encrypted events retain their separate, unclassified target.
+  // Matrix relationship metadata identifies the conversation independently of
+  // whether the preview body has decrypted.
   Set<String> get _suppressedTargets {
     final targets = <String>{};
     if (controller.conversationObscured.value) return targets;
@@ -263,10 +264,7 @@ class NotificationCoordinator {
   bool _viewing(IncomingMessageNotification event) =>
       _focused && _suppressedTargets.contains(_visibilityTarget(event));
   String _visibilityTarget(IncomingMessageNotification event) =>
-      conversationKey(
-        event.roomId,
-        event.threadRootId ?? (event.body == null ? '' : null),
-      );
+      conversationKey(event.roomId, event.threadRootId);
 
   Future<void> _deliver(String target) async {
     _timers.remove(target);

@@ -100,6 +100,9 @@ class IncomingNotification {
   final int timestampMs;
   final bool noisy;
   final bool highlighted;
+
+  /// The validated thread relation, available even when [body] cannot decrypt.
+  /// Null identifies the main conversation.
   final String? threadRootId;
 }
 

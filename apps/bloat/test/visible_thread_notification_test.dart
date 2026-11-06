@@ -427,14 +427,62 @@ void main() {
   );
 
   notificationTest(
-    'unknown encrypted context still notifies with both panes visible',
+    'encrypted messages use their conversation metadata with both panes visible',
     (tester) async {
       final pane = await open(tester);
       reportLive(controller);
       reportLive(pane);
-      backend.incoming.add(incoming(r'$unknown', thread: null, body: null));
+      backend.incoming.add(
+        incoming(r'$encrypted-main', thread: null, body: null),
+      );
+      backend.incoming.add(incoming(r'$encrypted-visible-thread', body: null));
+      backend.incoming.add(
+        incoming(
+          r'$encrypted-hidden-thread',
+          thread: r'$hidden-root',
+          body: null,
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 400));
-      expect(desktop.delivered.single['event'], r'$unknown');
+      expect(desktop.delivered.single['event'], r'$encrypted-hidden-thread');
+      expect(
+        desktop.delivered.single['visibilityTarget'],
+        conversationKey(firstRoom.id, r'$hidden-root'),
+      );
+      for (final event in [
+        r'$encrypted-main',
+        r'$encrypted-visible-thread',
+        r'$encrypted-hidden-thread',
+      ]) {
+        expect(controller.reads.locallyViewed(firstRoom.id, event), isFalse);
+      }
+    },
+  );
+
+  notificationTest(
+    'an encrypted main message still notifies when only a thread is visible',
+    (tester) async {
+      final pane = await open(tester);
+      reportLive(pane);
+      expect(nativeTargets(), [threadTarget]);
+      backend.incoming.add(incoming(r'$encrypted-visible-thread', body: null));
+      backend.incoming.add(
+        incoming(r'$encrypted-main', thread: null, body: null),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(desktop.delivered.single['event'], r'$encrypted-main');
+      expect(desktop.delivered.single['visibilityTarget'], firstRoom.id);
+      expect(
+        controller.reads.locallyViewed(firstRoom.id, r'$encrypted-main'),
+        isFalse,
+      );
+      expect(
+        controller.reads.locallyViewed(
+          firstRoom.id,
+          r'$encrypted-visible-thread',
+        ),
+        isFalse,
+      );
     },
   );
 

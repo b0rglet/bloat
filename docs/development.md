@@ -675,8 +675,10 @@ and drafts exist only in memory.
   remain eligible. Suppression does not mark messages read; only rendered
   coverage advances reads. Pending alerts suppressed by a focused view are
   discarded rather than replayed when the view closes, including during native
-  delivery callbacks. Unknown encrypted events retain a separate notification
-  target because their conversation is not yet classified.
+  delivery callbacks. Matrix's cleartext relationship metadata identifies a
+  thread even while its message body remains encrypted. As in the SDK timeline,
+  events without a valid thread relationship belong to the main conversation;
+  missing preview text does not create a separate notification target.
   Replacement identifiers hash the account and conversation, so added
   thread context remains in memory rather than OS routing metadata. Native code
   receives both visible conversation targets and checks focus
@@ -839,6 +841,17 @@ and rapid reminder toggles before the sync echo.
 The encrypted action checks cover reply relations, editing sent and queued text,
 live quote updates after editing/removal, reactions, own-message permissions,
 stale targets, cancellation, and rollback of an unsent removal.
+
+`dart run tool/test_notification_relations.dart` exercises notification routing
+before decryption through the hash-verified public Dart ABI. A fresh unsigned
+receiver watches real SDK-encrypted main-room and thread messages while the
+sender's identity-based policy withholds its room keys. The fixture checks the
+server's ciphertext and outer relation, then verifies null notification previews,
+the exact thread root (or main-room target), and missing-key timeline rows for
+those same event IDs. It uses disposable loopback accounts and private pipes;
+the run is headless and does not access Keychain or display OS notifications.
+The [2026-11-06 validation record](benchmarks/encrypted-notification-relations-macos-arm64-20261106.json)
+also covers visible-conversation suppression and separate main/thread alert buckets.
 
 The process tests run production `ChatSession` sync/send behavior in independent
 Rust processes controlled over private pipes. They cover offline enqueue plus

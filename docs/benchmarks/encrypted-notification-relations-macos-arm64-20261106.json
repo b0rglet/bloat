@@ -1,0 +1,88 @@
+{
+  "date": "2026-11-06",
+  "source_parent": "806b785b317e76bb865b268b6401c4b667b52a77",
+  "finding": "B1 encrypted metadata correction; removes B3 unknown-content sentinel",
+  "behavior": "Encrypted notifications use the validated cleartext m.thread relation before decryption. Absent, invalid and non-thread relations select the main conversation, matching the SDK timeline. Missing preview text does not create a separate conversation. Suppression and coalescing use the same conversation key without advancing read receipts.",
+  "protocol_reference": "https://spec.matrix.org/latest/client-server-api/#relationships-between-events",
+  "native": {
+    "abi": 17,
+    "wire_layout_changed": false,
+    "target": "aarch64-apple-darwin",
+    "release": "985fbb0e95d7",
+    "sha256": "234363deec873a9a8564de3e516b77cc332ef55be74058384f619f9631fbd3bf",
+    "reference_build": "pass",
+    "independent_build": "pass; hash matches dnix.lock"
+  },
+  "regression_before_fix": "encrypted_thread_notification_uses_cleartext_relation fails with None instead of the valid cleartext thread root against the old helper.",
+  "checks": {
+    "rust_format": "pass",
+    "rust_clippy_all_targets_warnings_denied": "pass",
+    "rust_tests": {
+      "passed": 92,
+      "ignored_fixture_dependent": 3
+    },
+    "flutter_analyze": "pass",
+    "changed_dart_file_analysis_and_format": "pass",
+    "focused_app_tests": 27,
+    "app_tests": 489,
+    "package_tests": 26,
+    "app_regressions": "Visible encrypted main and thread messages suppress; hidden sibling threads and a main message with only a thread visible still notify. Main/thread coalescing remains independent in both arrival orders. Suppression does not fabricate read progress.",
+    "missing_key_public_abi": "pass; real SDK ciphertext fetched from the homeserver has the expected outer relation. A fresh unsigned receiver gets body=null with the exact thread root, and body=null with root=null for main. The same baseline, main and thread event IDs independently appear as missingKeys timeline rows. No key recovery or synthetic ciphertext.",
+    "existing_thread_public_abi": "pass; notifications, encrypted attachments, overview/history pagination, read reconciliation, paused stream cancellation, offline queue survival, parent cancellation and isolate teardown.",
+    "independent_review": "Final production helper, app logic, tests, fixture and documentation reviewed; no blockers.",
+    "normal_arm64_release_build": "pass"
+  },
+  "release_audit": {
+    "abi": 17,
+    "external_build_paths_absent": true,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "f539a31a1447b3ee485b053b763410fb801d67fa336b755882107230deaeeaaf"
+    },
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "69c2fa56a82a2cce3edc22c1affe7e54106d06e47eeb2e64d992df46fbc74ae8"
+    }
+  },
+  "coverage_limits": [
+    "Headless validation does not claim actual OS banner or sound delivery. Existing native notification mechanics are unchanged.",
+    "Validation is macOS ARM64 only. Three fixture-dependent Rust entries remain ignored in the unit suite; real Matrix public-ABI fixtures ran separately.",
+    "Unchanged Glass, desktop-plugin and vendored-SDK suites were not rerun. Five pre-existing A7 acceptance files remain local and are excluded from this commit.",
+    "The release audit verifies a local ad-hoc signed bundle, not a notarized distribution."
+  ],
+  "commands": {
+    "environment": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer",
+    "rust": [
+      "cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml -p bloat_core -- --check",
+      "cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --lib",
+      "cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --all-targets -- -D warnings"
+    ],
+    "native_builds_in_package": [
+      "dart tool/update_native_lock.dart aarch64-apple-darwin",
+      "dart tool/verify_native.dart aarch64-apple-darwin"
+    ],
+    "app": [
+      "flutter analyze --no-pub",
+      "flutter test --no-pub --reporter expanded"
+    ],
+    "package": "dart test --reporter expanded",
+    "integration": [
+      "dart run tool/test_notification_relations.dart",
+      "dart tool/test_matrix_threads.dart"
+    ],
+    "release_in_app": "FLUTTER_MACOS_ARM64_ONLY=true flutter build macos --release --no-pub --target lib/main.dart",
+    "audit": "dart packages/bloat_matrix/tool/audit_bundle.dart apps/bloat/build/macos/Build/Products/Release/Bloat.app"
+  },
+  "source_sha256": {
+    "apps/bloat/lib/core/notification_coordinator.dart": "c46449c0c07e6222dfd43f1d0dea1120d5a0b352871df8ff59470dbc32b0ae45",
+    "apps/bloat/test/thread_notification_test.dart": "a7edbbcd284739f3fb810c3c2bf55b5bb7cf2dae664c6a28854b9132b5603987",
+    "apps/bloat/test/visible_thread_notification_test.dart": "b40ad2b27b49b2768a1315aa287a2338ee884b96872380245d212092082bfca4",
+    "packages/bloat_matrix/rust/src/api/notifications.rs": "0443318b3951ec6c60f95f71ca806a78841c5354dfe053552c4f66f91d6e1d08",
+    "packages/bloat_matrix/lib/src/models.dart": "827330a2874f3901dce59af37923c21033e8c4b60b185e981d6fb7f7d282f583",
+    "packages/bloat_matrix/dnix.lock": "d2a963fa18b38cdb9e83b6bd49dc1914f3b905d66500b8c6711fef9179258742",
+    "packages/bloat_matrix/tool/notification_relations_probe.dart": "ff4c0ccb5566e41e0f46a28443379864b4e20d8d1aeb18e1d5563d76962f5155",
+    "tool/test_notification_relations.dart": "d6948a9663a43866e043a459935ed124f7f4b920f04cca74b09d9355697d1da7"
+  },
+  "completed": true
+}

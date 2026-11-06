@@ -161,17 +161,50 @@ void main() {
   }
 
   testWidgets(
-    'unknown encrypted threading is not mistaken for visible main content',
+    'encrypted main messages are suppressed while the main conversation is visible',
     (tester) async {
       await start();
       await focus(true);
       controller.viewAtLiveEnd.value = true;
       backend.incoming.add(incoming(r'$encrypted', body: null));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(desktop.delivered.single['event'], r'$encrypted');
-      expect(desktop.delivered.single['visibilityTarget'], isNot(firstRoom.id));
+      expect(desktop.delivered, isEmpty);
+      expect(
+        controller.reads.locallyViewed(firstRoom.id, r'$encrypted'),
+        isFalse,
+      );
     },
   );
+
+  for (final threadFirst in [true, false]) {
+    testWidgets(
+      'an encrypted main message preserves the hidden thread bucket when it arrives ${threadFirst ? 'after' : 'before'} the reply',
+      (tester) async {
+        await start();
+        controller.viewAtLiveEnd.value = true;
+        final events = [
+          incoming(r'$encrypted-reply', root: r'$root', body: null),
+          incoming(r'$encrypted-main', body: null),
+        ];
+        for (final event in threadFirst ? events : events.reversed) {
+          backend.incoming.add(event);
+        }
+        await focus(true);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(desktop.delivered.single['event'], r'$encrypted-reply');
+        expect(
+          desktop.delivered.single['visibilityTarget'],
+          conversationKey(firstRoom.id, r'$root'),
+        );
+        for (final event in events) {
+          expect(
+            controller.reads.locallyViewed(firstRoom.id, event.eventId),
+            isFalse,
+          );
+        }
+      },
+    );
+  }
 
   testWidgets(
     'independent unseen threads retain one latest card per conversation',

@@ -282,9 +282,10 @@ The page keeps its valid items and next cursor. Transport and whole-page
 failures still return a typed error so the same page can be retried.
 
 `IncomingNotification` appends optional `thread_root_id` after `authenticity`.
-Rust derives it from SDK-decrypted `m.room.message` thread relations and validates
-the event ID. An unresolved encrypted event's outer relation is not used to
-suppress an alert for a visible conversation.
+Rust derives it from `m.thread` relations on SDK-decrypted `m.room.message` events
+or the cleartext relationship metadata on unresolved `m.room.encrypted` events,
+and validates the event ID. Thread classification does not require a decrypted
+preview body. An absent or invalid thread relation selects the main conversation.
 
 Operation numbers are private and change only with the ABI version:
 
