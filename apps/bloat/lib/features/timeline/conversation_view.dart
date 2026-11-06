@@ -687,16 +687,17 @@ class _ConversationViewState extends State<ConversationView> {
     }
   }
 
-  Future<void> _act(Future<void> Function() action) async {
+  Future<void> _act(
+    Future<void> Function() action, {
+    String failureMessage = 'Could not change this message. Try again.',
+  }) async {
     try {
       await action();
     } catch (error) {
       if (mounted) {
         showBloatNotice(
           context,
-          error is ChatFailure
-              ? error.message
-              : 'Could not change this message. Try again.',
+          error is ChatFailure ? error.message : failureMessage,
         );
       }
     }
@@ -810,7 +811,12 @@ class _ConversationViewState extends State<ConversationView> {
                           ),
                           onSelected: (_) {
                             _closeReadMenu();
-                            unawaited(widget.controller.markUnread(room));
+                            unawaited(
+                              _act(
+                                () => widget.controller.markUnread(room),
+                                failureMessage: 'Could not mark this room unread. Try again.',
+                              ),
+                            );
                           },
                           itemBuilder: (_) => const [
                             BloatMenuItem(
