@@ -61,13 +61,15 @@ class RoomReadProgress {
     'reminderPending': reminderPending,
   };
   factory RoomReadProgress.fromJson(Map<String, dynamic> json) {
+    final seen = json['seen'] as String?;
     final value = RoomReadProgress(
-      seen: json['seen'] as String?,
+      seen: seen,
       fullyRead: json['fullyRead'] as String?,
       viewed: List<String>.from(json['viewed'] as List),
       olderUnread: json['olderUnread'] as int,
       clearedLatest: json['clearedLatest'] as String?,
-      pending: json['pending'] as bool,
+      // A receipt without a target cannot be sent; retain all other progress.
+      pending: (json['pending'] as bool) && seen != null,
       reminder: json['reminder'] as bool?,
       reminderPending: json['reminderPending'] as bool,
     );
