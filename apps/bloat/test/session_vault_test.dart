@@ -168,4 +168,33 @@ void main() {
     );
     expect(() => StoredAccount.decode('not json'), throwsA(isA<ChatFailure>()));
   });
+
+  test(
+    'unvalidated Windows storage never reaches the destructive dependency',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      values[accountKey] = account.encode();
+      values[archiveKey] = 'synthetic-archive';
+      final before = Map.of(values);
+      for (final operation in <Future<Object?> Function()>[
+        vault.read,
+        vault.checkAvailable,
+        () => vault.write(account),
+        vault.delete,
+        () => vault.preserveStoreKey(account),
+        () => vault.deleteArchivedStoreKey(account.storeId),
+      ]) {
+        await expectLater(
+          operation(),
+          throwsA(
+            isA<ChatFailure>()
+                .having((e) => e.kind, 'kind', ChatFailureKind.storage)
+                .having((e) => e.message, 'message', contains('not enabled')),
+          ),
+        );
+      }
+      expect(calls, isEmpty);
+      expect(values, before);
+    },
+  );
 }

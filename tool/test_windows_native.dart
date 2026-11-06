@@ -1,4 +1,5 @@
-// Portable Windows state tests. OS toast, COM and vault acceptance is separate.
+// Portable state tests on every host; adds real DPAPI/ACL fixtures on Windows.
+// OS toast/COM, crash recovery and application acceptance remain separate.
 import 'dart:ffi';
 import 'dart:io';
 

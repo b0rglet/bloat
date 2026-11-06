@@ -10,10 +10,12 @@ Their native implementations remain future work. macOS declares a minimum of
 12.0; the current real-OS acceptance machine runs 27.0.1.
 
 The [Windows WIP](../../docs/windows-support.md) targets x86_64 and ARM64.
-Its [portable C++ notification state](windows/README.md) has host-compiled tests;
-the toast/COM adapter and native Windows validation remain pending. The plan
-records host integration, credential-storage findings and acceptance gates
-before enabling this plugin.
+Its [native foundation](windows/README.md) includes portable notification,
+startup-routing and protected-store tests, plus a Win32 DPAPI/ACL backend and
+exclusive-owner lease. All four test executables compile/link for both Windows
+CPUs; only the three portable suites have run here. Plugin/runner wiring,
+activation transport, storage migration, the toast adapter and real Windows
+validation remain pending.
 
 ## Platform boundaries
 
@@ -27,7 +29,8 @@ point rather than importing `src` files.
 | --- | --- |
 | OS notification delivery, focus, windows, file dialogs, clipboard, drops, browser sessions | This plugin, with an implementation per supported OS |
 | Preview preferences, Matrix push/read decisions and opaque account routing | Bloat's `lib/platform/desktop_services.dart` and core coordinators |
-| Credential namespaces, token persistence, archived store keys and sign-out intent | Bloat and its existing secure-storage dependency |
+| Credential namespaces, account records, archived store keys and sign-out intent | Bloat; existing secure storage on macOS, Windows access blocked pending acceptance |
+| Reusable Windows protection, private permissions and transaction/ownership mechanics | This plugin's unregistered Windows prototype |
 | Quit/save decisions, application identity, URL registration and process termination | Bloat's coordinator and each native runner |
 | Matrix sync, crypto, durable send queue and native library builds | `bloat_matrix` |
 

@@ -17,12 +17,12 @@ by [AGENTS.md](../AGENTS.md). Older Windows versions remain a separate decision.
 
 | Area | Evidence in this checkout | Windows work and owner |
 | --- | --- | --- |
-| Application host | `apps/bloat/windows` is a stock C++ runner with per-monitor DPI awareness and plugin registration. | Bloat: startup identity, single-instance routing, close/quit integration, packaging and activation registration. |
+| Application host | `apps/bloat/windows` is a stock C++ runner. Portable activation routing and a Win32 exclusive-owner lease are implemented separately, without runner wiring. | Bloat: startup identity, single-instance transport, close/quit integration, packaging and activation registration. |
 | Matrix library | Both Windows MSVC DLLs have reproduced hashes in `dnix.lock`; the strict hook has a Windows-to-WSL build path. | `bloat_matrix`: validate the native asset and its runtime dependencies with Windows Flutter on both architectures. |
 | Desktop services | The plugin manifest registers only macOS. Both the plugin's `_supported` and Bloat's `available` gates are macOS-only. | Plugin: Windows C++ implementation and lifecycle tests. Bloat: capability-aware use of individual services. |
 | Notifications | Policy, thread visibility, deduplication and read tracking live in Dart. The Windows C++ state component has portable tests; OS delivery remains macOS-only. | Plugin: Windows delivery/history/settings and activation transport. Bloat retains Matrix decisions and preview policy. |
 | Preferences | `DesktopPreferences.swift` persists five notification booleans through an app channel. | Bloat: durable Windows preferences with the same defaults. Implementing the shared plugin alone will not make `status()` work. |
-| Credentials | `flutter_secure_storage` 10.3.1 resolves to Windows backend 4.2.2. `SessionVault` owns namespaces, account records and archived store keys. | Resolve the durability findings below before real sign-in; retain OS-protected storage and app-owned account policy. |
+| Credentials | `SessionVault` now refuses Windows access before calling the locked storage dependency. A private DPAPI replacement compiles for both CPUs, with portable failure tests. | Finish path/migration and app-channel integration, then pass real storage acceptance before enabling sign-in. Bloat retains account/archive policy. |
 | Data directories | `path_provider_windows` 2.3.0 is locked. Rust's explicit directory protection is `cfg(unix)`. | Verify Windows ACLs, path identity, replacement writes, SQLite/WAL locking and reopen after termination. |
 | Browser sign-in | The public API validates a callback route; macOS uses `ASWebAuthenticationSession`. | Plugin: system browser and cancellable callback transport. Runner: protocol registration/forwarding. SDK: state, PKCE and token exchange. |
 | Attachments | Pick/save, image/file paste and destination-bound drops have typed, bounded APIs. | Plugin: native dialogs, clipboard and OLE drops, with cancellation/disposal tests. |
@@ -122,6 +122,33 @@ Zig/Clang, LLD and Windows SDK/CRT. Those executables have not been run; native
 MSVC and Windows execution remain outstanding for both architectures. There is
 no registered Windows plugin or OS adapter yet.
 
+## Startup and activation foundation
+
+`startup_router.{h,cpp}` adds a versioned, bounded activation frame and a
+portable owner-thread router. Frames carry show requests, opaque notification
+targets or browser callbacks; they are never shell command lines. Decode checks
+field lengths, UTF-8, controls, type-specific fields and trailing bytes within a
+16 KiB limit. The future transport must authenticate the current user before
+passing frames to this parser, and must never log or persist callback URLs.
+
+Show requests coalesce until Flutter is ready. Notification clicks use the
+existing bounded `NotificationGate` queue and wait for explicit account binding.
+Logout filters stale scopes. Quit rejects new ingress without falsely
+acknowledging delivery; cancelling quit retains already queued clicks. Disposal
+is terminal, and a secondary router cannot become an owner.
+
+Browser callbacks require an already pending request and an exact configured
+custom-protocol route. Scheme/host matching is case-insensitive and path matching
+is exact; malformed escapes, unexpected hosts, userinfo, ports and oversized
+URLs are rejected. Only one result is queued. Cancellation and quit discard it.
+This is transport validation: the Matrix SDK still validates OAuth state and
+PKCE, including a stale same-route callback arriving during a newer flow.
+
+This does **not** yet launch a browser, listen on a named pipe, register COM/URL
+handlers, or connect to Flutter. The runner still needs to claim the Win32
+instance lease before opening any Matrix store, forward later launches over
+bounded current-user-only IPC, and keep that lease through engine teardown.
+
 ## Notifications: choose the backend with packaging
 
 Keep the typed `desktop_services` API. Do not route OS notifications through
@@ -214,12 +241,57 @@ Source review found issues to resolve before enabling sign-in:
 - Serialization is in-process. Establish process ownership before opening
   storage so a second process cannot overwrite newer entries with an older map.
 
-These are static findings, not reproduced Windows failures. Prefer a narrow,
-reviewed dependency fix or a private Windows storage implementation over
-changing macOS Keychain behavior. A wrapper around `SessionVault` cannot undo
-deletion or logging inside its dependency. Keep namespaces, session/archived-key
-policy and sign-out intent in Bloat. Any reusable OS vault implementation must
-preserve the OS credential-protection requirement.
+These are static findings, not reproduced Windows failures. A wrapper around
+`SessionVault` cannot undo deletion or logging inside its dependency. This WIP
+therefore adds a private Windows implementation in `desktop_services` while
+keeping namespace, session/archive policy and sign-out intent in Bloat. The
+macOS Keychain path is unchanged. `SessionVault` explicitly fails all Windows
+operations before reaching the old dependency; a regression test verifies that
+read, probe, write, delete and archive operations make no storage calls.
+
+### Private protected-store prototype
+
+`protected_store.{h,cpp}` owns bounded opaque records and transactions, separate
+from Win32. Every operation acquires an exclusive lease and reloads committed
+records; a failed write cannot leave a cached map that overwrites a later
+transaction. Malformed, oversized, undecryptable or unreadable data is preserved.
+Clear commits an encrypted empty map rather than reviving a recovery copy. The
+portable tests inject read, decrypt, encrypt, staging, flush and publication
+failures, including an uncertain result after publication. These simulate the
+backend contract; they do not prove Windows crash durability.
+
+`windows_store.{h,cpp}` supplies current-user DPAPI protection, an exclusive
+process-lifetime `instance.lock`, a transaction lease, private file/directory
+DACLs, and ciphertext-only staging followed by same-directory replacement.
+The caller supplies a dedicated directory on a fixed local drive with a trusted
+existing parent. Network/device/relative paths, unexpected owners/permissions,
+reparse points and multiply linked files are rejected. Only an actually missing
+file is treated as an absent vault. Access failures return sanitized errors
+without an unbounded retry or destructive recovery. Temporary serialized
+plaintext and DPAPI output buffers are wiped; this does not guarantee erasure
+of every in-memory string copy.
+
+Writes call [FlushFileBuffers](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers)
+before publishing with
+[MoveFileExW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw)
+replacement and write-through flags. The committed file is never opened for
+truncation. Startup does not promote `vault.v1.pending`, and failure cleanup
+touches only validated protected staging data. Native interruption, filesystem,
+disk-full and power-loss behavior remains an acceptance gate.
+
+The new `vault.v1` format is **not** a migration of
+`flutter_secure_storage.dat`. No production channel or app path selects it yet.
+Before enabling access, choose the app-owned local directory, detect legacy
+data without interpreting it as a fresh account, implement/test an explicit
+non-destructive migration, and settle failures once through the typed API.
+Do not silently switch paths or invoke the old backend to recover data.
+
+The Windows-only `windows_store_native_test` uses disposable synthetic values
+and checks DPAPI round trips, private ACL enforcement, competing backend
+ownership, sharing failures, corruption preservation, clear and reopen. It
+compiles/links for both Windows CPUs here but has **not executed**. Separate
+processes/users, actual termination, long paths and migration still need native
+fixtures and execution on each architecture.
 
 `path_provider_windows` derives application support storage under Roaming
 AppData using executable `CompanyName`/`ProductName`, currently
@@ -342,7 +414,18 @@ paths for both Windows targets on this Mac.
 
 Portable C++ tests cover cold activation, scope changes/logout, duplicate
 clicks, both focus/visibility event orders, replacement/read/privacy races,
-bounded queues, badge revisions and disposal. The Windows OS adapter and
-storage/runner work remain unimplemented; platform capability gates and ABI 17
-remain unchanged. No Windows execution, OS-vault access, installer registration,
-upload or remote repository change was performed.
+bounded queues, badge revisions and disposal. The
+[storage/startup validation record](benchmarks/windows-storage-startup-wip-20261106.json)
+adds failure-preserving storage transactions, activation framing and browser
+route checks. `dart tool/test_windows_native.dart` runs three portable suites
+on this Mac and includes the additional DPAPI/ACL fixture when run on Windows.
+`dart tool/cross_windows_native.dart` resolves compilers and the SDK from the
+locked dnix derivation, compiles/links all four executables for both CPUs, and
+audits their PE architectures. It never executes the Windows binaries. Local
+logs and the generated report live under `.tools/windows-cross`.
+
+The toast/COM adapter, OS activation transport, credential migration, preferences
+and runner/plugin wiring remain pending. Platform capability gates and ABI 17
+remain unchanged; Windows credential access is explicitly blocked. No Windows
+execution, real credential access, installer registration, upload or remote
+repository change was performed.

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/models.dart';
@@ -75,7 +76,20 @@ class SessionVault {
   String get _accountKey => '$namespace.account.v1';
   String get _probeKey => '$namespace.storage-check.v1';
 
+  void _requireValidatedStorage() {
+    // The locked Windows dependency can delete an unreadable vault. The private
+    // replacement must pass native acceptance and migration tests before use.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      throw const ChatFailure(
+        'Secure sign-in on Windows is not enabled in this development build. '
+        'Existing local data has been preserved.',
+        kind: ChatFailureKind.storage,
+      );
+    }
+  }
+
   Future<StoredAccount?> read() async {
+    _requireValidatedStorage();
     try {
       final value = await _storage.read(key: _accountKey);
       return value == null ? null : StoredAccount.decode(value);
@@ -89,6 +103,7 @@ class SessionVault {
   }
 
   Future<void> checkAvailable() async {
+    _requireValidatedStorage();
     try {
       final probe = secureRandomHex(16);
       await _storage.write(key: _probeKey, value: probe);
@@ -106,6 +121,7 @@ class SessionVault {
   }
 
   Future<void> write(StoredAccount account) async {
+    _requireValidatedStorage();
     try {
       await _storage.write(key: _accountKey, value: account.encode());
     } catch (_) {
@@ -116,6 +132,7 @@ class SessionVault {
   }
 
   Future<void> delete() async {
+    _requireValidatedStorage();
     // Darwin also probes synchronizable items during delete. In an unsigned
     // sandboxed build that probe can fail when the login-keychain item is absent.
     try {
@@ -132,6 +149,7 @@ class SessionVault {
   }
 
   Future<void> preserveStoreKey(StoredAccount account) async {
+    _requireValidatedStorage();
     // Retain access to the local crypto store without retaining a login token.
     try {
       await _storage.write(
@@ -153,6 +171,7 @@ class SessionVault {
   }
 
   Future<void> deleteArchivedStoreKey(String storeId) async {
+    _requireValidatedStorage();
     if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(storeId)) {
       throw const FormatException('Invalid store ID');
     }

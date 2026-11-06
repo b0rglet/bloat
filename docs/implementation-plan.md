@@ -412,8 +412,13 @@ ARM64 together. The strict source builder now pins dnix's WSL-capable revision,
 adapts its Windows handoff for tracked worktree snapshots and mandatory hashes,
 and forces non-Apple recompilation during independent verification. Portable
 C++ notification-state tests cover activation buffering, account scopes,
-focus/read/privacy races and disposal. The OS toast/COM adapter, durable vault,
-runner integration and native acceptance on both architectures remain pending.
+focus/read/privacy races and disposal. The follow-up adds failure-preserving
+protected-store transactions, a Win32 DPAPI/private-ACL backend and instance
+lease, and bounded startup/browser routing. Four native test executables compile
+and link for both Windows CPUs; three portable suites run on this Mac. Windows
+credential calls fail closed before reaching the old storage dependency. The
+OS toast/COM adapter, activation transport, storage migration, runner/plugin
+integration and native acceptance on both architectures remain pending.
 No Windows machine or virtualization is available here; capability gates remain
 disabled. The plan records source-build evidence separately from runtime gates.
 
