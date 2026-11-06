@@ -126,6 +126,22 @@ std::optional<Activation> DecodeActivation(const std::vector<std::uint8_t>& fram
   return value;
 }
 
+std::array<std::uint8_t, 8> EncodeHandoffReply(ActivationResult result) {
+  const std::uint8_t status = result == ActivationResult::kAccepted ? 1 :
+      result == ActivationResult::kRejected ? 2 : 3;
+  return {0x44, 0x53, 0x52, 0x31, status, 0, 0, 0};  // DSR1
+}
+std::optional<HandoffStatus> DecodeHandoffReply(const std::vector<std::uint8_t>& frame) {
+  if (frame.size() != 8 || frame[0] != 0x44 || frame[1] != 0x53 || frame[2] != 0x52 ||
+      frame[3] != 0x31 || frame[5] || frame[6] || frame[7]) return std::nullopt;
+  switch (frame[4]) {
+    case 1: return HandoffStatus::kAccepted;
+    case 2: return HandoffStatus::kRejected;
+    case 3: return HandoffStatus::kUnavailable;
+    default: return std::nullopt;
+  }
+}
+
 void StartupRouter::EngineReady() { if (primary_ && !disposed_) engine_ready_ = true; }
 void StartupRouter::BindScope(std::optional<std::string> scope) {
   if (!primary_ || disposed_) return;

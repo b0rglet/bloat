@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// macOS presentation only. Persistence remains with the current account owner.
+/// macOS presentation and experimental Windows activation coordination.
+/// Persistence remains with the current account owner.
 class QuitPresentation {
   const QuitPresentation();
   static const _channel = MethodChannel('dev.slopbot.bloat/quit');
+  static const _windows = MethodChannel('dev.slopbot.bloat/windowsStartup');
 
   void attach(void Function() onReopen) {
     _channel.setMethodCallHandler((call) async {
@@ -28,11 +30,18 @@ class QuitPresentation {
   }
 
   Future<void> _invoke(String method) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) return;
+    if (kIsWeb) return;
+    final channel = switch (defaultTargetPlatform) {
+      TargetPlatform.macOS => _channel,
+      TargetPlatform.windows => _windows,
+      _ => null,
+    };
+    if (channel == null) return;
     try {
-      await _channel.invokeMethod<void>(method);
+      await channel.invokeMethod<void>(method);
     } on MissingPluginException {
-      // Non-macOS/headless widget hosts retain checked shutdown without chrome.
+      // The Windows WIP channel is absent by default. Checked shutdown remains
+      // in Dart; this never enables fast quit or unsupported OS capabilities.
     }
   }
 }

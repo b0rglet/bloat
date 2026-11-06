@@ -1,4 +1,4 @@
-// Portable state tests on every host; adds real DPAPI/ACL fixtures on Windows.
+// Portable tests on every host; adds DPAPI/ACL/process handoff fixtures on Windows.
 // OS toast/COM, crash recovery and application acceptance remain separate.
 import 'dart:ffi';
 import 'dart:io';

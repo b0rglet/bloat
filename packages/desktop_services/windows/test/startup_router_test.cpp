@@ -17,6 +17,27 @@ const std::string callback = "dev.slopbot.bloat:/auth/callback";
 }  // namespace
 
 int main() {
+  for (const auto result : {ActivationResult::kAccepted, ActivationResult::kRejected,
+                            ActivationResult::kUnavailable, ActivationResult::kNotPrimary}) {
+    const auto reply = EncodeHandoffReply(result);
+    const std::vector<std::uint8_t> bytes(reply.begin(), reply.end());
+    const auto status = DecodeHandoffReply(bytes);
+    const auto expected = result == ActivationResult::kAccepted ? HandoffStatus::kAccepted :
+        result == ActivationResult::kRejected ? HandoffStatus::kRejected : HandoffStatus::kUnavailable;
+    Check(status == expected, "handoff reply misreported acceptance");
+    for (std::size_t length = 0; length != bytes.size(); ++length) {
+      Check(!DecodeHandoffReply({bytes.begin(), bytes.begin() + length}), "truncated acknowledgement accepted");
+    }
+    auto invalid = bytes;
+    invalid.push_back(0);
+    Check(!DecodeHandoffReply(invalid), "trailing acknowledgement bytes accepted");
+    invalid = bytes;
+    invalid[4] = 4;
+    Check(!DecodeHandoffReply(invalid), "unknown acknowledgement status accepted");
+    invalid = bytes;
+    invalid[3] = 0x32;
+    Check(!DecodeHandoffReply(invalid), "unknown acknowledgement version accepted");
+  }
   for (const auto& activation : {show, Notification("marker"), Notification("\xc3\xa9"),
                                 Browser(callback + "?code=synthetic&state=opaque")}) {
     const auto encoded = EncodeActivation(activation);

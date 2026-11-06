@@ -2,6 +2,7 @@
 #define DESKTOP_SERVICES_WINDOWS_STARTUP_ROUTER_H_
 
 #include "notification_gate.h"
+#include <array>
 
 namespace desktop_services {
 enum class ActivationKind : std::uint32_t { kShow = 1, kNotification = 2, kBrowser = 3 };
@@ -17,6 +18,12 @@ std::optional<std::vector<std::uint8_t>> EncodeActivation(const Activation& valu
 std::optional<Activation> DecodeActivation(const std::vector<std::uint8_t>& frame);
 
 enum class ActivationResult { kAccepted, kRejected, kUnavailable, kNotPrimary };
+
+// Uncertain is a local outcome after a write with no valid reply. Never retry
+// that attempt automatically: the primary may already have accepted it.
+enum class HandoffStatus { kAccepted, kRejected, kUnavailable, kUncertain };
+std::array<std::uint8_t, 8> EncodeHandoffReply(ActivationResult result);
+std::optional<HandoffStatus> DecodeHandoffReply(const std::vector<std::uint8_t>& frame);
 
 // All methods run on the owner platform thread. Claim the native instance
 // lease BEFORE constructing a primary router or starting Flutter/Matrix.

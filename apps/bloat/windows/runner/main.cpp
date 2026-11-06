@@ -4,6 +4,35 @@
 
 #include "flutter_window.h"
 #include "utils.h"
+#include "startup_arguments.h"
+#include "startup_host.h"
+
+namespace {
+int RunLoop(bloat::StartupHost* startup) {
+  MSG message{};
+  if (!startup) {
+    int result;
+    while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0) {
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+    return result < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
+  }
+  for (;;) {
+    startup->Poll();
+    HANDLE event = startup->WaitEvent();
+    const DWORD ready = MsgWaitForMultipleObjectsEx(event ? 1 : 0, event ? &event : nullptr,
+        startup->WaitMilliseconds(), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    if (ready == WAIT_FAILED) return EXIT_FAILURE;
+    // Bound GUI work too, so activation deadlines keep progressing under load.
+    for (int count = 0; count != 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++count) {
+      if (message.message == WM_QUIT) return EXIT_SUCCESS;
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+  }
+}
+}  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -15,29 +44,44 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  if (FAILED(::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return EXIT_FAILURE;
+  struct ComScope { ~ComScope() { CoUninitialize(); } } com;
+  try {
+    // Declared before the window: the primary lease outlives Flutter teardown.
+    bloat::StartupHost startup;
+    bloat::StartupHost* enabled_startup = nullptr;
+    auto arguments = GetCommandLineArguments();
+    if (BLOAT_WINDOWS_STARTUP_WIP) {
+      auto activation = bloat::ParseStartupArguments(arguments);
+      if (!activation) return EXIT_FAILURE;
+      const auto forwarded = startup.Start(*activation);
+      for (auto& argument : arguments) SecureZeroMemory(argument.data(), argument.size());
+      SecureZeroMemory(activation->uri.data(), activation->uri.size());
+      arguments.clear();  // Native activation payloads never become Dart args.
+      activation.reset();
+      if (forwarded) {
+        return *forwarded == desktop_services::HandoffStatus::kAccepted ? EXIT_SUCCESS : EXIT_FAILURE;
+      }
+      enabled_startup = &startup;
+    }
 
-  flutter::DartProject project(L"data");
+    flutter::DartProject project(L"data");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
+    project.set_dart_entrypoint_arguments(std::move(arguments));
 
-  project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
+    FlutterWindow window(project, enabled_startup);
+    Win32Window::Point origin(10, 10);
+    Win32Window::Size size(1280, 720);
+    if (!window.Create(L"Bloat", origin, size)) {
+      return EXIT_FAILURE;
+    }
+    window.SetQuitOnClose(true);
 
-  FlutterWindow window(project);
-  Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 720);
-  if (!window.Create(L"Bloat", origin, size)) {
+    return RunLoop(enabled_startup);
+  } catch (...) {
+    // No OS diagnostics, paths or callback URLs enter console output/dialogs.
+    MessageBoxW(nullptr, L"Bloat could not initialize Windows startup. Existing data was preserved.",
+                L"Bloat", MB_OK | MB_ICONERROR);
     return EXIT_FAILURE;
   }
-  window.SetQuitOnClose(true);
-
-  ::MSG msg;
-  while (::GetMessage(&msg, nullptr, 0, 0)) {
-    ::TranslateMessage(&msg);
-    ::DispatchMessage(&msg);
-  }
-
-  ::CoUninitialize();
-  return EXIT_SUCCESS;
 }

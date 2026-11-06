@@ -17,7 +17,7 @@ by [AGENTS.md](../AGENTS.md). Older Windows versions remain a separate decision.
 
 | Area | Evidence in this checkout | Windows work and owner |
 | --- | --- | --- |
-| Application host | `apps/bloat/windows` is a stock C++ runner. Portable activation routing and a Win32 exclusive-owner lease are implemented separately, without runner wiring. | Bloat: startup identity, single-instance transport, close/quit integration, packaging and activation registration. |
+| Application host | The runner has a default-off single-instance WIP: lease before Flutter, named-pipe handoff, and quit coordination. Its six source files cross-compile for both CPUs. | Bloat: native runner acceptance, final identity/data paths, packaging and activation registration. |
 | Matrix library | Both Windows MSVC DLLs have reproduced hashes in `dnix.lock`; the strict hook has a Windows-to-WSL build path. | `bloat_matrix`: validate the native asset and its runtime dependencies with Windows Flutter on both architectures. |
 | Desktop services | The plugin manifest registers only macOS. Both the plugin's `_supported` and Bloat's `available` gates are macOS-only. | Plugin: Windows C++ implementation and lifecycle tests. Bloat: capability-aware use of individual services. |
 | Notifications | Policy, thread visibility, deduplication and read tracking live in Dart. The Windows C++ state component has portable tests; OS delivery remains macOS-only. | Plugin: Windows delivery/history/settings and activation transport. Bloat retains Matrix decisions and preview policy. |
@@ -120,7 +120,7 @@ The tests run on this Mac. The same sources also compile with warnings denied
 and link into x86_64 and ARM64 Windows test executables using dnix's pinned
 Zig/Clang, LLD and Windows SDK/CRT. Those executables have not been run; native
 MSVC and Windows execution remain outstanding for both architectures. There is
-no registered Windows plugin or OS adapter yet.
+no registered Windows plugin or notification OS adapter yet.
 
 ## Startup and activation foundation
 
@@ -128,8 +128,8 @@ no registered Windows plugin or OS adapter yet.
 portable owner-thread router. Frames carry show requests, opaque notification
 targets or browser callbacks; they are never shell command lines. Decode checks
 field lengths, UTF-8, controls, type-specific fields and trailing bytes within a
-16 KiB limit. The future transport must authenticate the current user before
-passing frames to this parser, and must never log or persist callback URLs.
+16 KiB limit. The Win32 transport authenticates peers before dispatch and never
+logs or persists callback URLs.
 
 Show requests coalesce until Flutter is ready. Notification clicks use the
 existing bounded `NotificationGate` queue and wait for explicit account binding.
@@ -144,10 +144,70 @@ URLs are rejected. Only one result is queued. Cancellation and quit discard it.
 This is transport validation: the Matrix SDK still validates OAuth state and
 PKCE, including a stale same-route callback arriving during a newer flow.
 
-This does **not** yet launch a browser, listen on a named pipe, register COM/URL
-handlers, or connect to Flutter. The runner still needs to claim the Win32
-instance lease before opening any Matrix store, forward later launches over
-bounded current-user-only IPC, and keep that lease through engine teardown.
+Browser launch and COM/URL registration remain pending. The transport and
+experimental runner wiring below are implemented but not enabled by default.
+
+### Single-instance handoff WIP
+
+`windows_activation.{h,cpp}` implements one overlapped named-pipe instance on
+the owner platform thread. An explicit protected DACL admits the current logon
+session, omits the client right to create pipe instances, and rejects remote
+clients. Both ends compare the peer process's user and logon SIDs. The first
+server requests exclusive pipe-name creation and retains its handle across
+connections. These checks follow Microsoft's
+[named-pipe access-control contract](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights).
+They do not protect against arbitrary malicious code already running as the
+same user/logon. Separate-user/session runtime tests remain pending.
+
+Messages are capped at 16 KiB. The server defaults to a one-second connection
+deadline and the secondary has a three-second connection/reply deadline. Work
+per pump is bounded. DSR1 replies distinguish accepted, rejected and unavailable
+routing. After attempting a write, a missing or invalid reply is **uncertain**;
+the client never automatically resends or becomes another store owner.
+Acceptance means the router accepted the action, not that Windows displayed a
+notification or Flutter completed navigation.
+
+The server waits for client close before disconnecting, so it does not discard
+an unread buffered reply. It never calls a peer-blocking pipe flush. Stop
+prevents further dispatch and cancels pending I/O; buffers and `OVERLAPPED`
+state remain alive until cancellation completes, as required by
+[CancelIoEx](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelioex).
+Request deadlines bound peer waits, not kernel cancellation latency; native
+teardown timing still requires measurement.
+
+The app's `startup_host.{h,cpp}` chooses the temporary WIP identity and claims
+`instance.lock` before constructing Flutter. A secondary only forwards its
+activation and exits. The primary pumps pipe events alongside window messages,
+waits for the first frame before showing pending launch requests, and retains
+the lease through engine teardown. Its private directory is
+`LocalAppData\\dev.slopbot.Bloat.WindowsWip`, separate from the legacy roaming
+vault. This currently stores ownership locks only; it is not a credential/store
+migration. Align the eventual lease, Matrix directory and vault identity before
+enabling real accounts.
+
+The CMake option **`BLOAT_WINDOWS_STARTUP_WIP` defaults to `OFF`**. Build/runtime
+acceptance is required before changing that default. With the option enabled,
+normal launch and `--bloat-show` route show requests. The parser reserves
+`--bloat-notification <scope> <target> <marker>` and
+`--bloat-callback <uri>` as bounded literal arguments, but the app host returns
+unavailable for those routes until their Dart consumers/native services are
+validated. The generic pipe/router fixture exercises all three kinds. Native
+activation values are consumed before Dart entrypoint arguments are set.
+
+The experimental `windowsStartup` app channel receives the existing checked
+quit coordinator's begin/restore/finish signals. Begin blocks new activation;
+showing a save-failure dialog does not reopen ingress; finish after cancelled
+quit resumes it. This does not enable macOS-style fast quit, window withdrawal,
+notification delivery, browser sign-in or Windows credential access. A default
+build has no channel handler and Dart tolerates its absence.
+
+`windows_activation_native_test` includes separate child processes for actual
+lease contention, typed handoff, duplicate/unsolicited rejection, idle and
+oversized clients, acknowledgement timeout, cancelled quit, pending-read
+cancellation and recovery after terminating its own synthetic owner. It also
+links and exercises the app host with isolated identity/path parameters and no
+Flutter engine or visible window. It compiles/links for both CPUs here; none of
+these native cases have executed yet. Test state is disposable and synthetic.
 
 ## Notifications: choose the backend with packaging
 
@@ -311,8 +371,9 @@ or file backend cannot disable working window services or appear supported.
 Change macOS/Keychain-only messages when Windows services are actually enabled.
 Retain Cupertino/Glass controls, solid message surfaces and platform scrolling.
 
-**Window lifetime.** The runner sets `SetQuitOnClose(true)` and has no Bloat quit
-channel. Integrate checked exit and test Alt+F4, close, explicit Quit, OS session
+**Window lifetime.** The runner sets `SetQuitOnClose(true)`. The default-off WIP
+adds activation coordination during checked exit, without changing the existing
+macOS presentation or enabling Windows fast quit. Test Alt+F4, close, explicit Quit, OS session
 end and activation during teardown. Proposed initial Windows behavior is
 close-to-exit; hidden-window sync needs a discoverable reopen/quit affordance
 before it is offered. Decide that UX during the Windows spike. Preserve the
@@ -417,15 +478,23 @@ clicks, both focus/visibility event orders, replacement/read/privacy races,
 bounded queues, badge revisions and disposal. The
 [storage/startup validation record](benchmarks/windows-storage-startup-wip-20261106.json)
 adds failure-preserving storage transactions, activation framing and browser
-route checks. `dart tool/test_windows_native.dart` runs three portable suites
-on this Mac and includes the additional DPAPI/ACL fixture when run on Windows.
+route checks. `dart tool/test_windows_native.dart` runs four portable suites
+on this Mac and includes the DPAPI/ACL and separate-process activation fixtures
+when run on Windows.
 `dart tool/cross_windows_native.dart` resolves compilers and the SDK from the
-locked dnix derivation, compiles/links all four executables for both CPUs, and
+locked dnix derivation, compiles/links all six executables for both CPUs, and
 audits their PE architectures. It never executes the Windows binaries. Local
-logs and the generated report live under `.tools/windows-cross`.
+logs and the generated report live under `.tools/windows-cross`. It also compiles
+the six runner translation units against the installed matching Flutter source
+headers for each CPU. This does not link or run the Flutter application. Run
+with Flutter's Dart, or point `BLOAT_FLUTTER_SOURCE` at that source checkout.
+The [activation validation record](benchmarks/windows-activation-wip-20261106.json)
+separates host execution, native fixture linking and runner compilation.
 
-The toast/COM adapter, OS activation transport, credential migration, preferences
-and runner/plugin wiring remain pending. Platform capability gates and ABI 17
+The toast/COM adapter, registration, credential migration, preferences,
+plugin/channel integration and native acceptance remain pending. The
+experimental runner/transport are prepared behind a default-off build option.
+Platform capability gates and ABI 17
 remain unchanged; Windows credential access is explicitly blocked. No Windows
 execution, real credential access, installer registration, upload or remote
 repository change was performed.

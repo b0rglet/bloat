@@ -12,10 +12,11 @@ Their native implementations remain future work. macOS declares a minimum of
 The [Windows WIP](../../docs/windows-support.md) targets x86_64 and ARM64.
 Its [native foundation](windows/README.md) includes portable notification,
 startup-routing and protected-store tests, plus a Win32 DPAPI/ACL backend and
-exclusive-owner lease. All four test executables compile/link for both Windows
-CPUs; only the three portable suites have run here. Plugin/runner wiring,
-activation transport, storage migration, the toast adapter and real Windows
-validation remain pending.
+exclusive-owner lease. The named-pipe handoff and Bloat's default-off startup
+host are prepared. Six test executables compile/link for both Windows CPUs;
+four portable suites have run here. The runner's six translation units also
+cross-compile against real Flutter headers. Plugin wiring, storage migration,
+the toast adapter/registration and real Windows validation remain pending.
 
 ## Platform boundaries
 

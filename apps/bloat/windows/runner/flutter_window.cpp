@@ -1,11 +1,12 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bloat::StartupHost* startup)
+    : project_(project), startup_(startup) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -25,10 +26,24 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  if (startup_) {
+    startup_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+        flutter_controller_->engine()->messenger(), "dev.slopbot.bloat/windowsStartup",
+        &flutter::StandardMethodCodec::GetInstance());
+    startup_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+      if (call.method_name() == "begin") startup_->BeginQuit();
+      else if (call.method_name() == "finish") startup_->CancelQuit();
+      else if (call.method_name() != "restore") { result->NotImplemented(); return; }
+      // restore exposes a save-failure dialog while the quit decision is still
+      // pending; only finish (cancelled quit) reopens activation ingress.
+      result->Success();
+    });
+  }
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
+    if (startup_) startup_->EngineReady(GetHandle());
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -40,6 +55,9 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (startup_) startup_->Stop();
+  if (startup_channel_) startup_channel_->SetMethodCallHandler(nullptr);
+  startup_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -51,6 +69,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (startup_ && (message == WM_CLOSE || (message == WM_ENDSESSION && wparam))) startup_->BeginQuit();
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
@@ -63,7 +82,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) flutter_controller_->engine()->ReloadSystemFonts();
       break;
   }
 
