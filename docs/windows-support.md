@@ -1,30 +1,26 @@
-# Windows native support preparation
+# Windows native support WIP
 
-Assessed 2026-11-06 against local commit `806b785`. This is a preparation and
-implementation plan, not Windows support or a Windows test result. Work is
-isolated on `work/windows-native-support`; the original checkout's uncommitted
-notification work was not included. Reconcile that work before porting its
-native behavior.
+Started 2026-11-06 in the isolated `work/windows-native-support` worktree,
+based on committed `master` at `6fd672c`. The original checkout's uncommitted
+work remains separate. This includes the committed encrypted-notification
+routing fix from `ae5cd07`; reconcile later notification changes before porting
+their native behavior.
 
-Follow-up the same day: committed `master` has advanced to `ae5cd07` with an
-encrypted-notification routing fix. Start implementation from that committed
-baseline (or newer), preserving this plan and leaving the main checkout's
-remaining uncommitted work alone.
-
-The first proposed target is **Windows 11 x64**, using the existing Flutter
-Win32 runner. No Windows machine or virtualization is available for this phase.
-Windows ARM64 and older Windows versions need their own build and acceptance
-decisions. Keep Windows capabilities disabled until native tests pass, as
-required by [AGENTS.md](../AGENTS.md).
+The targets are **Windows 11 x86_64 and ARM64**, using the existing Flutter
+Win32 runner and native binaries for each architecture. Both are first-class
+targets in this WIP; running the x64 executable under ARM64 emulation does not
+validate the ARM64 build. No Windows machine or virtualization is available
+here. Keep Windows capabilities disabled until native tests pass, as required
+by [AGENTS.md](../AGENTS.md). Older Windows versions remain a separate decision.
 
 ## Native inventory
 
 | Area | Evidence in this checkout | Windows work and owner |
 | --- | --- | --- |
 | Application host | `apps/bloat/windows` is a stock C++ runner with per-monitor DPI awareness and plugin registration. | Bloat: startup identity, single-instance routing, close/quit integration, packaging and activation registration. |
-| Matrix library | `nativeTarget` and `dnix.json` declare `x86_64-pc-windows-msvc`; `dnix.lock` only contains macOS ARM64. | `bloat_matrix`: build/reproduce the DLL, audit dependencies/exports, integrate source builds with a Windows Flutter host. |
+| Matrix library | Both Windows MSVC DLLs have reproduced hashes in `dnix.lock`; the strict hook has a Windows-to-WSL build path. | `bloat_matrix`: validate the native asset and its runtime dependencies with Windows Flutter on both architectures. |
 | Desktop services | The plugin manifest registers only macOS. Both the plugin's `_supported` and Bloat's `available` gates are macOS-only. | Plugin: Windows C++ implementation and lifecycle tests. Bloat: capability-aware use of individual services. |
-| Notifications | Policy, thread visibility, deduplication and read tracking live in Dart. OS delivery and buffering are Swift. | Plugin: Windows delivery/history/settings and activation transport. Bloat retains Matrix decisions and preview policy. |
+| Notifications | Policy, thread visibility, deduplication and read tracking live in Dart. The Windows C++ state component has portable tests; OS delivery remains macOS-only. | Plugin: Windows delivery/history/settings and activation transport. Bloat retains Matrix decisions and preview policy. |
 | Preferences | `DesktopPreferences.swift` persists five notification booleans through an app channel. | Bloat: durable Windows preferences with the same defaults. Implementing the shared plugin alone will not make `status()` work. |
 | Credentials | `flutter_secure_storage` 10.3.1 resolves to Windows backend 4.2.2. `SessionVault` owns namespaces, account records and archived store keys. | Resolve the durability findings below before real sign-in; retain OS-protected storage and app-owned account policy. |
 | Data directories | `path_provider_windows` 2.3.0 is locked. Rust's explicit directory protection is `cfg(unix)`. | Verify Windows ACLs, path identity, replacement writes, SQLite/WAL locking and reopen after termination. |
@@ -33,86 +29,98 @@ required by [AGENTS.md](../AGENTS.md).
 | Window/UI | Glass/Cupertino UI is shared; Windows scrolling and several Ctrl shortcuts exist. `QuitPresentation` is macOS-only. | Plugin: focus/visibility/chrome. Bloat: lifecycle policy, platform wording, remaining shortcuts and accessibility. Keep the Glass showcase independent. |
 | Tooling/distribution | Build, signing, notification and process fixtures primarily target macOS/Unix. | Dart tooling, private fixture storage, packaging and a Windows acceptance record. `test_quit_windows.dart` tests Mac windows, not the Windows OS. |
 
-## Build path: the first blocker
-
-The native hook requires a reference hash, and `buildSource` explicitly rejects
-a Windows host. Even a newly recorded DLL hash would not provide a working
-Windows development build from a clean checkout.
+## Build path: source-only WSL integration
 
 Upstream has now merged the WSL handoff in
 [`2fd2ed73b9037fe11436f2cde832d7e28d672fa9`](https://github.com/cypherstack/dnix/commit/2fd2ed73b9037fe11436f2cde832d7e28d672fa9).
 Native Windows Dart/Flutter can invoke Nix through `wsl.exe`, translate paths
-and copy the result back. This resolves the missing upstream mechanism; Bloat
-still needs integration because it uses its own Dart hook and the older flake
-pin. Updating the flake input alone does not adopt dnix's Dart runner. See the
+and copy the result back. Bloat now pins this revision and adapts the handoff
+inside its own strict Dart hook. Updating the flake input alone would not adopt
+dnix's Dart runner. See the
 [upstream WSL implementation](https://github.com/cypherstack/dnix/blob/2fd2ed73b9037fe11436f2cde832d7e28d672fa9/lib/src/wsl_build.dart).
 
-Retain Bloat's mandatory source/hash checks when adapting that handoff. The
+The adaptation retains Bloat's mandatory source/hash checks. The
 general dnix hook defaults to prebuilt mode and falls back to dev mode without
 a lock; neither behavior is allowed here. Its WSL script also inherits the
-distribution's Nix configuration, so explicitly retain disabled remote builders.
-Reuse the source-build mechanism without adopting those mode defaults. This is
-local implementation work, not a prerequisite the user must arrange before a WIP.
+distribution's Nix configuration; Bloat explicitly disables remote builders.
+The adapted source retains the upstream MIT license in
+`packages/bloat_matrix/tool/dnix-LICENSE`.
 
-The pinned dnix source, commit
-`e91763ef25d084b3a5cf271a0cfee69159b1f779`, declares Linux x64/ARM64 and macOS
-ARM64 build hosts. Its `nix/environment.nix` includes Windows MSVC targets on
-those hosts, using the pinned Windows SDK/CRT and cross compiler. This local,
-evaluation-only check confirms the Windows package is exposed on this Mac:
+Implemented locally:
 
-```sh
-cd packages/bloat_matrix
-nix --extra-experimental-features 'nix-command flakes' eval \
-  --json --no-write-lock-file .#packages.aarch64-darwin \
-  --apply builtins.attrNames
+- Map x64 to `x86_64-pc-windows-msvc` and ARM64 to
+  `aarch64-pc-windows-msvc`. The pinned flake exposes both on Linux x64/ARM64
+  and Apple Silicon macOS build hosts, using pinned SDK/CRT cross toolchains.
+- On Windows, inspect the Git index once and snapshot only tracked native
+  inputs, including local edits, into a fresh directory. Do not pass a Windows
+  Git worktree's `.git` pointer into WSL. No app files or build products enter
+  the snapshot. Preserve bytes and restore executable modes from the index;
+  reject native symlinks explicitly until snapshot support exists.
+- Launch `wsl.exe` with argument arrays, pass paths as shell positional
+  arguments and use `wslpath`. Copy the snapshot onto Linux storage before
+  invoking Nix. Spaces, Unicode and shell metacharacters remain path data.
+  `.gitattributes` fixes native config line endings and preserves vendored bytes.
+- Require a reference hash before invoking the builder, serialize each local
+  cache entry and verify every reused or newly built DLL. Keep architecture
+  output paths separate. Failed builders and mismatched bytes cannot become
+  a verified asset. The WSL copy publishes to a fresh output atomically.
+- Force `nix build --rebuild` in `verify_native.dart` for non-Apple targets,
+  including WSL. This recompiles the native derivation and asks Nix to compare
+  it with the prior result; merely hitting the Nix store is not verification.
+
+The default WSL distribution needs WSL2 and Nix. A different installed
+distribution can be selected in the consuming app's `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    bloat_matrix:
+      wsl_distribution: Ubuntu
 ```
 
-The result includes `x86_64-pc-windows-msvc`. This corrects the earlier
-Linux-only cross-build guidance; it does **not** establish that Bloat's bundled
-SQLite, AWS-LC or complete Rust graph compiles for Windows. No DLL was built or
-Windows hash added in this assessment.
-
-Implement in this order:
-
-1. Attempt the pinned cross-build; inspect PE architecture, exported `bloat_*`
-   symbols and dependent DLLs. Record failures against actual dependencies.
-   Independently compile again and require byte equality before treating a new
-   lock entry as verified. The current verifier bypasses the Dart artifact
-   cache, but the non-Apple source path runs plain `nix build`, which can reuse
-   an existing Nix result. Extend that path to force a derivation rebuild (Nix's
-   `--rebuild` compares it with the existing result) before counting it as an
-   independent Windows compilation. Preserve existing lock entries and ABI 17.
-2. Pin and integrate the new dnix Windows-to-WSL handoff into Bloat's strict
-   source hook. WSL2/Nix belongs on the future Windows development machine; it
-   is unavailable here and is not an end-user runtime dependency. Build the
-   same local sources and verify returned bytes against `dnix.lock`. Do not
-   accept an arbitrary DLL path, download a Bloat binary, enable remote builders
-   or fall back to unlocked `cargo build`.
-3. Specify path conversion, tracked-source inclusion, spaces/Unicode paths,
-   argument-array process launching, canonical cache fingerprints across path
-   separators, build serialization, cancellation and atomic cache publication.
-   Test changed/missing sources, missing lock/target, corrupt cache and failed
-   builder. Include Windows Git worktree metadata as seen from WSL, not just a
-   plain checkout. Preserve LF source bytes, executable bits, symlinks and the
-   vendored-source checksum exceptions when preparing `.gitattributes`.
-   Copying a DLL into a cache is not this integration.
-4. On Windows, load the verified asset through the existing public Dart API.
-   Exercise buffers, bounded streams, cancellation, isolate death and real
-   encrypted Matrix operations. Cross-compilation alone does not pass this gate.
-
-The reference commands, from `packages/bloat_matrix` on a supported build host,
-remain:
+This is a development build requirement, not an end-user runtime dependency.
+The standalone native tools use WSL's default distribution; `wsl_distribution`
+configures the Flutter hook. The reference commands, from `packages/bloat_matrix`,
+are:
 
 ```sh
-dart tool/update_native_lock.dart x86_64-pc-windows-msvc
+dart tool/update_native_lock.dart x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 dart tool/verify_native.dart x86_64-pc-windows-msvc
+dart tool/verify_native.dart aarch64-pc-windows-msvc
 ```
 
-These are future build entrypoints, not commands run during preparation; the
-verifier needs the non-Apple rebuild correction above. Follow the
-[native build rules](native-ffi.md#source-only-dnix), including tracked inputs,
-independent compilation and mandatory hash verification. Keep project tooling
-Dart-only.
+Both DLLs were source-built on this Mac, independently recompiled with Nix's
+`--rebuild` check and recorded in `dnix.lock`. PE inspection confirms the
+expected architectures and public ABI exports.
+
+Follow the [native build rules](native-ffi.md#source-only-dnix). Still required
+before Windows acceptance: execute the actual Windows/WSL handoff, test process
+interruption and recovery, repeat the dependency/load audit on Windows, then
+exercise the asset through the public Dart API on both Windows architectures.
+Exercise bounded streams, cancellation, isolate death and encrypted Matrix
+operations. Cross-compilation and POSIX handoff simulations do not pass this gate.
+
+DLL inspection is also an installer input: both Windows references import
+`VCRUNTIME140.dll`, Universal CRT API sets and Windows system libraries. The
+installer must provide the required runtime dependencies for each native
+architecture, and clean-machine tests must confirm DLL loading. Do not mistake
+the successful build on a developer machine for proof of complete packaging.
+The ten `bloat_*` public exports are present; the linked AWS-LC entropy library
+also exports nine prefixed `aws_lc_0_46_0_jent_*` symbols. ARM64 additionally
+exports `blake3_compress_in_place_portable` from the linked dependency.
+
+## Portable notification state
+
+`packages/desktop_services/windows/notification_gate.{h,cpp}` implements bounded
+native state for pending posts, scope binding, buffered activation, replacement,
+focus/visibility/read suppression, configuration changes and disposal. It uses
+opaque identities only, with no Matrix or Flutter dependency. Source builds with
+C++17 and runs through `dart tool/test_windows_native.dart` (also in `check.sh`).
+The tests run on this Mac. The same sources also compile with warnings denied
+and link into x86_64 and ARM64 Windows test executables using dnix's pinned
+Zig/Clang, LLD and Windows SDK/CRT. Those executables have not been run; native
+MSVC and Windows execution remain outstanding for both architectures. There is
+no registered Windows plugin or OS adapter yet.
 
 ## Notifications: choose the backend with packaging
 
@@ -259,7 +267,7 @@ the selected destination; no persistent plaintext staging cache.
 
 | Step | Deliverable | Exit criterion |
 | --- | --- | --- |
-| 1. Build plumbing | Verified Windows DLL, host/build integration, dependency/export audit and isolated cache. | Two source compilations agree; clean Windows Flutter build loads the public ABI. |
+| 1. Build plumbing | Verified Windows x86_64/ARM64 DLLs, host/build integration, dependency/export audits and isolated caches. | Two source compilations agree per architecture; native Windows Flutter builds load the public ABI. |
 | 2. Safe application host | Stable identity, one process/store owner, durable vault/preferences, window state and close/quit routing. | Real restart, denied-storage, interrupted-write, logout and duplicate-launch tests pass. |
 | 3. Notifications | Source-built plugin backend, early activation, history cleanup, settings and capability wiring. | Running/closed-window/exited-app clicks, privacy/read/thread races and OS delivery observations pass. |
 | 4. Sign-in and files | Browser callback transport, native dialogs, clipboard and destination-bound drops. | Provider cancellation/redirects, file limits, destination changes and teardown pass. |
@@ -272,21 +280,26 @@ uncompiled plugin shell solely to change capability flags.
 
 ## Future Windows workstation and acceptance
 
-Use a separate Windows 11 x64 machine with Flutter 3.47.2/Dart 3.13.2, Git,
-Visual Studio's **Desktop development with C++** workload, Windows SDK and C++
-ATL components required by the locked secure-storage plugin. Use Rust 1.99.1 for
-checks. Pin actual MSVC/Windows SDK versions when the first build passes. Local
-WSL2/Nix is needed for the dnix handoff; end users do not need
-Rust or Nix. See [Flutter's setup instructions](https://docs.flutter.dev/platform-integration/windows/setup).
+Use native Windows 11 x86_64 and ARM64 test environments, each with the matching
+Flutter 3.47.2/Dart 3.13.2 distribution, Git, Visual Studio's **Desktop development
+with C++** workload, Windows SDK and matching MSVC/ATL components required by
+the locked secure-storage plugin. Use Rust 1.99.1 for checks. Pin actual
+MSVC/Windows SDK versions when the first build passes. Local WSL2/Nix is needed
+for the dnix handoff; end users do not need Rust or Nix. See
+[Flutter's setup instructions](https://docs.flutter.dev/platform-integration/windows/setup).
 
 Verify `flutter doctor -v` and `flutter devices`. From the workspace root run
 `flutter pub get --enforce-lockfile`. After resolving the build blockers, run
-`flutter build windows --release` from `apps/bloat`. Regenerate plugin
+`flutter build windows --release` from `apps/bloat`. The locally inspected
+Flutter 3.47.2 command selects x64 or ARM64 from its host platform; use native
+ARM64 Flutter/Dart for the ARM64 build. Do not invent an unsupported
+`--target-platform` option for this command. Regenerate plugin
 registrants through Flutter instead of editing generated files. Use Dart
 tooling; the existing Bash/Swift fixtures are not Windows test entrypoints.
 
-The Windows acceptance record must name revision, lock hash, OS build,
-toolchains, installed identity and observed versus simulated cases:
+The Windows acceptance record must name revision, architecture, lock hash, OS
+build, toolchains, installed identity and observed versus simulated cases. Run
+the full checklist separately on x86_64 and ARM64:
 
 - DLL/ABI checks; encrypted login/restore, sends, media, reconnect and durable
   queue recovery; paused streams, cancellation and isolate teardown.
@@ -310,12 +323,26 @@ and Rust formatting, Clippy and tests through
 `packages/bloat_matrix/rust/Cargo.toml` in implementation checks. Existing macOS
 regressions must stay green; test doubles do not replace Windows acceptance.
 
-## Evidence from this preparation
+## Local evidence and remaining limits
 
-Read the local runner, plugin/channel contract and gate, vault/workspace
-writers, quit adapter, native hook/flake/lock and exact locked Windows
-storage/path-provider sources. Consulted the linked primary Microsoft/Flutter
-documentation. Evaluated the pinned flake's macOS-host package names without
-compiling. Only documentation changed; platform gates, dependencies, ABI and
-native hashes are unchanged. No Windows execution, OS-vault access, app launch,
-installer registration, upload or remote repository change was performed.
+The [local validation record](benchmarks/windows-native-wip-20261106.json)
+contains the DLL hashes, PE architectures, imports/exports, source-snapshot
+comparison and test results. These are build results from this Mac, not a
+Windows runtime acceptance record.
+
+Read the runner, plugin contract/gate, vault/workspace writers, quit adapter,
+native hook and exact locked Windows storage/path-provider sources. Consulted
+the linked primary documentation and local Flutter Windows build command.
+Build tests cover both target mappings, missing/inconsistent hashes, changed
+sources, corrupt caches, rejected source bytes, real Git worktrees, executable
+modes and path quoting. The WSL script is exercised with a real POSIX shell and
+a fake Nix process; it has not run through `wsl.exe` here. Evaluating a real
+tracked-source snapshot and the Git worktree produces identical Nix derivation
+paths for both Windows targets on this Mac.
+
+Portable C++ tests cover cold activation, scope changes/logout, duplicate
+clicks, both focus/visibility event orders, replacement/read/privacy races,
+bounded queues, badge revisions and disposal. The Windows OS adapter and
+storage/runner work remain unimplemented; platform capability gates and ABI 17
+remain unchanged. No Windows execution, OS-vault access, installer registration,
+upload or remote repository change was performed.

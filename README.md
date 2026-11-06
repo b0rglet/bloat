@@ -26,11 +26,12 @@ and native asset build hook. App code does not import private bindings.
 | `packages/glass` | Shared controls and visual materials, with an independent showcase |
 
 The desktop plugin already isolates reusable macOS mechanics. Windows and Linux
-runner scaffolds exist; their OS services, native build hashes and acceptance
-tests still need implementation. See the plugin's
+runner scaffolds exist; their OS services and real OS acceptance remain pending.
+Windows x86_64 and ARM64 now have source-built, reproduced native DLL hashes.
+See the plugin's
 [platform boundaries](packages/desktop_services/README.md#platform-boundaries)
 before adding another platform.
-The [Windows preparation plan](docs/windows-support.md) inventories the native
+The [Windows x86_64/ARM64 WIP](docs/windows-support.md) inventories the native
 gaps, source-build path, notification activation and storage findings, with
 implementation stages and Windows-only acceptance gates.
 

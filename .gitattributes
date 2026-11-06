@@ -1,3 +1,12 @@
+# Windows/WSL builds must read the same native bytes as macOS and Linux.
+*.dart text eol=lf
+*.nix text eol=lf
+packages/bloat_matrix/dnix.json text eol=lf
+packages/bloat_matrix/dnix.lock text eol=lf
+packages/bloat_matrix/flake.lock text eol=lf
+# Preserve upstream native sources exactly, including intentional CRLF files.
+packages/bloat_matrix/rust/** -text
+
 # Unified patch context prefixes precede empty lines and tab-indented source.
 *.patch whitespace=-blank-at-eol,-space-before-tab
 

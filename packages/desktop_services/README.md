@@ -9,9 +9,11 @@ Linux and Windows return empty capabilities and explicit `unsupported` errors.
 Their native implementations remain future work. macOS declares a minimum of
 12.0; the current real-OS acceptance machine runs 27.0.1.
 
-The [Windows preparation plan](../../docs/windows-support.md) records the native
-inventory, notification backend and activation options, host integration,
-credential-storage findings and acceptance gates before enabling this plugin.
+The [Windows WIP](../../docs/windows-support.md) targets x86_64 and ARM64.
+Its [portable C++ notification state](windows/README.md) has host-compiled tests;
+the toast/COM adapter and native Windows validation remain pending. The plan
+records host integration, credential-storage findings and acceptance gates
+before enabling this plugin.
 
 ## Platform boundaries
 

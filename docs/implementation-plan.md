@@ -407,13 +407,15 @@ callback registration and runner-specific close/reopen/quit behavior. Separate
 platform packages can be introduced when a real port needs independent
 dependencies or maintenance; the current cleanup adds no new package.
 
-The [Windows native preparation plan](windows-support.md) (2026-11-06) records
-the initial x64 inventory, source-builder gap, notification backend/activation
-options, locked Windows vault durability findings and staged acceptance gates.
-This is local preparation with no Windows machine or virtualization available.
-No Windows capability, native hash or runtime validation is implied. The plan
-also corrects the earlier Linux-only cross-build guidance: the pinned dnix flake
-exposes a Windows target on Apple Silicon macOS, not yet compiled for Bloat.
+The [Windows native WIP](windows-support.md) (2026-11-06) targets x86_64 and
+ARM64 together. The strict source builder now pins dnix's WSL-capable revision,
+adapts its Windows handoff for tracked worktree snapshots and mandatory hashes,
+and forces non-Apple recompilation during independent verification. Portable
+C++ notification-state tests cover activation buffering, account scopes,
+focus/read/privacy races and disposal. The OS toast/COM adapter, durable vault,
+runner integration and native acceptance on both architectures remain pending.
+No Windows machine or virtualization is available here; capability gates remain
+disabled. The plan records source-build evidence separately from runtime gates.
 
 The pending repository work includes coupled changes, not disposable files:
 

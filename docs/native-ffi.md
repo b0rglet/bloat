@@ -30,7 +30,7 @@ Rust keeps ownership of SDK sync, crypto, SQLite, and the durable send queue.
 
 The package flake calls the build library from
 [cypherstack/dnix](https://github.com/cypherstack/dnix) at commit
-`e91763ef25d084b3a5cf271a0cfee69159b1f779`. `flake.lock` pins its transitive Nix
+`2fd2ed73b9037fe11436f2cde832d7e28d672fa9`. `flake.lock` pins its transitive Nix
 inputs. `dnix.json` pins Rust 1.99.1 and Xcode 27.0 / build 27A266a. `Cargo.lock`
 pins the Rust dependencies. This uses dnix's Nix library directly, without its
 Dart prebuilt/download modes, GitHub release tooling, or an implicit dev mode.
@@ -58,25 +58,34 @@ dart tool/verify_native.dart aarch64-apple-darwin
 ```
 
 `verify_native.dart` bypasses the package's local artifact cache and does not
-update the lock. On Apple targets this runs the source compiler again. The
-non-Apple path currently uses plain `nix build`, which can reuse a Nix store
-result; it needs forced derivation rebuilding before claiming an independent
-Windows/Linux compilation. Keep the resulting lock under version control. A hash verifies byte
-reproducibility against this project's reference; it is not a signature or a
+update the lock. On Apple targets this runs the source compiler again. On
+non-Apple targets it first ensures a reference derivation exists, then runs
+`nix build --rebuild` to compile it again and compare outputs. This applies to
+the Windows/WSL handoff as well. Keep the resulting lock under version control.
+A hash verifies byte reproducibility against this project's reference; it is
+not a signature or a
 claim that the entire Flutter application is reproducible.
 
-Source builds require Nix on Linux or an Apple Silicon Mac. Apple targets also
-require the exact configured Xcode locally. Only macOS ARM64 has a recorded
-native hash and validation on this machine. Intel macOS, Linux x64, and Windows
-x64 are declared future targets; they fail until their hashes are generated
-and their builds tested. The current Bloat hook rejects native Windows hosts.
-Upstream dnix added a Windows-to-WSL source-build handoff on 2026-11-06, but
-Bloat's custom Dart runner has not adopted it; a flake pin update alone does
-not wire it in. The pinned flake already exposes Windows cross-build
-targets on Linux and Apple Silicon macOS; local evaluation confirms the macOS
-target exists, but Bloat's Windows compilation and runtime remain unverified.
-A Windows Flutter host needs that source-builder integration, not just
-a DLL hash. See the [Windows build preparation](windows-support.md#build-path-the-first-blocker).
+Source builds require Nix on Linux or an Apple Silicon Mac, or Nix in WSL2 on
+a Windows development host. Apple targets also require the exact configured
+Xcode locally. Windows x86_64 and ARM64 map to separate MSVC targets and lock
+entries; neither architecture can reuse the other's DLL. Targets without a
+reference hash fail before compilation.
+
+The custom Windows hook adapts dnix's source handoff and retains mandatory hash
+checks. It snapshots tracked native working files, preserving Git executable
+modes and source bytes, then builds from Linux storage inside WSL. The snapshot
+excludes `.git`, application files and build products, so Windows worktree
+pointers cannot escape into Linux. Native symlinks are rejected until explicit
+snapshot handling exists. A fresh output is atomically copied back, verified
+and placed in an architecture-specific cache. Remote builders and flake lock
+updates are disabled. `wsl_distribution` is an optional package hook setting;
+otherwise WSL's default distribution is used.
+
+Windows runtime validation is still outstanding on both architectures. See the
+[Windows WIP and acceptance gates](windows-support.md#build-path-source-only-wsl-integration)
+for commands, host requirements and current build evidence. WSL is a build
+dependency only; shipping Bloat must not require it.
 
 ## HTTP transport
 
