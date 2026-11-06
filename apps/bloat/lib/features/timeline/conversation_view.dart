@@ -671,7 +671,7 @@ class _ConversationViewState extends State<ConversationView> {
 
   Future<void> _retry(ChatMessage message) async {
     try {
-      await widget.controller.backend.retryMessage(
+      await widget.controller.retryMessage(
         widget.state.room!.id,
         message.transactionId!,
       );

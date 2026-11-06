@@ -465,13 +465,19 @@ class ChatController {
     String id,
     Future<void> Function() action,
   ) async {
-    if (_disposed || messageRequests.value.contains('$room|$id')) return;
+    final owner = _workspaceOwner;
+    if (_disposed ||
+        owner._disposed ||
+        messageRequests.value.contains('$room|$id')) {
+      return;
+    }
     final key = '$room|$id';
     messageRequests.value = {...messageRequests.value, key};
     try {
       await action();
     } finally {
-      if (!_disposed) {
+      // A closed thread pane still shares this guard with its live owner.
+      if (!owner._disposed) {
         messageRequests.value = Set.unmodifiable(
           Set.of(messageRequests.value)..remove(key),
         );
