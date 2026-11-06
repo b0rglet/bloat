@@ -192,7 +192,7 @@ Future<void> main() async {
           ) &&
           receivedNotifications.any((n) => n.body == 'Concurrent peer reply'),
       () => error,
-      'ABI notification decoding for encrypted room and thread messages',
+      'Expected decrypted room and thread notification previews',
     );
     final roomNotice = receivedNotifications.firstWhere(
       (n) => n.body == 'Concurrent room message',
