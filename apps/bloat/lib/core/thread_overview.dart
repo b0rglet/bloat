@@ -26,7 +26,7 @@ class ThreadOverviewController extends ChangeNotifier {
   String? nextBatch, error;
   bool loading = false, _visible = false, _disposed = false, _dirty = true;
   bool _hasServerPage = false;
-  bool _refreshAfterRead = false;
+  bool _refreshAfterLoad = false;
   int _generation = 0, _pages = 1;
   Timer? _refreshTimer;
   ChatController? _pane;
@@ -109,8 +109,10 @@ class ThreadOverviewController extends ChangeNotifier {
     if (room == _room) return;
     _room = room;
     _generation++;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
     _server.clear();
-    _refreshAfterRead = false;
+    _refreshAfterLoad = false;
     _hasServerPage = false;
     nextBatch = null;
     error = null;
@@ -138,7 +140,7 @@ class ThreadOverviewController extends ChangeNotifier {
     _notify();
     if (!_visible || !online) return;
     if (loading) {
-      _refreshAfterRead = true;
+      _refreshAfterLoad = true;
     } else {
       unawaited(refresh());
     }
@@ -152,7 +154,11 @@ class ThreadOverviewController extends ChangeNotifier {
     if (_visible && online && _refreshTimer == null) {
       _refreshTimer = Timer(const Duration(seconds: 1), () {
         _refreshTimer = null;
-        unawaited(refresh());
+        if (loading) {
+          _refreshAfterLoad = true;
+        } else {
+          unawaited(refresh());
+        }
       });
     }
   }
@@ -208,9 +214,14 @@ class ThreadOverviewController extends ChangeNotifier {
       if (!_disposed && generation == _generation) {
         loading = false;
         _notify();
-        if (_refreshAfterRead) {
-          _refreshAfterRead = false;
-          if (_visible && online) unawaited(refresh());
+        if (_refreshAfterLoad) {
+          _refreshAfterLoad = false;
+          if (_visible && online) {
+            // This fetch also covers activity whose timer has not fired yet.
+            _refreshTimer?.cancel();
+            _refreshTimer = null;
+            unawaited(refresh());
+          }
         }
       }
     }

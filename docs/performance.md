@@ -156,9 +156,11 @@ Repeated requests are confirmed, but no slowdown has been measured. Retaining
 fresh server results also updates reply counts and removes obsolete entries.
 Measure realistic directory sizes and server latency before changing that policy.
 
-The separate N4 correctness issue, where activity during a slow in-flight fetch
-can lose its scheduled follow-up refresh, remains open. This performance
-deferral does not resolve or defer N4.
+The separate N4 correctness issue was fixed on 2026-11-06: activity that requests
+a refresh during an active fetch now retains one follow-up refresh. Room changes,
+visibility and connection state still control whether that refresh runs. This
+correction preserves the loaded-page refresh policy; its profiling remains
+deferred.
 
 ## Deferred profiling: all-room viewed-set rebuilding (C8)
 
