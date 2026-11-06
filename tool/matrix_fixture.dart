@@ -607,8 +607,12 @@ class FaultProxy {
           ? 'messages'
           : path.contains('/context/')
           ? 'context'
+          : path.contains('/relations/')
+          ? 'relations'
           : path.contains('/keys/')
           ? 'keys'
+          : path.contains('/media/') && path.contains('/download/')
+          ? 'media_download'
           : 'other',
     );
     final response = request.response;

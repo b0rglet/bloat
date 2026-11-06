@@ -1,0 +1,622 @@
+{
+  "workload": "encrypted_gallery_metadata_request_cost",
+  "timestamp": "2026-11-06T22:23:12.423244Z",
+  "source_revision": "fd7624c0e81cb2ff9de9224b54e42d53d465cd7d",
+  "native_lock": {
+    "release": "985fbb0e95d7",
+    "date": "2026-11-06",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "234363deec873a9a8564de3e516b77cc332ef55be74058384f619f9631fbd3bf"
+    }
+  },
+  "completed": true,
+  "cleanup_completed": true,
+  "measurement": "Public ChatSession.roomMedia completion time, not Flutter frame or UI latency. Each fixed delay is added before forwarding each intercepted native HTTP request; it is not a real-world RTT measurement.",
+  "network": "Native receiver requests only. Counts include requests started while roomMedia is timed, including separately reported sync/key traffic. Sender and read-only fixture controls bypass the proxy. No credentials, room IDs, event IDs, cursors or raw events are exported.",
+  "warmup": {
+    "elapsed_ms": 12865,
+    "excluded_from_samples": "Fixture creation, encrypted sends, login, key recovery, trust propagation, raw page controls, timeline pagination/decryption, gallery validation and encrypted byte equality.",
+    "cache_state": "Warm SDK timeline/event/crypto state and one successful metadata call per case. Timeline presentation streams are closed; SDK-owned cached timelines may remain. Each measured call repeats the same history cursor without sending new events."
+  },
+  "fixture_controls": [
+    {
+      "case": "text_only",
+      "page_events": 100,
+      "original_events": 100,
+      "replacement_events": 0,
+      "expected_media": 0,
+      "all_events_encrypted": true,
+      "all_originals_decrypted": true,
+      "replacement_outside_page": false,
+      "cursor": "latest_stable_fixture"
+    },
+    {
+      "case": "mixed_10_media",
+      "page_events": 100,
+      "original_events": 100,
+      "replacement_events": 0,
+      "expected_media": 10,
+      "all_events_encrypted": true,
+      "all_originals_decrypted": true,
+      "replacement_outside_page": false,
+      "cursor": "latest_stable_fixture"
+    },
+    {
+      "case": "text_to_media_edit_outside_page",
+      "page_events": 100,
+      "original_events": 100,
+      "replacement_events": 0,
+      "expected_media": 1,
+      "all_events_encrypted": true,
+      "all_originals_decrypted": true,
+      "replacement_outside_page": true,
+      "cursor": "pinned_second_page"
+    }
+  ],
+  "results": [
+    {
+      "case": "text_only",
+      "added_delay_ms_per_request": 0,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 87212,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 94672,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 89434,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 87212,
+      "median_elapsed_us": 89434,
+      "max_elapsed_us": 94672
+    },
+    {
+      "case": "mixed_10_media",
+      "added_delay_ms_per_request": 0,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 92448,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 84244,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 82926,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 82926,
+      "median_elapsed_us": 84244,
+      "max_elapsed_us": 92448
+    },
+    {
+      "case": "text_to_media_edit_outside_page",
+      "added_delay_ms_per_request": 0,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 79099,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 77746,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 77352,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 77352,
+      "median_elapsed_us": 77746,
+      "max_elapsed_us": 79099
+    },
+    {
+      "case": "text_only",
+      "added_delay_ms_per_request": 50,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 3042244,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 3036808,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 3006040,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 3006040,
+      "median_elapsed_us": 3036808,
+      "max_elapsed_us": 3042244
+    },
+    {
+      "case": "mixed_10_media",
+      "added_delay_ms_per_request": 50,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 3018972,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 3048681,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 3005705,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 3005705,
+      "median_elapsed_us": 3018972,
+      "max_elapsed_us": 3048681
+    },
+    {
+      "case": "text_to_media_edit_outside_page",
+      "added_delay_ms_per_request": 50,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 3022442,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 2994755,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 2,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 2999141,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 2994755,
+      "median_elapsed_us": 2999141,
+      "max_elapsed_us": 3022442
+    },
+    {
+      "case": "text_only",
+      "added_delay_ms_per_request": 150,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 8116377,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 8146527,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 8183072,
+          "scanned": 100,
+          "items": 0,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 1,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 8116377,
+      "median_elapsed_us": 8146527,
+      "max_elapsed_us": 8183072
+    },
+    {
+      "case": "mixed_10_media",
+      "added_delay_ms_per_request": 150,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 8197625,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 8170963,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 8135899,
+          "scanned": 100,
+          "items": 10,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 2,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 8135899,
+      "median_elapsed_us": 8170963,
+      "max_elapsed_us": 8197625
+    },
+    {
+      "case": "text_to_media_edit_outside_page",
+      "added_delay_ms_per_request": 150,
+      "same_cursor_repeated": true,
+      "samples": [
+        {
+          "sample": 1,
+          "elapsed_us": 8128968,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 2,
+          "elapsed_us": 8184123,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 0,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        },
+        {
+          "sample": 3,
+          "elapsed_us": 8172759,
+          "scanned": 100,
+          "items": 1,
+          "missing_keys": 0,
+          "skipped_items": 0,
+          "http_requests": {
+            "sync": 2,
+            "messages": 1,
+            "relations": 100,
+            "context": 0,
+            "keys": 0,
+            "media_download": 0,
+            "other": 0
+          }
+        }
+      ],
+      "min_elapsed_us": 8128968,
+      "median_elapsed_us": 8172759,
+      "max_elapsed_us": 8184123
+    }
+  ],
+  "environment": {
+    "os": "macOS 27.0.1 (26A434)",
+    "processor": "Apple M2 Max (Virtual)",
+    "dart": "3.13.2 stable macos_arm64",
+    "homeserver": "Tuwunel 1.9.4 (source-built pinned fixture)"
+  },
+  "harness_provenance": {
+    "working_tree_note": "New profiling tools and request-category instrumentation were uncommitted during the run. Production native sources and dnix.lock were unchanged from source_revision.",
+    "sha256": {
+      "tool/profile_media_history.dart": "38c555d22c281f77350776874a45a92a4c93cf82412c8b5186247d40bd85e15a",
+      "packages/bloat_matrix/tool/media_history_profile.dart": "716da1462fccda88a4a16fc9f3e1b0503fcf850178f83e31c2d267e929777a5d",
+      "tool/matrix_fixture.dart": "c00e42a685ab3f5a1d40745cd69f500a5169f0964aadd8d590f9675d9c628469",
+      "tool/test_matrix_fixture.dart": "83be962fa915cfa6b7f3c2c3215ee8098d70f0642f60181bb312ddae98003ca0"
+    }
+  }
+}

@@ -254,7 +254,10 @@ Future<void> main(List<String> args) async {
         '/_matrix/client/v3/sync?since=private-token',
         '/_matrix/client/v3/rooms/private-room/messages?from=private-token',
         '/_matrix/client/v3/rooms/private-room/context/private-event',
+        '/_matrix/client/v1/rooms/private-room/relations/private-event/m.replace?from=private-token',
         '/_matrix/client/v3/keys/query',
+        '/_matrix/client/v1/media/download/private-server/private-media',
+        '/_matrix/media/v3/download/private-server/private-media',
         '/_matrix/client/v3/account/whoami',
       ]) {
         expect(
@@ -262,7 +265,16 @@ Future<void> main(List<String> args) async {
           startsWith('HTTP/1.1 200'),
         );
       }
-      expect(observed, ['sync', 'messages', 'context', 'keys', 'other']);
+      expect(observed, [
+        'sync',
+        'messages',
+        'context',
+        'relations',
+        'keys',
+        'media_download',
+        'media_download',
+        'other',
+      ]);
     },
   );
 }

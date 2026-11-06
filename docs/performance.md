@@ -36,6 +36,41 @@ before sending receipts; local progress must remain durable when no receipt is
 sent. If revisited, measure save frequency and serialization/encryption/write
 cost under real read and reminder activity before changing the persistence policy.
 
+## Measured gallery revision requests (C3)
+
+Measured on 2026-11-06 using the public `ChatSession.roomMedia` API, real
+encrypted rooms and the hash-verified native library. The
+[aggregate report](benchmarks/media-history-macos-arm64-20261106.json) records
+the source/native identity, harness hashes, host, individual samples and controls.
+
+Every measured 100-original-message page made one history request and **100
+edit-history requests**, including pages containing no attachments. Three
+repeats per case produced these median API completion times:
+
+| Added delay per HTTP request | Text only | 10 attachments | Text edited into an attachment |
+| --- | ---: | ---: | ---: |
+| 0 ms | 89 ms | 84 ms | 78 ms |
+| 50 ms | 3,037 ms | 3,019 ms | 2,999 ms |
+| 150 ms | 8,147 ms | 8,171 ms | 8,173 ms |
+
+These are warm metadata calls, excluding fixture setup, login, key recovery and
+media downloads. The proxy adds a fixed delay before forwarding each request;
+this is neither a real-world RTT measurement nor Flutter rendering latency.
+Background sync requests are reported separately. All 27 samples resolved the
+expected canonical attachment IDs with no missing keys or skipped items.
+
+The edited case keeps its replacement outside the measured page and verifies
+the resulting encrypted attachment bytes before timing. Filtering out original
+text messages would lose that valid gallery entry. The measurement supports
+investigating a reduction in revision requests that preserves edits; no
+production optimization has been made for C3.
+
+Reproduce with `dart tool/setup_tuwunel.dart`,
+`dart tool/setup_matrix_interop.dart`, then
+`dart tool/profile_media_history.dart`. The
+[driver](../tool/profile_media_history.dart) creates disposable local accounts
+and writes a private aggregate report under `.tools/media-history-profile/`.
+
 ## Deferred profiling: bounded live-search rescans (C4)
 
 Deferred by user decision on 2026-11-06. Repeated scanning is confirmed in
