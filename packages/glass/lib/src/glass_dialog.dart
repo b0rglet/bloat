@@ -11,6 +11,7 @@ Future<T?> showGlassDialog<T>({
   String barrierLabel = 'Dismiss',
 }) {
   final theme = GlassTheme.of(context);
+  final platform = GlassTheme.platformOf(context);
   final textStyle = DefaultTextStyle.of(context).style;
   final reducedMotion = GlassTheme.reduceMotionOf(context);
   return showGeneralDialog<T>(
@@ -42,6 +43,7 @@ Future<T?> showGlassDialog<T>({
           style: textStyle,
           child: GlassTheme(
             data: theme,
+            platform: platform,
             child: SafeArea(
               child: Center(
                 child: Padding(
