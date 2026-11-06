@@ -88,6 +88,33 @@ incremental state; reuse must preserve edits, redactions, newly decrypted
 content and room-membership changes. No profiling or implementation change is
 part of this deferral.
 
+## Deferred profiling: temporary receipt timelines (C5)
+
+Deferred by user decision on 2026-11-06. The
+[read-state update](../packages/bloat_matrix/rust/src/api/read_state.rs) constructs
+a temporary SDK timeline when the room has no matching active timeline. This
+adds work, but its cost has not been measured; it does not imply downloading the
+room's entire history. Leave the implementation unchanged.
+
+The [SDK receipt sender](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/mod.rs)
+checks read positions before sending. If revisited, measure inactive-room read
+updates and preserve those ordering checks when considering timeline reuse.
+
+## Closed: repeated room-listener registration (C6)
+
+Closed by user decision on 2026-11-06. The
+[room summary](../packages/bloat_matrix/rust/src/api/rooms.rs) calls
+`listen_to_room` repeatedly, but the
+[SDK registration](../packages/bloat_matrix/rust/vendor/matrix-sdk/src/latest_events/mod.rs)
+reuses an existing room entry; listeners do not accumulate. The
+[client](../packages/bloat_matrix/rust/vendor/matrix-sdk/src/client/mod.rs)
+initializes the shared service once. Repeated lookups remain, with no measured
+performance defect.
+
+The [session's metadata refresh](../packages/bloat_matrix/rust/src/api/session.rs)
+also gates its 50 ms timer on dirty metadata rather than continuously publishing
+idle room summaries. No implementation change is needed for this finding.
+
 ## Profiling workflow
 
 Profiling drivers and diagnostic capture tools now use Dart directly. Python
