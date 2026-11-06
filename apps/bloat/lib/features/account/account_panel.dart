@@ -52,7 +52,10 @@ class _AccountPanelState extends State<AccountPanel> {
   String _message(Object error) => error is ChatFailure
       ? error.message
       : 'Could not complete this action. Check your connection and try again.';
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(
+    Future<void> Function() action, {
+    String? failureMessage,
+  }) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -62,7 +65,9 @@ class _AccountPanelState extends State<AccountPanel> {
       await action();
       await _refresh();
     } catch (error) {
-      if (mounted) setState(() => _error = _message(error));
+      if (mounted) {
+        setState(() => _error = failureMessage ?? _message(error));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -442,8 +447,15 @@ class _AccountPanelState extends State<AccountPanel> {
                               'Notifications are blocked in macOS. Allow Bloat in System Settings → Notifications.',
                             ),
                             BloatTextButton(
-                              onPressed: () => notifications.desktop
-                                  .invoke<void>('notificationSettings'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => _run(
+                                      () => notifications.desktop.invoke<void>(
+                                        'notificationSettings',
+                                      ),
+                                      failureMessage:
+                                          'Could not open macOS notification settings. Open System Settings → Notifications manually.',
+                                    ),
                               child: const Text(
                                 'Open macOS notification settings',
                               ),
