@@ -11,8 +11,10 @@ the pinned dnix Nix library and verified against a local hash lock.
 The desktop targets are macOS, Linux, and Windows. macOS is the provisional first
 release target.
 
-See the [implementation plan](docs/implementation-plan.md) for scope, architecture,
-performance targets, milestones, and the first implementation tasks.
+Start with the [documentation guide](docs/README.md) for current workflows,
+reference material and historical records. The
+[implementation plan](docs/implementation-plan.md) preserves architectural
+guidance, acceptance targets and dated implementation decisions.
 
 The repository uses a Pub workspace: `apps/bloat` contains the desktop app,
 while `packages/bloat_matrix` contains the Dart API, Matrix Rust SDK, bindings,
@@ -37,10 +39,10 @@ measurement harness and historical baselines.
 
 ## Run locally
 
-The pinned toolchains are Flutter 3.47.2 (Dart 3.13.2) and Rust 1.99.1. macOS
-requires Nix and exactly Xcode 27.0 (27A266a). Native Rust libraries are built,
-hash-checked and bundled automatically. macOS ARM64 is the validated target;
-other desktop targets still need native hashes and platform testing.
+Install the [pinned toolchains](docs/development.md#toolchains-and-running),
+including Nix and the required Xcode build on macOS. Native Rust libraries are
+built, hash-checked and bundled automatically. macOS ARM64 is the validated
+target; other desktop targets still need native hashes and platform testing.
 
 ```sh
 flutter pub get --enforce-lockfile
@@ -53,17 +55,16 @@ Run `bash tool/check.sh --headless` for the complete local analysis, unit,
 native state, SDK patch and tooling checks without desktop interaction. See the
 [repository workflow](docs/development.md#repository-workflow) for a fresh checkout
 and the files that must stay under version control.
-The local Matrix fixture is source-built Rust **Tuwunel 1.9.4**:
+The local Matrix fixture uses source-built Rust Tuwunel:
 
 ```sh
 dart tool/setup_tuwunel.dart
 bash tool/test_matrix.sh
 ```
 
-Setup verifies the pinned source hash and builds its locked Cargo graph. The
-tooling migration preserves historical benchmark records. Fresh headless
-validation is recorded in [the migration results](docs/benchmarks/dart-tooling-migration-macos-arm64-20261103.json). See the
-[migration and validation commands](docs/development.md#dart-only-tooling-migration-2026-11-03).
+Setup verifies the pinned source hash and builds its locked Cargo graph. See the
+[real Matrix test guide](docs/development.md#real-encrypted-matrix-probe) for
+fixture scope, integration commands and validation records.
 
 To explore the interface with local fixture conversations and no account:
 
@@ -78,7 +79,7 @@ recovery, recovery setup, media storage controls and a device list. Other device
 can be signed out with confirmation and password authentication when the server
 offers it; this session is protected from that action. Drafts, the selected room, and column widths restore
 from encrypted local storage. Per-room message positions also restore, loading
-earlier pages when needed within the current 500-message window. Message links,
+earlier pages when needed within the bounded recent-message window. Message links,
 reply quotes and notification clicks can open an older event directly. The local
 preview uses no network and keeps its drafts in memory.
 
@@ -108,17 +109,15 @@ needed to open and deduplicate notifications.
 Bursts replace the latest alert for each conversation; thread replies keep a
 separate alert from the main room, so viewing the room does not hide unseen replies.
 Browser login uses the system authentication browser. OAuth servers that require
-pre-registration need a client ID in Advanced browser settings. Historical
-Keycloak/Synapse and delegated MAS results remain recorded in development
-status. Current auth tooling uses Tuwunel's issuer with Keycloak or MAS upstream;
-the former direct MAS/Synapse topology is retired. Its Dart replacements require
-fresh validation before inheriting those historical acceptance claims.
+pre-registration need a client ID in Advanced browser settings. See
+[provider validation](docs/development.md#event-navigation-and-real-provider-validation-2026-10-30)
+for fixture commands and the scope of historical authentication results.
 The [macOS notification acceptance record](docs/macos-notification-acceptance.md)
 tracks verified real banners, Focus and system notification actions, plus remaining OS checks.
 
 Attach images/files with the paperclip, file drop, or Command-V. Review the
 selection and press **Send attachments**; queued uploads survive restart and
-support retry/cancel through message actions. Files are limited to 16 MiB each.
+support retry/cancel through message actions.
 Image previews load on request, and **Save…** uses the native save dialog.
 See [attachment behavior and limits](docs/encrypted-attachments.md) and the
 [shared desktop services package assessment](docs/desktop-services-assessment.md).
@@ -192,7 +191,7 @@ Room details now includes searchable members and permission-aware name/topic and
 invitation controls. Type `@` in the composer for member completion (arrows,
 Tab/Enter, Escape); selected IDs become explicit Matrix user mentions. The
 compose menu also creates private encrypted rooms. These features use the SDK
-and its durable send queue through the private manual ABI v15.
+and its durable send queue through the package-owned native interface.
 
 For interactive local testing, run `bash tool/matrix_server.sh serve`. It starts
 an unfederated server at `http://127.0.0.1:8008`, creates `@alice:bloat.dev` and
@@ -202,10 +201,9 @@ stay in OS credential storage; retrieve them in your own terminal with
 `bash tool/matrix_server.sh recovery-key alice`. Use the `status` and `stop`
 commands to manage it; restarting retains the accounts and data.
 
-Run `bash tool/test_matrix.sh` for encrypted-core and process-crash tests,
-`bash tool/test_matrix.sh desktop` for macOS application integration tests, or
-`bash tool/test_matrix.sh all` for both plus unit checks. Tests use disposable
-servers, private credential namespaces, and isolated application data.
+The [Matrix test guide](docs/development.md#real-encrypted-matrix-probe) covers
+headless and desktop suites. Tests use disposable servers, private credential
+namespaces, and isolated application data.
 
 Bloat's original code is licensed under [MIT](LICENSE). Third-party code and
 assets retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.txt)

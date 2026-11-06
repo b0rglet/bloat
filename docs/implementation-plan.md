@@ -1,11 +1,23 @@
 # Bloat implementation plan
 
-Proposed direction, 2026-10-28. Implementation has started with a desktop
-scaffold, Flutter interface, manual Rust FFI, and a Matrix SDK core.
-Daily settings, restored compositions, joined Spaces and basic SDK-backed text
-threads are implemented; their acceptance gates are tracked in development status.
-Milestone 0 is in progress; see [development status](development.md) for the
-implemented behavior, validation, and remaining work.
+This document preserves the original plan from 2026-10-28 and dated execution
+records added during implementation. Use its ownership boundaries, product
+requirements and acceptance criteria as design guidance. Milestone status and
+sections named “Next” or “First implementation tasks” are planning snapshots;
+they are not the current work queue.
+
+Use the [documentation guide](README.md) to find current workflows and reference
+contracts, and the [development guide](development.md) for current behavior,
+checks and limitations. Version numbers, test counts and machine observations
+in dated records retain the scope of those runs. Later recorded decisions can
+supersede earlier policy, including the quit phases below.
+
+Useful entry points within this record:
+
+- [Product requirements](#product-requirements) and [release scope](#release-scope).
+- [Architecture and ownership](#proposed-architecture).
+- [Performance targets](#performance-targets) and [validation strategy](#validation-strategy).
+- [Repository layout](#repository-layout).
 
 ## Dart tooling migration (2026-11-03)
 

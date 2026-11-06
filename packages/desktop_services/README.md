@@ -69,12 +69,19 @@ cancellation throws `cancelled`, an empty clipboard selection is an empty list,
 and save-dialog cancellation returns `false`. A missing implementation is never
 treated as successful delivery or a cancelled picker.
 
-`DesktopNotification` contains an opaque scope, target, marker and stable
-identifier, plus caller-selected text and a sound request. Use a distinct stable
-identifier per independently replaceable card; reusing it replaces that card's
-retained alert. Its optional `visibilityTarget` identifies the content used for
-focus suppression and defaults to the routing/cleanup `target`. Multiple cards
-in one routing group can have different visibility targets.
+Notification fields are defined by
+[`DesktopNotification` and `NotificationAction`](lib/src/models.dart); operations
+live in [`DesktopNotifications`](lib/src/services.dart). Their opaque identities
+have separate roles:
+
+| Field | Meaning |
+| --- | --- |
+| `scope` | Active owner selected by `setScope`; isolates notification actions and cleanup. |
+| `identifier` | Stable OS replacement key. Reusing it replaces that card's retained alert. Use distinct identifiers for independently replaceable cards, including across scopes; the plugin does not add a scope prefix. |
+| `target` | Routing and cleanup group returned in activation actions and passed to `clearTarget` or `markViewed`. Multiple independent cards can share this group. |
+| `visibilityTarget` | Content key matched against `updateView(suppressedTargets: ...)` for focus suppression. Defaults to `target`; routing and cleanup still use `target`. |
+| `marker` | Identifies the content for deduplication, viewed-marker suppression and activation. Must be unique within a scope. |
+
 The caller owns preview text, mute/mention rules, aggregate unread count, and
 decisions about what was actually read. `post == true` means OS acceptance;
 Focus, sound and visible presentation remain OS decisions.
@@ -108,7 +115,7 @@ Subscribe to typed `DesktopEvent`s. `NotificationActionsAvailable` signals that
 `takeActions()` can drain buffered actions. Wait until account restoration is
 ready before draining them. Native cold-start buffering is bounded to 32 actions;
 action replay tracking is bounded to 64, event deduplication to 512, and viewed
-marker suppression to 1,000. Deduplication markers must be unique within a scope.
+marker suppression to 1,000.
 
 UserNotifications has one process delegate. The first plugin engine owns it;
 secondary engines report notification capability false and reject notification

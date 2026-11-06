@@ -1,6 +1,8 @@
 # bloat_matrix
 
-Private package around Matrix Rust SDK 0.19.1. The package owns its Rust crate,
+Private package around the Matrix Rust SDK, pinned in
+[Cargo.toml](rust/Cargo.toml) and [Cargo.lock](rust/Cargo.lock).
+The package owns its Rust crate,
 package-level Dart values, session/verification/browser wrappers and native asset
 build hook. Consumers import `package:bloat_matrix/bloat_matrix.dart`.
 The production transport is a manually maintained C ABI with VM ports, direct
