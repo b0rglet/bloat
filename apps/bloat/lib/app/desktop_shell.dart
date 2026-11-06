@@ -80,60 +80,64 @@ class _DesktopShellState extends State<DesktopShell> {
   Future<void> _switchRoom() async {
     final reveal = widget.controller.obscureConversation();
     var query = '';
-    final room = await showBloatDialog<ChatRoom>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final matches = widget.controller.rooms.value
-              .where(
-                (room) =>
-                    !room.isSpace &&
-                    room.name.toLowerCase().contains(query.toLowerCase()),
-              )
-              .toList();
-          return BloatDialog(
-            content: SizedBox(
-              width: 480,
-              height: 420,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: BloatTextField(
-                      autofocus: true,
-                      placeholder: 'Go to a conversation…',
-                      leading: Icon(CupertinoIcons.search),
-                      onChanged: (value) => setDialogState(() => query = value),
-                      onSubmitted: (_) {
-                        if (matches.isNotEmpty) {
-                          Navigator.pop(context, matches.first);
-                        }
-                      },
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: matches.length,
-                      itemBuilder: (context, index) => BloatListRow(
-                        leading: Icon(
-                          matches[index].encrypted
-                              ? CupertinoIcons.lock
-                              : CupertinoIcons.number,
-                          size: 19,
-                        ),
-                        title: Text(matches[index].name),
-                        onTap: () => Navigator.pop(context, matches[index]),
+    ChatRoom? room;
+    try {
+      room = await showBloatDialog<ChatRoom>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final matches = widget.controller.rooms.value
+                .where(
+                  (room) =>
+                      !room.isSpace &&
+                      room.name.toLowerCase().contains(query.toLowerCase()),
+                )
+                .toList();
+            return BloatDialog(
+              content: SizedBox(
+                width: 480,
+                height: 420,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: BloatTextField(
+                        autofocus: true,
+                        placeholder: 'Go to a conversation…',
+                        leading: Icon(CupertinoIcons.search),
+                        onChanged: (value) => setDialogState(() => query = value),
+                        onSubmitted: (_) {
+                          if (matches.isNotEmpty) {
+                            Navigator.pop(context, matches.first);
+                          }
+                        },
                       ),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: matches.length,
+                        itemBuilder: (context, index) => BloatListRow(
+                          leading: Icon(
+                            matches[index].encrypted
+                                ? CupertinoIcons.lock
+                                : CupertinoIcons.number,
+                            size: 19,
+                          ),
+                          title: Text(matches[index].name),
+                          onTap: () => Navigator.pop(context, matches[index]),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          );
-        },
-      ),
-    );
-    reveal();
+            );
+          },
+        ),
+      );
+    } finally {
+      reveal();
+    }
     if (room != null && mounted) unawaited(widget.controller.selectRoom(room));
   }
 
@@ -154,16 +158,19 @@ class _DesktopShellState extends State<DesktopShell> {
 
   Future<void> _accountSettings() async {
     final reveal = widget.controller.obscureConversation();
-    await showBloatDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => AccountPanel(
-        backend: widget.controller.backend,
-        controller: widget.controller,
-        notifications: widget.notifications,
-      ),
-    );
-    reveal();
+    try {
+      await showBloatDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => AccountPanel(
+          backend: widget.controller.backend,
+          controller: widget.controller,
+          notifications: widget.notifications,
+        ),
+      );
+    } finally {
+      reveal();
+    }
   }
 
   Future<void> _about() async {

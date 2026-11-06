@@ -213,21 +213,23 @@ class _BloatMenuButtonState<T> extends State<BloatMenuButton<T>> {
     if (_open) return;
     _open = true;
     final selected = widget.onSelected, cancelled = widget.onCanceled;
-    widget.onOpened?.call();
+    var didSelect = false;
     try {
+      widget.onOpened?.call();
       final box = _anchor.currentContext!.findRenderObject()! as RenderBox;
       final result = await showBloatMenu<T>(
         context: context,
         position: box.localToGlobal(Offset(0, box.size.height + 4)),
         items: widget.itemBuilder(context),
       );
-      if (result == null) {
-        cancelled?.call();
-      } else if (mounted) {
+      if (result != null && mounted) {
+        didSelect = true;
         selected?.call(result);
       }
     } finally {
       _open = false;
+      // Failed opening and disposal also balance the opener's visibility hold.
+      if (!didSelect) cancelled?.call();
     }
   }
 
