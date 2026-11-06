@@ -20,6 +20,39 @@ state, edits and newly decrypted content; caching unchanged rows alone is not
 enough. Record the workload, source revision and measured impact before deciding
 whether added caching or invalidation logic is worthwhile.
 
+## Deferred profiling: read-state workspace saves (C2)
+
+Deferred by user decision on 2026-11-06. The extra save cost has not been measured,
+and no user-visible slowdown has been established. Leave the implementation
+unchanged.
+
+The [controller's read-state listener](../apps/bloat/lib/core/chat_controller.dart)
+updates the workspace and immediately flushes it, bypassing the
+[writer's normal debounce](../apps/bloat/lib/core/workspace.dart). Writes remain
+serialized, and changes arriving during a write can still share a later
+snapshot. This does not establish one physical disk write per read notification.
+The [read coordinator](../apps/bloat/lib/core/read_coordinator.dart) also saves
+before sending receipts; local progress must remain durable when no receipt is
+sent. If revisited, measure save frequency and serialization/encryption/write
+cost under real read and reminder activity before changing the persistence policy.
+
+## Deferred profiling: bounded live-search rescans (C4)
+
+Deferred by user decision on 2026-11-06. Repeated scanning is confirmed in
+source, but no search slowdown or resource regression has been measured.
+
+The [native cached search](../packages/bloat_matrix/rust/src/api/search.rs)
+rescans after relevant room-cache updates or receiver lag, coalescing updates
+for 300 ms. Each scan is bounded to 100,000 events or 100 results. The
+[search dialog](../apps/bloat/lib/features/search/cached_search_dialog.dart)
+defaults to the selected room when available, offers an all-room scope, and
+cancels its stream when the query/scope changes or the dialog closes. Quiet
+searches do not poll.
+If revisited, measure busy-room and all-room searches before introducing
+incremental state; reuse must preserve edits, redactions, newly decrypted
+content and room-membership changes. No profiling or implementation change is
+part of this deferral.
+
 ## Profiling workflow
 
 Profiling drivers and diagnostic capture tools now use Dart directly. Python
