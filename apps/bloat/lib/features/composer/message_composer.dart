@@ -230,26 +230,33 @@ class _MessageComposerState extends State<MessageComposer> {
     _composition = widget.controller.compositionFor(_draftKey);
     _focus.addListener(_attachmentFocusChanged);
     if (_canAttach) {
-      _desktopEvents = widget.desktop.events.listen((event) {
-        if (!widget.active ||
-            event['type'] != 'attachments' ||
-            (widget.controller.attachmentComposer.value ?? widget.room.id) !=
-                _draftKey ||
-            !widget.controller.attachmentDrops.accepts(
-              target: _draftKey,
-              context: event['dropContext'],
-              epoch: event['dropEpoch'],
-            )) {
-          return;
-        }
-        try {
-          _stage(PickedAttachment.decode(event['files'] as List));
-        } catch (_) {
-          _attachmentError(
-            'Could not read dropped files. Choose up to four files, each up to 16 MiB.',
-          );
-        }
-      });
+      _desktopEvents = widget.desktop.events.listen(
+        (event) {
+          if (!widget.active ||
+              event['type'] != 'attachments' ||
+              (widget.controller.attachmentComposer.value ?? widget.room.id) !=
+                  _draftKey ||
+              !widget.controller.attachmentDrops.accepts(
+                target: _draftKey,
+                context: event['dropContext'],
+                epoch: event['dropEpoch'],
+              )) {
+            return;
+          }
+          try {
+            _stage(PickedAttachment.decode(event['files'] as List));
+          } catch (_) {
+            _attachmentError(
+              'Could not read dropped files. Choose up to four files, each up to 16 MiB.',
+            );
+          }
+        },
+        onError: (Object _) {
+          // A stream error has no reliable event type or drop destination.
+          // Discard it and keep listening; routed file failures still report
+          // their notice above.
+        },
+      );
     }
     widget.controller.compositions.addListener(_compositionChanged);
     _syncFocus(request: widget.threadRootId != null);

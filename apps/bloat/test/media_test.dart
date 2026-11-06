@@ -103,6 +103,81 @@ class ThreadMediaFixture extends PaneBackend
 
 void main() {
   testWidgets(
+    'desktop stream errors preserve composition and later drops still work',
+    (tester) async {
+      const failureNotice =
+          'Could not read dropped files. Choose up to four files, each up to 16 MiB.';
+      final backend = _MediaBackend();
+      final desktop = _Desktop()
+        ..selection = [
+          PickedAttachment('Kept.txt', 'text/plain', Uint8List(1)),
+        ];
+      final controller = ChatController(backend)..start();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleController(tester, controller.dispose());
+        await desktop.changes.close();
+      });
+      await controller.selectRoom(firstRoom);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: MessageComposer(
+              controller: controller,
+              room: firstRoom,
+              desktop: desktop,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), 'Keep this draft');
+      await tester.tap(findGlassTooltip('Attach files'));
+      await tester.pumpAndSettle();
+
+      desktop.changes.addError(const FormatException('Internal event detail'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Internal event detail'), findsNothing);
+      expect(find.text(failureNotice), findsNothing);
+      expect(controller.draftFor(firstRoom.id), 'Keep this draft');
+      expect(find.text('Kept.txt'), findsOneWidget);
+      expect(backend.sent, isEmpty);
+
+      final destination = controller.attachmentDrops.current!;
+      final route = {
+        'type': 'attachments',
+        'dropContext': destination.context,
+        'dropEpoch': destination.epoch,
+      };
+      desktop.changes.add({
+        ...route,
+        'files': [
+          {'name': 'Later.txt', 'mime': 'text/plain', 'bytes': Uint8List(1)},
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Later.txt'), findsOneWidget);
+      expect(find.text('Kept.txt'), findsOneWidget);
+      expect(backend.sent, isEmpty);
+
+      // A routed native drop failure must still produce the existing notice.
+      desktop.changes.add({
+        ...route,
+        'files': [
+          {'error': 'Could not read the file'},
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.text(failureNotice), findsOneWidget);
+      expect(find.text('Later.txt'), findsOneWidget);
+      expect(find.text('Kept.txt'), findsOneWidget);
+      expect(controller.draftFor(firstRoom.id), 'Keep this draft');
+      expect(backend.sent, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
     'user quit skips a pending attachment and stops starting the rest of its batch',
     (tester) async {
       final backend = _MediaBackend()..uploadGate = Completer<void>();
@@ -183,6 +258,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       final captured = main.attachmentDrops.current!;
+      desktop.changes.addError(
+        const FormatException('Unrouteable native event'),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
       final delayedDrop = {
         'type': 'attachments',
         'dropContext': captured.context,
