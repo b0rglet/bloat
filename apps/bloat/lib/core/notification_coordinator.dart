@@ -320,7 +320,9 @@ class NotificationCoordinator {
     }
   }
 
-  final _cleared = <String, Set<String>>{};
+  // Keep pending/successful clears for the current viewed set. Batch owners
+  // prevent an older failure from undoing a newer clear of the same event.
+  final _cleared = <String, Map<String, Object>>{};
   Timer? _clearTimer, _badgeTimer;
   void _readsChanged() {
     if (_disposed || source == null) return;
@@ -339,22 +341,25 @@ class NotificationCoordinator {
 
   void _clearViewedEvents() {
     if (_disposed || source == null) return;
-    for (final room in controller.reads.progress.keys) {
-      final known = _cleared.putIfAbsent(room, () => <String>{});
-      final events = controller.reads
-          .viewedEvents(room)
-          .where((id) => !known.contains(id))
-          .toList();
+    final progress = controller.reads.progress;
+    _cleared.removeWhere((room, _) => !progress.containsKey(room));
+    for (final room in progress.keys) {
+      final viewed = controller.reads.viewedEvents(room).toSet();
+      final known = _cleared.putIfAbsent(room, () => <String, Object>{});
+      known.removeWhere((id, _) => !viewed.contains(id));
+      final events = viewed.where((id) => !known.containsKey(id)).toList();
       if (events.isEmpty) continue;
-      known.addAll(events);
-      while (known.length > 1000) {
-        known.remove(known.first);
+      final batch = Object();
+      for (final id in events) {
+        known[id] = batch;
       }
       unawaited(
         desktop
             .invoke<void>('clearEvents', {'room': room, 'events': events})
             .catchError((Object _) {
-              known.removeAll(events);
+              for (final id in events) {
+                if (identical(known[id], batch)) known.remove(id);
+              }
             }),
       );
     }

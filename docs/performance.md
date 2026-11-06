@@ -169,8 +169,14 @@ coalesces read changes, then visits tracked rooms and obtains each room's
 set construction is confirmed; its cost has not been measured. Profile real
 room/read activity before introducing a dirty-room or delta-update mechanism.
 
-The confirmed repeated notification-clearing requests (N2) are a separate,
-approved targeted fix. Deferring broader scan optimization does not close N2.
+The repeated notification-clearing requests (N2) were fixed on 2026-11-06.
+Acknowledgments now cover the current bounded viewed-event set instead of
+evicting IDs above an unrelated 1,000-entry cap. IDs that leave that set and
+rooms removed from read tracking are pruned. Failed clears remain retryable;
+an older failed request cannot discard a newer acknowledgment of the same ID.
+The [regressions](../apps/bloat/test/notification_clear_churn_test.dart) cover
+sets larger than the old cap, new IDs, pending requests, failures and pruning.
+This change does not optimize the broader all-room scan.
 
 ## Deferred profiling: aggregate draft validation (C9)
 
