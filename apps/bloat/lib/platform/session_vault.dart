@@ -118,22 +118,38 @@ class SessionVault {
   Future<void> delete() async {
     // Darwin also probes synchronizable items during delete. In an unsigned
     // sandboxed build that probe can fail when the login-keychain item is absent.
-    if (await _storage.read(key: _accountKey) != null) {
-      await _storage.delete(key: _accountKey);
+    try {
+      if (await _storage.read(key: _accountKey) != null) {
+        await _storage.delete(key: _accountKey);
+      }
+    } catch (_) {
+      throw const ChatFailure(
+        'Could not remove the saved sign-in from secure storage. Check your system keychain and try again.',
+        kind: ChatFailureKind.storage,
+        retryable: true,
+      );
     }
   }
 
   Future<void> preserveStoreKey(StoredAccount account) async {
     // Retain access to the local crypto store without retaining a login token.
-    await _storage.write(
-      key: '$namespace.archived-store.${account.storeId}',
-      value: jsonEncode({
-        'storeId': account.storeId,
-        'storeSecret': account.storeSecret,
-        'userId': account.userId,
-        'deviceId': account.deviceId,
-      }),
-    );
+    try {
+      await _storage.write(
+        key: '$namespace.archived-store.${account.storeId}',
+        value: jsonEncode({
+          'storeId': account.storeId,
+          'storeSecret': account.storeSecret,
+          'userId': account.userId,
+          'deviceId': account.deviceId,
+        }),
+      );
+    } catch (_) {
+      throw const ChatFailure(
+        'Could not preserve the local encryption key. Check your system keychain before signing out.',
+        kind: ChatFailureKind.storage,
+        retryable: true,
+      );
+    }
   }
 
   Future<void> deleteArchivedStoreKey(String storeId) async {
@@ -141,6 +157,16 @@ class SessionVault {
       throw const FormatException('Invalid store ID');
     }
     final key = '$namespace.archived-store.$storeId';
-    if (await _storage.read(key: key) != null) await _storage.delete(key: key);
+    try {
+      if (await _storage.read(key: key) != null) {
+        await _storage.delete(key: key);
+      }
+    } catch (_) {
+      throw const ChatFailure(
+        'Could not remove the saved local encryption key. Check your system keychain and try again.',
+        kind: ChatFailureKind.storage,
+        retryable: true,
+      );
+    }
   }
 }
