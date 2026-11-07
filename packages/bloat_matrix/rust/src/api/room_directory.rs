@@ -11,16 +11,12 @@ use matrix_sdk::{
 
 use super::{session::ChatSession, types::*};
 
-fn invalid(message: &str) -> CoreError {
-    CoreError::new(CoreErrorKind::InvalidInput, message, false)
-}
-
 /// Complete IDs are deliberate user mentions; ordinary names, email addresses,
 /// quoted IDs, and @room do not trigger a room-wide notification. Drafts remain
 /// ordinary text and retain their meaning across edit/reply/thread restoration.
 pub(super) fn message_content(body: String) -> Result<RoomMessageEventContent, CoreError> {
     if body.trim().is_empty() || body.len() > 32_000 {
-        return Err(invalid(
+        return Err(CoreError::invalid(
             "Messages must contain text and be smaller than 32 KB.",
         ));
     }
@@ -35,7 +31,9 @@ pub(super) fn message_content(body: String) -> Result<RoomMessageEventContent, C
     });
     let mentions = Mentions::with_user_ids(users);
     if mentions.user_ids.len() > 100 {
-        return Err(invalid("Mention at most 100 people in one message."));
+        return Err(CoreError::invalid(
+            "Mention at most 100 people in one message.",
+        ));
     }
     Ok(RoomMessageEventContent::text_plain(body).add_mentions(mentions))
 }
@@ -48,7 +46,7 @@ impl ChatSession {
     ) -> Result<RoomDirectory, CoreError> {
         self.ensure_open()?;
         if query.len() > 512 {
-            return Err(invalid("The member search is too long."));
+            return Err(CoreError::invalid("The member search is too long."));
         }
         let room = self.room(&room_id)?;
         let permissions = room.power_levels().await.map_err(|_| {
@@ -108,7 +106,7 @@ impl ChatSession {
         self.ensure_open()?;
         let name = name.trim();
         if name.is_empty() || name.len() > 255 || topic.len() > 4096 {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "Use a room name of 1–255 bytes and a topic smaller than 4 KB.",
             ));
         }
@@ -137,7 +135,7 @@ impl ChatSession {
             })?
             .is_encrypted()
         {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "The room was created but its encryption could not be confirmed. Check your room list before creating another.",
             ));
         }
@@ -150,14 +148,14 @@ impl ChatSession {
         let _guard = self.lock_room(&room_id).await?;
         let room = self.room(&room_id)?;
         if user == room.own_user_id() {
-            return Err(invalid("You are already in this room."));
+            return Err(CoreError::invalid("You are already in this room."));
         }
         let permissions = room
             .power_levels()
             .await
-            .map_err(|_| invalid("Refresh room permissions before inviting."))?;
+            .map_err(|_| CoreError::invalid("Refresh room permissions before inviting."))?;
         if !permissions.user_can_invite(room.own_user_id()) {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "You do not have permission to invite people to this room.",
             ));
         }
@@ -177,7 +175,7 @@ impl ChatSession {
         if (!topic && (value.trim().is_empty() || value.len() > 255))
             || (topic && value.len() > 4096)
         {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "Use a room name of 1–255 bytes and a topic smaller than 4 KB.",
             ));
         }
@@ -186,14 +184,14 @@ impl ChatSession {
         let permissions = room
             .power_levels()
             .await
-            .map_err(|_| invalid("Refresh room permissions before editing."))?;
+            .map_err(|_| CoreError::invalid("Refresh room permissions before editing."))?;
         let kind = if topic {
             StateEventType::RoomTopic
         } else {
             StateEventType::RoomName
         };
         if !permissions.user_can_send_state(room.own_user_id(), kind) {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "You do not have permission to change this room setting.",
             ));
         }

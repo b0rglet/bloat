@@ -19,6 +19,10 @@ pub struct CoreError {
 }
 
 impl CoreError {
+    pub(crate) fn invalid(message: &str) -> Self {
+        Self::new(CoreErrorKind::InvalidInput, message, false)
+    }
+
     pub(crate) fn new(kind: CoreErrorKind, message: &str, retryable: bool) -> Self {
         Self {
             kind,

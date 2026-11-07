@@ -37,9 +37,6 @@ use super::{
 mod edit_filter;
 
 pub const MAX_MEDIA_BYTES: usize = 16 * 1024 * 1024;
-fn invalid(message: &str) -> CoreError {
-    CoreError::new(CoreErrorKind::InvalidInput, message, false)
-}
 fn media_error() -> Error {
     std::io::Error::other("Media is unavailable or exceeds the 16 MiB download limit.").into()
 }
@@ -62,7 +59,7 @@ impl BoundedMediaFetcher {
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(120))
             .build()
-            .map_err(|_| invalid("Could not initialize attachment downloads."))?;
+            .map_err(|_| CoreError::invalid("Could not initialize attachment downloads."))?;
         Ok(Arc::new(Self {
             http,
             slots: Semaphore::new(2),
@@ -284,7 +281,7 @@ impl MediaResolutionError {
     fn into_core_error(self) -> CoreError {
         match self {
             Self::Request(error) => error,
-            Self::Revision(failure) => invalid(match failure {
+            Self::Revision(failure) => CoreError::invalid(match failure {
                 RevisionFailure::OversizedChunk => {
                     "The server returned too many attachment revisions."
                 }
@@ -444,7 +441,7 @@ impl ChatSession {
             .as_ref()
             .is_some_and(|v| v.len() > 4096 || v.is_empty())
         {
-            return Err(invalid("Invalid media history cursor."));
+            return Err(CoreError::invalid("Invalid media history cursor."));
         }
         let room = self.room(&room_id)?;
         let mut options = matrix_sdk::room::MessagesOptions::backward().from(from.as_deref());
@@ -460,7 +457,9 @@ impl ChatSession {
         })?;
         self.ensure_open()?;
         if response.chunk.len() > 100 {
-            return Err(invalid("The server returned an oversized history page."));
+            return Err(CoreError::invalid(
+                "The server returned an oversized history page.",
+            ));
         }
         let originals = response
             .chunk
@@ -587,13 +586,13 @@ impl ChatSession {
                 .chars()
                 .any(|c| c.is_control() || c == '/' || c == '\\')
         {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "Choose a file with a valid name, between 1 byte and 16 MiB.",
             ));
         }
         let content_type: mime::Mime = mime
             .parse()
-            .map_err(|_| invalid("Invalid attachment content type."))?;
+            .map_err(|_| CoreError::invalid("Invalid attachment content type."))?;
         let _guard = self.lock_room(&room_id).await?;
         self.ensure_open()?;
         let room = self.room(&room_id)?;
@@ -687,7 +686,7 @@ impl ChatSession {
             // A gallery entry can be outside every retained timeline window.
             // Fetch its current SDK-decrypted event, including redaction state.
             let id = EventId::parse(row_id)
-                .map_err(|_| invalid("This attachment is no longer available."))?;
+                .map_err(|_| CoreError::invalid("This attachment is no longer available."))?;
             let event = room.event(&id, None).await.map_err(|_| {
                 CoreError::new(
                     CoreErrorKind::Network,
@@ -698,31 +697,35 @@ impl ChatSession {
             let resolved = canonical_media(&room, event, true)
                 .await
                 .map_err(MediaResolutionError::into_core_error)?
-                .ok_or_else(|| invalid("This attachment is no longer available."))?;
+                .ok_or_else(|| CoreError::invalid("This attachment is no longer available."))?;
             (resolved.content, resolved.edit_id)
         };
         let projected = attachment(&content, None, edit_id.as_deref())
-            .ok_or_else(|| invalid("This attachment is no longer available."))?;
+            .ok_or_else(|| CoreError::invalid("This attachment is no longer available."))?;
         if expected_revision
             .as_ref()
             .is_some_and(|expected| expected != &projected.content_revision)
         {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "This attachment changed. Load its current revision before saving.",
             ));
         }
         let message = content
             .as_message()
-            .ok_or_else(|| invalid("This attachment is no longer available."))?;
+            .ok_or_else(|| CoreError::invalid("This attachment is no longer available."))?;
         let source = match message.msgtype() {
             MessageType::Image(value) => value.source.clone(),
             MessageType::File(value) => value.source.clone(),
             MessageType::Audio(value) => value.source.clone(),
             MessageType::Video(value) => value.source.clone(),
-            _ => return Err(invalid("This message has no downloadable attachment.")),
+            _ => {
+                return Err(CoreError::invalid(
+                    "This message has no downloadable attachment.",
+                ));
+            }
         };
         if projected.size > MAX_MEDIA_BYTES as u64 {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "Attachments larger than 16 MiB are not supported yet.",
             ));
         }

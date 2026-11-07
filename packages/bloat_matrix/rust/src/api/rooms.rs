@@ -10,10 +10,6 @@ use matrix_sdk::{
 
 use super::{session::ChatSession, types::*};
 
-fn invalid(message: &str) -> CoreError {
-    CoreError::new(CoreErrorKind::InvalidInput, message, false)
-}
-
 fn linked_id(value: &str) -> Option<(MatrixId, Vec<OwnedServerName>)> {
     if let Ok(uri) = value.parse::<MatrixToUri>() {
         return Some((uri.id().clone(), uri.via().to_vec()));
@@ -34,7 +30,7 @@ pub(super) fn user_target(value: &str) -> Result<OwnedUserId, CoreError> {
             return Ok(user);
         }
     }
-    Err(invalid(
+    Err(CoreError::invalid(
         "Enter a complete Matrix user ID, such as @name:example.org, or a Matrix user link.",
     ))
 }
@@ -42,14 +38,14 @@ pub(super) fn user_target(value: &str) -> Result<OwnedUserId, CoreError> {
 fn room_target(value: &str) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>), CoreError> {
     let value = value.trim();
     if value.len() > 4096 {
-        return Err(invalid("This room address is too long."));
+        return Err(CoreError::invalid("This room address is too long."));
     }
     if let Ok(room) = RoomOrAliasId::parse(value) {
         return Ok((room, vec![]));
     }
     if let Some((id, via)) = linked_id(value) {
         if via.len() > 10 {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "This Matrix link contains too many routing servers.",
             ));
         }
@@ -63,7 +59,7 @@ fn room_target(value: &str) -> Result<(OwnedRoomOrAliasId, Vec<OwnedServerName>)
             return Ok((room, via));
         }
     }
-    Err(invalid(
+    Err(CoreError::invalid(
         "Enter a room alias (#room:example.org), a room ID, or a Matrix room link.",
     ))
 }
@@ -131,19 +127,19 @@ impl ChatSession {
     pub async fn resolve_message_link(&self, value: String) -> Result<MessageLocation, CoreError> {
         self.ensure_open()?;
         if value.len() > 4096 {
-            return Err(invalid("This Matrix link is too long."));
+            return Err(CoreError::invalid("This Matrix link is too long."));
         }
         let Some((MatrixId::Event(room, event), via)) = linked_id(value.trim()) else {
-            return Err(invalid("Enter a Matrix message link."));
+            return Err(CoreError::invalid("Enter a Matrix message link."));
         };
         if via.len() > 10 {
-            return Err(invalid("Too many routing servers."));
+            return Err(CoreError::invalid("Too many routing servers."));
         }
         let room_id = if room.is_room_id() {
-            RoomId::parse(room.as_str()).map_err(|_| invalid("Invalid room ID."))?
+            RoomId::parse(room.as_str()).map_err(|_| CoreError::invalid("Invalid room ID."))?
         } else {
             let alias = matrix_sdk::ruma::RoomAliasId::parse(room.as_str())
-                .map_err(|_| invalid("Invalid room alias."))?;
+                .map_err(|_| CoreError::invalid("Invalid room alias."))?;
             self.client
                 .resolve_room_alias(&alias)
                 .await
@@ -161,7 +157,7 @@ impl ChatSession {
         &self,
         room_id: &str,
     ) -> Result<tokio::sync::OwnedMutexGuard<()>, CoreError> {
-        let id = RoomId::parse(room_id).map_err(|_| invalid("Invalid room ID."))?;
+        let id = RoomId::parse(room_id).map_err(|_| CoreError::invalid("Invalid room ID."))?;
         let lock = self
             .room_locks
             .lock()
@@ -211,7 +207,9 @@ impl ChatSession {
         self.ensure_open()?;
         let user = user_target(&user)?;
         if self.client.user_id() == Some(&user) {
-            return Err(invalid("Choose another Matrix user for this conversation."));
+            return Err(CoreError::invalid(
+                "Choose another Matrix user for this conversation.",
+            ));
         }
         // Serialize creation within this session, including double-clicks and
         // a retry after room creation succeeded but its encryption check failed.
@@ -275,11 +273,11 @@ impl ChatSession {
     pub async fn accept_invitation(&self, room_id: String) -> Result<RoomChange, CoreError> {
         self.ensure_open()?;
         let _guard = self.lock_room(&room_id).await?;
-        let id = RoomId::parse(room_id).map_err(|_| invalid("Invalid room ID."))?;
+        let id = RoomId::parse(room_id).map_err(|_| CoreError::invalid("Invalid room ID."))?;
         let room = self
             .client
             .get_room(&id)
-            .ok_or_else(|| invalid("This invitation is no longer available."))?;
+            .ok_or_else(|| CoreError::invalid("This invitation is no longer available."))?;
         // Preserve direct-invite intent before /join races with sync changing
         // the room to Joined. The SDK's post-join DM check can otherwise miss it.
         let direct_inviter = if room.state() == RoomState::Invited
@@ -300,7 +298,9 @@ impl ChatSession {
                 .await
                 .map_err(|error| action_error("accept this invitation", &error))?;
         } else if room.state() != RoomState::Joined {
-            return Err(invalid("This invitation is no longer available."));
+            return Err(CoreError::invalid(
+                "This invitation is no longer available.",
+            ));
         }
         room.request_encryption_state().await.map_err(|error| {
             action_error(
@@ -323,7 +323,7 @@ impl ChatSession {
     pub async fn decline_invitation(&self, room_id: String) -> Result<RoomChange, CoreError> {
         self.ensure_open()?;
         let _guard = self.lock_room(&room_id).await?;
-        let id = RoomId::parse(room_id).map_err(|_| invalid("Invalid room ID."))?;
+        let id = RoomId::parse(room_id).map_err(|_| CoreError::invalid("Invalid room ID."))?;
         if let Some(room) = self.client.get_room(&id) {
             match room.state() {
                 RoomState::Invited => room
@@ -331,7 +331,7 @@ impl ChatSession {
                     .await
                     .map_err(|error| action_error("decline this invitation", &error))?,
                 RoomState::Joined => {
-                    return Err(invalid(
+                    return Err(CoreError::invalid(
                         "This invitation has already been accepted. Open the conversation to leave it.",
                     ));
                 }
@@ -344,7 +344,7 @@ impl ChatSession {
     pub async fn leave_room(&self, room_id: String) -> Result<RoomChange, CoreError> {
         self.ensure_open()?;
         let _guard = self.lock_room(&room_id).await?;
-        let id = RoomId::parse(room_id).map_err(|_| invalid("Invalid room ID."))?;
+        let id = RoomId::parse(room_id).map_err(|_| CoreError::invalid("Invalid room ID."))?;
         if let Some(room) = self.client.get_room(&id) {
             match room.state() {
                 RoomState::Joined => {
@@ -356,7 +356,7 @@ impl ChatSession {
                         )
                     })?;
                     if !pending.is_empty() {
-                        return Err(invalid(
+                        return Err(CoreError::invalid(
                             "This room has queued messages. Reconnect and let them send before leaving.",
                         ));
                     }
@@ -365,7 +365,9 @@ impl ChatSession {
                         .map_err(|error| action_error("leave this room", &error))?;
                 }
                 RoomState::Invited => {
-                    return Err(invalid("Accept or decline this invitation first."));
+                    return Err(CoreError::invalid(
+                        "Accept or decline this invitation first.",
+                    ));
                 }
                 _ => {}
             }

@@ -15,9 +15,6 @@ use matrix_sdk_ui::timeline::{EventTimelineItem, Timeline};
 
 use super::{session::ChatSession, types::*};
 
-fn invalid(message: &str) -> CoreError {
-    CoreError::new(CoreErrorKind::InvalidInput, message, false)
-}
 fn storage(message: &str) -> CoreError {
     CoreError::new(CoreErrorKind::Storage, message, true)
 }
@@ -40,7 +37,9 @@ impl ChatSession {
             .as_ref()
             .filter(|active| active.timeline.room().room_id().as_str() == room_id)
             .map(|active| active.timeline.clone())
-            .ok_or_else(|| invalid("Open this conversation before changing its messages."))?;
+            .ok_or_else(|| {
+                CoreError::invalid("Open this conversation before changing its messages.")
+            })?;
         let item = timeline
             .items()
             .await
@@ -48,7 +47,9 @@ impl ChatSession {
             .find(|item| item.unique_id().0 == row_id)
             .and_then(|item| item.as_event())
             .cloned()
-            .ok_or_else(|| invalid("This message is no longer in the loaded conversation."))?;
+            .ok_or_else(|| {
+                CoreError::invalid("This message is no longer in the loaded conversation.")
+            })?;
         Ok((timeline, item))
     }
 
@@ -67,16 +68,18 @@ impl ChatSession {
             // Accept only this selected thread's exact stable root ID;
             // the SDK fetches/validates the reply and enforces threading.
             let root = matrix_sdk::ruma::EventId::parse(row_id)
-                .map_err(|_| invalid("Invalid thread root identifier."))?;
+                .map_err(|_| CoreError::invalid("Invalid thread root identifier."))?;
             (timeline, root)
         } else {
             let (timeline, item) = self.message_target(&room_id, &row_id).await?;
             if !item.can_be_replied_to() || item.content().as_message().is_none() {
-                return Err(invalid("This message cannot be replied to."));
+                return Err(CoreError::invalid("This message cannot be replied to."));
             }
             let event_id = item
                 .event_id()
-                .ok_or_else(|| invalid("Wait for this message to finish sending before replying."))?
+                .ok_or_else(|| {
+                    CoreError::invalid("Wait for this message to finish sending before replying.")
+                })?
                 .to_owned();
             (timeline, event_id)
         };
@@ -99,14 +102,16 @@ impl ChatSession {
         let message = item
             .content()
             .as_message()
-            .ok_or_else(|| invalid("This message cannot be edited."))?;
+            .ok_or_else(|| CoreError::invalid("This message cannot be edited."))?;
         if !item.is_editable()
             || !matches!(
                 message.msgtype(),
                 MessageType::Text(_) | MessageType::Emote(_)
             )
         {
-            return Err(invalid("Only your own text messages can be edited."));
+            return Err(CoreError::invalid(
+                "Only your own text messages can be edited.",
+            ));
         }
         if matches!(message.msgtype(), MessageType::Emote(_)) {
             let mentions = content.mentions.take();
@@ -126,12 +131,14 @@ impl ChatSession {
         key: String,
     ) -> Result<(), CoreError> {
         if key.trim().is_empty() || key.len() > 128 || key.chars().any(char::is_control) {
-            return Err(invalid("Choose a reaction smaller than 128 bytes."));
+            return Err(CoreError::invalid(
+                "Choose a reaction smaller than 128 bytes.",
+            ));
         }
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
         if item.event_id().is_none() || item.content().as_message().is_none() {
-            return Err(invalid("This message cannot be reacted to yet."));
+            return Err(CoreError::invalid("This message cannot be reacted to yet."));
         }
         timeline
             .toggle_reaction(&item.identifier(), &key)
@@ -144,7 +151,9 @@ impl ChatSession {
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
         if !item.is_own() || item.event_id().is_none() || item.content().as_message().is_none() {
-            return Err(invalid("Only your own sent messages can be removed here."));
+            return Err(CoreError::invalid(
+                "Only your own sent messages can be removed here.",
+            ));
         }
         timeline
             .redact(&item.identifier(), None)
@@ -160,7 +169,7 @@ impl ChatSession {
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
         let event_id = item
             .event_id()
-            .ok_or_else(|| invalid("Wait for this reply to finish sending."))?;
+            .ok_or_else(|| CoreError::invalid("Wait for this reply to finish sending."))?;
         timeline
             .fetch_details_for_event(event_id)
             .await
@@ -207,7 +216,7 @@ impl ChatSession {
         let echo = echoes
             .into_iter()
             .find(|echo| echo.transaction_id.as_str() == transaction_id)
-            .ok_or_else(|| invalid("This request has already left the send queue."))?;
+            .ok_or_else(|| CoreError::invalid("This request has already left the send queue."))?;
         let cancelled = match echo.content {
             LocalEchoContent::Event { send_handle, .. } => send_handle.abort().await,
             LocalEchoContent::React { send_handle, .. } => send_handle.abort().await,
@@ -215,7 +224,9 @@ impl ChatSession {
         }
         .map_err(|_| storage("Could not cancel the queued request. Try again."))?;
         if !cancelled {
-            return Err(invalid("This request has already finished sending."));
+            return Err(CoreError::invalid(
+                "This request has already finished sending.",
+            ));
         }
         Ok(())
     }

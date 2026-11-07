@@ -12,10 +12,6 @@ use matrix_sdk_ui::timeline::{
 use super::{session::ChatSession, types::*};
 use crate::ffi::StreamSink;
 
-fn invalid(message: &str) -> CoreError {
-    CoreError::new(CoreErrorKind::InvalidInput, message, false)
-}
-
 fn directory_error(kind: Option<&ErrorKind>) -> CoreError {
     if matches!(kind, Some(ErrorKind::Unrecognized)) {
         CoreError::new(
@@ -42,7 +38,7 @@ impl ChatSession {
     ) -> Result<ThreadPage, CoreError> {
         self.ensure_open()?;
         if from.as_ref().is_some_and(|value| value.len() > 4096) {
-            return Err(invalid("Invalid thread page token."));
+            return Err(CoreError::invalid("Invalid thread page token."));
         }
         let room = self.room(&room_id)?;
         let response = room
@@ -116,13 +112,14 @@ impl ChatSession {
         event: Option<&str>,
     ) -> Result<Arc<Timeline>, CoreError> {
         self.ensure_open()?;
-        let root_id = EventId::parse(root).map_err(|_| invalid("Invalid thread identifier."))?;
+        let root_id =
+            EventId::parse(root).map_err(|_| CoreError::invalid("Invalid thread identifier."))?;
         // Thread and event contexts share the bounded context slot, but never
         // collide with each other or evict an SDK live-room timeline.
         let key = format!(
             "thread:{}",
             serde_json::to_string(&(root, event))
-                .map_err(|_| invalid("Invalid thread context."))?
+                .map_err(|_| CoreError::invalid("Invalid thread context."))?
         );
         if let Some(timeline) = self
             .recent_timelines
@@ -135,7 +132,7 @@ impl ChatSession {
         let focus = if let Some(target) = event {
             TimelineFocus::Event {
                 target: EventId::parse(target)
-                    .map_err(|_| invalid("Invalid thread message identifier."))?,
+                    .map_err(|_| CoreError::invalid("Invalid thread message identifier."))?,
                 num_context_events: 30,
                 thread_mode: TimelineEventFocusThreadMode::ForceThread,
             }
@@ -171,7 +168,7 @@ impl ChatSession {
                 })
             })
         {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "This message does not belong to the selected thread, or cannot be decrypted yet.",
             ));
         }
@@ -200,7 +197,7 @@ impl ChatSession {
                     && active.thread_root.as_deref() == Some(root)
             })
             .map(|active| active.timeline.clone())
-            .ok_or_else(|| invalid("Open this thread before changing it."))
+            .ok_or_else(|| CoreError::invalid("Open this thread before changing it."))
     }
 
     pub async fn send_thread_text(
@@ -210,7 +207,7 @@ impl ChatSession {
         body: String,
     ) -> Result<(), CoreError> {
         if body.trim().is_empty() || body.len() > 32000 {
-            return Err(invalid(
+            return Err(CoreError::invalid(
                 "Messages must contain text and be smaller than 32 KB.",
             ));
         }
@@ -240,8 +237,10 @@ impl ChatSession {
     ) -> Result<(), CoreError> {
         self.ensure_open()?;
         let room = self.room(&room)?;
-        let root = EventId::parse(root).map_err(|_| invalid("Invalid thread identifier."))?;
-        let event = EventId::parse(event).map_err(|_| invalid("Invalid read position."))?;
+        let root =
+            EventId::parse(root).map_err(|_| CoreError::invalid("Invalid thread identifier."))?;
+        let event =
+            EventId::parse(event).map_err(|_| CoreError::invalid("Invalid read position."))?;
         // A thread receipt must never set the room's fully-read marker.
         room.send_single_receipt(
             if public {
