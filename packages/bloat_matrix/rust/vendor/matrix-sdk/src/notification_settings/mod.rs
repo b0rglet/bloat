@@ -1,3 +1,7 @@
+// Modified for Bloat from matrix-sdk 0.19.1.
+// See the crate-root BLOAT-PATCH.md for the changes.
+// SPDX-License-Identifier: Apache-2.0
+
 // Copyright 2024 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -659,6 +663,80 @@ mod tests {
         assert_next_eq!(stream, Ok(()));
         assert_pending!(stream);
 
+        Ok(())
+    }
+
+    #[async_test]
+    async fn test_cached_notification_settings_rejects_missing_and_malformed_rules() -> TestResult {
+        let client = logged_in_client(None).await;
+        assert!(client.cached_notification_settings().await?.is_none());
+        let mut changes = matrix_sdk_base::StateChanges::default();
+        changes.account_data.insert(
+            ruma::events::GlobalAccountDataEventType::PushRules,
+            ruma::serde::Raw::from_json_string(
+                r#"{"type":"m.push_rules","content":{"global":false}}"#.to_owned(),
+            )?,
+        );
+        client.state_store().save_changes(&changes).await?;
+        assert!(client.cached_notification_settings().await.is_err());
+        Ok(())
+    }
+
+    #[async_test]
+    async fn test_cached_notification_settings_retains_sync_updates() -> TestResult {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room_id = get_test_room_id();
+        server
+            .mock_sync()
+            .ok_and_run(&client, |response| {
+                response.add_global_account_data(
+                    EventFactory::new().push_rules(build_ruleset(vec![(
+                        RuleKind::Override,
+                        &room_id,
+                        false,
+                    )])),
+                );
+            })
+            .await;
+        let settings = client.cached_notification_settings().await?.unwrap();
+        assert_eq!(
+            settings
+                .get_user_defined_room_notification_mode(&room_id)
+                .await,
+            Some(RoomNotificationMode::Mute)
+        );
+        let mut changes = settings.subscribe_to_changes();
+        server
+            .mock_sync()
+            .ok_and_run(&client, |response| {
+                response.add_global_account_data(
+                    EventFactory::new()
+                        .push_rules(Ruleset::server_default(client.user_id().unwrap())),
+                );
+            })
+            .await;
+        changes.try_recv()?;
+        assert_eq!(
+            settings
+                .get_user_defined_room_notification_mode(&room_id)
+                .await,
+            None
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[async_test]
+    async fn test_cached_notification_settings_propagates_store_failure() -> TestResult {
+        let directory = tempfile::tempdir()?;
+        let client = Client::builder()
+            .homeserver_url("http://127.0.0.1:1")
+            .sqlite_store(directory.path(), None)
+            .build()
+            .await?;
+        client.state_store().close().await?;
+        assert!(client.cached_notification_settings().await.is_err());
         Ok(())
     }
 

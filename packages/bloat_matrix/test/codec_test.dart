@@ -5,10 +5,10 @@ import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:bloat_matrix/bloat_matrix.dart';
 
 void main() {
-  test('ABI 17 rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 17);
-    validateNativeAbi(libraryVersion: 17, dartApiMajor: 2);
-    for (final version in [0, 16, 18]) {
+  test('ABI 18 rejects mismatched libraries, VM APIs and reply frames', () {
+    expect(nativeAbiVersion, 18);
+    validateNativeAbi(libraryVersion: 18, dartApiMajor: 2);
+    for (final version in [0, 17, 19]) {
       expect(
         () => validateNativeAbi(libraryVersion: version, dartApiMajor: 2),
         throwsStateError,
@@ -16,23 +16,65 @@ void main() {
     }
     for (final version in [1, 3]) {
       expect(
-        () => validateNativeAbi(libraryVersion: 17, dartApiMajor: version),
+        () => validateNativeAbi(libraryVersion: 18, dartApiMajor: version),
         throwsStateError,
       );
     }
     for (final frame in [
       null,
       Uint8List(0),
-      Uint8List.fromList([16]),
-      Uint8List.fromList([18]),
+      Uint8List.fromList([17]),
+      Uint8List.fromList([19]),
     ]) {
       expect(() => readNativeFrame(frame), throwsFormatException);
     }
-    final frame = readNativeFrame(Uint8List.fromList([17, 7, 0, 0, 0]));
+    final frame = readNativeFrame(Uint8List.fromList([18, 7, 0, 0, 0]));
     expect(frame.u32(), 7);
     frame.finish();
   });
-  test('ABI 17 notification threading follows trust without changing routing identity', () {
+  test(
+    'ABI 18 room changes preserve unknown and all SDK notification modes',
+    () {
+      for (final mode in [null, ...RoomNotificationMode.values]) {
+        final writer = WireWriter()
+          ..u32(9)
+          ..boolean(true)
+          ..string('!room:test')
+          ..string('Room')
+          ..string('Topic')
+          ..boolean(true)
+          ..u32(7)
+          ..u32(3)
+          ..u32(2)
+          ..boolean(true)
+          ..optionalString(r'$latest')
+          ..optionalString(r'$read')
+          ..optionalString(r'$fully-read')
+          ..boolean(false)
+          ..u32(0)
+          ..boolean(mode != null);
+        if (mode != null) writer.u32(mode.index);
+        final bytes = writer.finish();
+        final reader = WireReader(bytes);
+        final change = readRoomChange(reader);
+        reader.finish();
+        expect(change.revision, 9);
+        expect(change.room!.notificationMode, mode);
+        expect(change.room!.unreadCount, 7);
+        expect(change.room!.notificationCount, 3);
+        expect(change.room!.mentionCount, 2);
+        expect(change.room!.markedUnread, isTrue);
+        expect(change.room!.readEventId, r'$read');
+        expect(
+          () => readRoomChange(
+            WireReader(Uint8List.sublistView(bytes, 0, bytes.length - 1)),
+          ),
+          throwsRangeError,
+        );
+      }
+    },
+  );
+  test('ABI 18 notification threading follows trust without changing routing identity', () {
     for (final root in [null, r'$thread-root']) {
       final writer = WireWriter()
         ..string('!room:test')
@@ -56,7 +98,7 @@ void main() {
       expect(notification.threadRootId, root);
     }
   });
-  test('ABI 17 media pages preserve skipped count, encryption, thread targets and cursors', () {
+  test('ABI 18 media pages preserve skipped count, encryption, thread targets and cursors', () {
     final writer = WireWriter()
       ..u32(1)
       ..string(r'$file')
@@ -199,7 +241,7 @@ void main() {
     expect(() => WireReader(Uint8List(1)).finish(), throwsFormatException);
   });
 
-  test('ABI 17 message actions, trust and thread metadata preserve independent states', () {
+  test('ABI 18 message actions, trust and thread metadata preserve independent states', () {
     final w = WireWriter()
       ..string('stable-row')
       ..optionalString('event')

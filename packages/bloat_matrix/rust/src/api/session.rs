@@ -35,6 +35,8 @@ mod login_tests;
 #[cfg(test)]
 mod process_tests;
 #[cfg(test)]
+mod room_notifications_tests;
+#[cfg(test)]
 mod shutdown_tests;
 #[cfg(test)]
 mod tests;
@@ -44,6 +46,7 @@ mod timeline_cache_measurement;
 pub struct ChatSession {
     pub(super) verification_inbox: Arc<super::verification_inbox::VerificationInbox>,
     pub(super) client: RuntimeValue<Client>,
+    pub(super) room_notifications: Arc<RuntimeValue<super::room_notifications::RoomNotifications>>,
     pub(crate) stop: CancellationToken,
     pub(super) notifications: broadcast::Sender<IncomingNotification>,
     pub(super) notifications_ready: Arc<AtomicBool>,
@@ -749,6 +752,7 @@ impl ChatSession {
             notifications,
             notifications_ready,
             client: RuntimeValue::new(client),
+            room_notifications: Arc::new(RuntimeValue::new(Default::default())),
             stop: CancellationToken::new(),
             view_only: false,
             view_slots: Arc::new(AtomicU32::new(0)),
@@ -786,6 +790,7 @@ impl ChatSession {
         Ok(Self {
             verification_inbox: self.verification_inbox.clone(),
             client: RuntimeValue::new((*self.client).clone()),
+            room_notifications: self.room_notifications.clone(),
             stop: self.stop.child_token(),
             notifications: self.notifications.clone(),
             notifications_ready: self.notifications_ready.clone(),
@@ -845,8 +850,15 @@ impl ChatSession {
 
     async fn room_summaries(&self) -> Vec<RoomSummary> {
         let mut rooms = Vec::new();
+        let settings = self
+            .room_notifications
+            .load(&self.client)
+            .await
+            .ok()
+            .flatten();
         for room in self.client.joined_rooms() {
-            rooms.push(super::rooms::summary(&room).await);
+            let mode = super::room_notifications::mode(&room, settings.as_ref()).await;
+            rooms.push(super::rooms::summary(&room, mode).await);
         }
         rooms.sort_by_cached_key(|room| room.name.to_lowercase());
         rooms

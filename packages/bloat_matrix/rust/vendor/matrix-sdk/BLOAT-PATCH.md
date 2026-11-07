@@ -52,6 +52,16 @@ success responses, including proxy-generated bodies and credential-safe
 classification. The SDK's disabled-discovery regression checks the preserved
 404 response. No request, retry, crypto or C ABI policy changes.
 
+`Client::cached_notification_settings` exposes the existing SDK notification
+settings only when valid push rules are present in the local account store.
+Unlike the convenience accessor, it returns `None` for missing rules and
+propagates storage/deserialization errors instead of substituting default or
+empty rules. Bloat can therefore show an unknown room mode while settings load
+and retain one SDK-owned settings handle for synced Mute/Unmute. The existing
+accessor, push-rule evaluation and mutation behavior are unchanged. Regressions
+cover missing/malformed data, a closed SQLite store, and subsequent account-data
+sync updating the retained handle.
+
 Files changed from the published crate carry Bloat modification notices. Their
 upstream copyright notices and Apache-2.0 terms remain in force; this local
 maintenance policy adds no restriction to those license grants. Publication is

@@ -15,7 +15,13 @@ abstract interface class RoomManagementBackend {
 }
 
 class RoomActionState {
-  const RoomActionState({this.operation, this.error});
+  const RoomActionState({
+    this.operation,
+    this.error,
+    this.preventsSending = true,
+  });
   final String? operation, error;
+  final bool preventsSending;
   bool get busy => operation != null;
+  bool get blocksSending => busy && preventsSending;
 }

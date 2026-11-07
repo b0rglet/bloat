@@ -102,7 +102,9 @@ notes are in the [development guide](docs/development.md#native-macos-layout).
 
 On macOS, enable notifications in Account settings. Bloat uses Notification
 Center, respects Matrix mute rules and macOS Focus, hides names and previews by
-default, and opens the conversation when a notification is clicked. Closing
+default, and opens the conversation when a notification is clicked. Right-click
+a room to Mute or Unmute its notifications; the setting syncs across Matrix
+devices and messages continue to arrive. Closing
 the window keeps sync running; use Quit (⌘Q) to stop the app and notifications.
 Hiding previews hides visible content; the OS still retains routing identifiers
 needed to open and deduplicate notifications.

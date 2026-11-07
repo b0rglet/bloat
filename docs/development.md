@@ -655,6 +655,14 @@ and drafts exist only in memory.
   SDK timeline order governs reconciliation; no timestamps or lexical event-ID
   comparisons establish progress. Unread message, notification, and mention
   counts are separate from the explicit "Mark unread for later" reminder.
+- A joined room's context menu offers Mute or Unmute using Matrix's synced
+  notification settings. The action stays unavailable until its current mode
+  is known. A confirmed mute clears queued and delivered alerts for the room
+  and its threads and excludes the room from the Dock notification count.
+  Messages, sidebar unread counts and read progress remain available. Unmuting
+  does not replay suppressed alerts. Settings failures keep the confirmed
+  state and can be retried; a pending request does not block typing, sending
+  or user-initiated quit.
 - Other users' public receipts update beside the corresponding message. Account
   settings can enable public sharing (off by default). Another device's private
   progress is honored without relaying it publicly. New-room and hidden-state
@@ -802,6 +810,17 @@ those same event IDs. It uses disposable loopback accounts and private pipes;
 the run is headless and does not access Keychain or display OS notifications.
 The [2026-11-06 validation record](benchmarks/encrypted-notification-relations-macos-arm64-20261106.json)
 also covers visible-conversation suppression and separate main/thread alert buckets.
+
+`dart tool/test_room_notifications.dart` exercises Mute/Unmute through the
+hash-verified public Dart ABI and disposable encrypted accounts. It checks
+confirmed changes, settings sync between sessions, restoration, muted message
+delivery, notification resumption without replay, and offline retry. A request
+fence verifies that a pending settings change cannot block message enqueue;
+the peer must receive the queued message after reconnecting. Timeline views
+must reject account notification changes. The run is headless and uses private
+pipes, without Keychain access or OS notification delivery. The
+[mute validation record](benchmarks/room-mute-macos-arm64-20261107.json) records
+the builds, regression results and coverage limits.
 
 The process tests run production `ChatSession` sync/send behavior in independent
 Rust processes controlled over private pipes. They cover offline enqueue plus

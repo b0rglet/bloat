@@ -611,6 +611,8 @@ class FaultProxy {
           ? 'relations'
           : path.contains('/keys/')
           ? 'keys'
+          : path.contains('/pushrules/')
+          ? 'push_rules'
           : path.contains('/media/') && path.contains('/download/')
           ? 'media_download'
           : 'other',

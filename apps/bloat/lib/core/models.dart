@@ -6,6 +6,8 @@ enum ConnectionStatus { connecting, online, reconnecting, expired, stopped }
 
 enum SendStatus { pending, sent, failed }
 
+enum RoomNotificationMode { allMessages, mentionsAndKeywords, muted }
+
 enum MessageAuthenticity {
   unknown,
   verified,
@@ -62,6 +64,7 @@ class ChatRoom {
     this.fullyReadEventId,
     this.isSpace = false,
     this.spaceChildren = const [],
+    this.notificationMode,
   });
 
   final String id;
@@ -73,6 +76,7 @@ class ChatRoom {
   final int unreadCount, notificationCount, mentionCount;
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
+  final RoomNotificationMode? notificationMode;
 
   ChatRoom withReadCounts({
     required int unread,
@@ -93,6 +97,7 @@ class ChatRoom {
     fullyReadEventId: fullyReadEventId,
     isSpace: isSpace,
     spaceChildren: spaceChildren,
+    notificationMode: notificationMode,
   );
 }
 

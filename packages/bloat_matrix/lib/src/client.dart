@@ -476,6 +476,17 @@ class ChatSession extends NativeHandle {
     w.string(roomId);
     return _call(23, w, readRoomChange);
   }
+
+  Future<RoomChange> setRoomMuted({
+    required String roomId,
+    required bool muted,
+  }) => _call(
+    93,
+    WireWriter()
+      ..string(roomId)
+      ..boolean(muted),
+    readRoomChange,
+  );
 }
 
 /// One device-removal challenge. Every submission consumes it, including a

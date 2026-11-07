@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,70 @@
 +# Private room-cache publication ordering patch
 +
 +Snapshot: matrix-sdk 0.19.1 from the published Cargo registry package.
@@ -55,6 +55,16 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +success responses, including proxy-generated bodies and credential-safe
 +classification. The SDK's disabled-discovery regression checks the preserved
 +404 response. No request, retry, crypto or C ABI policy changes.
++
++`Client::cached_notification_settings` exposes the existing SDK notification
++settings only when valid push rules are present in the local account store.
++Unlike the convenience accessor, it returns `None` for missing rules and
++propagates storage/deserialization errors instead of substituting default or
++empty rules. Bloat can therefore show an unknown room mode while settings load
++and retain one SDK-owned settings handle for synced Mute/Unmute. The existing
++accessor, push-rule evaluation and mutation behavior are unchanged. Regressions
++cover missing/malformed data, a closed SQLite store, and subsequent account-data
++sync updating the retained handle.
 +
 +Files changed from the published crate carry Bloat modification notices. Their
 +upstream copyright notices and Apache-2.0 terms remain in force; this local
@@ -583,6 +593,44 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
      }
  
      #[async_test]
+diff -ruN a/src/client/mod.rs b/src/client/mod.rs
+--- a/src/client/mod.rs
++++ b/src/client/mod.rs
+@@ -1,3 +1,7 @@
++// Modified for Bloat from matrix-sdk 0.19.1.
++// See the crate-root BLOAT-PATCH.md for the changes.
++// SPDX-License-Identifier: Apache-2.0
++
+ // Copyright 2020 Damir Jelić
+ // Copyright 2020 The Matrix.org Foundation C.I.C.
+ // Copyright 2022 Famedly GmbH
+@@ -3572,6 +3576,26 @@
+     pub async fn notification_settings(&self) -> NotificationSettings {
+         let ruleset = self.account().push_rules().await.unwrap_or_else(|_| Ruleset::new());
+         NotificationSettings::new(self.clone(), ruleset)
++    }
++
++    /// Get notification settings only when valid push rules are already cached.
++    ///
++    /// Missing account data returns `None`; storage and deserialization failures
++    /// are propagated. No network request or default ruleset is substituted.
++    /// Retain the returned settings to observe subsequent push-rule syncs and
++    /// local changes through the same SDK-owned cache.
++    pub async fn cached_notification_settings(&self) -> Result<Option<NotificationSettings>> {
++        let Some(raw) = self
++            .account()
++            .account_data::<ruma::events::push_rules::PushRulesEventContent>()
++            .await?
++        else {
++            return Ok(None);
++        };
++        Ok(Some(NotificationSettings::new(
++            self.clone(),
++            raw.deserialize()?.global,
++        )))
+     }
+ 
+     /// Create a new specialized `Client` that can process notifications.
 diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod.rs
 --- a/src/event_cache/caches/room/mod.rs
 +++ b/src/event_cache/caches/room/mod.rs
@@ -830,3 +878,95 @@ diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod
  
      #[async_test]
      async fn test_write_to_storage() {
+diff -ruN a/src/notification_settings/mod.rs b/src/notification_settings/mod.rs
+--- a/src/notification_settings/mod.rs
++++ b/src/notification_settings/mod.rs
+@@ -1,3 +1,7 @@
++// Modified for Bloat from matrix-sdk 0.19.1.
++// See the crate-root BLOAT-PATCH.md for the changes.
++// SPDX-License-Identifier: Apache-2.0
++
+ // Copyright 2024 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -659,6 +663,80 @@
+         assert_next_eq!(stream, Ok(()));
+         assert_pending!(stream);
+ 
++        Ok(())
++    }
++
++    #[async_test]
++    async fn test_cached_notification_settings_rejects_missing_and_malformed_rules() -> TestResult {
++        let client = logged_in_client(None).await;
++        assert!(client.cached_notification_settings().await?.is_none());
++        let mut changes = matrix_sdk_base::StateChanges::default();
++        changes.account_data.insert(
++            ruma::events::GlobalAccountDataEventType::PushRules,
++            ruma::serde::Raw::from_json_string(
++                r#"{"type":"m.push_rules","content":{"global":false}}"#.to_owned(),
++            )?,
++        );
++        client.state_store().save_changes(&changes).await?;
++        assert!(client.cached_notification_settings().await.is_err());
++        Ok(())
++    }
++
++    #[async_test]
++    async fn test_cached_notification_settings_retains_sync_updates() -> TestResult {
++        let server = MatrixMockServer::new().await;
++        let client = server.client_builder().build().await;
++        let room_id = get_test_room_id();
++        server
++            .mock_sync()
++            .ok_and_run(&client, |response| {
++                response.add_global_account_data(
++                    EventFactory::new().push_rules(build_ruleset(vec![(
++                        RuleKind::Override,
++                        &room_id,
++                        false,
++                    )])),
++                );
++            })
++            .await;
++        let settings = client.cached_notification_settings().await?.unwrap();
++        assert_eq!(
++            settings
++                .get_user_defined_room_notification_mode(&room_id)
++                .await,
++            Some(RoomNotificationMode::Mute)
++        );
++        let mut changes = settings.subscribe_to_changes();
++        server
++            .mock_sync()
++            .ok_and_run(&client, |response| {
++                response.add_global_account_data(
++                    EventFactory::new()
++                        .push_rules(Ruleset::server_default(client.user_id().unwrap())),
++                );
++            })
++            .await;
++        changes.try_recv()?;
++        assert_eq!(
++            settings
++                .get_user_defined_room_notification_mode(&room_id)
++                .await,
++            None
++        );
++        Ok(())
++    }
++
++    #[cfg(feature = "sqlite")]
++    #[async_test]
++    async fn test_cached_notification_settings_propagates_store_failure() -> TestResult {
++        let directory = tempfile::tempdir()?;
++        let client = Client::builder()
++            .homeserver_url("http://127.0.0.1:1")
++            .sqlite_store(directory.path(), None)
++            .build()
++            .await?;
++        client.state_store().close().await?;
++        assert!(client.cached_notification_settings().await.is_err());
+         Ok(())
+     }
+ 

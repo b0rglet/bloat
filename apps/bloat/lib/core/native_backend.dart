@@ -23,6 +23,7 @@ import 'native_model_adapters.dart';
 import 'native_account_opening.dart';
 import 'workspace.dart';
 import 'room_management_backend.dart';
+import 'room_notification_backend.dart';
 import 'room_directory_backend.dart';
 import 'read_state.dart';
 import 'message_actions_backend.dart';
@@ -38,6 +39,7 @@ class NativeBackend
         NotificationBackend,
         WorkspaceBackend,
         RoomManagementBackend,
+        RoomNotificationBackend,
         RoomDirectoryBackend,
         ReadStateBackend,
         MessageActionsBackend,
@@ -446,6 +448,10 @@ class NativeBackend
   @override
   Future<RoomChange> setRoomUnread(String roomId, bool unread) =>
       _roomChange(() => _session.setRoomUnread(roomId: roomId, unread: unread));
+
+  @override
+  Future<RoomChange> setRoomMuted(String roomId, bool muted) =>
+      _roomChange(() => _session.setRoomMuted(roomId: roomId, muted: muted));
 
   @override
   Future<RoomChange> startDirectMessage(String user) =>

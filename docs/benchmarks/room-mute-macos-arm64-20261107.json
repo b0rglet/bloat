@@ -1,0 +1,135 @@
+{
+  "date": "2026-11-07",
+  "source_parent": "1ac716e5ac435799b022fc37e6ff24f7b6debacd",
+  "feature": "F1: per-room Matrix-synced Mute/Unmute",
+  "behavior": "Joined-room context menus change SDK-owned push rules. Confirmed room modes drive menu state, queued main/thread notification cancellation and Dock exclusions. Messages, sidebar unread/read state, drafts and navigation remain intact. Notification mutations use their own lock so network waits cannot block local send-queue admission. No new quit wait or helper process.",
+  "native": {
+    "abi": 18,
+    "wire_layout_changed": true,
+    "target": "aarch64-apple-darwin",
+    "reference_build": "pass",
+    "independent_build": "pass; independent compilation matches dnix.lock",
+    "release": "90846f0f8ec1",
+    "sha256": "4ca1f4e97384f1a6371d5ae741f7fdb3ae6bb0d51f258d4a9a138d909c1d7542"
+  },
+  "checks": {
+    "rust_format": "pass",
+    "rust_clippy_all_targets_warnings_denied": "pass",
+    "sdk_notification_settings_tests": 60,
+    "app_tests": 545,
+    "package_tests": 29,
+    "tooling_tests": 160,
+    "desktop_plugin_tests": 10,
+    "glass_tests": 82,
+    "glass_showcase_tests": 10,
+    "headless_native_gates": "pass; notification/drop gates, compiled host regression, quit-window and quit-deadline tests",
+    "sdk_patch_reconstruction": "pass; all five vendored crates reconstructed from verified upstream archives and private patches",
+    "native_license_inventory": "pass; generated inventory and source archive verified",
+    "public_abi_room_notifications": "pass; local/remote confirmed modes, encrypted muted delivery, no suppressed-event replay, same-store/device native session restoration, retryable offline failure, enqueue within two seconds during a fenced delayed mute request, peer delivery after reconnect, side-view mutation rejection and disposal",
+    "public_abi_threads_lifecycle": "pass; concurrent encrypted room/thread streams, scoped edits, thread receipts, paused stream cancellation, offline queue survival, parent cancellation and isolate teardown",
+    "normal_arm64_release_build": "pass; normal lib/main.dart entrypoint finalized and audited",
+    "rust_tests": {
+      "passed": 112,
+      "ignored_fixture_dependent": 3
+    },
+    "flutter_analyze": "pass",
+    "new_app_regressions": 10,
+    "changed_dart_format": "pass; 23 files checked, none changed",
+    "native_user_quit_without_reopen_ms": {
+      "minimum": 33.7,
+      "maximum": 207.82,
+      "scope": "Existing offscreen native deadline fixtures; keyboard and menu quit. Reopen intentionally cancels the deadline and system termination retains separate checked behavior."
+    },
+    "sdk_clippy_lib_warnings_denied": "pass"
+  },
+  "review": "Root and independent reviewers checked app/native/probe code. A shared native room lock would have delayed send enqueue behind notification HTTP; corrected to notification-only serialization before acceptance. Other review passes found no blockers.",
+  "coverage_limits": [
+    "Validation is macOS ARM64 only. Linux and Windows native implementations remain unsupported.",
+    "Headless app/controller/widget and native notification gates do not claim newly tested OS banner/sound presentation or foreground desktop interaction.",
+    "The release audit verifies a local ad-hoc signed bundle, not a notarized distribution.",
+    "The mute persistence probe closes and restores its native session in the same Dart process. It does not claim a separate GUI cold-launch acceptance run."
+  ],
+  "completed": true,
+  "commands": {
+    "environment": "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer",
+    "rust": [
+      "cargo fmt --manifest-path packages/bloat_matrix/rust/Cargo.toml -p bloat_core -- --check",
+      "cargo clippy --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked --all-targets -- -D warnings",
+      "cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked"
+    ],
+    "sdk": "CARGO_TARGET_DIR=.tools/sdk-tests-target cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib notification_settings",
+    "native": [
+      "dart packages/bloat_matrix/tool/update_native_lock.dart aarch64-apple-darwin",
+      "dart packages/bloat_matrix/tool/verify_native.dart aarch64-apple-darwin"
+    ],
+    "app": [
+      "flutter analyze --no-pub",
+      "(cd apps/bloat && flutter test --no-pub --reporter expanded)"
+    ],
+    "package": "(cd packages/bloat_matrix && dart test --reporter expanded)",
+    "tooling": "bash tool/check_tools.sh",
+    "desktop_native": "bash tool/test_desktop_native.sh --headless",
+    "integrations": [
+      "dart tool/test_room_notifications.dart",
+      "dart tool/test_matrix_threads.dart"
+    ],
+    "patches_licenses": [
+      "dart tool/sdk_patches.dart --offline",
+      "dart tool/native_licenses.dart"
+    ],
+    "release": [
+      "(cd apps/bloat && FLUTTER_MACOS_ARM64_ONLY=true flutter build macos --release --no-pub --target=lib/main.dart)",
+      "bash tool/finalize_macos_app.sh apps/bloat/build/macos/Build/Products/Release/Bloat.app",
+      "dart tool/package_alpha.dart --audit-app apps/bloat/build/macos/Build/Products/Release/Bloat.app"
+    ],
+    "sdk_clippy": "CARGO_TARGET_DIR=.tools/sdk-tests-target cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib -- -D warnings"
+  },
+  "release_audit": {
+    "bundle_identifier": "dev.slopbot.bloat",
+    "version": "0.1.0",
+    "build": "1",
+    "minimum_macos": "12.0",
+    "native_abi": 18,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "a07f38ce79b42fd9f9b16910fb120b16779f032fe97f05ba113421c39117586f"
+    },
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "ffc19e8b0cb28d9db985d74e0a08b6cdaddb969744bbcec2ae9ba30bd37307cc"
+    },
+    "native_external_build_paths_absent": true,
+    "main_sha256": "29d95ecde260472dff8766cd7cd31bf81dd6d105638c54e1c98edfb379729d9b",
+    "native_bundled_sha256": "e099fd079c78a5333dd02bfd81c9a823c6ed15f88366839d500a947673091430",
+    "hardened_runtime_verified": true,
+    "debugger_access_absent": true,
+    "library_validation_enabled": false,
+    "local_adhoc_library_validation_exception": true,
+    "signature_verified": true,
+    "fixture_entrypoints_absent": true
+  },
+  "source_sha256": {
+    "apps/bloat/lib/core/chat_controller.dart": "eadfb550386aaf537523149e0ca8468009ae5224a7a27c8537c3c7fa319292e7",
+    "apps/bloat/lib/core/models.dart": "2ed61e408ebfc582e3c6b34682f37cb3a3642b2cd104377e0e051593a13cc3e5",
+    "apps/bloat/lib/core/native_backend.dart": "7407411776be461f6f03ff0d4fed6b9db4a4f282dbf2648c3909d280cfb01243",
+    "apps/bloat/lib/core/native_model_adapters.dart": "80fd1659ca90e88970f143b94d25552d4b6128a5b619958aec29931d0112a0b5",
+    "apps/bloat/lib/core/notification_coordinator.dart": "2676bde48d3f17064de71dc6931232d52ca4296d5450db82775ef84e403d0cc5",
+    "apps/bloat/lib/core/room_management_backend.dart": "a388135172cb9814952dec9e9f866ad8445b9465f86609740a24c8024bc91f3e",
+    "apps/bloat/lib/core/room_notification_backend.dart": "4aa0d9edb3eaa2eb3af9e9d0b3e212515149ddbf327a12ecccc889cb8d5677ca",
+    "apps/bloat/lib/features/rooms/room_sidebar.dart": "a28c20e491122f74373fc48127b9f3f2ffa6c6316bde581bbcf568f42ebcf522",
+    "apps/bloat/lib/features/composer/message_composer.dart": "5d46938d7a5ca33930062114d9de4854e47a6289dcdd96ea0b31f14c016fcdaa",
+    "packages/bloat_matrix/lib/src/client.dart": "9fa497a5e635998511e4438b3654944a8f94271b0076e89fb638a8abf76a3e0b",
+    "packages/bloat_matrix/lib/src/ffi/wire.dart": "a0e11f3a92832b11ed938f39a58f3e7de81c1b724df8a76070a27f6fb48afbf3",
+    "packages/bloat_matrix/rust/src/api/room_notifications.rs": "9223abc7a4d55832133c1045937792f8e5eb450d11eb6b49f93e85579bad19fd",
+    "packages/bloat_matrix/rust/src/api/session.rs": "6e9c63df1f2ed8221f8537e530f1825e13bd53984b961385a5a8beea20e27de1",
+    "packages/bloat_matrix/rust/src/api/types.rs": "eb7dc56b33a800910e7e25b2ad1584871dda45ecd06ea239bfcd207ba1e16a4e",
+    "packages/bloat_matrix/rust/src/ffi.rs": "b671bdc0ef397a85b3448fee3e643fb150ad58eb168e95ff41492395f36d9f6b",
+    "packages/bloat_matrix/rust/src/wire.rs": "e3a71a9b4186d09cbdeab7378670a3de188f4ecd72204a219a4008a0c98c47e4",
+    "packages/bloat_matrix/rust/vendor/matrix-sdk/src/client/mod.rs": "ec3336c2ff889fb09ab5b37f0b12ab7217bf1f6dc4e68615fc403683da3beba6",
+    "packages/bloat_matrix/rust/patches/matrix-sdk.patch": "1a3ef7a734363bd0e98a3944ab508218935763b4fad9fc21f24c4960ae2e107c",
+    "packages/bloat_matrix/dnix.lock": "3d580cc1453dfb13e8f76946e5e808367557af81b43aff75ced89516f9b25443",
+    "packages/bloat_matrix/tool/room_notifications_probe.dart": "f7667ecea5b21a96f8ad9202f0de20e77f9f45b7728e41722cebe3bed7c5f378",
+    "tool/test_room_notifications.dart": "802b43d244767b992f11d357957fee784af05a79b272621b5069079a7272d4bd"
+  }
+}

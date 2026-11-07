@@ -712,12 +712,16 @@ async fn side_view_shares_sdk_ownership_and_has_independent_cancellation() {
     assert!(Arc::ptr_eq(&parent.read_updates, &view.read_updates));
     assert!(Arc::ptr_eq(&parent.action_revision, &view.action_revision));
     assert!(Arc::ptr_eq(
+        &parent.room_notifications,
+        &view.room_notifications
+    ));
+    assert!(Arc::ptr_eq(
         &parent.verification_inbox,
         &view.verification_inbox
     ));
     assert!(parent.timeline_view().is_err());
     assert!(view.timeline_view().is_err());
-    for op in [4, 11, 12, 14, 18, 24, 25, 76, 82, 86] {
+    for op in [4, 11, 12, 14, 18, 24, 25, 76, 82, 86, 93] {
         assert!(!view.allows_operation(op), "side view accepted {op}");
     }
     for op in [5, 6, 7, 10, 26, 37, 43, 70, 71, 81] {
@@ -1205,7 +1209,7 @@ async fn local_encrypted_roundtrip_and_restore() {
     // an event fence so delayed unread snapshots cannot hide new arrivals.
     let mut fenced = false;
     for _ in 0..100 {
-        let summary = crate::api::rooms::summary(&bob_room).await;
+        let summary = crate::api::rooms::summary(&bob_room, None).await;
         if summary.latest_event_id.as_deref() == Some(latest.as_str()) {
             fenced = true;
             break;

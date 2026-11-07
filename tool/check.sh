@@ -43,6 +43,7 @@ cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib media_store
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib -- -D warnings
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib event_cache
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib notification_settings
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml --locked --features matrix-sdk/sqlite,matrix-sdk/bundled-sqlite --lib -- -D warnings
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml --locked --features matrix-sdk/bundled-sqlite --lib
 dart tool/sdk_patches.dart

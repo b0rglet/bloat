@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
-const nativeAbiVersion = 17;
+const nativeAbiVersion = 18;
 
 void validateNativeAbi({
   required int libraryVersion,
@@ -176,6 +176,7 @@ RoomSummary readRoomSummary(WireReader r) => RoomSummary(
   fullyReadEventId: r.optional(r.string),
   isSpace: r.boolean(),
   spaceChildren: r.list(r.string),
+  notificationMode: r.optional(() => RoomNotificationMode.values[r.u32()]),
 );
 RoomUpdate readRoomUpdate(WireReader r) => RoomUpdate(
   sequence: r.u32(),

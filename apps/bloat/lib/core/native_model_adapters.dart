@@ -206,6 +206,13 @@ ChatRoom toChatRoom(matrix.RoomSummary value) => ChatRoom(
   fullyReadEventId: value.fullyReadEventId,
   isSpace: value.isSpace,
   spaceChildren: value.spaceChildren,
+  notificationMode: switch (value.notificationMode) {
+    matrix.RoomNotificationMode.allMessages => RoomNotificationMode.allMessages,
+    matrix.RoomNotificationMode.mentionsAndKeywords =>
+      RoomNotificationMode.mentionsAndKeywords,
+    matrix.RoomNotificationMode.muted => RoomNotificationMode.muted,
+    null => null,
+  },
 );
 
 RoomChange toRoomChange(matrix.RoomChange value) => RoomChange(

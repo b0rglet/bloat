@@ -129,6 +129,8 @@ class RoomInvitation {
   final bool isDirect;
 }
 
+enum RoomNotificationMode { allMessages, mentionsAndKeywords, muted }
+
 class RoomSummary {
   const RoomSummary({
     required this.id,
@@ -144,6 +146,7 @@ class RoomSummary {
     this.fullyReadEventId,
     this.isSpace = false,
     this.spaceChildren = const [],
+    this.notificationMode,
   });
   final String id;
   final String name;
@@ -155,6 +158,7 @@ class RoomSummary {
   final int notificationCount, mentionCount;
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
+  final RoomNotificationMode? notificationMode;
 }
 
 class RoomUpdate {

@@ -61,6 +61,7 @@ pub(crate) fn timeline(rows: u32, body_bytes: u32, sequence: u32) -> TimelineUpd
 pub(crate) fn rooms(rows: u32) -> Vec<RoomSummary> {
     (0..rows)
         .map(|i| RoomSummary {
+            notification_mode: None,
             is_space: false,
             space_children: Vec::new(),
             id: format!("!room{i}:fixture.invalid"),

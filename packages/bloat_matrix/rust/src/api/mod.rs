@@ -4,6 +4,7 @@ mod errors;
 pub mod message_actions;
 pub mod notifications;
 pub mod read_state;
+mod room_notifications;
 pub mod rooms;
 mod runtime_value;
 pub mod security;

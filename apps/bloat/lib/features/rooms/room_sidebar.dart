@@ -39,6 +39,59 @@ class RoomSidebar extends StatefulWidget {
 
 class _RoomSidebarState extends State<RoomSidebar> {
   final _search = TextEditingController();
+  bool _menuOpen = false;
+
+  Future<void> _roomMenu(String roomId, Offset position) async {
+    final controller = widget.controller;
+    if (_menuOpen || !controller.canConfigureRoomNotifications) return;
+    final room = controller.rooms.value
+        .where((r) => r.id == roomId)
+        .firstOrNull;
+    if (room == null) return;
+    final action = controller.roomActions.value[roomId];
+    final muted = room.notificationMode == RoomNotificationMode.muted;
+    _menuOpen = true;
+    final reveal = controller.obscureConversation();
+    try {
+      bool? desired;
+      try {
+        desired = await showBloatMenu<bool>(
+          context: context,
+          position: position,
+          items: [
+            BloatMenuItem(
+              value: !muted,
+              enabled: action?.busy != true && room.notificationMode != null,
+              child: Text(
+                action?.operation ??
+                    (room.notificationMode == null
+                        ? 'Notification settings unavailable'
+                        : muted
+                        ? 'Unmute conversation'
+                        : 'Mute conversation'),
+              ),
+            ),
+          ],
+        );
+      } finally {
+        reveal();
+        _menuOpen = false;
+      }
+      if (mounted && desired != null) {
+        await controller.setRoomMuted(roomId, desired);
+      }
+    } catch (error) {
+      if (mounted) {
+        showBloatNotice(
+          context,
+          error is ChatFailure
+              ? error.message
+              : 'Could not change notification settings. Try again.',
+        );
+      }
+    }
+  }
+
   @override
   void dispose() {
     _search.dispose();
@@ -133,41 +186,69 @@ class _RoomSidebarState extends State<RoomSidebar> {
             33,
             double.infinity,
           ),
-          child: GlassButton(
-            key: ValueKey('room-${room.id}'),
-            size: GlassControlSize.small,
-            borderRadius: BorderRadius.circular(6),
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            style: selected ? GlassButtonStyle.tinted : GlassButtonStyle.plain,
-            onPressed: () => unawaited(widget.controller.selectRoom(room)),
-            child: Row(
-              children: [
-                BloatSymbolIcon(
-                  room.encrypted ? BloatSymbol.lock : BloatSymbol.channel,
-                  size: 16,
-                  color: selected ? colors.accent : colors.secondaryText,
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    room.name,
-                    textAlign: TextAlign.left,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight:
-                          selected || room.unreadCount > 0 || room.markedUnread
-                          ? FontWeight.w600
-                          : FontWeight.w400,
+          child: GestureDetector(
+            onSecondaryTapDown: (details) =>
+                unawaited(_roomMenu(room.id, details.globalPosition)),
+            child: GlassButton(
+              key: ValueKey('room-${room.id}'),
+              size: GlassControlSize.small,
+              borderRadius: BorderRadius.circular(6),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              style: selected
+                  ? GlassButtonStyle.tinted
+                  : GlassButtonStyle.plain,
+              onPressed: () => unawaited(widget.controller.selectRoom(room)),
+              child: Row(
+                children: [
+                  BloatSymbolIcon(
+                    room.encrypted ? BloatSymbol.lock : BloatSymbol.channel,
+                    size: 16,
+                    color: selected ? colors.accent : colors.secondaryText,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      room.name,
+                      textAlign: TextAlign.left,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight:
+                            selected ||
+                                room.unreadCount > 0 ||
+                                room.markedUnread
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
                     ),
                   ),
-                ),
-                if (_readBadges(room, colors) case final badge?) ...[
-                  const SizedBox(width: 6),
-                  badge,
+                  if (widget.controller.roomActions.value[room.id]?.busy ==
+                      true) ...[
+                    const SizedBox(width: 6),
+                    CupertinoActivityIndicator(
+                      key: ValueKey('room-busy-${room.id}'),
+                      radius: 5,
+                    ),
+                  ],
+                  if (room.notificationMode == RoomNotificationMode.muted) ...[
+                    const SizedBox(width: 6),
+                    GlassTooltip(
+                      message: 'Notifications muted',
+                      child: Icon(
+                        CupertinoIcons.bell_slash,
+                        key: ValueKey('room-muted-${room.id}'),
+                        size: 13,
+                        color: colors.secondaryText,
+                      ),
+                    ),
+                  ],
+                  if (_readBadges(room, colors) case final badge?) ...[
+                    const SizedBox(width: 6),
+                    badge,
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -332,6 +413,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                   widget.controller.selection,
                   widget.controller.invitations,
                   widget.controller.invitation,
+                  widget.controller.roomActions,
                 ]),
                 builder: (context, _) {
                   final query = _search.text.toLowerCase();

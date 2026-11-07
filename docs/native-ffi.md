@@ -289,6 +289,18 @@ creation event as its baseline. This flag does
 not mean the whole room history is loaded. Ordering and receipt advancement
 remain SDK responsibilities.
 
+Room summaries also expose the effective SDK notification mode, or an unknown
+value while the required push rules or room metadata are unavailable. The
+session retains one SDK notification-settings handle shared with its timeline
+views; completed syncs refresh room summaries after account-data handlers run.
+`ChatSession.setRoomMuted()` changes Matrix push rules through that SDK handle
+and returns the confirmed room revision. Muting suppresses room message alerts,
+including thread replies. Unmuting restores the SDK's room default: all messages
+or mentions and keywords. Calling unmute on a room already known to be unmuted
+leaves its existing mode intact. Other account-wide push rules still apply.
+Timeline views cannot change account notification settings. This adds no local
+mute-preference store, receipt action, sync owner or quit barrier.
+
 Timeline messages carry edited state, a bounded reply preview, reaction summaries,
 action capabilities, pending queue changes and edit/removal send states.
 Actions take the active timeline's stable row ID; Rust resolves

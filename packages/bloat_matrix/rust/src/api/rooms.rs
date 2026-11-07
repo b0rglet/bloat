@@ -81,7 +81,10 @@ pub(super) fn action_error(action: &str, error: &matrix_sdk::Error) -> CoreError
     CoreError::new(kind, &message, retryable)
 }
 
-pub(super) async fn summary(room: &Room) -> RoomSummary {
+pub(super) async fn summary(
+    room: &Room,
+    notification_mode: Option<RoomNotificationMode>,
+) -> RoomSummary {
     // LatestEvents is lazy; register joined rooms so cached summaries have a
     // real event fence and react to new arrivals before receipt echoes.
     let _ = room
@@ -100,6 +103,7 @@ pub(super) async fn summary(room: &Room) -> RoomSummary {
         Vec::new()
     };
     RoomSummary {
+        notification_mode,
         is_space: room.is_space(),
         space_children,
         id: room.room_id().to_string(),
@@ -172,7 +176,9 @@ impl ChatSession {
 
     pub(super) async fn changed(&self, room: Option<&Room>) -> RoomChange {
         let room = if let Some(room) = room {
-            Some(summary(room).await)
+            let settings = self.room_notifications.current().await;
+            let mode = super::room_notifications::mode(room, settings.as_ref()).await;
+            Some(summary(room, mode).await)
         } else {
             None
         };

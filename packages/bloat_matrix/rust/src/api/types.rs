@@ -76,6 +76,14 @@ pub struct RoomSummary {
     pub fully_read_event_id: Option<String>,
     pub is_space: bool,
     pub space_children: Vec<String>,
+    pub notification_mode: Option<RoomNotificationMode>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoomNotificationMode {
+    AllMessages,
+    MentionsAndKeywords,
+    Muted,
 }
 
 #[derive(Clone, Debug)]

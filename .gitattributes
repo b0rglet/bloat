@@ -1,5 +1,5 @@
-# Unified patch context prefixes precede empty lines and tab-indented source.
-*.patch whitespace=-blank-at-eol,-space-before-tab
+# Unified patch context can include blank final lines and tab-indented source.
+*.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
 
 # License texts retain original line endings and spacing for checksum checks.
 licenses/native/supplements/*.txt -text whitespace=-blank-at-eol,-blank-at-eof

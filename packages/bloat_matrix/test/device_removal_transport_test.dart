@@ -145,7 +145,7 @@ void main() {
   });
 
   test(
-    'ABI 17 immediate removal returns null without an attempt handle',
+    'ABI 18 immediate removal returns null without an attempt handle',
     () async {
       fixture.immediate = true;
       expect(await fixture.session.beginDeviceRemoval('OTHER'), isNull);

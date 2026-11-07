@@ -90,7 +90,8 @@ record!(
     read_event_id,
     fully_read_event_id,
     is_space,
-    space_children
+    space_children,
+    notification_mode
 );
 record!(
     RoomUpdate,
@@ -186,6 +187,11 @@ impl Wire for MessageStatus {
 impl Wire for SyncStatus {
     fn write(&self, o: &mut Vec<u8>) {
         (self.clone() as u32).write(o);
+    }
+}
+impl Wire for RoomNotificationMode {
+    fn write(&self, out: &mut Vec<u8>) {
+        (*self as u32).write(out);
     }
 }
 

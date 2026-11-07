@@ -364,7 +364,8 @@ class _MessageComposerState extends State<MessageComposer> {
   Future<void> _send() async {
     if (_sending ||
         _invalidTarget ||
-        widget.controller.roomActions.value[widget.room.id]?.busy == true ||
+        widget.controller.roomActions.value[widget.room.id]?.blocksSending ==
+            true ||
         _text.text.trim().isEmpty) {
       return;
     }
@@ -410,7 +411,7 @@ class _MessageComposerState extends State<MessageComposer> {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: widget.controller.roomActions,
     builder: (context, actions, _) =>
-        _buildComposer(context, actions[widget.room.id]?.busy == true),
+        _buildComposer(context, actions[widget.room.id]?.blocksSending == true),
   );
 
   Widget _buildComposer(BuildContext context, bool blocked) {

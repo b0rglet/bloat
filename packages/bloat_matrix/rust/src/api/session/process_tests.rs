@@ -331,7 +331,7 @@ impl Worker {
                 let value:Value=serde_json::from_str(event.raw().json().get()).map_err(|_|"Invalid fixture event")?;
                 Ok(value["content"]["m.mentions"].clone())
             }
-            "space_children" => { let room = session.room(text(args,"room")?).map_err(core)?; let summary = super::super::rooms::summary(&room).await; Ok(json!({"is_space":summary.is_space, "children":summary.space_children})) }
+            "space_children" => { let room = session.room(text(args,"room")?).map_err(core)?; let summary = super::super::rooms::summary(&room, None).await; Ok(json!({"is_space":summary.is_space, "children":summary.space_children})) }
             "thread_send" => { session.send_thread_text(text(args,"room")?.to_owned(), text(args,"root")?.to_owned(), text(args,"body")?.to_owned()).await.map_err(core)?; Ok(Value::Null) }
             "thread_read" => { session.mark_thread_read(text(args,"room")?.to_owned(), text(args,"root")?.to_owned(), text(args,"event")?.to_owned(), args["public"].as_bool().unwrap_or(false)).await.map_err(core)?; Ok(Value::Null) }
             "security" => {

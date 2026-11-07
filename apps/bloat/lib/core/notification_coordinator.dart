@@ -32,6 +32,7 @@ class NotificationCoordinator {
   int? _startupOpenNavigation;
   Set<String> _knownRooms = {};
   final _departedRooms = <String>{};
+  Set<String> _mutedRooms = {};
   NotificationBackend? get source => controller.backend is NotificationBackend
       ? controller.backend as NotificationBackend
       : null;
@@ -190,6 +191,7 @@ class NotificationCoordinator {
     }
     final age = _now().difference(event.timestamp);
     if (_departedRooms.contains(event.roomId) ||
+        _mutedRooms.contains(event.roomId) ||
         event.senderId == controller.backend.userId ||
         age > const Duration(minutes: 2) ||
         age < const Duration(minutes: -1) ||
@@ -273,6 +275,7 @@ class NotificationCoordinator {
         _quitting ||
         event == null ||
         _departedRooms.contains(event.roomId) ||
+        _mutedRooms.contains(event.roomId) ||
         _viewing(event) ||
         controller.reads.locallyViewed(event.roomId, event.eventId) ||
         !status.value.preferences.enabled ||
@@ -368,8 +371,15 @@ class NotificationCoordinator {
   void _roomsChanged() {
     if (_disposed || _quitting || source == null) return;
     final joined = controller.rooms.value.map((room) => room.id).toSet();
-    for (final room in _knownRooms.difference(joined)) {
-      _departedRooms.add(room);
+    final muted = controller.rooms.value
+        .where((room) => room.notificationMode == RoomNotificationMode.muted)
+        .map((room) => room.id)
+        .toSet();
+    final departed = _knownRooms.difference(joined);
+    _departedRooms.addAll(departed);
+    // Confirmed SDK settings invalidate both main-room and thread alerts. Keep
+    // seen markers so unmuting cannot replay messages received while muted.
+    for (final room in {...departed, ...muted.difference(_mutedRooms)}) {
       for (final key
           in _pending.entries
               .where((entry) => entry.value.roomId == room)
@@ -386,6 +396,7 @@ class NotificationCoordinator {
     }
     _departedRooms.removeAll(joined);
     _knownRooms = joined;
+    _mutedRooms = muted;
     _badgeTimer ??= Timer(const Duration(milliseconds: 40), () {
       _badgeTimer = null;
       if (_disposed || _quitting) return;
@@ -393,7 +404,9 @@ class NotificationCoordinator {
         0,
         (sum, room) =>
             sum +
-            (status.value.preferences.mentionsOnly
+            (room.notificationMode == RoomNotificationMode.muted
+                ? 0
+                : status.value.preferences.mentionsOnly
                 ? room.mentionCount
                 : room.notificationCount),
       );

@@ -1,3 +1,7 @@
+// Modified for Bloat from matrix-sdk 0.19.1.
+// See the crate-root BLOAT-PATCH.md for the changes.
+// SPDX-License-Identifier: Apache-2.0
+
 // Copyright 2020 Damir Jelić
 // Copyright 2020 The Matrix.org Foundation C.I.C.
 // Copyright 2022 Famedly GmbH
@@ -3572,6 +3576,26 @@ impl Client {
     pub async fn notification_settings(&self) -> NotificationSettings {
         let ruleset = self.account().push_rules().await.unwrap_or_else(|_| Ruleset::new());
         NotificationSettings::new(self.clone(), ruleset)
+    }
+
+    /// Get notification settings only when valid push rules are already cached.
+    ///
+    /// Missing account data returns `None`; storage and deserialization failures
+    /// are propagated. No network request or default ruleset is substituted.
+    /// Retain the returned settings to observe subsequent push-rule syncs and
+    /// local changes through the same SDK-owned cache.
+    pub async fn cached_notification_settings(&self) -> Result<Option<NotificationSettings>> {
+        let Some(raw) = self
+            .account()
+            .account_data::<ruma::events::push_rules::PushRulesEventContent>()
+            .await?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(NotificationSettings::new(
+            self.clone(),
+            raw.deserialize()?.global,
+        )))
     }
 
     /// Create a new specialized `Client` that can process notifications.

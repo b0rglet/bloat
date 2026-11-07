@@ -15,6 +15,7 @@ import 'event_navigation_backend.dart';
 import 'models.dart';
 import 'workspace.dart';
 import 'room_management_backend.dart';
+import 'room_notification_backend.dart';
 import 'room_directory_backend.dart';
 import 'read_state.dart';
 import 'scroll_anchor.dart';
@@ -131,6 +132,7 @@ class ChatController {
   final Map<String, Future<void>> _roomRequests = {};
   int _minimumRoomRevision = 0;
   bool get canManageRooms => backend is RoomManagementBackend;
+  bool get canConfigureRoomNotifications => backend is RoomNotificationBackend;
   RoomManagementBackend get _roomBackend {
     if (backend is! RoomManagementBackend) {
       throw const ChatFailure('Sign in to Matrix to manage conversations.');
@@ -267,7 +269,7 @@ class ChatController {
         'This message can no longer be changed. Your draft has been kept.',
       );
     }
-    if (roomActions.value[room]?.busy == true) {
+    if (roomActions.value[room]?.blocksSending == true) {
       throw const ChatFailure(
         'Wait for this room action to finish before sending.',
       );
@@ -1387,7 +1389,7 @@ class ChatController {
   }
 
   Future<void> _sendText(String roomId, String body) async {
-    if (roomActions.value[roomId]?.busy == true) {
+    if (roomActions.value[roomId]?.blocksSending == true) {
       throw const ChatFailure(
         'Wait for this room action to finish before sending.',
       );
@@ -1485,20 +1487,34 @@ class ChatController {
   Future<void> _runRoomAction(
     String key,
     String operation,
-    Future<void> Function() action,
-  ) => _whileOpen(() => _performRoomAction(key, operation, action));
+    Future<void> Function() action, {
+    bool blocksSending = true,
+  }) => _whileOpen(
+    () => _performRoomAction(key, operation, action, blocksSending),
+  );
 
   Future<void> _performRoomAction(
     String key,
     String operation,
     Future<void> Function() action,
+    bool blocksSending,
   ) async {
     if (_disposed) return;
     final pending = _roomRequests[key];
-    if (pending != null) return pending;
+    if (pending != null) {
+      if (roomActions.value[key]?.operation != operation) {
+        throw const ChatFailure(
+          'Another change to this conversation is still in progress. Try again after it finishes.',
+        );
+      }
+      return pending;
+    }
     roomActions.value = {
       ...roomActions.value,
-      key: RoomActionState(operation: operation),
+      key: RoomActionState(
+        operation: operation,
+        preventsSending: blocksSending,
+      ),
     };
     final request = Future<void>.microtask(action);
     _roomRequests[key] = request;
@@ -1618,6 +1634,38 @@ class ChatController {
           await flushLocalState();
         }
       });
+
+  Future<void> setRoomMuted(String roomId, bool muted) {
+    if (_parent != null) return _parent.setRoomMuted(roomId, muted);
+    return _runRoomAction(roomId, muted ? 'Muting…' : 'Unmuting…', () async {
+      final source = backend;
+      if (source is! RoomNotificationBackend) {
+        throw const ChatFailure('Sign in to Matrix to change notifications.');
+      }
+      final current = _rawRooms.where((room) => room.id == roomId).firstOrNull;
+      if (current?.notificationMode == null) {
+        throw const ChatFailure(
+          'Notification settings are not available yet. Wait for sync and try again.',
+        );
+      }
+      final change = await (source as RoomNotificationBackend).setRoomMuted(
+        roomId,
+        muted,
+      );
+      if (_disposed ||
+          !_account.acceptingChanges ||
+          !_rawRooms.any((room) => room.id == roomId)) {
+        return;
+      }
+      if (change.room?.id != roomId || change.room?.notificationMode == null) {
+        throw const ChatFailure(
+          'The updated notification settings are not available yet. Wait for sync and try again.',
+        );
+      }
+      // Apply the confirmed SDK summary without navigating or changing drafts.
+      _joined(change);
+    }, blocksSending: false);
+  }
 
   Future<void> dispose() =>
       _disposal ??= _dispose().whenComplete(() => _disposal = null);
