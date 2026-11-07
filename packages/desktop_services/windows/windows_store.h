@@ -20,6 +20,9 @@ class WindowsStoreBackend final : public ProtectedStoreBackend {
   // Hold before opening any Matrix/store owner. A second process/engine fails
   // with kBusy and must hand activation to the primary instead of opening data.
   void ClaimPrimaryInstance();
+  // Running applications share this lease. An installer holds the same file
+  // exclusively while replacing binaries, so a new engine cannot race it.
+  std::unique_ptr<StoreLease> HoldApplicationFiles();
   std::unique_ptr<StoreLease> Acquire() override;
   std::optional<StoreBytes> Read() override;
   StoreBytes Protect(const StoreBytes& plaintext) override;

@@ -150,6 +150,14 @@ void main() {
         }
         expect(p.basename(output.path), startsWith(arm ? 'arm64-' : 'x86_64-'));
         expect(
+          tools.commands.any(
+            (value) =>
+                value.first == 'powershell.exe' &&
+                value.contains('tool/windows/test_install.ps1'),
+          ),
+          isTrue,
+        );
+        expect(
           tools.commands.expand((value) => value),
           isNot(contains('--target-platform')),
         );
@@ -226,7 +234,7 @@ void main() {
     expect(value['wsl_source_rebuild_verified'], isFalse);
     expect(value['flutter_release_built'], isFalse);
   });
-  for (final failure in ['release-build', 'package']) {
+  for (final failure in ['installer-tests', 'release-build', 'package']) {
     test('$failure failure leaves an incomplete acceptance report', () async {
       final tools = FixtureTools(root: root)..failStage = failure;
       await expectLater(

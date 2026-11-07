@@ -434,6 +434,16 @@ with per-CPU fixture, WSL rebuild, Flutter build and package evidence; its failu
 paths are tested locally. Native runtime acceptance remains outstanding; see the
 [review record](benchmarks/windows-integration-review-20261106.json).
 
+The Mac validation pass adds platform-correct Ctrl/Command shortcuts and labels,
+IME/AltGr/repeat regressions, and transactional Windows installation, upgrades,
+rollback and removal. Installation receipts cover payloads and installer scripts;
+an app-held shared lease excludes replacement until process teardown. Disposable
+PowerShell filesystem tests exercise failures and interruption recovery locally.
+The native validation command also runs those tests under Windows PowerShell and
+includes the Matrix Dart API, Glass and showcase suites. See the
+[Mac validation record](benchmarks/windows-macos-validation-20261107.json) for
+executed checks and the remaining Windows runtime boundary.
+
 The pending repository work includes coupled changes, not disposable files:
 
 * SDK source/vendor patches, Cargo dependencies, the Dart/Rust ABI and native

@@ -31,6 +31,7 @@ class StartupHost {
   desktop_services::WindowsShell& shell() { return *shell_; }
   std::string DataPath(const std::string& store_id);
   void ChangeRegistration(bool remove);
+  void PrepareInstallation();
   std::function<void()> on_poll, on_actions, on_quit;
 
  private:
@@ -39,6 +40,7 @@ class StartupHost {
   std::wstring directory_, namespace_;
   // Reverse destruction keeps the lease until router and pipe teardown finish.
   std::unique_ptr<desktop_services::WindowsStoreBackend> owner_;
+  std::unique_ptr<desktop_services::StoreLease> application_files_;
   std::unique_ptr<desktop_services::ProtectedStore> store_;
   std::unique_ptr<desktop_services::NotificationGate> notifications_;
   std::unique_ptr<desktop_services::StartupRouter> router_;

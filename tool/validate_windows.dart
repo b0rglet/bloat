@@ -279,6 +279,14 @@ Future<Directory> validateWindows({
           'git': await tools.output(['git', '--version']),
           'cmake': await tools.output(['cmake', '--version']),
           'ctest': await tools.output(['ctest', '--version']),
+          'windows_powershell': await tools.output([
+            'powershell.exe',
+            '-NoLogo',
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            r'$PSVersionTable.PSVersion.ToString()',
+          ]),
           'wsl': await tools.output(
             ['wsl.exe', '--status'],
             environment: {...Platform.environment, 'WSL_UTF8': '1'},
@@ -340,6 +348,27 @@ Future<Directory> validateWindows({
         'tool/test_windows_package.dart',
         'tool/test_windows_validation.dart',
       ]);
+      await command('installer-tests', [
+        'powershell.exe',
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        'tool/windows/test_install.ps1',
+      ]);
+      await command('matrix-dart-tests', [
+        host.dartExecutable,
+        'test',
+      ], cwd: Directory('${tools.root.path}/packages/bloat_matrix'));
+      for (final package in ['packages/glass', 'packages/glass/example']) {
+        await command(
+          package.endsWith('example') ? 'glass-showcase-tests' : 'glass-tests',
+          [flutter, '--suppress-analytics', 'test'],
+          cwd: Directory('${tools.root.path}/$package'),
+        );
+      }
       await command('release-build', [
         flutter,
         '--suppress-analytics',

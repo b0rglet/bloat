@@ -18,6 +18,26 @@ class WindowsPackageFailure implements Exception {
 
 Never _fail(String message) => throw WindowsPackageFailure(message);
 
+void validateWindowsBundlePath(String path) {
+  if (path.length > 4096 ||
+      RegExp(r'[\\:\x00-\x1f<>"|?*]').hasMatch(path) ||
+      path
+          .split('/')
+          .any(
+            (part) =>
+                part.isEmpty ||
+                part == '.' ||
+                part == '..' ||
+                RegExp(r'[. ]$').hasMatch(part) ||
+                RegExp(
+                  r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)',
+                  caseSensitive: false,
+                ).hasMatch(part),
+          )) {
+    _fail('Invalid Windows bundle path.');
+  }
+}
+
 /// Bounds-checked PE32+ loader metadata, usable on every build host.
 ({int machine, List<String> imports}) inspectWindowsImage(Uint8List bytes) {
   final data = ByteData.sublistView(bytes);
@@ -248,13 +268,9 @@ Future<Map<String, Object>> auditWindowsBundle(
     if (entity is Link) _fail('Bundle links are not permitted.');
     if (entity is! File) continue;
     final relative = p
-        .relative(entity.path, from: bundle.path)
-        .replaceAll('\\', '/');
-    if (relative
-        .split('/')
-        .any((part) => part.isEmpty || part == '..' || part.contains(':'))) {
-      _fail('Invalid bundle path.');
-    }
+        .split(p.relative(entity.path, from: bundle.path))
+        .join('/');
+    validateWindowsBundlePath(relative);
     final lower = relative.toLowerCase();
     if (files.keys.any((name) => name.toLowerCase() == lower)) {
       _fail('Case-colliding bundle paths.');
@@ -319,6 +335,69 @@ Future<Map<String, Object>> auditWindowsBundle(
   };
 }
 
+/// Packages only audited bytes; the receipt covers the payload and installer.
+/// [lock] is supplied by the CLI from the checked-in dnix.lock without overrides.
+Future<Map<String, Object>> createWindowsPackage({
+  required Directory bundle,
+  required String architecture,
+  required Map<String, dynamic> lock,
+  required Directory installer,
+  required Directory output,
+}) async {
+  if (await output.exists() ||
+      p.isWithin(bundle.absolute.path, output.absolute.path) ||
+      p.equals(bundle.absolute.path, output.absolute.path)) {
+    _fail('Choose a new output directory outside the bundle.');
+  }
+  final report = await auditWindowsBundle(bundle, architecture, lock);
+  final files = Map<String, Object>.from(report['files'] as Map);
+  const scripts = ['install.ps1', 'uninstall.ps1', 'install_lib.ps1'];
+  for (final name in files.keys) {
+    if ({...scripts, 'bloat-install.json'}.contains(name.toLowerCase())) {
+      _fail('Release bundle contains a reserved installer path.');
+    }
+  }
+  final archive = Archive();
+  final entries = files.keys.toList()..sort();
+  for (final relative in entries) {
+    final bytes = await File(p.join(bundle.path, relative)).readAsBytes();
+    if (sha256.convert(bytes).toString() !=
+        (files[relative] as Map)['sha256']) {
+      _fail('Bundle changed during packaging.');
+    }
+    archive.addFile(ArchiveFile('Bloat/$relative', bytes.length, bytes));
+  }
+  for (final script in scripts) {
+    final bytes = await File(p.join(installer.path, script)).readAsBytes();
+    archive.addFile(ArchiveFile('Bloat/$script', bytes.length, bytes));
+    files[script] = {
+      'size': bytes.length,
+      'sha256': sha256.convert(bytes).toString(),
+    };
+  }
+  final receipt = utf8.encode(
+    '${const JsonEncoder.withIndent('  ').convert({'installer': 'bloat-windows-v1', 'schema': 1, 'architecture': architecture, 'native_release': report['native_release'], 'files': files})}\n',
+  );
+  archive.addFile(
+    ArchiveFile('Bloat/bloat-install.json', receipt.length, receipt),
+  );
+  final zip = Uint8List.fromList(ZipEncoder().encode(archive));
+  final result = {
+    ...report,
+    'files': files,
+    'installation_manifest_sha256': sha256.convert(receipt).toString(),
+    'archive_sha256': sha256.convert(zip).toString(),
+  };
+  await output.create(recursive: true);
+  await File('${output.path}/bloat-windows-$architecture.zip')
+      .writeAsBytes(zip, flush: true);
+  await File('${output.path}/manifest.json').writeAsString(
+    '${const JsonEncoder.withIndent('  ').convert(result)}\n',
+    flush: true,
+  );
+  return result;
+}
+
 Future<void> main(List<String> arguments) async {
   final parser = ArgParser()
     ..addOption('bundle', mandatory: true)
@@ -329,42 +408,15 @@ Future<void> main(List<String> arguments) async {
     final root = Directory.fromUri(Platform.script.resolve('../'));
     final bundle = Directory(args['bundle'] as String).absolute;
     final output = Directory(args['output'] as String).absolute;
-    if (await output.exists() ||
-        p.isWithin(bundle.path, output.path) ||
-        p.equals(bundle.path, output.path)) {
-      _fail('Choose a new output directory outside the bundle.');
-    }
     final lock = jsonDecode(
       await File('${root.path}/packages/bloat_matrix/dnix.lock').readAsString(),
     ) as Map<String, dynamic>;
-    final report = await auditWindowsBundle(
-      bundle,
-      args['arch'] as String,
-      lock,
-    );
-    final archive = Archive();
-    final entries = (report['files'] as Map).keys.cast<String>().toList()
-      ..sort();
-    for (final relative in entries) {
-      final bytes = await File(p.join(bundle.path, relative)).readAsBytes();
-      if (sha256.convert(bytes).toString() !=
-          ((report['files'] as Map)[relative] as Map)['sha256']) {
-        _fail('Bundle changed during packaging.');
-      }
-      archive.addFile(ArchiveFile('Bloat/$relative', bytes.length, bytes));
-    }
-    for (final script in ['install.ps1', 'uninstall.ps1']) {
-      final bytes = await File('${root.path}/tool/windows/$script')
-          .readAsBytes();
-      archive.addFile(ArchiveFile('Bloat/$script', bytes.length, bytes));
-    }
-    await output.create(recursive: true);
-    final zip = Uint8List.fromList(ZipEncoder().encode(archive));
-    final file = File('${output.path}/bloat-windows-${args['arch']}.zip');
-    await file.writeAsBytes(zip, flush: true);
-    await File('${output.path}/manifest.json').writeAsString(
-      '${const JsonEncoder.withIndent('  ').convert({...report, 'archive_sha256': sha256.convert(zip).toString()})}\n',
-      flush: true,
+    await createWindowsPackage(
+      bundle: bundle,
+      architecture: args['arch'] as String,
+      lock: lock,
+      installer: Directory('${root.path}/tool/windows'),
+      output: output,
     );
     stdout.writeln(
       'Created local Windows ${args['arch']} candidate and audit manifest. Not signed, installed, executed or uploaded.',

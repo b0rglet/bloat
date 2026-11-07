@@ -177,7 +177,24 @@ cd ../..
 dart tool/test_windows_native.dart
 dart tool/cross_windows_native.dart
 dart test tool/test_windows_package.dart tool/test_windows_validation.dart
+dart tool/test_windows_install.dart
 ```
+
+The installer test command needs PowerShell (`pwsh` on macOS/Linux,
+`powershell.exe` on Windows, or `BLOAT_POWERSHELL` for an explicit executable).
+It also recognizes an isolated `.tools/powershell/runtime/pwsh` installation;
+see Microsoft's [macOS PowerShell installation instructions](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-macos).
+It tests real filesystem transactions with disposable payloads and injects only
+native registration commands. It does not access app accounts, registry keys or
+Start Menu shortcuts. The Windows invocation uses a process-only execution
+policy for this local test script. Windows PowerShell 5.1 and NTFS behavior still
+need the native run; PowerShell 7 on this Mac is not equivalent evidence.
+
+App shortcuts use Ctrl on Windows and Command on macOS, including settings,
+search, room switching, message links and attachment paste. Labels follow the
+same platform rule. Widget regressions cover key repeats, AltGr, active IME
+composition, committed composition ranges and text-paste fallback. Scrolling
+continues to use the existing platform behavior.
 
 The native test
 command executes five portable suites on macOS/Linux. On Windows it additionally
@@ -192,8 +209,9 @@ format. The package auditor independently parses the real fixture executables.
 
 Cross-compilation does **not** execute Windows code, validate MSVC or link the
 complete Flutter app. The latest evidence is in
-[the integration review](benchmarks/windows-integration-review-20261106.json),
-following [the implementation record](benchmarks/windows-desktop-implementation-20261106.json).
+[the Mac validation record](benchmarks/windows-macos-validation-20261107.json),
+following [the integration review](benchmarks/windows-integration-review-20261106.json)
+and [the implementation record](benchmarks/windows-desktop-implementation-20261106.json).
 Earlier benchmark records retain their historical source state.
 
 ## Build and install on each Windows architecture
@@ -215,7 +233,8 @@ Use CMake/CTest 3.21 or later for the JUnit report. This command checks the actu
 Windows CPU with `IsWow64Process2`, records the toolchain, executes all eight
 native fixtures, checks their PE architectures, independently rebuilds the
 pinned Matrix source through WSL and verifies `dnix.lock`, runs analysis and
-Flutter/tool tests, builds the Release app, then audits and packages it. A
+Flutter/tool tests and the disposable installer transactions under Windows
+PowerShell, builds the Release app, then audits and packages it. A
 `hooks.user_defines.bloat_matrix.wsl_distribution` setting in the workspace
 pubspec selects the same distribution for the independent rebuild and hook.
 It installs no development tools and does not run Bloat or an installer.
@@ -244,16 +263,42 @@ Matrix DLLs, development artifacts, links and unresolved non-system DLL imports.
 Executables/DLLs are checked as PE32+; Flutter's `data/app.so` is checked as a
 bounded ELF64 AOT snapshot with the matching CPU, as used by Dart's Windows ELF
 loader. Treating the snapshot as a PE DLL would incorrectly reject valid builds.
-It creates a local ZIP plus file hashes/import metadata. It does not claim
+It creates a local ZIP plus file hashes/import metadata. The ZIP includes
+`bloat-install.json`, covering every payload file and all three installer scripts
+with sizes and SHA-256 hashes. Windows path/device-name and installer-path
+collisions are rejected. These integrity checks do not claim
 Authenticode verification, Windows execution or a signed release.
 
 After reviewing/extracting a candidate on Windows, run its `install.ps1` with
-PowerShell. It installs under LocalAppData and calls `bloat.exe --register`.
-The installed `uninstall.ps1` calls `--unregister`, removes only that executable's
-owned registration and application files, and retains the separate account data.
-An existing installation must be closed and uninstalled before replacing it.
-Neither command runs on this Mac. Certificate selection, Authenticode signing,
-installer execution and clean-machine acceptance remain Windows release work.
+PowerShell. Close Bloat first and run installation from a separately extracted
+candidate. It installs or upgrades `%LOCALAPPDATA%\Programs\Bloat` without
+uninstalling first. The native `--prepare-install` command creates/checks the
+private application lease without reading credentials. Running apps share this
+lease through teardown; installation holds it exclusively to prevent a new
+engine from racing replacement. Registration commands retain the existing
+primary-owner check.
+
+Installation validates the candidate and any existing installation, stages a
+verified copy, journals the replacement, retains the old directory, then calls
+`bloat.exe --register`. Registration failure restores the old files and
+registration. Successful replacement removes the owned previous version. The
+transaction journal is retained if restoring registration also fails, so the
+same recovery can be retried after resolving the OS error. The
+installed `uninstall.ps1` unregisters and removes the owned application files;
+saved accounts and encrypted local data remain in their separate directory.
+Both scripts release their process working directory before renaming files.
+
+The adjacent `Bloat.pending`, `Bloat.previous` and `Bloat.transaction.json` paths
+belong to the active transaction. Rerunning the extracted candidate's install or
+uninstall script recovers an interrupted transaction before proceeding. Partial
+staging copies and committed cleanup can be resumed. Modified/extra files in an
+existing installation, unexpected directories without a journal, and links are
+preserved with an error. Existing installations without a manifest are not
+silently adopted. Neither script forcibly terminates an app or deletes accounts.
+
+Filesystem transactions execute in the local PowerShell tests. Actual NTFS
+sharing, native registration, Windows PowerShell 5.1, certificate selection,
+Authenticode signing and clean-machine acceptance remain Windows release work.
 
 ## Native acceptance still to run
 
@@ -279,7 +324,9 @@ Visual Studio/SDK, CPU, application commit and artifact hashes:
    cancellation while a dialog or provider is active.
 7. Exercise keyboard navigation, Ctrl shortcuts, IME, accessibility, mixed DPI,
    multiple monitors, minimize/restore, theme changes, scrolling, session end
-   and clean-machine installation/removal. Confirm app removal preserves data.
+   and clean-machine installation/upgrade/removal. Include failed registration,
+   concurrent launch/installation, interrupted copy/replacement/cleanup, and
+   rerunning recovery. Confirm app removal preserves data.
 
 These are outstanding runtime checks, not code switches to remove later.
 

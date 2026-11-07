@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
@@ -51,6 +53,28 @@ Uint8List aot({int machine = 62}) {
 }
 
 void main() {
+  test('Windows paths reject traversal, device names and ambiguous names', () {
+    for (final name in [
+      '../escape',
+      '/absolute',
+      'C:/drive',
+      'data/alt:stream',
+      r'data\backslash',
+      'data/CON.txt',
+      'data/NUL',
+      'data/COM1.bin',
+      'data/trailing.',
+      'data/trailing ',
+      'data//empty',
+      'data/../escape',
+    ]) {
+      expect(
+        () => validateWindowsBundlePath(name),
+        throwsA(isA<WindowsPackageFailure>()),
+      );
+    }
+    validateWindowsBundlePath('data/flutter_assets/font with spaces.ttf');
+  });
   test('Flutter Windows AOT is bounded ELF64, independent of PE DLLs', () {
     expect(inspectWindowsAot(aot()), 62);
     expect(inspectWindowsAot(aot(machine: 183)), 183);
@@ -135,6 +159,90 @@ void main() {
       };
     });
     tearDown(() async => root.delete(recursive: true));
+    for (final arch in ['x86_64', 'arm64']) {
+      test(
+        '$arch archive contains a complete verifiable installation receipt',
+        () async {
+          if (arch == 'arm64') {
+            for (final name in [
+              'bloat.exe',
+              'bloat_core.dll',
+              'flutter_windows.dll',
+            ]) {
+              await File('${root.path}/$name')
+                  .writeAsBytes(image(machine: 0xaa64));
+            }
+            await File('${root.path}/data/app.so')
+                .writeAsBytes(aot(machine: 183));
+            lock['files'] = {
+              'aarch64-pc-windows-msvc/bloat_core.dll': sha256
+                  .convert(image(machine: 0xaa64))
+                  .toString(),
+            };
+          }
+          final parent = await Directory.systemTemp.createTemp(
+            'bloat-package-output-',
+          );
+          addTearDown(() => parent.delete(recursive: true));
+          final output = Directory('${parent.path}/candidate');
+          final report = await createWindowsPackage(
+            bundle: root,
+            architecture: arch,
+            lock: lock,
+            installer: Directory('tool/windows'),
+            output: output,
+          );
+          final bytes = await File('${output.path}/bloat-windows-$arch.zip')
+              .readAsBytes();
+          expect(sha256.convert(bytes).toString(), report['archive_sha256']);
+          final zip = ZipDecoder().decodeBytes(bytes, verify: true);
+          final receipt = zip
+              .findFile('Bloat/bloat-install.json')!
+              .readBytes()!;
+          expect(
+            sha256.convert(receipt).toString(),
+            report['installation_manifest_sha256'],
+          );
+          final manifest = jsonDecode(utf8.decode(receipt)) as Map;
+          expect(manifest['architecture'], arch);
+          expect(manifest['installer'], 'bloat-windows-v1');
+          final files = manifest['files'] as Map;
+          expect(files, report['files']);
+          expect(
+            files.keys,
+            containsAll(['install.ps1', 'uninstall.ps1', 'install_lib.ps1']),
+          );
+          expect(zip.files.length, files.length + 1);
+          for (final entry in files.entries) {
+            final payload = zip.findFile('Bloat/${entry.key}')!.readBytes()!;
+            expect(payload.length, entry.value['size']);
+            expect(sha256.convert(payload).toString(), entry.value['sha256']);
+          }
+        },
+      );
+    }
+    test(
+      'packaging rejects installer path collisions before writing output',
+      () async {
+        final parent = await Directory.systemTemp.createTemp(
+          'bloat-package-collision-',
+        );
+        addTearDown(() => parent.delete(recursive: true));
+        final output = Directory('${parent.path}/candidate');
+        await File('${root.path}/INSTALL.ps1').writeAsString('foreign');
+        await expectLater(
+          createWindowsPackage(
+            bundle: root,
+            architecture: 'x86_64',
+            lock: lock,
+            installer: Directory('tool/windows'),
+            output: output,
+          ),
+          throwsA(isA<WindowsPackageFailure>()),
+        );
+        expect(output.existsSync(), isFalse);
+      },
+    );
     test(
       'rejects a PE masquerading as AOT and an AOT for the other CPU',
       () async {

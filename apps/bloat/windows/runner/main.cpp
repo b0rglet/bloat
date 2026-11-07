@@ -57,13 +57,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   struct RuntimeScope {
     ~RuntimeScope() { RoUninitialize(); }
   } runtime;
+  bool command_mode = false;
   try {
     // Declared before the window: the primary lease outlives Flutter teardown.
     bloat::StartupHost startup;
     auto arguments = GetCommandLineArguments();
     if (arguments.size() == 1 &&
-        (arguments[0] == "--register" || arguments[0] == "--unregister")) {
-      startup.ChangeRegistration(arguments[0] == "--unregister");
+        (arguments[0] == "--register" || arguments[0] == "--unregister" ||
+         arguments[0] == "--prepare-install")) {
+      command_mode = true;
+      if (arguments[0] == "--prepare-install")
+        startup.PrepareInstallation();
+      else
+        startup.ChangeRegistration(arguments[0] == "--unregister");
       return EXIT_SUCCESS;
     }
     {
@@ -97,10 +103,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return RunLoop(&startup);
   } catch (...) {
     // No OS diagnostics, paths or callback URLs enter console output/dialogs.
-    MessageBoxW(nullptr,
-                L"Bloat could not initialize Windows startup. Existing data "
-                L"was preserved.",
-                L"Bloat", MB_OK | MB_ICONERROR);
+    if (!command_mode)
+      MessageBoxW(nullptr,
+                  L"Bloat could not initialize Windows startup. Existing data "
+                  L"was preserved.",
+                  L"Bloat", MB_OK | MB_ICONERROR);
     return EXIT_FAILURE;
   }
 }

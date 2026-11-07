@@ -1,19 +1,11 @@
 $ErrorActionPreference = 'Stop'
-# Run from an extracted, verified candidate. Keep the source folder until this
-# succeeds. No elevation, downloads, credential access, or user-data migration.
-$source = $PSScriptRoot
-$destination = Join-Path $env:LOCALAPPDATA 'Programs\Bloat'
-if (Test-Path $destination) {
-    throw 'An installation already exists. Close Bloat and run its uninstall.ps1 before installing this candidate. Account data is retained.'
-}
-New-Item -ItemType Directory -Path $destination | Out-Null
-try {
-    Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $destination -Recurse
-    $registration = Start-Process -FilePath (Join-Path $destination 'bloat.exe') -ArgumentList '--register' -Wait -PassThru
-    if ($registration.ExitCode -ne 0) { throw 'Windows registration failed. Close other Bloat instances and retry registration with bloat.exe --register.' }
-    Write-Output ('Installed Bloat in ' + $destination)
-} catch {
-    # Keep a failed candidate reviewable; never recursively delete an unknown
-    # installation or touch the separate account directory as recovery.
-    throw
-}
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Bloat installation requires Windows.' }
+. (Join-Path $PSScriptRoot 'install_lib.ps1')
+$local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+$programs = Join-Path $local 'Programs'
+$null = [IO.Directory]::CreateDirectory($programs)
+$destination = Join-Path $programs 'Bloat'
+Set-Location -LiteralPath $programs
+[Environment]::CurrentDirectory = $programs
+Invoke-BloatInstall -Source $PSScriptRoot -Destination $destination -LockPath (Join-Path $local 'dev.slopbot.Bloat/application.lock')
+Write-Output ('Installed Bloat in ' + $destination + '. Saved accounts and encrypted data were retained.')

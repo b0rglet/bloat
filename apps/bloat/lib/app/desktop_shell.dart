@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import '../platform/desktop_shortcuts.dart';
 
 import '../features/account/device_verification_notice.dart';
 import '../core/room_directory_backend.dart';
@@ -105,7 +105,8 @@ class _DesktopShellState extends State<DesktopShell> {
                         autofocus: true,
                         placeholder: 'Go to a conversation…',
                         leading: Icon(CupertinoIcons.search),
-                        onChanged: (value) => setDialogState(() => query = value),
+                        onChanged: (value) =>
+                            setDialogState(() => query = value),
                         onSubmitted: (_) {
                           if (matches.isNotEmpty) {
                             Navigator.pop(context, matches.first);
@@ -248,27 +249,12 @@ class _DesktopShellState extends State<DesktopShell> {
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
-      const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () =>
+      desktopShortcut(LogicalKeyboardKey.keyF): () =>
           showCachedSearch(context, widget.controller),
-      if (defaultTargetPlatform != TargetPlatform.macOS)
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
-            showCachedSearch(context, widget.controller),
-      const SingleActivator(LogicalKeyboardKey.keyL, meta: true):
-          _openMessageLink,
-      if (defaultTargetPlatform != TargetPlatform.macOS)
-        const SingleActivator(LogicalKeyboardKey.keyL, control: true):
-            _openMessageLink,
-      const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _switchRoom,
-      const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
-          _newDirectMessage,
-      if (defaultTargetPlatform != TargetPlatform.macOS)
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true):
-            _newDirectMessage,
-      const SingleActivator(LogicalKeyboardKey.comma, meta: true):
-          _accountSettings,
-      if (defaultTargetPlatform != TargetPlatform.macOS)
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-            _switchRoom,
+      desktopShortcut(LogicalKeyboardKey.keyL): _openMessageLink,
+      desktopShortcut(LogicalKeyboardKey.keyK): _switchRoom,
+      desktopShortcut(LogicalKeyboardKey.keyN): _newDirectMessage,
+      desktopShortcut(LogicalKeyboardKey.comma): _accountSettings,
     },
     child: CupertinoPageScaffold(
       child: Column(

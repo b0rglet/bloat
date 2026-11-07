@@ -1,14 +1,11 @@
 $ErrorActionPreference = 'Stop'
-$expected = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\Bloat'))
-if ([IO.Path]::GetFullPath($PSScriptRoot) -ne $expected) {
-    throw 'Run the installed copy of uninstall.ps1 from LocalAppData\Programs\Bloat.'
-}
-if ((Get-Item -LiteralPath $expected).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-    throw 'Refusing to remove an installation through a directory link.'
-}
-$registration = Start-Process -FilePath (Join-Path $PSScriptRoot 'bloat.exe') -ArgumentList '--unregister' -Wait -PassThru
-if ($registration.ExitCode -ne 0) { throw 'Registration could not be fully removed. Close Bloat and retry. Account data was retained.' }
-# The native command removes only this executable's owned protocol, shortcut
-# and COM registration. The vault and encrypted Matrix data are kept separately.
-Remove-Item -LiteralPath $expected -Recurse
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Bloat removal requires Windows.' }
+. (Join-Path $PSScriptRoot 'install_lib.ps1')
+$local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+$programs = Join-Path $local 'Programs'
+# Windows holds the process working directory open. Release the installed
+# directory before renaming it, including when launched from inside Bloat.
+Set-Location -LiteralPath $programs
+[Environment]::CurrentDirectory = $programs
+Invoke-BloatUninstall -Source $PSScriptRoot -Destination (Join-Path $local 'Programs/Bloat') -LockPath (Join-Path $local 'dev.slopbot.Bloat/application.lock')
 Write-Output 'Removed Bloat application files. Saved accounts and encrypted local data were retained.'

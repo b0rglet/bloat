@@ -39,6 +39,12 @@ StartupHost::StartupHost(std::wstring directory,
     throw std::runtime_error("Invalid Windows startup identity.");
 }
 StartupHost::~StartupHost() { Stop(); }
+void StartupHost::PrepareInstallation() {
+  desktop_services::WindowsStoreBackend owner(directory_.empty() ? Directory()
+                                                                 : directory_);
+  auto files = owner.HoldApplicationFiles();
+  owner.ClaimPrimaryInstance();
+}
 void StartupHost::ChangeRegistration(bool remove) {
   if (!identity_ || owner_)
     throw std::runtime_error("Invalid registration state.");
@@ -59,6 +65,7 @@ std::optional<desktop_services::HandoffStatus> StartupHost::Start(
     throw std::runtime_error("Windows startup was already initialized.");
   owner_ = std::make_unique<WindowsStoreBackend>(
       directory_.empty() ? Directory() : directory_);
+  application_files_ = owner_->HoldApplicationFiles();
   const auto name = namespace_.empty() ? kNamespace : namespace_;
   try {
     owner_->ClaimPrimaryInstance();

@@ -6,6 +6,7 @@ import 'package:bloat/features/timeline/irc_message_row.dart';
 import 'package:bloat/features/timeline/message_text.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
@@ -60,12 +61,24 @@ void main() {
           composing: TextRange(start: 0, end: 9),
         ),
       );
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      final primary = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(primary);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyUpEvent(primary);
       await tester.pump();
       expect(backend.sent, isEmpty);
       await tester.enterText(input, 'Ready');
+      // IMEs may finish by collapsing the composing range instead of clearing
+      // it; this is committed text and must not leave sending disabled.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'Ready',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange.collapsed(5),
+        ),
+      );
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -74,6 +87,10 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(controller.dispose);
     },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
   );
 
   testWidgets('message size and density change actual row geometry', (

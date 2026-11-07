@@ -23,6 +23,9 @@ cross the plugin boundary. Callback URLs, preview text and credentials never
 enter diagnostic logs. Credential persistence has no plaintext fallback.
 
 The app's primary lease is acquired before Flutter and held through teardown.
+A separate shared application-file lease prevents an installer from replacing
+files while an app is alive; the installer holds the same private file
+exclusively during its transaction. This lease does not read the credential vault.
 Windows registration is explicit so a generated plugin DLL cannot create another
 owner. Native lifecycle belongs to the platform thread. File workers own their
 native state; they do not touch Flutter after disposal. Actual OS registration,

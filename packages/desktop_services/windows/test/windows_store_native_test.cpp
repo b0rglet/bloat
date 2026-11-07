@@ -69,6 +69,24 @@ int main() {
       store.Put("archive", "synthetic-native-key");
       Check(store.Get("account") == "synthetic-native-session", "DPAPI round trip failed");
       WindowsStoreBackend secondary(root.wstring());
+      auto files = backend.HoldApplicationFiles();
+      auto other_files = secondary.HoldApplicationFiles();
+      FileHandle installer;
+      const auto application_lock = root / L"application.lock";
+      installer.Reset(CreateFileW(application_lock.c_str(), GENERIC_READ, 0,
+                                  nullptr, OPEN_EXISTING, 0, nullptr));
+      Check(installer.value == INVALID_HANDLE_VALUE &&
+                GetLastError() == ERROR_SHARING_VIOLATION,
+            "installer acquired running application files");
+      files.reset();
+      other_files.reset();
+      installer.Reset(CreateFileW(application_lock.c_str(), GENERIC_READ, 0,
+                                  nullptr, OPEN_EXISTING, 0, nullptr));
+      Check(installer.value != INVALID_HANDLE_VALUE,
+            "installer lease unavailable after app exit");
+      Fails([&] { backend.HoldApplicationFiles(); }, StoreError::kBusy);
+      installer.Reset();
+      files = backend.HoldApplicationFiles();
       Fails([&] { secondary.ClaimPrimaryInstance(); }, StoreError::kBusy);
       Fails([&] { ProtectedStore(secondary).Get("account"); }, StoreError::kNotOwner);
       auto transaction = backend.Acquire();

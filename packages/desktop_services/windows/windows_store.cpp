@@ -215,6 +215,15 @@ void WindowsStoreBackend::ClaimPrimaryInstance() {
   impl_->owner->handle = impl_->Open(L"instance.lock", GENERIC_READ | GENERIC_WRITE, 0, OPEN_ALWAYS);
 }
 
+std::unique_ptr<StoreLease> WindowsStoreBackend::HoldApplicationFiles() {
+  struct FileLease final : StoreLease {
+    Handle handle;
+    explicit FileLease(Handle value) : handle(std::move(value)) {}
+  };
+  return std::make_unique<FileLease>(impl_->Open(
+      L"application.lock", GENERIC_READ, FILE_SHARE_READ, OPEN_ALWAYS));
+}
+
 std::unique_ptr<StoreLease> WindowsStoreBackend::Acquire() {
   if (!impl_->owner->handle.valid()) throw StoreFailure(StoreError::kNotOwner);
   if (impl_->owner->transaction.exchange(true)) throw StoreFailure(StoreError::kBusy);
