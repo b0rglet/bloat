@@ -1,4 +1,4 @@
-// Quit a real encrypted session and relaunch only through its OS notification.
+// Restore a minimized window, or cold-launch a session, through a real OS card.
 import 'dart:async';
 import 'dart:io';
 
@@ -12,7 +12,11 @@ import 'matrix_fixture.dart';
 const fixtureId = 'dev.slopbot.bloat.notification-lifecycle';
 Future<void> main() => cli(
   () => withDesktopBuildLock(() async {
-    final output = await evidenceDirectory('notification-lifecycle');
+    final minimized =
+        Platform.environment['BLOAT_NOTIFICATION_MINIMIZED'] == '1';
+    final output = await evidenceDirectory(
+      minimized ? 'notification-minimized' : 'notification-lifecycle',
+    );
     // A fresh destination prevents ditto from retaining resources that existed
     // in a previous fixture but are absent from the new signed framework.
     final app = '$output/Bloat Notification Lifecycle.app';
@@ -23,11 +27,16 @@ Future<void> main() => cli(
         original = await commandJson([notificationHelper, '--capabilities']);
     requireTool(
       original['desktopAvailable'] != false,
-      'Unlock the Mac before running real notification cold-activation acceptance.',
+      'Unlock the Mac before running real notification acceptance.',
     );
     requireTool(
       original['accessibility'] == true,
       'The real system notification action requires Accessibility access.',
+    );
+    requireTool(
+      array((await commandJson([notificationHelper, '--fixture-pids']))['pids'])
+          .isEmpty,
+      'Another notification lifecycle fixture is already running.',
     );
     final focus = await OwnedProcess.start([
           notificationHelper,
@@ -41,7 +50,36 @@ Future<void> main() => cli(
         ], credentials: false);
     OwnedProcess? process;
     int? coldPid;
-    final report = <String, dynamic>{'completed': false};
+    final report = <String, dynamic>{
+      'completed': false,
+      'mode': minimized ? 'minimized' : 'cold',
+    };
+    Future<void> pressNotification() async {
+      requireTool(
+        (await commandJson([
+              notificationHelper,
+              '--capabilities',
+            ]))['desktopAvailable'] ==
+            true,
+        'The desktop locked before the real notification action.',
+      );
+      final pressed = await command(
+        [
+          notificationHelper,
+          '--press-notification',
+          'Bloat Notification Lifecycle',
+        ],
+        checked: false,
+        timeout: const Duration(seconds: 15),
+      );
+      final action = readJsonString(pressed.stdout as String);
+      writeJson('$output/card-action.json', action);
+      requireTool(
+        pressed.exitCode == 0 && action['pressed'] == true,
+        'The real notification card was not pressable; see card-action.json.',
+      );
+    }
+
     Future<void> clean() async {
       final child = await OwnedProcess.start(
         ['$app/Contents/MacOS/Bloat'],
@@ -62,22 +100,12 @@ Future<void> main() => cli(
     }
 
     try {
-      await fixtureRun(
-        [
-          'flutter',
-          'build',
-          'macos',
-          '--debug',
-          '--target=lib/dev/notification_lifecycle_probe.dart',
-        ],
+      final built = await buildFixtureMacos(
+        'debug',
+        target: 'lib/dev/notification_lifecycle_probe.dart',
         environment: environment,
-        directory: atRoot('apps/bloat'),
       );
-      await command([
-        '/usr/bin/ditto',
-        atRoot('apps/bloat/build/macos/Build/Products/Debug/Bloat.app'),
-        app,
-      ]);
+      await command(['/usr/bin/ditto', built, app]);
       final info = File('$app/Contents/Info.plist'),
           metadata = await readPlist(File('$app/Contents/Info.plist'));
       metadata.addAll({
@@ -127,6 +155,12 @@ Future<void> main() => cli(
           controlSecret: randomHex(32),
           setupRoom: (value) async {
             switch (value['kind']) {
+              case 'stage':
+                report['stage'] = value['stage'];
+                if (value['permission'] != null) {
+                  report['permission'] = value['permission'];
+                }
+                writeJson('$output/report.json', report);
               case 'focus':
                 await command([
                   notificationHelper,
@@ -134,12 +168,30 @@ Future<void> main() => cli(
                   '${focus.pid}',
                 ], timeout: const Duration(seconds: 10));
               case 'authorize':
+                requireTool(
+                  !minimized,
+                  'Minimized acceptance requires existing notification permission.',
+                );
                 await command([
                   notificationHelper,
                   '--notification-authorization',
                   '1',
                   'Bloat Notification Lifecycle',
                 ], timeout: const Duration(seconds: 25));
+              case 'minimize':
+                requireTool(minimized, 'Unexpected minimization control.');
+                final result = await command([
+                  notificationHelper,
+                  '--minimize-fixture',
+                  '${value['pid']}',
+                ], checked: false);
+                final state = readJsonString(result.stdout as String);
+                report['minimize_result'] = state;
+                writeJson('$output/report.json', report);
+                requireTool(
+                  result.exitCode == 0 && state['requested'] == true,
+                  'OS window minimization request failed.',
+                );
               case 'send':
                 await bob.call(
                   'send',
@@ -151,10 +203,51 @@ Future<void> main() => cli(
                   'OS notification privacy/deduplication was not verified.',
                 );
                 observations['first_pid'] = value['pid'];
+                if (minimized) {
+                  final before = object(value['native_before']);
+                  requireTool(
+                    before['miniaturized'] == true &&
+                        before['visible'] == false &&
+                        before['focused'] == false,
+                    'The notification target window was not minimized and unfocused.',
+                  );
+                  report['native_before'] = before;
+                  writeJson('$output/report.json', report);
+                  // Read AppKit state immediately before pressing the actual OS
+                  // card. AXWindows omits minimized windows on some macOS versions.
+                  await pressNotification();
+                }
                 ready = true;
+              case 'restored':
+                requireTool(
+                  minimized && value['pid'] == observations['first_pid'],
+                  'Minimized notification must restore the same process.',
+                );
+                final state = await commandJson([
+                  notificationHelper,
+                  '--capabilities',
+                ]);
+                final after = object(value['native_after']);
+                requireTool(
+                  after['miniaturized'] == false &&
+                      after['visible'] == true &&
+                      after['focused'] == true &&
+                      state['frontmostPid'] == value['pid'],
+                  'The real notification click did not restore and foreground the window.',
+                );
+                report['restored_frontmost_pid'] = state['frontmostPid'];
+                report['native_after'] = after;
               case 'done':
                 coldPid = value['pid'] as int;
                 observations.addAll(value);
+                if (value['passed'] != true) {
+                  report['failure'] = {
+                    'stage': value['stage'],
+                    'error_type': value['error'],
+                    if (value['permission'] != null)
+                      'permission': value['permission'],
+                  };
+                }
                 done = true;
               default:
                 throw ToolFailure('Unknown lifecycle control');
@@ -167,6 +260,7 @@ Future<void> main() => cli(
             ...environment,
             ...fixture.environment({
               'BLOAT_NOTIFICATION_LIFECYCLE': '1',
+              if (minimized) 'BLOAT_NOTIFICATION_MINIMIZED': '1',
               'BLOAT_TEST_SERVER': proxy.url,
               'BLOAT_TEST_CONTROL': proxy.controlSecret!,
               'BLOAT_TEST_OTHER_ROOM': target,
@@ -190,6 +284,10 @@ Future<void> main() => cli(
               '-n',
               '-a',
               app,
+              '--stdout',
+              '$output/activation-stdout.log',
+              '--stderr',
+              '$output/activation-stderr.log',
             ], timeout: const Duration(seconds: 10));
             final watch = Stopwatch()..start();
             while (!ready) {
@@ -200,69 +298,51 @@ Future<void> main() => cli(
               await Future<void>.delayed(const Duration(milliseconds: 200));
             }
             final firstPid = observations['first_pid'] as int;
-            await command([
-              notificationHelper,
-              '--quit',
-              '$firstPid',
-            ], timeout: const Duration(seconds: 10));
-            watch.reset();
-            while (watch.elapsed < const Duration(seconds: 45)) {
-              final running = await command([
-                '/bin/ps',
-                '-p',
-                '$firstPid',
-                '-o',
-                'pid=',
-              ], checked: false);
-              if (running.stdout.toString().trim().isEmpty) break;
-              await Future<void>.delayed(const Duration(milliseconds: 100));
-            }
-            requireTool(
-              watch.elapsed < const Duration(seconds: 45),
-              'The fixture did not exit after macOS Quit.',
-            );
-            report['quit_process_exited'] = true;
-            await Future<void>.delayed(const Duration(seconds: 8));
-            requireTool(
-              (await commandJson(
-                    [notificationHelper, '--capabilities'],
-                    timeout: const Duration(seconds: 5),
-                  ))['desktopAvailable'] ==
-                  true,
-              'The desktop locked before the real notification action.',
-            );
-            report['retained_card_after_banner_expiry'] = true;
-            final pressed = await command(
-              [
+            if (!minimized) {
+              await command([
                 notificationHelper,
-                '--press-notification',
-                'Bloat Notification Lifecycle',
-              ],
-              checked: false,
-              timeout: const Duration(seconds: 15),
-            );
-            final action = readJsonString(pressed.stdout as String);
-            writeJson('$output/card-action.json', action);
-            requireTool(
-              pressed.exitCode == 0 && action['pressed'] == true,
-              'The real retained notification card was not pressable; see card-action.json.',
-            );
+                '--quit',
+                '$firstPid',
+              ], timeout: const Duration(seconds: 10));
+              watch.reset();
+              while (watch.elapsed < const Duration(seconds: 45)) {
+                final running = await command([
+                  '/bin/ps',
+                  '-p',
+                  '$firstPid',
+                  '-o',
+                  'pid=',
+                ], checked: false);
+                if (running.stdout.toString().trim().isEmpty) break;
+                await Future<void>.delayed(const Duration(milliseconds: 100));
+              }
+              requireTool(
+                watch.elapsed < const Duration(seconds: 45),
+                'The fixture did not exit after macOS Quit.',
+              );
+              report['quit_process_exited'] = true;
+              await Future<void>.delayed(const Duration(seconds: 8));
+              report['retained_card_after_banner_expiry'] = true;
+              await pressNotification();
+            }
             watch.reset();
             while (!done && watch.elapsed < const Duration(seconds: 120)) {
               await Future<void>.delayed(const Duration(milliseconds: 200));
             }
             requireTool(
               done && observations['passed'] == true,
-              'OS notification cold activation did not restore its target.',
+              'OS notification activation did not restore its target.',
             );
             requireTool(
-              coldPid != firstPid,
-              'Cold activation reused the old process.',
+              minimized ? coldPid == firstPid : coldPid != firstPid,
+              'Notification activation used the wrong process.',
             );
             report.addAll({
               'completed': true,
               'actual_os_action': true,
-              'fresh_process': true,
+              'fresh_process': !minimized,
+              if (minimized) 'same_process': true,
+              if (minimized) 'minimized_window_restored': true,
               'restored_same_account': true,
               'correct_room_and_event': true,
               'private_single_os_notification': true,
@@ -278,51 +358,58 @@ Future<void> main() => cli(
         }
       });
     } finally {
-      writeJson('$output/report.json', report);
       try {
-        await process?.stop();
-        final pids = array(
-          (await commandJson([notificationHelper, '--fixture-pids']))['pids'],
-        );
-        for (final pid in pids) {
-          await command(
-            [notificationHelper, '--quit', '$pid'],
-            checked: false,
-            timeout: const Duration(seconds: 10),
-          );
-        }
-        if (pids.isNotEmpty) {
-          await Future<void>.delayed(const Duration(milliseconds: 500));
-          for (final pid in array(
+        try {
+          await process?.stop();
+          final pids = array(
             (await commandJson([notificationHelper, '--fixture-pids']))['pids'],
-          )) {
+          );
+          for (final pid in pids) {
             await command(
-              [notificationHelper, '--force-quit-fixture', '$pid'],
+              [notificationHelper, '--quit', '$pid'],
               checked: false,
               timeout: const Duration(seconds: 10),
             );
           }
+          if (pids.isNotEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            for (final pid in array(
+              (await commandJson([
+                notificationHelper,
+                '--fixture-pids',
+              ]))['pids'],
+            )) {
+              await command(
+                [notificationHelper, '--force-quit-fixture', '$pid'],
+                checked: false,
+                timeout: const Duration(seconds: 10),
+              );
+            }
+          }
+          if (Directory(app).existsSync()) await clean();
+        } finally {
+          await focus.stop();
+          await awake.stop();
+          if (original['frontmostPid'] != null) {
+            await command(
+              [notificationHelper, '--activate', '${original['frontmostPid']}'],
+              checked: false,
+              timeout: const Duration(seconds: 10),
+            );
+          }
+          if (Directory(app).existsSync()) {
+            await command([launchServicesRegister, '-u', app], checked: false);
+          }
         }
-        if (Directory(app).existsSync()) await clean();
       } finally {
-        await focus.stop();
-        await awake.stop();
-        if (original['frontmostPid'] != null) {
-          await command(
-            [notificationHelper, '--activate', '${original['frontmostPid']}'],
-            checked: false,
-            timeout: const Duration(seconds: 10),
+        try {
+          writeJson('$output/report.json', report);
+        } finally {
+          await restoreNormalBuilds(environment, 'debug', debug: false);
+          stdout.writeln(
+            'Notification ${minimized ? 'minimized-window' : 'cold-activation'} evidence: $output',
           );
         }
-        if (Directory(app).existsSync()) {
-          await command([launchServicesRegister, '-u', app], checked: false);
-        }
-        await fixtureRun(
-          ['flutter', 'build', 'macos', '--debug'],
-          environment: environment,
-          directory: atRoot('apps/bloat'),
-        );
-        stdout.writeln('Notification cold-activation evidence: $output');
       }
     }
   }),

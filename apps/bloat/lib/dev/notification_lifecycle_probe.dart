@@ -33,6 +33,8 @@ Future<void> main() async {
   DesktopShell? shell;
   SessionVault? vault;
   String? root;
+  var stage = 'read_config';
+  String? permission;
   Future<void> until(bool Function() check) async {
     final deadline = DateTime.now().add(const Duration(seconds: 90));
     while (!check()) {
@@ -62,6 +64,16 @@ Future<void> main() async {
     } finally {
       client.close(force: true);
     }
+  }
+
+  Future<void> progress(String next) async {
+    stage = next;
+    await control({
+      'kind': 'stage',
+      'pid': pid,
+      'stage': stage,
+      'permission': ?permission,
+    });
   }
 
   Future<void> clean() async {
@@ -95,6 +107,7 @@ Future<void> main() async {
         'control': env['BLOAT_TEST_CONTROL']!,
         'firstRoom': env['BLOAT_TEST_ROOM']!,
         'targetRoom': env['BLOAT_TEST_OTHER_ROOM']!,
+        'minimized': env['BLOAT_NOTIFICATION_MINIMIZED'] == '1',
         'preferences': (await desktop.status()).preferences.toMap(),
       };
     } else {
@@ -113,11 +126,13 @@ Future<void> main() async {
     root =
         '${(await getApplicationSupportDirectory()).path}/notification-lifecycle/${config['run']}';
     if (env['BLOAT_NOTIFICATION_CLEANUP'] == '1') {
+      stage = 'cleanup';
       await clean();
       exit(0);
     }
     await _storage.write(key: _configKey, value: jsonEncode(config));
     if (initial) {
+      await progress('login');
       backend = await NativeBackend.login(
         homeserver: config['server'] as String,
         username: 'alice',
@@ -125,13 +140,16 @@ Future<void> main() async {
         vault: vault,
         storageRoot: root,
       );
+      await progress('recover_keys');
       await backend.recoverKeys(env['BLOAT_TEST_ALICE_RECOVERY']!);
+      await progress('save_prepared');
       config['stage'] = 'prepared';
       await _storage.write(key: _configKey, value: jsonEncode(config));
       await backend.shutdown();
       exit(0);
     } else {
       // Exactly the normal account-restore path; this branch never selects a room.
+      await progress('restore_ui');
       runApp(
         BloatApp(
           restoreSession: () =>
@@ -152,7 +170,22 @@ Future<void> main() async {
       return controller != null && controller!.rooms.value.length >= 2;
     });
     backend = controller!.backend as NativeBackend;
+    final minimized = config['minimized'] == true;
+    Map<String, Object>? nativeBeforeClick;
+    Future<Map<String, Object>> windowSnapshot() async {
+      final state = await desktop.invoke<Map>('notificationTestState', {
+        'account': backend!.notificationAccountId,
+      });
+      return {
+        'visible': state!['visible'] as bool,
+        'focused': state['focused'] as bool,
+        'miniaturized': state['miniaturized'] as bool,
+        'responseCount': state['responseCount'] as int,
+      };
+    }
+
     if (config['stage'] == 'prepared') {
+      await progress('select_room');
       await controller!.selectRoom(
         controller!.rooms.value.firstWhere((r) => r.id == config!['firstRoom']),
       );
@@ -161,17 +194,51 @@ Future<void> main() async {
       final incoming = backend.watchNotifications().listen((n) {
         if (n.roomId == config!['targetRoom']) notices.add(n.eventId);
       });
-      if (!(await desktop.status()).authorized) {
+      await progress('check_authorization');
+      var status = await desktop.status();
+      permission = status.permission;
+      await progress('check_authorization');
+      if (!status.authorized) {
+        if (minimized) {
+          throw StateError(
+            'Minimized notification testing requires existing authorization.',
+          );
+        }
         await control({'kind': 'authorize'});
-        if (!(await desktop.status()).authorized) {
+        status = await desktop.status();
+        permission = status.permission;
+        await progress('check_authorization');
+        if (!status.authorized) {
           throw StateError('Fixture notification permission was denied.');
         }
       }
+      await progress('configure_notifications');
       await shell!.notifications!.preferences(
-        const NotificationPreferences(enabled: true, badge: false),
+        NotificationPreferences(enabled: true, badge: false, sound: !minimized),
       );
-      await control({'kind': 'focus', 'helper': true, 'pid': pid});
+      if (minimized) {
+        await progress('minimize');
+        await control({'kind': 'minimize', 'pid': pid});
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (true) {
+          final state = await windowSnapshot();
+          if (state['miniaturized'] == true &&
+              state['visible'] == false &&
+              state['focused'] == false) {
+            break;
+          }
+          if (DateTime.now().isAfter(deadline)) {
+            throw StateError('The fixture window did not become minimized.');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      } else {
+        await progress('focus');
+        await control({'kind': 'focus', 'helper': true, 'pid': pid});
+      }
+      await progress('send');
       await control({'kind': 'send'});
+      await progress('await_delivery');
       await until(() => notices.isNotEmpty);
       final event = notices.last;
       final deadline = DateTime.now().add(const Duration(seconds: 30));
@@ -206,41 +273,74 @@ Future<void> main() async {
       });
       await _storage.write(key: _configKey, value: jsonEncode(config));
       await incoming.cancel();
+      if (minimized) {
+        nativeBeforeClick = await windowSnapshot();
+        if (nativeBeforeClick['miniaturized'] != true ||
+            nativeBeforeClick['visible'] != false ||
+            nativeBeforeClick['focused'] != false) {
+          throw StateError('The fixture window did not remain minimized.');
+        }
+      }
+      await progress('await_click');
       await control({
         'kind': 'ready',
         'pid': pid,
         'private_single_notification': true,
+        'native_before': ?nativeBeforeClick,
       });
-      // The host asks macOS to quit us. AppLifecycleListener flushes/shuts down.
-      await Completer<void>().future;
+      if (!minimized) {
+        // The host asks macOS to quit us. AppLifecycleListener flushes/shuts down.
+        await Completer<void>().future;
+      }
     } else {
-      await until(
-        () =>
-            controller!.selection.value?.id == config!['targetRoom'] &&
-            controller!.notificationEvent.value == config['event'] &&
-            controller!.timeline.value.focusEventId == config['event'] &&
-            controller!.timeline.value.messages.any(
-              (m) =>
-                  m.eventId == config!['event'] && m.kind == MessageKind.text,
-            ) &&
-            controller!.visibility.value.messages.any(
-              (m) => m.eventId == config!['event'],
-            ),
+      await progress('await_click');
+    }
+    await until(
+      () =>
+          controller!.selection.value?.id == config!['targetRoom'] &&
+          controller!.notificationEvent.value == config['event'] &&
+          controller!.timeline.value.focusEventId == config['event'] &&
+          controller!.timeline.value.messages.any(
+            (m) => m.eventId == config!['event'] && m.kind == MessageKind.text,
+          ) &&
+          controller!.visibility.value.messages.any(
+            (m) => m.eventId == config!['event'],
+          ),
+    );
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await progress('check_restored');
+    if ((minimized ? pid != config['firstPid'] : pid == config['firstPid']) ||
+        backend.notificationAccountId != config['account'] ||
+        controller!.selection.value?.id != config['targetRoom']) {
+      throw StateError(
+        'Notification activation did not preserve the expected process, account and target.',
       );
-      await Future<void>.delayed(const Duration(seconds: 1));
-      if (pid == config['firstPid'] ||
-          backend.notificationAccountId != config['account'] ||
-          controller!.selection.value?.id != config['targetRoom']) {
+    }
+    if (minimized) {
+      final nativeAfterClick = await windowSnapshot();
+      if (nativeBeforeClick == null ||
+          nativeAfterClick['miniaturized'] != false ||
+          nativeAfterClick['visible'] != true ||
+          nativeAfterClick['focused'] != true ||
+          (nativeAfterClick['responseCount'] as int) <=
+              (nativeBeforeClick['responseCount'] as int)) {
         throw StateError(
-          'Cold notification restore did not preserve account and target.',
+          'The real notification action did not restore the minimized window.',
         );
       }
-      runApp(const SizedBox.shrink());
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      await clean();
-      await control({'kind': 'done', 'pid': pid, 'passed': true});
-      exit(0);
+      await control({
+        'kind': 'restored',
+        'pid': pid,
+        'native_before': nativeBeforeClick,
+        'native_after': nativeAfterClick,
+      });
     }
+    await progress('cleanup');
+    runApp(const SizedBox.shrink());
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await clean();
+    await control({'kind': 'done', 'pid': pid, 'passed': true});
+    exit(0);
   } catch (error) {
     debugPrint('Notification lifecycle probe failed: ${error.runtimeType}');
     if (config != null) {
@@ -250,6 +350,8 @@ Future<void> main() async {
           'pid': pid,
           'passed': false,
           'error': error.runtimeType.toString(),
+          'stage': stage,
+          'permission': ?permission,
         });
       } catch (_) {}
     }

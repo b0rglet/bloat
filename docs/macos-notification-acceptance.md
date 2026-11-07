@@ -1,13 +1,60 @@
 # macOS notification acceptance
 
 The commands now invoke Dart tooling and a source-built Tuwunel 1.9.4 fixture.
-Python execution is prohibited. The dated OS evidence below predates this
-tooling migration and remains historical; it does not certify the replacement
-harness or add a new permission, browser, lock-screen or sleep/wake pass.
+Python execution is prohibited. The October OS evidence below predates this
+tooling migration and remains historical. The November lifecycle runs validate
+the minimized-window and cold-activation fixtures; they do not add a new
+permission, browser, lock-screen or sleep/wake pass.
 Headless tooling checks use `bash tool/check_tools.sh`. GUI acceptance remains
 an explicit separate action; see the [migration notes](development.md#dart-only-tooling-migration-2026-11-03).
 
 ## Current evidence
+
+### Lifecycle fixture rerun, 2026-11-07
+
+Both minimized-window and cold-activation modes passed again on macOS 27.0.1.
+The minimized case restored the same process; the cold case quit, retained the
+OS card beyond banner expiry, and launched a new process. Both selected the
+correct account, room and decrypted visible event, then cleaned the private
+fixture. Existing notification and Accessibility permissions were used.
+
+Local evidence is in
+`.tools/notification-minimized/20261107T220751Z/report.json` and
+`.tools/notification-lifecycle/20261107T221105Z/report.json`, with the actual
+OS card actions alongside them. Both runs restored and verified normal Debug
+products through the shared build helper. Final cleanup also attempts normal
+restoration if teardown or evidence writing fails. Analysis, tooling/plugin
+tests, headless native checks and Release-mode Swift typechecking passed.
+This rerun adds no browser, lock-screen or sleep/wake coverage.
+
+### Minimized-window notification click, 2026-11-05
+
+`BLOAT_NOTIFICATION_MINIMIZED=1 bash tool/test_notification_lifecycle.sh`
+passes on macOS 27.0.1 (26A434), using an isolated app identity and disposable
+encrypted Matrix accounts. The actual system notification card restored the
+same process, foregrounded its window, selected the expected room, and displayed
+the decrypted target event. AppKit state changed from minimized/hidden/unfocused
+to restored/visible/focused, and the native notification response count changed
+from zero to one. Local evidence:
+`.tools/notification-minimized/20261106T011515Z/report.json` and
+`card-action.json` (timestamps are UTC).
+
+Minimization is requested through macOS Accessibility. Window state is read
+through the existing gated DEBUG inspection channel because this host stops
+exposing the minimized window through Accessibility. The fixture presses the
+real OS card immediately after checking minimized state; it never activates or
+shows the app itself between minimization and the click. Notification routing
+and window-restoration behavior are unchanged. Earlier setup attempts failed
+while inspecting the minimized window through Accessibility and did not reach
+the notification click.
+
+This mode requires existing notification and Accessibility permissions and
+does not change permission or Focus settings. It cleans its private account
+and notifications, restores the prior foreground app, and rebuilds normal
+`lib/main.dart` afterward. This is a result for the tested Mac, not coverage of
+every macOS version or Spaces arrangement.
+
+### Earlier acceptance
 
 The October 31 ordered batch adds an explicit real-lock mode:
 `BLOAT_NOTIFICATION_LOCK_SCREEN=1 bash tool/test_notifications.sh`. Run it with
@@ -137,6 +184,7 @@ result. Change OS settings yourself and restore your preferred settings afterwar
 | Focused/read | Read the active conversation at the live end and send a peer message. No redundant OS alert; after read dwell, app unread state clears. Scroll away and repeat; the unseen message remains unread. | Pass: foreground suppression, retained alert and Dock badge clear after reading without clicking; detailed viewport/read cases covered by regressions |
 | Coalescing | Send several rapid peer messages while Bloat is backgrounded. Verify one room's notification is updated rather than a storm of banners. | Pass: one retained notification per room |
 | Click while running | Click a notification for a different room. Bloat comes forward to that conversation. Reading clears the corresponding alert and unread badge. | Pass: system card Press action, native response, correct room and retained-alert clearing; app-driven Dock badge clearing is independently verified above |
+| Window minimized | Minimize the window, send to another room, and click its notification. The same process restores and displays the target message. | Pass on macOS 27.0.1: actual OS card action, AppKit minimized state before/after, foreground PID, native response, correct room and decrypted visible event |
 | Window closed | Close the window without quitting, send, and click the notification. Sync continues and the window reopens. | Pass: real delivery and system card action reopen the window in the correct room |
 | Quit/cold activation | Deliver while running, quit Bloat, then click the retained notification. Verify launch and correct room after account restore. Incoming messages while fully quit do not generate local alerts. | Pass: isolated identity, actual OS Quit/card action, new process, same account and correct room/event |
 | Account/logout | Deliver, then sign out or switch account. Old content and badge clear; stale clicks never open a room in the wrong account. | Pass: real logout clears alerts/actions/badge; an actual OS response held across logout is rejected afterward |

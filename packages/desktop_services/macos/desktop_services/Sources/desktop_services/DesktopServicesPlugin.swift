@@ -253,7 +253,8 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
             return ["identifier":item.request.identifier, "title":item.request.content.title, "body":item.request.content.body,
               "sound":item.request.content.sound != nil, "scope":action.scope, "target":action.target, "marker":action.marker]
           }, "pending":pending.filter { self.action($0.content.userInfo)?.scope == scope }.count,
-            "focused":self.focused, "visible":self.window?.isVisible ?? false, "responseCount":self.responses,
+            "focused":self.focused, "visible":self.window?.isVisible ?? false,
+            "miniaturized":self.window?.isMiniaturized ?? false, "responseCount":self.responses,
             "ownsDelegate":self.center.delegate === self, "badge":NSApp.dockTile.badgeLabel ?? "",
             "heldResponse":self.heldResponse != nil])
         }}

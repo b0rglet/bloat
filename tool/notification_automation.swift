@@ -247,6 +247,42 @@ if args.first == "--capabilities" || args.first == "--request-access" {
     "screenWidth": NSScreen.main?.frame.width ?? 0, "screenHeight": NSScreen.main?.frame.height ?? 0])
   exit(0)
 }
+if args.first == "--minimize-fixture" {
+  func fail(_ code: String, _ status: Int32 = 2, axError: AXError? = nil) -> Never {
+    var value: [String: Any] = ["error": code]
+    if let axError = axError { value["axError"] = axError.rawValue }
+    output(value); exit(status)
+  }
+  guard args.count == 2, let pid = Int32(args[1]), pid > 0,
+    let application = NSRunningApplication(processIdentifier: pid),
+    !application.isTerminated,
+    application.bundleIdentifier == "dev.slopbot.bloat.notification-lifecycle" else {
+    fail("invalid_fixture_process")
+  }
+  guard AXIsProcessTrusted() else { fail("accessibility_unavailable") }
+  let root = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(root, 0.5)
+  guard let windows = attribute(root, kAXWindowsAttribute) as? [AXUIElement] else {
+    fail("fixture_windows_unavailable", 3)
+  }
+  let normal = windows.filter {
+    AXUIElementSetMessagingTimeout($0, 0.5)
+    return attribute($0, kAXRoleAttribute) as? String == kAXWindowRole &&
+      attribute($0, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole
+  }
+  guard normal.count == 1 else { fail("fixture_window_not_unique", 3) }
+  guard !application.isTerminated,
+    let current = NSRunningApplication(processIdentifier: pid),
+    !current.isTerminated,
+    current.bundleIdentifier == "dev.slopbot.bloat.notification-lifecycle" else {
+    fail("fixture_process_exited")
+  }
+  // AXWindows can omit a minimized window. The fixture's DEBUG AppKit state
+  // verifies minimization; this helper reports only the real OS request.
+  let result = AXUIElementSetAttributeValue(normal[0], kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+  guard result == .success else { fail("fixture_minimize_failed", 4, axError: result) }
+  output(["requested": true, "pid": pid]); exit(0)
+}
 if args.first == "--activate", args.count == 2, let pid = Int32(args[1]),
    let application = NSRunningApplication(processIdentifier: pid) {
   output(["activated": application.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])])
