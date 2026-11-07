@@ -149,7 +149,7 @@ void main() {
       preferences: const NotificationPreferences(enabled: true),
     );
     await notifications.refresh();
-    desktop.eventStream.add({'type': 'focus', 'focused': focused});
+    desktop.eventStream.add(DesktopFocusChanged(focused));
   }
 
   Future<ChatController> open(

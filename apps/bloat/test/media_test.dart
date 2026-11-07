@@ -48,14 +48,14 @@ class _MediaBackend extends ControlledBackend implements MediaBackend {
 }
 
 class _Desktop extends DesktopServices {
-  final changes = StreamController<Map<dynamic, dynamic>>.broadcast();
-  List<PickedAttachment> selection = [];
+  final changes = StreamController<DesktopEvent>.broadcast();
+  List<DesktopFile> selection = [];
   final saved = <String>[];
   bool pasted = false;
   @override
-  Stream<Map<dynamic, dynamic>> get events => changes.stream;
+  Stream<DesktopEvent> get events => changes.stream;
   @override
-  Future<List<PickedAttachment>> pickAttachments({bool paste = false}) async {
+  Future<List<DesktopFile>> pickAttachments({bool paste = false}) async {
     pasted = paste;
     return selection;
   }
@@ -110,7 +110,11 @@ void main() {
       final backend = _MediaBackend();
       final desktop = _Desktop()
         ..selection = [
-          PickedAttachment('Kept.txt', 'text/plain', Uint8List(1)),
+          DesktopFile(
+            name: 'Kept.txt',
+            mime: 'text/plain',
+            bytes: Uint8List(1),
+          ),
         ];
       final controller = ChatController(backend)..start();
       addTearDown(() async {
@@ -145,29 +149,28 @@ void main() {
       expect(backend.sent, isEmpty);
 
       final destination = controller.attachmentDrops.current!;
-      final route = {
-        'type': 'attachments',
-        'dropContext': destination.context,
-        'dropEpoch': destination.epoch,
-      };
-      desktop.changes.add({
-        ...route,
-        'files': [
-          {'name': 'Later.txt', 'mime': 'text/plain', 'bytes': Uint8List(1)},
-        ],
-      });
+      final route = DesktopDropContext(
+        context: destination.context,
+        epoch: destination.epoch,
+      );
+      desktop.changes.add(
+        DesktopFilesDropped([
+          DesktopFile(
+            name: 'Later.txt',
+            mime: 'text/plain',
+            bytes: Uint8List(1),
+          ),
+        ], context: route),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Later.txt'), findsOneWidget);
       expect(find.text('Kept.txt'), findsOneWidget);
       expect(backend.sent, isEmpty);
 
       // A routed native drop failure must still produce the existing notice.
-      desktop.changes.add({
-        ...route,
-        'files': [
-          {'error': 'Could not read the file'},
-        ],
-      });
+      desktop.changes.add(
+        DesktopDropFailed('Could not read the file', context: route),
+      );
       await tester.pumpAndSettle();
       expect(find.text(failureNotice), findsOneWidget);
       expect(find.text('Later.txt'), findsOneWidget);
@@ -183,8 +186,16 @@ void main() {
       final backend = _MediaBackend()..uploadGate = Completer<void>();
       final desktop = _Desktop()
         ..selection = [
-          PickedAttachment('first.txt', 'text/plain', Uint8List.fromList([1])),
-          PickedAttachment('second.txt', 'text/plain', Uint8List.fromList([2])),
+          DesktopFile(
+            name: 'first.txt',
+            mime: 'text/plain',
+            bytes: Uint8List.fromList([1]),
+          ),
+          DesktopFile(
+            name: 'second.txt',
+            mime: 'text/plain',
+            bytes: Uint8List.fromList([2]),
+          ),
         ];
       final controller = ChatController(backend);
       await tester.pumpWidget(
@@ -263,18 +274,19 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final delayedDrop = {
-        'type': 'attachments',
-        'dropContext': captured.context,
-        'dropEpoch': captured.epoch,
-        'files': [
-          {
-            'name': 'thread.txt',
-            'mime': 'text/plain',
-            'bytes': Uint8List.fromList([1, 2, 3]),
-          },
+      final delayedDrop = DesktopFilesDropped(
+        [
+          DesktopFile(
+            name: 'thread.txt',
+            mime: 'text/plain',
+            bytes: Uint8List.fromList([1, 2, 3]),
+          ),
         ],
-      };
+        context: DesktopDropContext(
+          context: captured.context,
+          epoch: captured.epoch,
+        ),
+      );
       main.focusAttachmentComposer(firstRoom.id);
       desktop.changes.add(delayedDrop);
       await tester.pumpAndSettle();
@@ -292,11 +304,15 @@ void main() {
         reason: 'Returning to the same thread cannot revive its old read.',
       );
       final current = main.attachmentDrops.current!;
-      desktop.changes.add({
-        ...delayedDrop,
-        'dropContext': current.context,
-        'dropEpoch': current.epoch,
-      });
+      desktop.changes.add(
+        DesktopFilesDropped(
+          delayedDrop.files,
+          context: DesktopDropContext(
+            context: current.context,
+            epoch: current.epoch,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('thread.txt'), findsOneWidget);
       expect(find.text('Send attachments'), findsOneWidget);
@@ -317,40 +333,15 @@ void main() {
     },
   );
 
-  test(
-    'native file payloads reject oversized, empty and invalid selections',
-    () {
-      expect(
-        () => PickedAttachment.decode([
-          {'name': 'x', 'mime': 'text/plain', 'bytes': Uint8List(0)},
-        ]),
-        throwsFormatException,
-      );
-      expect(
-        () => PickedAttachment.decode([
-          {
-            'name': 'x',
-            'mime': 'text/plain',
-            'bytes': Uint8List(16 * 1024 * 1024 + 1),
-          },
-        ]),
-        throwsFormatException,
-      );
-      expect(
-        () => PickedAttachment.decode(List.filled(5, {})),
-        throwsFormatException,
-      );
-    },
-  );
   testWidgets(
     'picked files require review and keep selection after queue failure',
     (tester) async {
       final backend = _MediaBackend(), desktop = _Desktop();
       desktop.selection = [
-        PickedAttachment(
-          'Fixture.txt',
-          'text/plain',
-          Uint8List.fromList([1, 2]),
+        DesktopFile(
+          name: 'Fixture.txt',
+          mime: 'text/plain',
+          bytes: Uint8List.fromList([1, 2]),
         ),
       ];
       final controller = ChatController(backend)..start();
@@ -390,8 +381,8 @@ void main() {
     final backend = _MediaBackend()..failName = 'Two.txt';
     final desktop = _Desktop()
       ..selection = [
-        PickedAttachment('One.txt', 'text/plain', Uint8List(1)),
-        PickedAttachment('Two.txt', 'text/plain', Uint8List(1)),
+        DesktopFile(name: 'One.txt', mime: 'text/plain', bytes: Uint8List(1)),
+        DesktopFile(name: 'Two.txt', mime: 'text/plain', bytes: Uint8List(1)),
       ];
     final controller = ChatController(backend)..start();
     await tester.pumpWidget(
@@ -438,18 +429,25 @@ void main() {
       ),
     );
     final captured = controller.attachmentDrops.current!;
-    desktop.changes.add({
-      'type': 'attachments',
-      'dropContext': captured.context,
-      'dropEpoch': captured.epoch,
-      'files': [
-        {'name': 'Dropped.txt', 'mime': 'text/plain', 'bytes': Uint8List(1)},
-      ],
-    });
+    desktop.changes.add(
+      DesktopFilesDropped(
+        [
+          DesktopFile(
+            name: 'Dropped.txt',
+            mime: 'text/plain',
+            bytes: Uint8List(1),
+          ),
+        ],
+        context: DesktopDropContext(
+          context: captured.context,
+          epoch: captured.epoch,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Dropped.txt'), findsOneWidget);
     desktop.selection = [
-      PickedAttachment('Pasted.png', 'image/png', Uint8List(1)),
+      DesktopFile(name: 'Pasted.png', mime: 'image/png', bytes: Uint8List(1)),
     ];
     await tester.tap(find.byKey(const ValueKey('message-input')));
     await tester.pumpAndSettle();

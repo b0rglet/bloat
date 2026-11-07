@@ -140,8 +140,8 @@ class _MessageComposerState extends State<MessageComposer> {
   bool _sending = false;
   bool _syncing = false;
   MessageComposition? _composition;
-  final _attachments = <PickedAttachment>[];
-  StreamSubscription<Map<dynamic, dynamic>>? _desktopEvents;
+  final _attachments = <DesktopFile>[];
+  StreamSubscription<DesktopEvent>? _desktopEvents;
   bool _queuingAttachments = false;
 
   Future<void> _pick({bool paste = false}) async {
@@ -160,7 +160,7 @@ class _MessageComposerState extends State<MessageComposer> {
     }
   }
 
-  void _stage(List<PickedAttachment> values) {
+  void _stage(List<DesktopFile> values) {
     if (!mounted || values.isEmpty) return;
     if (_attachments.length + values.length > 4) {
       _attachmentError('Choose up to four attachments at a time.');
@@ -232,20 +232,25 @@ class _MessageComposerState extends State<MessageComposer> {
     if (_canAttach) {
       _desktopEvents = widget.desktop.events.listen(
         (event) {
+          final context = switch (event) {
+            DesktopFilesDropped(:final context) ||
+            DesktopDropFailed(:final context) => context,
+            _ => null,
+          };
           if (!widget.active ||
-              event['type'] != 'attachments' ||
+              context == null ||
               (widget.controller.attachmentComposer.value ?? widget.room.id) !=
                   _draftKey ||
               !widget.controller.attachmentDrops.accepts(
                 target: _draftKey,
-                context: event['dropContext'],
-                epoch: event['dropEpoch'],
+                context: context.context,
+                epoch: context.epoch,
               )) {
             return;
           }
-          try {
-            _stage(PickedAttachment.decode(event['files'] as List));
-          } catch (_) {
+          if (event is DesktopFilesDropped) {
+            _stage(event.files);
+          } else if (event is DesktopDropFailed) {
             _attachmentError(
               'Could not read dropped files. Choose up to four files, each up to 16 MiB.',
             );
@@ -720,7 +725,7 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
     required this.onError,
   });
   final DesktopServices desktop;
-  final ValueChanged<List<PickedAttachment>> stage;
+  final ValueChanged<List<DesktopFile>> stage;
   final bool Function() alive;
   final VoidCallback onError;
   @override

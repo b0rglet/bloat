@@ -121,7 +121,7 @@ void main() {
     expect(controller.selection.value?.id, firstRoom.id);
     desktop.delayedOpens = null;
     desktop.opens.add({'account': 'account-a', 'room': secondRoom.id});
-    desktop.eventStream.add({'type': 'opensAvailable'});
+    desktop.eventStream.add(const NotificationActionsAvailable());
     await Future<void>.delayed(Duration.zero);
     expect(controller.selection.value?.id, secondRoom.id);
   });
@@ -151,7 +151,7 @@ void main() {
       await controller.selectRoom(firstRoom);
       await controller.prepareWorkspaceShutdown();
       desktop.opens.add({'account': 'account-a', 'room': secondRoom.id});
-      desktop.eventStream.add({'type': 'opensAvailable'});
+      desktop.eventStream.add(const NotificationActionsAvailable());
       await Future<void>.delayed(Duration.zero);
       expect(controller.selection.value?.id, firstRoom.id);
       controller.cancelWorkspaceShutdown();
@@ -172,7 +172,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         await controller.selectRoom(firstRoom);
         desktop.opens.add({'account': 'account-a', 'room': secondRoom.id});
-        desktop.eventStream.add({'type': 'opensAvailable'});
+        desktop.eventStream.add(const NotificationActionsAvailable());
         if (laterManual) await controller.selectRoom(firstRoom);
         gate.complete();
         await starting;

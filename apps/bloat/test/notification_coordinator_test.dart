@@ -33,9 +33,7 @@ class TestDesktop extends DesktopServices {
     permission: 'authorized',
     preferences: NotificationPreferences(enabled: true),
   );
-  final eventStream = StreamController<Map<dynamic, dynamic>>.broadcast(
-    sync: true,
-  );
+  final eventStream = StreamController<DesktopEvent>.broadcast(sync: true);
   final calls = <(String, Map<String, dynamic>?)>[];
   final opens = <Map<String, dynamic>>[];
   Future<List<dynamic>>? delayedOpens;
@@ -45,7 +43,7 @@ class TestDesktop extends DesktopServices {
       .map((call) => call.$2!)
       .toList();
   @override
-  Stream<Map<dynamic, dynamic>> get events => eventStream.stream;
+  Stream<DesktopEvent> get events => eventStream.stream;
   @override
   Future<DesktopStatus> status() async {
     if (failStatus) throw PlatformException(code: 'cancelled');
@@ -132,7 +130,7 @@ void main() {
     (tester) async {
       await coordinator.start();
       desktop.failStatus = true;
-      desktop.eventStream.add({'type': 'focus', 'focused': true});
+      desktop.eventStream.add(const DesktopFocusChanged(true));
       await tester.pump(const Duration(milliseconds: 50));
       expect(coordinator.notice.value, isNotNull);
       expect(tester.takeException(), isNull);
@@ -182,7 +180,7 @@ void main() {
         focused: false,
         preferences: NotificationPreferences(enabled: true),
       );
-      desktop.eventStream.add({'type': 'focus', 'focused': false});
+      desktop.eventStream.add(const DesktopFocusChanged(false));
       backend.incoming.add(message('background'));
       await tester.pump(const Duration(milliseconds: 400));
       expect(desktop.delivered.length, 2);
@@ -201,7 +199,7 @@ void main() {
         focused: true,
         preferences: NotificationPreferences(enabled: true),
       );
-      desktop.eventStream.add({'type': 'focus', 'focused': true});
+      desktop.eventStream.add(const DesktopFocusChanged(true));
       await tester.pump(const Duration(milliseconds: 400));
       expect(desktop.delivered, isEmpty);
       backend.incoming.add(

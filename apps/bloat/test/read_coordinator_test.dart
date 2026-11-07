@@ -125,11 +125,11 @@ void main() {
     'unfocused/obscured time and stale room generations cannot mark content read',
     (tester) async {
       await prepare(tester);
-      desktop.eventStream.add({'type': 'focus', 'focused': false});
+      desktop.eventStream.add(const DesktopFocusChanged(false));
       report([r'$y']);
       await tester.pump(const Duration(seconds: 1));
       expect(backend.calls, isEmpty);
-      desktop.eventStream.add({'type': 'focus', 'focused': true});
+      desktop.eventStream.add(const DesktopFocusChanged(true));
       await tester.pump(const Duration(milliseconds: 150));
       final uncover = controller.obscureConversation();
       await tester.pump(const Duration(seconds: 1));

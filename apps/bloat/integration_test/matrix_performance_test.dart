@@ -1,4 +1,5 @@
 import 'package:bloat/dev/fixture_credentials.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
@@ -21,7 +22,7 @@ import 'package:path_provider/path_provider.dart';
 // Suppress OS alerts and leave the user's desktop preferences untouched.
 class _ProfileDesktop extends DesktopServices {
   @override
-  Stream<Map<dynamic, dynamic>> get events => const Stream.empty();
+  Stream<DesktopEvent> get events => const Stream.empty();
   @override
   Future<DesktopStatus> status() async => const DesktopStatus(focused: true);
   @override

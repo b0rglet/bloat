@@ -6,6 +6,16 @@ import 'package:flutter/services.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:desktop_services/testing.dart' as os_test;
 
+export 'package:desktop_services/desktop_services.dart'
+    show
+        DesktopDropContext,
+        DesktopDropFailed,
+        DesktopEvent,
+        DesktopFile,
+        DesktopFilesDropped,
+        DesktopFocusChanged,
+        NotificationActionsAvailable;
+
 class NotificationPreferences {
   const NotificationPreferences({
     this.enabled = false,
@@ -125,36 +135,8 @@ class DesktopServices {
     );
   }
 
-  Stream<Map<dynamic, dynamic>> get events => available
-      ? _platform.events.map(
-          (event) => switch (event) {
-            os.DesktopFocusChanged() => {
-              'type': 'focus',
-              'focused': event.focused,
-            },
-            os.NotificationActionsAvailable() => {'type': 'opensAvailable'},
-            os.DesktopFilesDropped() => {
-              'type': 'attachments',
-              'files': event.files.map(_file).toList(),
-              'dropContext': event.context.context,
-              'dropEpoch': event.context.epoch,
-            },
-            os.DesktopDropFailed() => {
-              'type': 'attachments',
-              'dropContext': event.context.context,
-              'dropEpoch': event.context.epoch,
-              'files': [
-                {'error': event.message},
-              ],
-            },
-          },
-        )
-      : const Stream.empty();
-  static Map<String, Object> _file(os.DesktopFile file) => {
-    'name': file.name,
-    'mime': file.mime,
-    'bytes': file.bytes,
-  };
+  Stream<os.DesktopEvent> get events =>
+      available ? _platform.events : const Stream.empty();
   static Future<Map<String, dynamic>> _status({
     NotificationPreferences? saved,
   }) async {
@@ -307,10 +289,6 @@ class DesktopServices {
             return entry;
           }).toList();
           value = state;
-        case 'pickAttachments':
-          value = (await _platform.files.pick()).map(_file).toList();
-        case 'pasteAttachments':
-          value = (await _platform.files.paste()).map(_file).toList();
         case 'saveAttachment':
           if (a['name'] is! String || a['bytes'] is! Uint8List) {
             throw const os.DesktopException(
@@ -343,10 +321,6 @@ class DesktopServices {
       }
       return value as T?;
     } on os.DesktopException catch (error) {
-      if (error.code == os.DesktopErrorCode.cancelled &&
-          method == 'pickAttachments') {
-        return <Object>[] as T;
-      }
       throw PlatformException(
         code: method.contains('Attachment') ? 'attachment' : error.code.name,
         message: error.message,
@@ -367,11 +341,18 @@ class DesktopServices {
       DesktopStatus.fromMap(
         await invoke<Map>('preferences', value.toMap()) ?? {},
       );
-  Future<List<PickedAttachment>> pickAttachments({bool paste = false}) async =>
-      PickedAttachment.decode(
-        await invoke<List>(paste ? 'pasteAttachments' : 'pickAttachments') ??
-            const [],
-      );
+  Future<List<os.DesktopFile>> pickAttachments({bool paste = false}) async {
+    if (!available) return const [];
+    try {
+      return await (paste ? _platform.files.paste() : _platform.files.pick());
+    } on os.DesktopException catch (error) {
+      if (!paste && error.code == os.DesktopErrorCode.cancelled) {
+        return const [];
+      }
+      throw PlatformException(code: 'attachment', message: error.message);
+    }
+  }
+
   Future<bool> saveAttachment(String name, Uint8List bytes) async =>
       await invoke<bool>('saveAttachment', {'name': name, 'bytes': bytes}) ??
       false;
@@ -385,36 +366,5 @@ class DesktopServices {
       );
     }
     return callback;
-  }
-}
-
-class PickedAttachment {
-  const PickedAttachment(this.name, this.mime, this.bytes);
-  final String name, mime;
-  final Uint8List bytes;
-  static List<PickedAttachment> decode(List<dynamic> values) {
-    if (values.length > 4) {
-      throw const FormatException('Choose up to four attachments.');
-    }
-    return values
-        .map((value) {
-          final map = value as Map;
-          final bytes = map['bytes'];
-          if (bytes is! Uint8List ||
-              bytes.isEmpty ||
-              bytes.length > 16 * 1024 * 1024 ||
-              map['name'] is! String ||
-              map['mime'] is! String) {
-            throw const FormatException(
-              'Attachment is unavailable or exceeds 16 MiB.',
-            );
-          }
-          return PickedAttachment(
-            map['name'] as String,
-            map['mime'] as String,
-            bytes,
-          );
-        })
-        .toList(growable: false);
   }
 }

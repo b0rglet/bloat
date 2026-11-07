@@ -29,7 +29,7 @@ import '../platform/session_vault.dart';
 
 class _IdleDesktop extends DesktopServices {
   @override
-  Stream<Map<dynamic, dynamic>> get events => const Stream.empty();
+  Stream<DesktopEvent> get events => const Stream.empty();
   @override
   Future<DesktopStatus> status() async => const DesktopStatus(focused: true);
   @override
@@ -102,7 +102,7 @@ Future<void> main() async {
   final lateBuilds = <Map<String, Object>>[];
   final lateFrames = <Map<String, Object>>[];
   final nativeFocusEvents = <Map<String, Object>>[];
-  StreamSubscription<Map<dynamic, dynamic>>? nativeFocusObserver;
+  StreamSubscription<DesktopEvent>? nativeFocusObserver;
   var measuring = false, nativeFocused = false, strictFocusLost = false;
   var nativeFocusLosses = 0;
   var frameSequence = 0;
@@ -214,8 +214,8 @@ Future<void> main() async {
     // Observe real focus independently from the fixture's injected read-state
     // adapter. Delivery timestamps are not OS event-occurrence timestamps.
     nativeFocusObserver = const DesktopServices().events.listen((event) {
-      if (event['type'] != 'focus' || event['focused'] is! bool) return;
-      final focused = event['focused'] as bool;
+      if (event is! DesktopFocusChanged) return;
+      final focused = event.focused;
       if (focused == nativeFocused) return;
       nativeFocused = focused;
       if (!measuring) return;

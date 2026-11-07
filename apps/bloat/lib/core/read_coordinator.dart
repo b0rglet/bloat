@@ -41,7 +41,7 @@ class ReadCoordinator {
   final _matured = <String, MessageVisibility>{};
   String? _room;
   int _generation = -1;
-  StreamSubscription<Map<dynamic, dynamic>>? _events;
+  StreamSubscription<DesktopEvent>? _events;
   Timer? _sendTimer;
   bool _focused = false, _disposed = false, _sending = false;
   bool _paused = false;
@@ -86,8 +86,8 @@ class ReadCoordinator {
     controller.connection.addListener(_connectionChanged);
     _events = desktop.events.listen(
       (event) {
-        if (event['type'] == 'focus') {
-          _focused = event['focused'] == true;
+        if (event is DesktopFocusChanged) {
+          _focused = event.focused;
           _viewChanged();
         }
       },

@@ -31,10 +31,10 @@ import 'package:bloat/platform/session_vault.dart';
 // badge, notification preferences, or delivered alerts.
 class RecordingDesktop extends DesktopServices {
   bool focused = true;
-  final changes = StreamController<Map<dynamic, dynamic>>.broadcast();
+  final changes = StreamController<DesktopEvent>.broadcast();
   final calls = <(String, Map<String, dynamic>?)>[];
   @override
-  Stream<Map<dynamic, dynamic>> get events => changes.stream;
+  Stream<DesktopEvent> get events => changes.stream;
   @override
   Future<DesktopStatus> status() async => DesktopStatus(
     permission: 'authorized',
@@ -554,7 +554,7 @@ Future<void> main() async {
         'viewed-event notification cleanup',
       );
       desktop.focused = false;
-      desktop.changes.add({'type': 'focus', 'focused': false});
+      desktop.changes.add(const DesktopFocusChanged(false));
       await tester.pump();
       await bob.sendText(roomId, 'A reply while Bloat is in the background');
       await until(

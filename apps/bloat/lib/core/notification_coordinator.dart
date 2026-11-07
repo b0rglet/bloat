@@ -24,7 +24,7 @@ class NotificationCoordinator {
   final _timers = <String, Timer>{};
   final _opens = <({Map<dynamic, dynamic> action, int navigation})>[];
   StreamSubscription<IncomingMessageNotification>? _messages;
-  StreamSubscription<Map<dynamic, dynamic>>? _events;
+  StreamSubscription<DesktopEvent>? _events;
   bool _focused = false, _disposed = false, _ready = false;
   bool _quitting = false;
   ChatController? _pane;
@@ -85,11 +85,11 @@ class NotificationCoordinator {
       },
     );
     _events = desktop.events.listen((event) {
-      if (event['type'] == 'focus') {
-        _focused = event['focused'] == true;
+      if (event is DesktopFocusChanged) {
+        _focused = event.focused;
         _viewChanged();
         if (_focused) unawaited(refresh().catchError(_nativeError));
-      } else if (event['type'] == 'opensAvailable') {
+      } else if (event is NotificationActionsAvailable) {
         if (!_ready) {
           // A new click while native startup is pending is newer than the
           // launch-time queue, and owns its own navigation fence.
