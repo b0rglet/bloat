@@ -37,27 +37,29 @@ void main() {
                   alignment: Alignment.topLeft,
                   child: SizedBox(
                     width: 640,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final decorated in [false, true])
-                          MessageRow(
-                            key: ValueKey(decorated ? 'decorated' : 'plain'),
-                            message: message(
-                              decorated ? 'second' : 'first',
-                              decorated,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final decorated in [false, true])
+                            MessageRow(
+                              key: ValueKey(decorated ? 'decorated' : 'plain'),
+                              message: message(
+                                decorated ? 'second' : 'first',
+                                decorated,
+                              ),
+                              usernameColumnWidth: width,
+                              firstUnread: decorated,
+                              attachmentView: scenario == 'attachment'
+                                  ? const SizedBox(
+                                      width: 180,
+                                      height: 70,
+                                      child: Text('Attachment preview'),
+                                    )
+                                  : null,
                             ),
-                            usernameColumnWidth: width,
-                            firstUnread: decorated,
-                            attachmentView: scenario == 'attachment'
-                                ? const SizedBox(
-                                    width: 180,
-                                    height: 70,
-                                    child: Text('Attachment preview'),
-                                  )
-                                : null,
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -70,7 +72,7 @@ void main() {
           final first = tester.getRect(plain),
               second = tester.getRect(decorated);
           expect(first.size, second.size);
-          for (final text in ['Bob', '12:34']) {
+          for (final text in ['Bob', '2026-10-30 12:34:00']) {
             final a = tester.getRect(
               find.descendant(of: plain, matching: find.text(text)),
             );

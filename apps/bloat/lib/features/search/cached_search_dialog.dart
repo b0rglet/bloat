@@ -216,7 +216,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                               const SizedBox(height: 4),
                               Text(
                                 match.timestampKnown
-                                    ? '${CupertinoLocalizations.of(context).datePickerMediumDate(match.timestamp.toLocal())} ${bloatTime(context, match.timestamp.toLocal())}'
+                                    ? bloatTimestamp(context, match.timestamp)
                                     : 'Unknown message time',
                                 style: BloatTheme.of(context).text.small,
                               ),

@@ -30,6 +30,9 @@ void main() {
           palette: BloatPalette.orange,
           reduceTransparency: true,
           reduceMotion: true,
+          showMessageDates: false,
+          showMessageSeconds: false,
+          clockFormat: ClockFormat.twelveHour,
         ),
       );
       const anchor = ScrollAnchor(
@@ -55,6 +58,9 @@ void main() {
       expect(second.workspace.appearance.palette, BloatPalette.orange);
       expect(second.workspace.appearance.reduceTransparency, isTrue);
       expect(second.workspace.appearance.reduceMotion, isTrue);
+      expect(second.workspace.appearance.showMessageDates, isFalse);
+      expect(second.workspace.appearance.showMessageSeconds, isFalse);
+      expect(second.workspace.appearance.clockFormat, ClockFormat.twelveHour);
       await second.dispose();
     },
   );

@@ -28,10 +28,40 @@ void main() {
       'messageTextSize': 18,
       'density': 'comfortable',
       'sendKey': 'modifiedEnter',
+      'showMessageDates': false,
+      'showMessageSeconds': false,
+      'clockFormat': 'twelveHour',
     }).toJson();
     expect(value['messageTextSize'], 18);
     expect(value['density'], 'comfortable');
     expect(value['sendKey'], 'modifiedEnter');
+    expect(value['showMessageDates'], isFalse);
+    expect(value['showMessageSeconds'], isFalse);
+    expect(value['clockFormat'], 'twelveHour');
+  });
+
+  test('old workspaces default to full dates, seconds and 24-hour time', () {
+    final value = AppearancePreferences.fromJson({});
+    expect(value.showMessageDates, isTrue);
+    expect(value.showMessageSeconds, isTrue);
+    expect(value.clockFormat, ClockFormat.twentyFourHour);
+    expect(
+      AppearancePreferences.fromJson({'clockFormat': 'unknown'}).clockFormat,
+      ClockFormat.twentyFourHour,
+    );
+    for (final format in ClockFormat.values) {
+      final changed = value.copyWith(
+        showMessageDates: false,
+        showMessageSeconds: false,
+        clockFormat: format,
+      );
+      final restored = AppearancePreferences.fromJson(changed.toJson());
+      expect(restored.showMessageDates, isFalse);
+      expect(restored.showMessageSeconds, isFalse);
+      expect(restored.clockFormat, format);
+      expect(restored.palette, value.palette);
+      expect(restored.messageTextSize, value.messageTextSize);
+    }
   });
 
   test('invalid message sizes fail instead of breaking restored layout', () {

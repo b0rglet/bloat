@@ -277,7 +277,7 @@ class _DevicesPanelState extends State<DevicesPanel> {
                                         'verified' => 'Verified',
                                         'unverified' => 'Unverified',
                                         _ => 'Trust unknown',
-                                      }}${device.lastSeen == null ? '' : ' · ${CupertinoLocalizations.of(context).datePickerMediumDate(device.lastSeen!.toLocal())}'}',
+                                      }}${device.lastSeen == null ? '' : ' · ${bloatDate(device.lastSeen!)}'}',
                                       style: BloatTheme.of(context).text.small,
                                     ),
                                     if (device.lastSeenIp != null)

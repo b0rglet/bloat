@@ -823,7 +823,17 @@ void main() {
       final h = TimelineHarness(tester, backend);
       try {
         await h.open();
-        final anchor = backend.history[firstRoom.id]![15];
+        final restored = backend.history[firstRoom.id]![15];
+        expect(
+          tester.getTopLeft(find.byKey(ValueKey(restored.id)).first).dy -
+              tester
+                  .getTopLeft(find.byKey(const ValueKey('timeline-viewport')))
+                  .dy,
+          closeTo(30, .5),
+        );
+        // Once restored, the first fully visible row becomes the reader's
+        // anchor. Wider timestamps can change the height of that neighbour.
+        final anchor = h.visibleAnchor;
         final top = h.top(anchor);
         tester.view.physicalSize = const Size(710, 700);
         h.layout.resizeUsernameColumn(190);

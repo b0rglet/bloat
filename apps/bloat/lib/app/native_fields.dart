@@ -4,10 +4,7 @@ import 'theme.dart';
 
 import 'package:glass/glass.dart';
 
-String bloatTime(BuildContext context, DateTime date) {
-  final local = CupertinoLocalizations.of(context);
-  return '${local.datePickerHour(date.hour)}:${local.datePickerMinute(date.minute)}';
-}
+export 'timestamps.dart';
 
 class BloatCheckboxTile extends StatelessWidget {
   const BloatCheckboxTile({

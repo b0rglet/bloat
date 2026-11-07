@@ -294,9 +294,8 @@ class MediaHistoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final date = message.timestampKnown
-        ? CupertinoLocalizations.of(context)
-              .datePickerMediumDate(message.timestamp.toLocal())
+    final timestamp = message.timestampKnown
+        ? bloatTimestamp(context, message.timestamp)
         : 'Unknown time';
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -311,7 +310,8 @@ class MediaHistoryTile extends StatelessWidget {
         attachment: message.attachment!,
         status: message.status,
         attribution:
-            '${message.senderName} · $date${message.threadRootId != null ? ' · Thread' : ''}',
+            '${message.senderName}${message.threadRootId != null ? ' · Thread' : ''}',
+        timestampLabel: timestamp,
         warning: message.authenticity.warning,
         autoPreview: autoPreview,
         load: load,

@@ -357,35 +357,29 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    entry.root.senderName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: colors.text,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  (last?.timestampKnown ??
-                                          entry.root.timestampKnown)
-                                      ? _date(
-                                          last?.timestamp ??
-                                              entry.root.timestamp,
-                                        )
-                                      : 'Unknown time',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colors.secondaryText,
-                                  ),
-                                ),
-                              ],
+                            Text(
+                              entry.root.senderName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: colors.text,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              (last?.timestampKnown ??
+                                      entry.root.timestampKnown)
+                                  ? bloatTimestamp(
+                                      context,
+                                      last?.timestamp ?? entry.root.timestamp,
+                                    )
+                                  : 'Unknown time',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: colors.secondaryText,
+                              ),
                             ),
                             if (entry.root.senderName.endsWith(
                               ' (${entry.root.senderId})',
@@ -500,15 +494,6 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
         ),
       ],
     );
-  }
-
-  String _date(DateTime time) {
-    final now = DateTime.now();
-    return time.year == now.year &&
-            time.month == now.month &&
-            time.day == now.day
-        ? '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}'
-        : '${time.month}/${time.day}';
   }
 }
 
@@ -678,6 +663,13 @@ class _ThreadOriginState extends State<_ThreadOrigin> {
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                widget.message.timestampKnown
+                    ? bloatTimestamp(context, widget.message.timestamp)
+                    : 'Unknown message time',
+                style: TextStyle(fontSize: 11, color: colors.secondaryText),
               ),
               const SizedBox(height: 4),
               if (widget.message.senderName.endsWith(

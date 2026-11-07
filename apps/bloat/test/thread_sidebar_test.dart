@@ -79,6 +79,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('thread-overview')), findsOneWidget);
       expect(find.text('An original message'), findsOneWidget);
+      expect(find.text('2026-10-31 00:00:00'), findsOneWidget);
       expect(find.text('2 unread'), findsOneWidget);
       expect(find.text('Main room'), findsOneWidget);
       expect(main.timelineGeneration, generation);
@@ -108,6 +109,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('thread-original')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('thread-original')),
+          matching: find.text('2026-01-01 00:00:00'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('An original message'), findsOneWidget);
       expect(find.text('A thread reply'), findsOneWidget);
       expect(find.text('Main room'), findsOneWidget);

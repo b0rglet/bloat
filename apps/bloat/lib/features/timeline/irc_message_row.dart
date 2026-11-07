@@ -13,6 +13,7 @@ class MessageRow extends StatelessWidget {
     super.key,
     required this.message,
     required this.usernameColumnWidth,
+    this.timestampLayout,
     this.onRetry,
     this.firstUnread = false,
     this.onReaction,
@@ -26,6 +27,7 @@ class MessageRow extends StatelessWidget {
 
   final ChatMessage message;
   final double usernameColumnWidth;
+  final TimestampLayout? timestampLayout;
   final VoidCallback? onRetry;
   final bool firstUnread;
   final ValueChanged<String>? onReaction;
@@ -61,14 +63,58 @@ class MessageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (timestampLayout case final layout?) return _buildRow(context, layout);
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildRow(
+        context,
+        TimestampLayout.forViewport(
+          context,
+          constraints.maxWidth,
+          usernameWidth: usernameColumnWidth,
+          timestamps: message.timestampKnown ? [message.timestamp] : const [],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(BuildContext context, TimestampLayout timestampLayout) {
     final targeted = this.targeted && message.eventId != null;
     final theme = BloatTheme.of(context);
     final colors = theme.colors;
     final chat = theme.chat;
     final time = !message.timestampKnown
         ? '--:--'
-        : '${message.timestamp.hour.toString().padLeft(2, '0')}:'
-              '${message.timestamp.minute.toString().padLeft(2, '0')}';
+        : timestampLayout.stacked
+        ? '${bloatDate(message.timestamp)}\n${bloatTime(context, message.timestamp)}'
+        : bloatTimestamp(context, message.timestamp);
+    final timestamp = SizedBox(
+      key: ValueKey('timestamp-column-${message.id}'),
+      width: timestampLayout.aboveMessage
+          ? double.infinity
+          : timestampLayout.width,
+      child: GlassTooltip(
+        message: message.timestampKnown
+            ? bloatTimestamp(
+                context,
+                message.timestamp,
+                showDate: true,
+                showSeconds: true,
+              )
+            : 'Unknown message time',
+        child: Text(
+          time,
+          maxLines: timestampLayout.aboveMessage
+              ? null
+              : timestampLayout.stacked
+              ? 2
+              : 1,
+          softWrap: timestampLayout.aboveMessage,
+          style: timestampLayout.style.copyWith(
+            color: colors.secondaryText.withValues(alpha: .65),
+          ),
+        ),
+      ),
+    );
     return ColoredBox(
       key: targeted ? ValueKey('target-message-${message.eventId}') : null,
       color: CupertinoColors.transparent,
@@ -76,26 +122,11 @@ class MessageRow extends StatelessWidget {
         children: [
           Padding(
             padding: EdgeInsets.symmetric(vertical: chat.rowPadding),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+            child: _messageColumns(
+              layout: timestampLayout,
+              timestamp: timestamp,
               children: [
-                SizedBox(
-                  width: TimelineLayout.timestampWidth,
-                  child: GlassTooltip(
-                    message: message.timestampKnown
-                        ? message.timestamp.toLocal().toString()
-                        : 'Unknown message time',
-                    child: Text(
-                      time,
-                      style: TextStyle(
-                        color: colors.secondaryText.withValues(alpha: .65),
-                        fontSize: (chat.fontSize - 3).clamp(10, 19),
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
+                if (!timestampLayout.aboveMessage) timestamp,
                 SizedBox(
                   key: ValueKey('username-column-${message.id}'),
                   width: usernameColumnWidth,
@@ -514,6 +545,25 @@ class _ReplyNavigationState extends State<_ReplyNavigation> {
       ),
     );
   }
+}
+
+Widget _messageColumns({
+  required TimestampLayout layout,
+  required Widget timestamp,
+  required List<Widget> children,
+}) {
+  final row = Row(
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
+    children: children,
+  );
+  return layout.aboveMessage
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [timestamp, const SizedBox(height: 3), row],
+        )
+      : row;
 }
 
 // Most rows have no overlays. Keep their normal layout shallow; receipt and

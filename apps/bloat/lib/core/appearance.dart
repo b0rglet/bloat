@@ -23,6 +23,8 @@ enum MessageDensity { compact, comfortable }
 
 enum SendKey { enter, modifiedEnter }
 
+enum ClockFormat { twentyFourHour, twelveHour, system }
+
 /// App preferences only; rendering and platform preferences stay outside storage.
 @immutable
 class AppearancePreferences {
@@ -33,6 +35,9 @@ class AppearancePreferences {
     this.messageTextSize = 14,
     this.density = MessageDensity.compact,
     this.sendKey = SendKey.enter,
+    this.showMessageDates = true,
+    this.showMessageSeconds = true,
+    this.clockFormat = ClockFormat.twentyFourHour,
   }) : assert(messageTextSize >= 11 && messageTextSize <= 22);
 
   final BloatPalette palette;
@@ -40,6 +45,8 @@ class AppearancePreferences {
   final double messageTextSize;
   final MessageDensity density;
   final SendKey sendKey;
+  final bool showMessageDates, showMessageSeconds;
+  final ClockFormat clockFormat;
   double get rowPadding => density == MessageDensity.compact ? 3 : 6;
 
   AppearancePreferences copyWith({
@@ -49,6 +56,9 @@ class AppearancePreferences {
     double? messageTextSize,
     MessageDensity? density,
     SendKey? sendKey,
+    bool? showMessageDates,
+    bool? showMessageSeconds,
+    ClockFormat? clockFormat,
   }) => AppearancePreferences(
     palette: palette ?? this.palette,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
@@ -56,6 +66,9 @@ class AppearancePreferences {
     messageTextSize: messageTextSize ?? this.messageTextSize,
     density: density ?? this.density,
     sendKey: sendKey ?? this.sendKey,
+    showMessageDates: showMessageDates ?? this.showMessageDates,
+    showMessageSeconds: showMessageSeconds ?? this.showMessageSeconds,
+    clockFormat: clockFormat ?? this.clockFormat,
   );
 
   Map<String, Object> toJson() => {
@@ -65,6 +78,9 @@ class AppearancePreferences {
     'messageTextSize': messageTextSize,
     'density': density.name,
     'sendKey': sendKey.name,
+    'showMessageDates': showMessageDates,
+    'showMessageSeconds': showMessageSeconds,
+    'clockFormat': clockFormat.name,
   };
 
   factory AppearancePreferences.fromJson(Map<String, dynamic> value) {
@@ -87,6 +103,13 @@ class AppearancePreferences {
               .where((key) => key.name == value['sendKey'])
               .firstOrNull ??
           SendKey.enter,
+      showMessageDates: value['showMessageDates'] as bool? ?? true,
+      showMessageSeconds: value['showMessageSeconds'] as bool? ?? true,
+      clockFormat:
+          ClockFormat.values
+              .where((format) => format.name == value['clockFormat'])
+              .firstOrNull ??
+          ClockFormat.twentyFourHour,
     );
   }
 }

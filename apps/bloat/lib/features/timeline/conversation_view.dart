@@ -362,8 +362,16 @@ class _ConversationViewState extends State<ConversationView> {
       listenable: widget.layout,
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
+          final timestamps = TimestampLayout.forViewport(
+            context,
+            constraints.maxWidth,
+            timestamps: state.messages
+                .where((message) => message.timestampKnown)
+                .map((message) => message.timestamp),
+          );
           final nameWidth = widget.layout.widthForViewport(
             constraints.maxWidth,
+            timestampWidth: timestamps.width,
           );
           final reversed = state.messages.reversed.toList(growable: false);
           _position.viewportHeight = constraints.maxHeight;
@@ -378,6 +386,14 @@ class _ConversationViewState extends State<ConversationView> {
             BloatTheme.of(context).text.body,
             MediaQuery.boldTextOf(context),
             Directionality.of(context),
+            timestamps.width,
+            timestamps.stacked,
+            timestamps.aboveMessage,
+            BloatTheme.of(context).preferences.showMessageDates,
+            BloatTheme.of(context).preferences.showMessageSeconds,
+            BloatTheme.of(context).preferences.clockFormat,
+            bloatUses24HourTime(context),
+            Localizations.localeOf(context),
           );
           if (!_position.extents.hasShape(shape)) _position.preserve();
           // Allow a permalink at either boundary to reach the viewport center.
@@ -387,7 +403,17 @@ class _ConversationViewState extends State<ConversationView> {
           _position.extents.configure(
             reversed,
             shape,
-            MediaQuery.textScalerOf(context).scale(chat.fontSize) * 1.5 +
+            (timestamps.aboveMessage
+                    ? timestamps.height +
+                          3 +
+                          MediaQuery.textScalerOf(context)
+                                  .scale(chat.fontSize) *
+                              1.5
+                    : math.max(
+                        MediaQuery.textScalerOf(context).scale(chat.fontSize) *
+                            1.5,
+                        timestamps.height,
+                      )) +
                 chat.rowPadding * 2,
             bottomPadding: verticalPadding,
           );
@@ -454,6 +480,7 @@ class _ConversationViewState extends State<ConversationView> {
                             nameWidth,
                             _revealedEvent,
                             state.focusEventId,
+                            shape,
                           ),
                           padding: EdgeInsets.fromLTRB(
                             TimelineLayout.horizontalPadding,
@@ -462,7 +489,11 @@ class _ConversationViewState extends State<ConversationView> {
                             verticalPadding,
                           ),
                           history: SelectionContainer.disabled(
-                            child: _historyControl(context, nameWidth),
+                            child: _historyControl(
+                              context,
+                              nameWidth,
+                              timestamps.width,
+                            ),
                           ),
                           itemBuilder: (context, index) {
                             final message = reversed[index];
@@ -527,6 +558,7 @@ class _ConversationViewState extends State<ConversationView> {
                                         message,
                                       ),
                                       usernameColumnWidth: nameWidth,
+                                      timestampLayout: timestamps,
                                       onReaction:
                                           widget.controller.canActOnMessages &&
                                               message.canReact
@@ -589,13 +621,13 @@ class _ConversationViewState extends State<ConversationView> {
                         ],
                       ),
                     ),
-                  if (reversed.isNotEmpty)
+                  if (reversed.isNotEmpty && !timestamps.aboveMessage)
                     Positioned(
                       top: 0,
                       bottom: 0,
                       left:
                           TimelineLayout.horizontalPadding +
-                          TimelineLayout.timestampWidth +
+                          timestamps.width +
                           nameWidth,
                       width: TimelineLayout.separatorWidth,
                       child: UsernameColumnHandle(
@@ -603,6 +635,7 @@ class _ConversationViewState extends State<ConversationView> {
                         width: nameWidth,
                         maxWidth: widget.layout.maxWidthForViewport(
                           constraints.maxWidth,
+                          timestampWidth: timestamps.width,
                         ),
                         onResize: widget.layout.resizeUsernameColumn,
                         onReset: widget.layout.resetUsernameColumn,
@@ -642,12 +675,13 @@ class _ConversationViewState extends State<ConversationView> {
     );
   }
 
-  Widget _historyControl(BuildContext context, double nameWidth) => Padding(
+  Widget _historyControl(
+    BuildContext context,
+    double nameWidth,
+    double timestampWidth,
+  ) => Padding(
     padding: EdgeInsets.only(
-      left:
-          TimelineLayout.timestampWidth +
-          nameWidth +
-          TimelineLayout.separatorWidth,
+      left: timestampWidth + nameWidth + TimelineLayout.separatorWidth,
       top: 8,
       bottom: 8,
     ),

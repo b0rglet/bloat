@@ -149,6 +149,8 @@ opaque panels and headers; Orange pairs
 sidebar/header/composer materials while keeping the IRC timeline solid. Open
 **Appearance** in the sidebar to choose a palette, message text size, compact or
 comfortable spacing, Enter or ⌘/Ctrl Enter to send, and reduced transparency/motion.
+Message timestamps show the local date and seconds in 24-hour time by default.
+Appearance also lets you hide dates or seconds and choose 12-hour or System time.
 Real-account preferences persist in the encrypted workspace. Unfinished replies
 and edits restore beside ordinary drafts; sending waits for the SDK to reload
 and validate the original message. To review the showcase:

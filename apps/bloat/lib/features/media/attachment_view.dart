@@ -19,6 +19,7 @@ class AttachmentView extends StatefulWidget {
     this.desktop = const DesktopServices(),
     this.autoPreview = false,
   }) : attribution = null,
+       timestampLabel = null,
        warning = null,
        onShowMessage = null;
 
@@ -30,6 +31,7 @@ class AttachmentView extends StatefulWidget {
     required this.status,
     required this.load,
     required String this.attribution,
+    this.timestampLabel,
     this.warning,
     this.onShowMessage,
     this.desktop = const DesktopServices(),
@@ -40,7 +42,7 @@ class AttachmentView extends StatefulWidget {
   final Future<Uint8List> Function()? load;
   final DesktopServices desktop;
   final bool autoPreview;
-  final String? attribution, warning;
+  final String? attribution, timestampLabel, warning;
   final VoidCallback? onShowMessage;
   @override
   State<AttachmentView> createState() => _AttachmentViewState();
@@ -355,11 +357,23 @@ class _AttachmentViewState extends State<AttachmentView> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                widget.attribution!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.text.small.copyWith(fontSize: 11),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.attribution!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.text.small.copyWith(fontSize: 11),
+                  ),
+                  if (widget.timestampLabel case final timestamp?) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      timestamp,
+                      style: theme.text.small.copyWith(fontSize: 11),
+                    ),
+                  ],
+                ],
               ),
             ),
             const SizedBox(width: 6),

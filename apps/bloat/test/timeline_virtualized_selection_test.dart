@@ -96,6 +96,17 @@ ScrollPosition scrollOf(WidgetTester tester) => tester
 SelectableRegionState regionOf(WidgetTester tester) =>
     tester.state<SelectableRegionState>(find.byType(SelectableRegion));
 
+Finder visibleBody(WidgetTester tester) {
+  final viewport = tester.getRect(
+    find.byKey(const ValueKey('timeline-viewport')),
+  );
+  for (final row in tester.widgetList<MessageRow>(find.byType(MessageRow))) {
+    final body = find.byKey(ValueKey('message-body-${row.message.id}'));
+    if (viewport.deflate(10).contains(tester.getCenter(body))) return body;
+  }
+  throw StateError('No message body has a visible selection target.');
+}
+
 Future<void> command(
   WidgetTester tester,
   LogicalKeyboardKey key, {
@@ -147,7 +158,7 @@ void main() {
             final rect = tester.getRect(
               find.byKey(ValueKey('message-body-${row.message.id}')),
             );
-            return rect.top > viewport.top + viewport.height / 2 &&
+            return rect.bottom > viewport.top + viewport.height / 2 &&
                 rect.bottom < viewport.bottom - 20;
           });
       final paragraph = tester.renderObject<RenderParagraph>(
@@ -229,11 +240,7 @@ void main() {
       final fixture = await conversation(tester, count: 500);
       expect(fixture.controller.timeline.value.messages, hasLength(500));
       expect(find.byType(MessageRow).evaluate().length, lessThan(20));
-      final body = find.byKey(
-        ValueKey(
-          'message-body-${tester.widget<MessageRow>(find.byType(MessageRow).last).message.id}',
-        ),
-      );
+      final body = visibleBody(tester);
       await tester.tap(body, kind: PointerDeviceKind.mouse);
       await command(tester, LogicalKeyboardKey.keyA, pump: false);
       await command(tester, LogicalKeyboardKey.keyC);
@@ -253,10 +260,7 @@ void main() {
     'selected identities survive edits/removal while new outside messages stay unselected',
     (tester) async {
       final fixture = await conversation(tester);
-      final visible = tester.widget<MessageRow>(find.byType(MessageRow).last);
-      await tester.tap(
-        find.byKey(ValueKey('message-body-${visible.message.id}')),
-      );
+      await tester.tap(visibleBody(tester));
       await command(tester, LogicalKeyboardKey.keyA);
       fixture.update([
         for (var index = 1; index < 100; index++)

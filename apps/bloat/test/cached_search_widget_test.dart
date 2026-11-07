@@ -91,6 +91,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('An apricot'), findsOneWidget);
+      expect(find.text('2026-01-01 00:00:00'), findsOneWidget);
       expect(find.textContaining('50 cached events'), findsOneWidget);
       await tester.enterText(input, 'pear');
       await tester.pump();

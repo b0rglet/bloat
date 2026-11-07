@@ -80,6 +80,46 @@ class _AppearancePanelState extends State<AppearancePanel> {
                 _change(_preferences.copyWith(density: value)),
           ),
           const SizedBox(height: 20),
+          const Text('Message timestamps'),
+          BloatSwitchTile(
+            title: const Text('Show date on every message'),
+            value: _preferences.showMessageDates,
+            onChanged: (value) =>
+                _change(_preferences.copyWith(showMessageDates: value)),
+          ),
+          BloatSwitchTile(
+            title: const Text('Show seconds'),
+            value: _preferences.showMessageSeconds,
+            onChanged: (value) =>
+                _change(_preferences.copyWith(showMessageSeconds: value)),
+          ),
+          const SizedBox(height: 8),
+          GlassSegmentedControl<ClockFormat>(
+            semanticLabel: 'Time format',
+            segments: const {
+              ClockFormat.twentyFourHour: Text('24-hour'),
+              ClockFormat.twelveHour: Text('12-hour'),
+              ClockFormat.system: Text('System'),
+            },
+            selected: _preferences.clockFormat,
+            onChanged: (value) =>
+                _change(_preferences.copyWith(clockFormat: value)),
+          ),
+          const SizedBox(height: 12),
+          BloatTheme(
+            data: BloatThemeData(
+              glass: GlassTheme.of(context),
+              preferences: _preferences,
+            ),
+            child: Builder(
+              builder: (context) => Text(
+                'Preview: ${bloatTimestamp(context, DateTime(2026, 1, 31, 13, 10, 45))}',
+                key: const ValueKey('timestamp-preview'),
+                style: BloatTheme.of(context).text.small,
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
           const Text('Send a message with'),
           const SizedBox(height: 12),
           GlassSegmentedControl<SendKey>(

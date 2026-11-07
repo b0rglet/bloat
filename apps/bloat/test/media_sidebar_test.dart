@@ -8,6 +8,7 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/features/media/attachment_view.dart';
 import 'package:bloat/features/media/media_history_view.dart';
 import 'package:bloat/platform/desktop_services.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
@@ -88,6 +89,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(backend.downloads, 0);
       expect(find.text('Studio palette.png'), findsOneWidget);
+      expect(find.text('Alex · Thread'), findsOneWidget);
+      expect(find.text('2026-11-04 00:00:00'), findsOneWidget);
       await tester.tap(findGlassTooltip('Image previews'));
       await tester.pump();
       expect(backend.downloads, 1);
@@ -103,6 +106,58 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await settleController(tester, main.dispose());
+    },
+  );
+
+  testWidgets(
+    'a long sender cannot clip a sidebar timestamp at large text sizes',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      for (final known in [true, false]) {
+        final message = ChatMessage(
+          id: 'timestamp',
+          senderId: '@sender:test',
+          senderName:
+              'A very long sender name that should not hide the date ' * 5,
+          body: 'File.txt',
+          timestamp: DateTime(2025, 4, 3, 13, 10, 45),
+          timestampKnown: known,
+          attachment: const Attachment(
+            name: 'File.txt',
+            mime: 'text/plain',
+            size: 1,
+            image: false,
+            encrypted: true,
+          ),
+        );
+        await tester.pumpWidget(
+          BloatApplication(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(1.8)),
+              child: child!,
+            ),
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: MediaHistoryTile(message: message, load: null),
+            ),
+          ),
+        );
+        final label = find.text(known ? '2025-04-03 13:10:45' : 'Unknown time');
+        expect(label, findsOneWidget);
+        expect(
+          tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
+          isFalse,
+        );
+        final bounds = tester.getRect(label);
+        expect(bounds.left, greaterThanOrEqualTo(0));
+        expect(bounds.right, lessThanOrEqualTo(320));
+        expect(bounds.bottom, lessThanOrEqualTo(600));
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 

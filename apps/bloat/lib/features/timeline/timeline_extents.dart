@@ -38,6 +38,8 @@ class TimelineExtents {
       _signatures[m.id] = Object.hash(
         m.body,
         m.kind,
+        m.timestamp,
+        m.timestampKnown,
         m.edited,
         m.isOwn,
         m.status,
