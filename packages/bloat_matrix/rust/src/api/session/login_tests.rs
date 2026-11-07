@@ -1,6 +1,7 @@
 //! Password sign-in failures through the real SDK and an owned loopback server.
 use super::super::errors::password_login_error;
 use super::*;
+use matrix_sdk::config::RequestConfig;
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},

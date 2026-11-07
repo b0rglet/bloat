@@ -11,7 +11,9 @@ use matrix_sdk::ruma::{
 };
 use serde_json::{Value, json};
 
+use super::tests::map_window;
 use super::*;
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 
 #[derive(Default)]
 struct Worker {

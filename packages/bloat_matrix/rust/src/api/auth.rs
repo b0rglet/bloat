@@ -14,10 +14,7 @@ use url::Url;
 use zeroize::Zeroizing;
 
 use super::runtime_value::RuntimeValue;
-use super::{
-    session::{ChatSession, build_client},
-    types::*,
-};
+use super::{client_setup::build_client, session::ChatSession, types::*};
 
 // Must match the app's registered URL scheme and native browser callback.
 pub const AUTH_CALLBACK: &str = "dev.slopbot.bloat:/auth/callback";

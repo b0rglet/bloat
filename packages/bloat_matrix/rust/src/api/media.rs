@@ -28,10 +28,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, Semaphore};
 use zeroize::Zeroizing;
 
-use super::{
-    session::{ChatSession, transport_client_builder},
-    types::*,
-};
+use super::{client_setup::transport_client_builder, session::ChatSession, types::*};
 
 #[path = "media_edit_filter.rs"]
 mod edit_filter;

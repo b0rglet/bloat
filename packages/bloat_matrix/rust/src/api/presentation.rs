@@ -1,12 +1,19 @@
 //! SDK-derived presentation facts. Never infer identity from a display name.
-use super::types::Authenticity;
+use std::collections::HashMap;
+
+use super::types::{
+    Authenticity, MessageKind, MessageReaction, MessageStatus, ReplyPreview, TimelineMessage,
+};
 use matrix_sdk::{
     Room,
     deserialized_responses::{ShieldState, TimelineEvent},
 };
 use matrix_sdk_ui::timeline::{
-    EventTimelineItem, TimelineEventShieldState, TimelineEventShieldStateCode,
+    EventSendState, EventTimelineItem, MsgLikeKind, TimelineDetails, TimelineEventShieldState,
+    TimelineEventShieldStateCode, TimelineItem, TimelineItemContent,
 };
+
+const MAX_VISIBLE_MESSAGES: usize = 500;
 
 fn code(code: TimelineEventShieldStateCode) -> Authenticity {
     use TimelineEventShieldStateCode as C;
@@ -73,6 +80,207 @@ pub(super) async fn sender_name(room: &Room, user: &matrix_sdk::ruma::UserId) ->
         Some(member) => format_sender_name(user, member.display_name(), member.name_ambiguous()),
         None => user.to_string(),
     }
+}
+
+pub(super) fn message_body(content: &TimelineItemContent) -> Option<(String, MessageKind)> {
+    if let Some(message) = content.as_message() {
+        return Some((message.body().to_owned(), MessageKind::Text));
+    }
+    match content {
+        TimelineItemContent::MsgLike(content) => Some(match &content.kind {
+            MsgLikeKind::UnableToDecrypt(_) => (
+                "Waiting for encryption keys".to_owned(),
+                MessageKind::MissingKeys,
+            ),
+            MsgLikeKind::Redacted => ("Message removed".to_owned(), MessageKind::Redacted),
+            _ => (
+                "This message type is not supported yet".to_owned(),
+                MessageKind::Unsupported,
+            ),
+        }),
+        _ => None,
+    }
+}
+
+fn send_status(value: &EventSendState) -> MessageStatus {
+    match value {
+        EventSendState::NotSentYet { .. } => MessageStatus::Pending,
+        EventSendState::SendingFailed { .. } => MessageStatus::Failed,
+        EventSendState::Sent { .. } => MessageStatus::Sent,
+    }
+}
+
+pub(super) fn map_window_for_user<'a>(
+    items: impl DoubleEndedIterator<Item = &'a TimelineItem>,
+    user: Option<&matrix_sdk::ruma::UserId>,
+) -> Vec<TimelineMessage> {
+    use matrix_sdk::ruma::events::room::message::MessageType;
+    let mut events = items
+        .rev()
+        .filter_map(|item| {
+            let event = item.as_event()?;
+            message_body(event.content())?;
+            Some((item, event))
+        })
+        .take(MAX_VISIBLE_MESSAGES)
+        .collect::<Vec<_>>();
+    events.reverse();
+    let by_id: HashMap<_, _> = events
+        .iter()
+        .filter_map(|(_, event)| event.event_id().map(|id| (id.as_str(), *event)))
+        .collect();
+    let profile_name = |event: &EventTimelineItem| match event.sender_profile() {
+        TimelineDetails::Ready(profile) => format_sender_name(
+            event.sender(),
+            profile.display_name.as_deref(),
+            profile.display_name_ambiguous,
+        ),
+        _ => event.sender().to_string(),
+    };
+    events
+        .iter()
+        .map(|(item, event)| {
+            let (body, kind) = message_body(event.content()).expect("filtered message content");
+            let reply = event.content().in_reply_to().map(|reply| {
+                // A live loaded target overrides embedded details, including edits
+                // and redactions. Never keep showing a removed message's old quote.
+                let (sender_id, sender_name, body, unavailable) =
+                    if let Some(target) = by_id.get(reply.event_id.as_str()) {
+                        (
+                            target.sender().to_string(),
+                            profile_name(target),
+                            message_body(target.content())
+                                .map(|value| value.0)
+                                .unwrap_or_else(|| "Earlier event".to_owned()),
+                            false,
+                        )
+                    } else if let TimelineDetails::Ready(target) = reply.event {
+                        let name = match target.sender_profile {
+                            TimelineDetails::Ready(profile) => format_sender_name(
+                                &target.sender,
+                                profile.display_name,
+                                profile.display_name_ambiguous,
+                            ),
+                            _ => target.sender.to_string(),
+                        };
+                        (
+                            target.sender.to_string(),
+                            name,
+                            message_body(&target.content)
+                                .map(|value| value.0)
+                                .unwrap_or_else(|| "Earlier event".to_owned()),
+                            false,
+                        )
+                    } else {
+                        (
+                            String::new(),
+                            String::new(),
+                            "Earlier message — click to load".to_owned(),
+                            true,
+                        )
+                    };
+                let authenticity = by_id
+                    .get(reply.event_id.as_str())
+                    .map(|target| timeline_authenticity(target))
+                    .unwrap_or(if !unavailable && event.encryption_info().is_some() {
+                        Authenticity::AuthenticityNotGuaranteed
+                    } else {
+                        Authenticity::Unknown
+                    });
+                ReplyPreview {
+                    authenticity,
+                    event_id: reply.event_id.to_string(),
+                    sender_id,
+                    sender_name,
+                    body: body.chars().take(280).collect(),
+                    unavailable,
+                }
+            });
+            let reactions = event
+                .content()
+                .reactions()
+                .map(|keys| {
+                    keys.iter()
+                        .take(50)
+                        .map(|(key, senders)| MessageReaction {
+                            key: key.clone(),
+                            count: senders.len().min(u32::MAX as usize) as u32,
+                            senders: senders.keys().take(16).map(ToString::to_string).collect(),
+                            selected: user.is_some_and(|user| senders.contains_key(user)),
+                            pending: senders.values().any(|value| {
+                                matches!(value.send_state, Some(EventSendState::NotSentYet { .. }))
+                            }),
+                            failed: senders.values().any(|value| {
+                                matches!(
+                                    value.send_state,
+                                    Some(EventSendState::SendingFailed { .. })
+                                )
+                            }),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let text = event.content().as_message().is_some_and(|message| {
+                matches!(
+                    message.msgtype(),
+                    MessageType::Text(_) | MessageType::Emote(_)
+                )
+            });
+            TimelineMessage {
+                authenticity: timeline_authenticity(event),
+                id: item.unique_id().0.clone(),
+                event_id: event.event_id().map(ToString::to_string),
+                transaction_id: event.transaction_id().map(ToString::to_string),
+                sender_id: event.sender().to_string(),
+                sender_name: profile_name(event),
+                body,
+                timestamp_ms: u64::from(event.timestamp().get()).min(i64::MAX as u64) as i64,
+                is_own: event.is_own(),
+                status: event
+                    .send_state()
+                    .map(send_status)
+                    .unwrap_or(MessageStatus::Sent),
+                kind,
+                read_by: event
+                    .read_receipts()
+                    .keys()
+                    .filter(|user| user.as_str() != event.sender().as_str())
+                    .map(ToString::to_string)
+                    .collect(),
+                highlighted: event.is_highlighted(),
+                notifiable: false,
+                edited: event
+                    .content()
+                    .as_message()
+                    .is_some_and(|message| message.is_edited()),
+                reply,
+                reactions,
+                can_reply: event.content().as_message().is_some() && event.can_be_replied_to(),
+                can_edit: text && event.is_editable(),
+                can_redact: event.content().as_message().is_some()
+                    && event.is_own()
+                    && event.is_remote_event(),
+                can_react: event.content().as_message().is_some() && event.event_id().is_some(),
+                attachment: super::media::attachment(
+                    event.content(),
+                    event.send_state(),
+                    event
+                        .latest_edit_json()
+                        .and_then(|raw| raw.get_field::<String>("event_id").ok().flatten())
+                        .as_deref(),
+                ),
+                thread_root_id: event.content().thread_root().map(|id| id.to_string()),
+                thread_reply_count: event
+                    .content()
+                    .thread_summary()
+                    .map(|summary| summary.num_replies)
+                    .unwrap_or(0),
+                pending_changes: Vec::new(),
+                edit_status: event.edit_send_state().map(send_status),
+                redaction_status: event.redaction_send_state().map(send_status),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

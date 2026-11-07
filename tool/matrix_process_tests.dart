@@ -615,7 +615,7 @@ final coreProcessCases = <String, MatrixTest>{
               'device': record['device'],
               'password': 'wrong-fixture-password',
             }),
-            throwsA(workerFailure('authenticate')),
+            throwsA(workerFailure('device-removal authentication')),
           );
           expect(
             (await c.a('remove_device', {

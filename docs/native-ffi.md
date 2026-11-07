@@ -75,7 +75,7 @@ minimum TLS policy, HTTPS requirement outside loopback and validated extra roots
 The opt-in loopback fixture CA reaches both clients without changing OS trust
 or disabling certificate/hostname checks. Account requests follow same-origin
 redirects; media refuses redirects. The exact timeouts, concurrency and byte
-limits are defined in [session transport](../packages/bloat_matrix/rust/src/api/session.rs)
+limits are defined in [client setup](../packages/bloat_matrix/rust/src/api/client_setup.rs)
 and [media transport](../packages/bloat_matrix/rust/src/api/media.rs).
 SDK token refresh, decryption and encrypted media caching retain their ownership.
 

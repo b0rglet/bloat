@@ -1,4 +1,5 @@
 use super::*;
+use matrix_sdk::config::RequestConfig;
 use std::{io::Write, net::TcpListener, sync::atomic::AtomicUsize};
 
 /// Real SDK OAuth refresh, including its detached response-processing task.

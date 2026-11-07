@@ -1,4 +1,5 @@
 pub mod auth;
+mod client_setup;
 mod errors;
 pub mod message_actions;
 pub mod notifications;
