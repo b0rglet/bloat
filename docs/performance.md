@@ -264,8 +264,10 @@ count. Fixture acknowledgements produce a second update for each send.
 Reports stay in ignored `.tools/performance/<UTC timestamp>/`. `report.json`
 contains per-stage build/raster frame distributions, counts over both 60 Hz and
 120 Hz frame budgets, room-switch timings, and one-second host `ps` RSS/CPU
-samples matched to the measured app PID. `flutter.json` records the toolchain;
-the report also records macOS, processor and stage timestamps. Function-level
+samples matched to the measured app PID. `flutter.json` records the toolchain.
+`command-*.log` retains each profiling or restoration command's output while
+the same output remains visible in the terminal.
+The report also records macOS, processor and stage timestamps. Function-level
 CPU samples are retrieved from the app's VM service after the workload and
 written as `cpu-<phase>.json`, with inclusive/exclusive summaries in the report.
 These contain stacks and function metadata, not heap objects or message data.
@@ -294,7 +296,10 @@ rate and test window dimensions for any release acceptance run.
 
 The harness app uses fixture state without accounts. The profiling helper now
 restores both Profile and Debug products to `lib/main.dart` after success or
-failure, so a benchmark entrypoint is not left launchable through the Dock.
+failure, then finalizes and verifies each normal app. It holds the shared desktop
+build lock through profiling and restoration. Interrupting the profiling run
+stops its owned processes before restoration; Debug restoration is still
+attempted if restoring Profile fails.
 
 ## Real encrypted Matrix workload
 

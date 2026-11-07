@@ -62,6 +62,7 @@ class PackagingTools extends BuildTools {
     File log, {
     Directory? cwd,
     Map<String, String>? environment,
+    bool tee = false,
   }) async {
     await assertLocked();
     events.add('build');

@@ -79,6 +79,7 @@ class BuildTools {
     File log, {
     Directory? cwd,
     Map<String, String>? environment,
+    bool tee = false,
   }) async {
     // Resolve log-open errors before there is a build process to clean up.
     // Await each write: an IOSink can defer I/O errors and accumulate the entire
@@ -142,17 +143,21 @@ class BuildTools {
       }
 
       var pendingWrite = Future<void>.value();
-      Future<void> pipe(Stream<List<int>> stream) async {
+      Future<void> pipe(Stream<List<int>> stream, IOSink output) async {
         await for (final bytes in stream) {
           final write = pendingWrite.then((_) async {
             await file.writeFrom(bytes);
+            if (tee) {
+              output.add(bytes);
+              await output.flush();
+            }
           });
           pendingWrite = write;
           await write;
         }
       }
 
-      final out = pipe(child.stdout), err = pipe(child.stderr);
+      final out = pipe(child.stdout, stdout), err = pipe(child.stderr, stderr);
       final completed = Future.wait([
         out,
         err,

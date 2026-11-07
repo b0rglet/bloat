@@ -57,6 +57,7 @@ class _ArtifactTools extends BuildTools {
     File log, {
     Directory? cwd,
     Map<String, String>? environment,
+    bool tee = false,
   }) => record(command, cwd, environment, log);
 }
 
