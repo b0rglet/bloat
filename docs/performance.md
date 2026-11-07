@@ -194,6 +194,36 @@ Measure realistic saved-draft sizes before optimizing. Preserve the per-draft
 and aggregate storage bounds, including JSON escaping and UTF-8 byte semantics,
 so admitted drafts remain readable after restart.
 
+## Deferred profiling: device verification polling (C10)
+
+Deferred by user decision on 2026-11-06. The
+[verification notice](../apps/bloat/lib/features/account/device_verification_notice.dart)
+periodically checks security status while online and unverified, with a slower
+retry after a failed check. A verified result stops polling; going offline
+cancels the timer. The [native status query](../packages/bloat_matrix/rust/src/api/security.rs)
+reads SDK state and the local crypto store rather than requesting the identity
+from the homeserver. No material cost has been measured. Profile this path
+before replacing polling with a new event stream.
+
+## Closed review finding: native source hashing (C11)
+
+Closed without implementation changes by user decision on 2026-11-06. The
+[native build hook](../packages/bloat_matrix/tool/native_build.dart) hashes its
+pinned inputs to identify the source-build cache, then separately verifies the
+cached or newly built library against the native lock. Both checks are needed:
+the library hash alone does not identify source changes. This is build-time
+work, not application runtime work. Preserve source identity and artifact
+verification; removing either is not an appropriate optimization.
+
+## Deferred profiling: immutable wire lists (C12)
+
+Deferred by user decision on 2026-11-06. The
+[wire reader](../packages/bloat_matrix/lib/src/ffi/wire.dart) decodes elements
+into an intermediate list and returns an immutable copy. The extra allocation
+is confirmed, but no allocation profile or user-visible slowdown establishes
+a need to change it. Preserve immutable model lists and decoding bounds when
+evaluating any future alternative.
+
 ## Profiling workflow
 
 Profiling drivers and diagnostic capture tools now use Dart directly. Python
