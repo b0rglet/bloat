@@ -275,7 +275,6 @@ impl ChatSession {
                 }
             }
         }
-        self.sync_running.store(false, Ordering::SeqCst);
         Ok(())
     }
 
@@ -1650,6 +1649,67 @@ mod tests {
             session.shutdown().await;
             worker.join().unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn sync_rooms_rejects_duplicates_and_releases_completed_or_dropped_owners() {
+        let directory = tempfile::tempdir().unwrap();
+        let client = build_client(
+            "http://127.0.0.1:1",
+            directory.path().to_str().unwrap(),
+            "disposable-local-store-key-32-characters",
+            false,
+        )
+        .await
+        .unwrap();
+        let session = ChatSession::from_client(client).await.unwrap();
+
+        for cancel in [false, true] {
+            let (started, observed) = tokio::sync::oneshot::channel();
+            let mut started = Some(started);
+            let (release, released) = tokio::sync::oneshot::channel();
+            let mut released = Some(released);
+            let mut sync = Box::pin(session.sync_rooms(|update| {
+                assert_eq!(update.status, SyncStatus::Connecting);
+                started.take().unwrap().send(()).unwrap();
+                let released = released.take().unwrap();
+                async move { released.await.unwrap() }
+            }));
+            tokio::select! {
+                result = observed => result.unwrap(),
+                result = &mut sync => panic!("Sync ended before publishing: {result:?}"),
+                _ = tokio::time::sleep(Duration::from_secs(3)) => panic!("Sync did not publish"),
+            }
+
+            // Rejected subscriptions must leave the existing owner intact.
+            for _ in 0..2 {
+                let error = session
+                    .sync_rooms(|_| std::future::ready(false))
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.kind, CoreErrorKind::InvalidInput);
+                assert!(!error.retryable);
+            }
+            if cancel {
+                drop(sync);
+            } else {
+                release.send(false).unwrap();
+                sync.await.unwrap();
+            }
+
+            // Both a closed stream and a cancelled subscription permit a new
+            // real sync owner without shutting down the shared session.
+            let mut published = false;
+            session
+                .sync_rooms(|_| {
+                    published = true;
+                    std::future::ready(false)
+                })
+                .await
+                .unwrap();
+            assert!(published);
+        }
+        session.shutdown().await;
     }
 
     #[tokio::test]
