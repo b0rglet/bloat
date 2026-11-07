@@ -228,19 +228,29 @@ struct WindowsDesktopServices::Impl {
         bool posted = false;
         if (ticket && shell.NotificationsAllowed() &&
             gate.Current(*ticket, Focused())) {
-          if (!delivered.count(post.identifier) &&
-              delivered.size() >= NotificationGate::kPendingLimit) {
-            auto old = delivered.begin();
-            shell.Remove(old->first);
-            delivered.erase(old);
-          }
-          delivered[post.identifier] = post;
-          PersistDelivered();
-          if (gate.Current(*ticket, Focused())) {
-            posted =
-                shell.Post(post, title, body, sound && Bool(a, "sound"),
-                           [&] { return gate.Current(*ticket, Focused()); });
-          }
+          posted =
+              shell.Post(post, title, body, sound && Bool(a, "sound"), [&] {
+                // Prepare XML/WinRT objects before changing delivery metadata.
+                // Remove a previous card before assigning this attempt's
+                // marker: if Show fails, an older card must not survive under a
+                // newer marker and become impossible to clear when it is read.
+                if (!gate.Current(*ticket, Focused())) return false;
+                std::optional<std::string> remove;
+                if (delivered.count(post.identifier))
+                  remove = post.identifier;
+                else if (delivered.size() >= NotificationGate::kPendingLimit)
+                  remove = delivered.begin()->first;
+                if (remove) {
+                  shell.Remove(*remove);
+                  // WinRT can dispatch apartment calls. Do not retain a map
+                  // iterator across that boundary or overwrite a newer attempt.
+                  if (!gate.Current(*ticket, Focused())) return false;
+                  delivered.erase(*remove);
+                }
+                delivered[post.identifier] = post;
+                PersistDelivered();
+                return gate.Current(*ticket, Focused());
+              });
         }
         result->Success(V(posted));
         return;

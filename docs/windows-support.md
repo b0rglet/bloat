@@ -114,9 +114,13 @@ body are escaped for XML; silent delivery is explicit. A successful method reply
 means the OS API accepted the toast, not that a banner or sound was observed.
 Delivered cards use stable tags; removing an older read marker preserves a newer
 replacement. Completed and failed delivery attempts release their pending queue
-slots without clearing seen markers or a newer replacement. The final scope,
-read and privacy check runs after WinRT toast preparation, immediately before
-submission. Taskbar overlays retain the current count until the shell reports
+slots without clearing seen markers or a newer replacement. Replacement metadata
+is committed after toast preparation, with the previous card removed before
+assigning the new marker. Preparation/removal failures retain the previous
+record; a later storage/submission failure cannot strand an older card under a
+new marker. The final scope, read and privacy check runs after WinRT toast
+preparation, immediately before submission. Taskbar overlays retain the current
+count until the shell reports
 that its button exists, and are reapplied after Explorer recreates it.
 
 The per-user Start menu shortcut carries the AppUserModelID and toast activator.
@@ -135,6 +139,10 @@ image bytes are captured before a producer returns. Virtual-file producers with
 `IDataObjectAsyncCapability` negotiate background extraction and receive
 `EndOperation`; other producers supply bounded data synchronously as required by
 OLE. Slow non-async producers can therefore still delay their Drop call.
+Virtual streams are rewound and read with bounded, validated byte counts and
+both EOF conventions. Memory-backed virtual files use the descriptor's valid
+file length to exclude allocation padding; null/mismatched media and invalid
+lengths are rejected.
 Async producer completion and unused marshal-packet cleanup run in the original
 COM apartment. Their lifetime is independent of Flutter, including worker-start
 or unmarshalling failure and cancellation while the engine is being disposed.
@@ -204,7 +212,10 @@ executes the DPAPI/ACL/migration, separate-process handoff, shell/OLE lifetime,
 and runner/channel lifecycle fixtures. The runner fixture exercises real Win32
 creation, failed setup, recreation, close and destruction, and the actual
 adapter's event-stream disposal. It uses a test messenger and Flutter's test
-engine boundary; no Flutter engine is executed. Its shell identity uses a fresh
+engine boundary; no Flutter engine is executed. Synthetic delivery/storage
+failures exercise replacement metadata and read cleanup through the actual
+adapter. The OLE fixture also covers virtual-file decoding with synthetic COM
+producers, without changing the clipboard. The runner's shell identity uses a fresh
 GUID, and its own protocol/COM registration and shortcut are removed afterward.
 Other fixtures use synthetic data and private directories; none access Bloat
 credentials. The native tests need CMake, C++20 and matching Flutter source
@@ -220,6 +231,9 @@ Cross-compilation does **not** execute Windows code, validate MSVC or link the
 complete Flutter app. The review of the complete Windows history, its fixes and
 their validation are in [the Windows review](windows-review.md) and
 [its check record](benchmarks/windows-history-review-20261107.json).
+The [second review record](benchmarks/windows-second-review-20261107.json)
+adds virtual-file and failed-replacement fixes, a new full Mac check run and
+cross-compilation of the expanded fixtures for both CPUs.
 The earlier full checks are in
 [the Mac validation record](benchmarks/windows-macos-validation-20261107.json),
 following [the integration review](benchmarks/windows-integration-review-20261106.json)

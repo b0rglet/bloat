@@ -453,6 +453,15 @@ validation. Setup now calls out the matching C++ ATL dependency. The
 [review checks](benchmarks/windows-history-review-20261107.json) remain distinct
 from Windows execution, which is still unavailable here.
 
+The second Windows review fixes virtual-file stream position, EOF and length
+handling, validates COM payloads, and prevents failed notification replacement
+from leaving an old card associated with a new read marker. Native fixtures
+exercise the real decoder and adapter with synthetic providers and delivery/
+storage failures. The full Mac check suite and 41 installer transaction tests
+pass; all nine Windows fixtures compile/link for both CPUs. Their runtime
+execution remains pending. See the
+[second review record](benchmarks/windows-second-review-20261107.json).
+
 The pending repository work includes coupled changes, not disposable files:
 
 * SDK source/vendor patches, Cargo dependencies, the Dart/Rust ABI and native

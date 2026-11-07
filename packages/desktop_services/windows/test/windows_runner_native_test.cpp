@@ -98,10 +98,10 @@ class Messenger final : public flutter::BinaryMessenger {
       handlers.erase(channel);
   }
   void Call(const std::string& channel, const std::string& method,
-            bool success = true) {
+            bool success = true, const flutter::EncodableMap& arguments = {}) {
     const auto& codec = flutter::StandardMethodCodec::GetInstance();
-    const auto call =
-        codec.EncodeMethodCall(flutter::MethodCall<V>(method, nullptr));
+    const auto call = codec.EncodeMethodCall(
+        flutter::MethodCall<V>(method, std::make_unique<V>(arguments)));
     int replies = 0;
     handlers.at(channel)(call->data(), call->size(),
                          [&](const uint8_t* bytes, size_t size) {
@@ -153,6 +153,123 @@ struct Registration {
       }
   }
 };
+// Synthetic in-memory protection boundary only, never an application fallback.
+// The actual ProtectedStore serialization and transaction path still execute.
+class MemoryBackend final : public ProtectedStoreBackend {
+ public:
+  std::optional<StoreBytes> committed;
+  int publications = 0, fail_at = 0;
+  std::unique_ptr<StoreLease> Acquire() override {
+    return std::make_unique<StoreLease>();
+  }
+  std::optional<StoreBytes> Read() override { return committed; }
+  StoreBytes Protect(const StoreBytes& bytes) override { return bytes; }
+  StoreBytes Unprotect(const StoreBytes& bytes) override { return bytes; }
+  void Publish(const StoreBytes& bytes) override {
+    if (++publications == fail_at) throw StoreFailure(StoreError::kUnavailable);
+    committed = bytes;
+  }
+};
+class NotificationShell final : public WindowsShell {
+ public:
+  explicit NotificationShell(WindowsIdentity id)
+      : WindowsShell(std::move(id), nullptr) {}
+  std::map<std::string, NotificationPost> visible;
+  bool fail_prepare = false, fail_show = false, fail_remove = false;
+  bool NotificationsAllowed() override { return true; }
+  bool Post(const NotificationPost& post, const std::string&,
+            const std::string&, bool,
+            const std::function<bool()>& before_submit) override {
+    if (fail_prepare) throw StoreFailure(StoreError::kUnavailable);
+    if (!before_submit()) return false;
+    if (fail_show) throw StoreFailure(StoreError::kUnavailable);
+    visible[post.identifier] = post;
+    return true;
+  }
+  void Remove(const std::string& identifier) override {
+    if (fail_remove) throw StoreFailure(StoreError::kUnavailable);
+    visible.erase(identifier);
+  }
+  void Clear() override { visible.clear(); }
+  void Badge(int) override {}
+};
+void NotificationFailures() {
+  Registration registration;
+  constexpr auto key = "desktop_services.notifications.delivered.v1";
+  const NotificationPost old{"card", "scope", "room", "old", "room"};
+  const std::vector<std::string> old_fields{"card", "scope", "room", "old"};
+  for (const auto* mode : {"success", "prepare", "show", "remove", "persist"}) {
+    const std::string fault(mode);
+    MemoryBackend backend;
+    ProtectedStore store(backend);
+    store.Put(key, EncodeFields(old_fields));
+    NotificationGate gate;
+    StartupRouter router(gate, true);
+    NotificationShell shell(registration.identity);
+    shell.visible[old.identifier] = old;
+    WindowState state;
+    ProbeWindow window(state);
+    Check(window.Create(L"Notification fixture", {0, 0}, {100, 100}),
+          "create failed");
+    Messenger messenger;
+    WindowsDesktopServices services(&messenger, window.GetHandle(),
+                                    window.GetHandle(), store, gate, router,
+                                    shell);
+    using M = flutter::EncodableMap;
+    using L = flutter::EncodableList;
+    messenger.Call(kMethods, "notifications.scope", true,
+                   M{{V("scope"), V("scope")}});
+    messenger.Call(kMethods, "notifications.configure", true,
+                   M{{V("enabled"), V(true)},
+                     {V("sound"), V(false)},
+                     {V("badge"), V(false)},
+                     {V("clearDelivered"), V(false)}});
+    shell.fail_prepare = fault == "prepare";
+    shell.fail_show = fault == "show";
+    shell.fail_remove = fault == "remove";
+    // Seen markers commit first; fail only delivery metadata publication.
+    if (fault == "persist") backend.fail_at = backend.publications + 2;
+    messenger.Call(kMethods, "notifications.post", fault == "success",
+                   M{{V("identifier"), V("card")},
+                     {V("scope"), V("scope")},
+                     {V("target"), V("room")},
+                     {V("visibilityTarget"), V("room")},
+                     {V("marker"), V("new")},
+                     {V("title"), V("Example")},
+                     {V("body"), V("Synthetic")},
+                     {V("sound"), V(false)},
+                     {V("configuration"),
+                      V(static_cast<std::int64_t>(gate.configuration()))}});
+    const auto persisted = DecodeFields(store.Get(key).value(), 4);
+    if (fault == "prepare" || fault == "remove") {
+      Check(shell.visible.at("card").marker == "old" && persisted == old_fields,
+            "failure before removal changed the previous delivery record");
+      shell.fail_remove = false;
+      messenger.Call(
+          kMethods, "notifications.markViewed", true,
+          M{{V("target"), V("room")}, {V("markers"), V(L{V("old")})}});
+      Check(shell.visible.empty(), "previous marker no longer clears its card");
+    } else if (fault == "success") {
+      Check(
+          shell.visible.at("card").marker == "new" && persisted.back() == "new",
+          "replacement was not recorded");
+      messenger.Call(
+          kMethods, "notifications.markViewed", true,
+          M{{V("target"), V("room")}, {V("markers"), V(L{V("old")})}});
+      Check(shell.visible.at("card").marker == "new",
+            "old read removed replacement");
+      messenger.Call(
+          kMethods, "notifications.markViewed", true,
+          M{{V("target"), V("room")}, {V("markers"), V(L{V("new")})}});
+      Check(shell.visible.empty(), "new read did not remove replacement");
+    } else {
+      Check(shell.visible.empty(), "failed replacement stranded an older card");
+      Check(persisted.back() == (fault == "persist" ? "old" : "new"),
+            "delivery metadata did not follow its storage transaction");
+    }
+  }
+  registration.Remove();
+}
 void Channels() {
   Registration registration;
   for (const bool explicit_dispose : {true, false}) {
@@ -207,10 +324,11 @@ int main() {
   try {
     WindowLifecycle();
     Channels();
+    NotificationFailures();
   } catch (...) {
     std::cerr << "Native runner/channel lifecycle fixture failed.\n";
     return 1;
   }
-  std::cout << "Runner creation, failure, recreation, destruction and channel "
-               "disposal passed.\n";
+  std::cout << "Runner creation, failure, recreation, destruction, channel "
+               "disposal and notification failure sequencing passed.\n";
 }

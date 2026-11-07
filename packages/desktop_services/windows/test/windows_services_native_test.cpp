@@ -2,11 +2,14 @@
 #include <windows.h>
 
 #include "windows_files.h"
+#include "windows_file_selection.h"
 #include "windows_data_transfer.h"
 #include "windows_shell.h"
 #include <atomic>
+#include <cstring>
 #include <iostream>
 #include <ole2.h>
+#include <shlobj.h>
 #include <thread>
 using namespace desktop_services;
 
@@ -21,6 +24,7 @@ struct TransferResult {
 class Producer final : public IDataObject, public IDataObjectAsyncCapability {
  public:
   explicit Producer(TransferResult& result) : result_(result) {}
+  std::function<HRESULT(FORMATETC*, STGMEDIUM*)> get_data;
   ~Producer() { result_.destroyed = true; }
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** value) override {
     if (!value) return E_POINTER;
@@ -40,8 +44,9 @@ class Producer final : public IDataObject, public IDataObjectAsyncCapability {
     if (!count) delete this;
     return count;
   }
-  HRESULT STDMETHODCALLTYPE GetData(FORMATETC*, STGMEDIUM*) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE GetData(FORMATETC* format,
+                                    STGMEDIUM* medium) override {
+    return get_data ? get_data(format, medium) : E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE GetDataHere(FORMATETC*, STGMEDIUM*) override {
     return E_NOTIMPL;
@@ -96,6 +101,182 @@ class Producer final : public IDataObject, public IDataObjectAsyncCapability {
   std::atomic<ULONG> refs_{1};
   TransferResult& result_;
 };
+class Stream final : public IStream {
+ public:
+  enum class Fault { kNone, kReadSize, kSeek, kOkEof };
+  Stream(winrt::com_ptr<IStream> stream, Fault fault, int& reads)
+      : stream_(std::move(stream)), fault_(fault), reads_(reads) {}
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** value) override {
+    if (!value) return E_POINTER;
+    *value = nullptr;
+    if (id != IID_IUnknown && id != IID_IStream && id != IID_ISequentialStream)
+      return E_NOINTERFACE;
+    *value = static_cast<IStream*>(this);
+    AddRef();
+    return S_OK;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const auto count = --refs_;
+    if (!count) delete this;
+    return count;
+  }
+  HRESULT STDMETHODCALLTYPE Read(void* bytes, ULONG size,
+                                 ULONG* read) override {
+    ++reads_;
+    // S_FALSE already ended this transfer; a caller must consume those final
+    // bytes without making another call to the provider.
+    if (ended_) return STG_E_READFAULT;
+    auto result = stream_->Read(bytes, size, read);
+    if (fault_ == Fault::kReadSize) {
+      *read = size + 1;
+      return S_OK;
+    }
+    // Exercise both documented EOF conventions independently of the backing
+    // memory stream's choice. S_OK at EOF requires one final zero-byte read.
+    if (SUCCEEDED(result) && *read < size)
+      result = fault_ == Fault::kOkEof ? S_OK : S_FALSE;
+    ended_ = result == S_FALSE;
+    return result;
+  }
+  HRESULT STDMETHODCALLTYPE Seek(LARGE_INTEGER offset, DWORD origin,
+                                 ULARGE_INTEGER* position) override {
+    return fault_ == Fault::kSeek ? STG_E_INVALIDFUNCTION
+                                  : stream_->Seek(offset, origin, position);
+  }
+  HRESULT STDMETHODCALLTYPE Write(const void*, ULONG, ULONG*) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE SetSize(ULARGE_INTEGER) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE CopyTo(IStream*, ULARGE_INTEGER, ULARGE_INTEGER*,
+                                   ULARGE_INTEGER*) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE Commit(DWORD) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE Revert() override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE LockRegion(ULARGE_INTEGER, ULARGE_INTEGER,
+                                       DWORD) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE UnlockRegion(ULARGE_INTEGER, ULARGE_INTEGER,
+                                         DWORD) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE Stat(STATSTG*, DWORD) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE Clone(IStream**) override { return E_NOTIMPL; }
+
+ private:
+  std::atomic<ULONG> refs_{1};
+  winrt::com_ptr<IStream> stream_;
+  Fault fault_;
+  int& reads_;
+  bool ended_ = false;
+};
+void Selections() {
+  enum class Mode {
+    kStream,
+    kStreamOkEof,
+    kGlobal,
+    kGlobalShort,
+    kReadSize,
+    kSeek,
+    kNullStream,
+    kWrongMedium,
+    kAbsent
+  };
+  const auto descriptor = RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW);
+  const auto contents = RegisterClipboardFormatW(CFSTR_FILECONTENTS);
+  // More than one chunk also verifies the final partial S_FALSE read.
+  const StoreBytes payload(65536 + 7, 0x5a);
+  const std::atomic_bool alive{true};
+  for (const auto mode :
+       {Mode::kStream, Mode::kStreamOkEof, Mode::kGlobal, Mode::kGlobalShort,
+        Mode::kReadSize, Mode::kSeek, Mode::kNullStream, Mode::kWrongMedium,
+        Mode::kAbsent}) {
+    TransferResult state;
+    int reads = 0;
+    winrt::com_ptr<Producer> producer;
+    producer.attach(new Producer(state));
+    producer->get_data = [&](FORMATETC* request, STGMEDIUM* medium) {
+      *medium = {};
+      if (mode == Mode::kAbsent) return S_FALSE;
+      if (request->cfFormat == descriptor) {
+        medium->tymed = TYMED_HGLOBAL;
+        medium->hGlobal = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
+                                      sizeof(FILEGROUPDESCRIPTORW));
+        if (!medium->hGlobal) return E_OUTOFMEMORY;
+        auto* group =
+            static_cast<FILEGROUPDESCRIPTORW*>(GlobalLock(medium->hGlobal));
+        if (!group) return E_OUTOFMEMORY;
+        group->cItems = 1;
+        group->fgd[0].dwFlags = FD_FILESIZE;
+        group->fgd[0].nFileSizeLow = static_cast<DWORD>(payload.size());
+        wcscpy_s(group->fgd[0].cFileName, L"virtual.txt");
+        GlobalUnlock(medium->hGlobal);
+        if (mode == Mode::kWrongMedium) {
+          GlobalFree(medium->hGlobal);
+          medium->tymed = TYMED_ISTREAM;
+          medium->pstm = nullptr;
+          return CreateStreamOnHGlobal(nullptr, TRUE, &medium->pstm);
+        }
+        return S_OK;
+      }
+      if (request->cfFormat != contents || request->lindex != 0)
+        return DV_E_FORMATETC;
+      if (mode == Mode::kGlobal || mode == Mode::kGlobalShort) {
+        medium->tymed = TYMED_HGLOBAL;
+        const auto capacity = mode == Mode::kGlobal ? payload.size() + 16 : 16;
+        medium->hGlobal = GlobalAlloc(GMEM_MOVEABLE, capacity);
+        if (!medium->hGlobal) return E_OUTOFMEMORY;
+        void* bytes = GlobalLock(medium->hGlobal);
+        if (!bytes) return E_OUTOFMEMORY;
+        memset(bytes, 0xee, capacity);
+        if (mode == Mode::kGlobal)
+          memcpy(bytes, payload.data(), payload.size());
+        GlobalUnlock(medium->hGlobal);
+        return S_OK;
+      }
+      medium->tymed = TYMED_ISTREAM;
+      if (mode == Mode::kNullStream) return S_OK;
+      winrt::com_ptr<IStream> stream;
+      winrt::check_hresult(CreateStreamOnHGlobal(nullptr, TRUE, stream.put()));
+      ULONG written = 0;
+      winrt::check_hresult(stream->Write(
+          payload.data(), static_cast<ULONG>(payload.size()), &written));
+      if (written != payload.size()) return STG_E_WRITEFAULT;
+      // Leave the stream at the end, as IDataObject::GetData permits.
+      const auto fault = mode == Mode::kReadSize      ? Stream::Fault::kReadSize
+                         : mode == Mode::kSeek        ? Stream::Fault::kSeek
+                         : mode == Mode::kStreamOkEof ? Stream::Fault::kOkEof
+                                                      : Stream::Fault::kNone;
+      medium->pstm = new Stream(std::move(stream), fault, reads);
+      return S_OK;
+    };
+    bool failed = false;
+    std::vector<NativeFile> files;
+    try {
+      files = ReadWindowsFileSelection(producer.get(), alive);
+    } catch (...) {
+      failed = true;
+    }
+    const auto valid = mode == Mode::kStream || mode == Mode::kStreamOkEof ||
+                       mode == Mode::kGlobal;
+    if (valid) {
+      if (failed || files.size() != 1 || files[0].name != "virtual.txt" ||
+          files[0].bytes != payload || (mode == Mode::kStream && reads != 2) ||
+          (mode == Mode::kStreamOkEof && reads != 3))
+        throw 1;
+    } else if (mode == Mode::kAbsent) {
+      if (failed || !files.empty()) throw 1;
+    } else if (!failed || (mode == Mode::kSeek && reads != 0)) {
+      throw 1;
+    }
+    producer = nullptr;
+    if (!state.destroyed) throw 1;
+  }
+}
 void Transfers() {
   {
     TransferResult result;
@@ -166,6 +347,7 @@ int main() {
   if (!window) return 1;
   try {
     Transfers();
+    Selections();
     if (Utf8(Wide("\xf0\x9f\x9a\x80")) != "\xf0\x9f\x9a\x80") throw 1;
     bool failed = false;
     try {
@@ -201,6 +383,6 @@ int main() {
     std::cerr << "Native shell/files fixture failed.\n";
     return 1;
   }
-  std::cout << "Windows UTF, URL rejection, OLE attachment and asynchronous "
-               "cleanup passed.\n";
+  std::cout << "Windows UTF, URL rejection, virtual-file decoding, OLE "
+               "attachment and asynchronous cleanup passed.\n";
 }

@@ -85,3 +85,58 @@ Windows on **both x86_64 and ARM64**. Follow the
 [native acceptance list](windows-support.md#native-acceptance-still-to-run).
 No remaining confirmed defect was left unfixed by this local review; that is not
 a claim of Windows runtime acceptance.
+
+## Second review pass — 2026-11-07
+
+Starting from `8b340d2`, this pass revisited the Windows changes and the previous
+fixes, concentrating on failed notification delivery, virtual-file producers,
+cancelled operations, protected-store transactions and interrupted installation.
+Two additional defects were fixed:
+
+1. **P2 — Virtual attachments could be empty or include allocation padding.**
+   Stream extraction began at the producer's current position, which may be
+   after the rendered file. It now seeks to the beginning, consumes the final
+   partial `S_FALSE` read, and validates returned byte counts before copying.
+   HGLOBAL extraction now uses `FD_FILESIZE` when provided, instead of treating
+   allocation capacity as file length. Invalid lengths, null or mismatched
+   storage media and non-`S_OK` data responses are rejected safely. The native
+   OLE fixture adds nine synthetic provider cases, including both documented
+   EOF conventions; it does not read or replace the user's clipboard.
+
+   These changes follow Microsoft's contracts for
+   [GetData](https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-idataobject-getdata),
+   [stream reads](https://learn.microsoft.com/en-us/windows/win32/api/objidl/nf-objidl-isequentialstream-read),
+   [allocation size](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-globalsize)
+   and [file descriptors](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/ns-shlobj_core-filedescriptorw).
+
+2. **P2 — Failed toast replacement could strand the previous card.**
+   Delivery metadata was changed to the new message before WinRT preparation
+   and submission. A failure could leave the old OS card associated with the
+   new marker, so reading the old message no longer removed it. Metadata now
+   changes at the submission boundary, after preparation. The old card is
+   removed before assigning the new marker. A preparation or removal failure
+   preserves its old record; a later storage or submission failure cannot leave
+   the old card behind under new metadata. Five cases exercise the actual
+   channel adapter with synthetic preparation, removal, storage and submission
+   failures, plus successful replacement and old/new read cleanup. They use an
+   in-memory test store and simulated delivery, without posting real toasts.
+
+The full `tool/check.sh --headless` run passed: Dart analysis, all Flutter/Dart
+suites, five portable C++ suites, headless macOS native checks, Rust formatting,
+Clippy, crate/SDK tests, SDK patch reconstruction and native license checks.
+`flutter analyze` also passed. The 41 PowerShell installer transaction tests
+passed on macOS. The macOS nested AppKit host runtime case was skipped by the
+headless command. Three Rust integration/worker entries require the disposable
+Matrix homeserver and remained ignored by this command.
+
+All nine Windows executables were cross-compiled, linked and PE-checked for
+each CPU, including the expanded native regressions. The 16 runner/adapter
+objects and two resource objects also compiled. **These Windows tests have not
+been executed.** Full Flutter/MSVC linking, both native acceptance runs and real
+OS delivery still need Windows. No readiness switches were added.
+
+The [second review check record](benchmarks/windows-second-review-20261107.json)
+records current logs, artifact hashes and changed source hashes separately from
+the first review. Rust, the ABI and native asset locks are unchanged. Earlier
+real Matrix scenarios and the macOS release build were not repeated during this
+pass and remain identified by their original validation record.

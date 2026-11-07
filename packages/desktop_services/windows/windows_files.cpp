@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include "windows_files.h"
+#include "windows_file_selection.h"
 #include "windows_data_transfer.h"
 #include "windows_shell.h"
 #include <algorithm>
@@ -98,18 +99,30 @@ std::wstring ItemPath(IShellItem* item) {
 struct Medium {
   STGMEDIUM value{};
   ~Medium() {
-    if (value.tymed) ReleaseStgMedium(&value);
+    // A broken provider can return a null payload with a non-null tymed. Do
+    // not dereference it during error cleanup; a release owner still owns it.
+    if (value.pUnkForRelease || (value.tymed && value.hGlobal))
+      ReleaseStgMedium(&value);
   }
 };
 bool Data(IDataObject* object, CLIPFORMAT format, Medium& medium,
           LONG index = -1, DWORD storage = TYMED_HGLOBAL) {
   FORMATETC request{format, nullptr, DVASPECT_CONTENT, index, storage};
-  return SUCCEEDED(object->GetData(&request, &medium.value));
+  if (object->GetData(&request, &medium.value) != S_OK) return false;
+  const auto& value = medium.value;
+  if (!((value.tymed == TYMED_HGLOBAL && (storage & TYMED_HGLOBAL) &&
+         value.hGlobal) ||
+        (value.tymed == TYMED_ISTREAM && (storage & TYMED_ISTREAM) &&
+         value.pstm)))
+    throw FileFailure{"The data provider returned an invalid storage medium."};
+  return true;
 }
-StoreBytes GlobalBytes(HGLOBAL global) {
-  auto size = GlobalSize(global);
-  if (!size || size > kMaxBytes)
-    throw FileFailure{"Clipboard data exceeds 16 MiB."};
+StoreBytes GlobalBytes(HGLOBAL global,
+                       std::optional<std::size_t> length = std::nullopt) {
+  const auto capacity = GlobalSize(global);
+  const auto size = length.value_or(capacity);
+  if (!size || size > kMaxBytes || size > capacity)
+    throw FileFailure{"Clipboard data has an invalid size or exceeds 16 MiB."};
   auto* data = static_cast<const BYTE*>(GlobalLock(global));
   if (!data) throw FileFailure{"Clipboard data is unavailable."};
   StoreBytes bytes(data, data + size);
@@ -222,8 +235,9 @@ NativeFile Png(StoreBytes source, bool dib) {
     throw FileFailure{"Clipboard image could not be read."};
   return {"clipboard.png", "image/png", std::move(bytes)};
 }
-std::vector<NativeFile> Selection(IDataObject* object,
-                                  const std::atomic_bool& alive) {
+}  // namespace
+std::vector<NativeFile> ReadWindowsFileSelection(
+    IDataObject* object, const std::atomic_bool& alive) {
   Medium files;
   if (Data(object, CF_HDROP, files)) {
     const auto drop = static_cast<HDROP>(files.value.hGlobal);
@@ -272,19 +286,39 @@ std::vector<NativeFile> Selection(IDataObject* object,
                     RegisterClipboardFormatW(CFSTR_FILECONTENTS)),
                 content, static_cast<LONG>(i), TYMED_ISTREAM | TYMED_HGLOBAL))
         throw FileFailure{"Virtual file contents are unavailable."};
-      if (content.value.tymed == TYMED_HGLOBAL)
-        file.bytes = GlobalBytes(content.value.hGlobal);
-      else
+      if (content.value.tymed == TYMED_HGLOBAL) {
+        std::optional<std::size_t> length;
+        if (description.dwFlags & FD_FILESIZE) {
+          const auto size =
+              (static_cast<std::uint64_t>(description.nFileSizeHigh) << 32) |
+              description.nFileSizeLow;
+          if (!size || size > kMaxBytes)
+            throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
+          length = static_cast<std::size_t>(size);
+        }
+        // GlobalSize is allocation capacity and may include padding. The file
+        // descriptor gives the payload size when FD_FILESIZE is present.
+        file.bytes = GlobalBytes(content.value.hGlobal, length);
+      } else {
+        // GetData may leave its stream positioned after the rendered data.
+        // Always read the complete virtual file, including that valid case.
+        Check(content.value.pstm->Seek({}, STREAM_SEEK_SET, nullptr));
         for (;;) {
           BYTE buffer[65536];
           ULONG read = 0;
           if (!alive) throw FileFailure{"The file operation was cancelled."};
-          Check(content.value.pstm->Read(buffer, sizeof(buffer), &read));
+          const auto status =
+              content.value.pstm->Read(buffer, sizeof(buffer), &read);
+          Check(status);
+          if (read > sizeof(buffer))
+            throw FileFailure{
+                "The data provider returned an invalid read size."};
           if (read > kMaxBytes - file.bytes.size())
             throw FileFailure{"Files must be at most 16 MiB."};
           file.bytes.insert(file.bytes.end(), buffer, buffer + read);
-          if (read == 0) break;
+          if (read == 0 || status == S_FALSE) break;
         }
+      }
       if (file.bytes.empty())
         throw FileFailure{"Empty files cannot be attached."};
       out.push_back(std::move(file));
@@ -300,6 +334,7 @@ std::vector<NativeFile> Selection(IDataObject* object,
     return {Png(GlobalBytes(dib.value.hGlobal), true)};
   return {};
 }
+namespace {
 struct Worker {
   std::atomic_bool alive{true};
   std::mutex mutex;
@@ -350,7 +385,7 @@ class DropTarget final : public IDropTarget {
           static_cast<CLIPFORMAT>(
               RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW))}) {
       FORMATETC request{format, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-      if (SUCCEEDED(object->QueryGetData(&request))) supported_ = true;
+      if (object->QueryGetData(&request) == S_OK) supported_ = true;
     }
     *effect = supported_ && enabled && enabled() ? (*effect & DROPEFFECT_COPY)
                                                  : DROPEFFECT_NONE;
@@ -485,7 +520,7 @@ struct WindowsFiles::Impl {
             },
             std::move(done));
       const std::atomic_bool alive{true};
-      auto selected = Selection(object, alive);
+      auto selected = ReadWindowsFileSelection(object, alive);
       return Start([selected = std::move(selected)](
                        Worker&) { return FileResult{selected, false, {}}; },
                    std::move(done));
@@ -495,7 +530,7 @@ struct WindowsFiles::Impl {
         [transfer](Worker& state) {
           if (!state.alive) return FileResult{{}, true, {}};
           auto source = transfer->Unmarshal();
-          auto selected = Selection(source.get(), state.alive);
+          auto selected = ReadWindowsFileSelection(source.get(), state.alive);
           if (!state.alive) return FileResult{{}, true, {}};
           transfer->Complete();
           return FileResult{std::move(selected), false, {}};

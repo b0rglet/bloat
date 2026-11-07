@@ -46,9 +46,15 @@ application credentials. The runner fixture uses a fresh GUID for its shell
 identity and removes its own protocol/COM registration and shortcut afterward.
 It exercises the real Win32 runner and channel adapter with Flutter's test engine
 boundary, including stream completion and callback removal on disposal.
+Synthetic notification and storage failures exercise replacement bookkeeping
+and read cleanup through the adapter without posting real toasts.
 The OLE fixture covers failed worker/unmarshal startup, failed extraction,
 successful extraction and cleanup after the initiating owner releases its
-reference. Notification and migration regressions also execute portably.
+reference. It also decodes synthetic virtual files, including a stream left at
+its end, both EOF conventions, allocation padding, invalid lengths and malformed
+media; these cases do not access the real clipboard. The native decoder is
+shared with production clipboard/drop handling. Notification ordering and
+migration regressions also execute portably.
 
 The cross command resolves the SDK, CRT and compilers from the pinned dnix
 flake. It compiles/links all nine executables for both CPUs with warnings denied

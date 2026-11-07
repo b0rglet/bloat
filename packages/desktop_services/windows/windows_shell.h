@@ -19,20 +19,24 @@ class WindowsShell {
  public:
   WindowsShell(WindowsIdentity identity,
                std::function<ActivationResult(const Activation&)> receive);
-  ~WindowsShell();
+  virtual ~WindowsShell();
   WindowsShell(const WindowsShell&) = delete;
   WindowsShell& operator=(const WindowsShell&) = delete;
   void Attach(void* window);
   void WindowMessage(unsigned int message);
-  bool NotificationsAllowed();
+  // OS delivery boundary: native adapter tests can inject failures without
+  // posting real notifications or depending on the user's permission setting.
+  virtual bool NotificationsAllowed();
   bool HasNotifications() const;
   bool HasAuthentication() const;
-  bool Post(const NotificationPost& post, const std::string& title,
-            const std::string& body, bool sound,
-            const std::function<bool()>& current);
-  void Remove(const std::string& identifier);
-  void Clear();
-  void Badge(int count);
+  // Calls before_submit once after preparation, immediately before Show. It
+  // commits delivery metadata and returns whether submission is still current.
+  virtual bool Post(const NotificationPost& post, const std::string& title,
+                    const std::string& body, bool sound,
+                    const std::function<bool()>& before_submit);
+  virtual void Remove(const std::string& identifier);
+  virtual void Clear();
+  virtual void Badge(int count);
   void OpenNotificationSettings();
   bool AcceptsCallback(const std::string& uri) const;
   void Dispose();
