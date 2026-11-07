@@ -284,6 +284,10 @@ class _NewNativeAccount {
 }
 
 Future<String> _dataPath(String storeId, {String? storageRoot}) async {
+  if (storageRoot == null && Platform.isWindows) {
+    return (await const MethodChannel('dev.slopbot.bloat/desktop')
+        .invokeMethod<String>('dataPath', {'storeId': storeId}))!;
+  }
   final root = storageRoot ?? (await getApplicationSupportDirectory()).path;
   return '$root${Platform.pathSeparator}accounts${Platform.pathSeparator}$storeId';
 }

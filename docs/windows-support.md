@@ -1,0 +1,372 @@
+# Windows support
+
+Work remains isolated in `work/windows-native-support` at
+`~/dev/fatrix-windows`. The original checkout is not changed.
+Both **Windows 11 x86_64 and ARM64** are native targets. There is no Windows
+installation or virtualization available on this development machine.
+
+Windows services are selected normally by platform. There is no experimental
+build switch, sign-in refusal, or “not tested yet” capability flag. Missing
+registration, denied OS permissions, a disposed engine, an active transaction,
+or unavailable storage still produces an actual operation error. Native runtime
+acceptance is recorded separately from implementation and compilation.
+
+## Implemented paths
+
+| Area | Implementation |
+| --- | --- |
+| Native Matrix assets | Source-built MSVC DLLs for both CPUs, pinned dnix/WSL builder, mandatory `dnix.lock` SHA-256 verification |
+| Startup | Primary file lease before Flutter, same-user/logon named-pipe handoff, bounded requests/deadlines, explicit acceptance, no retry after uncertain delivery |
+| Credentials | Current-user DPAPI, private DACLs, exclusive transactions, flushed ciphertext replacement, non-destructive legacy import with an atomic receipt |
+| Data paths | Private LocalAppData directories for new Matrix stores; existing RoamingAppData stores retained in place, conflicting copies rejected |
+| Notifications | Windows WinRT toast delivery, permission settings, history removal, persisted seen/replacement metadata, COM click activation, account/read/focus/privacy checks |
+| Browser sign-in | System browser, per-user protocol registration, exact pending callback route, cancellation and secondary-launch forwarding; SDK owns state/PKCE/token exchange |
+| Preferences | Bloat's five notification settings persisted through its app channel, with the existing defaults |
+| Files | Native multi-file/save dialogs, file/image clipboard, WIC PNG normalization, OLE file/virtual-file drops, bounded payloads and captured destination revisions |
+| Window | Focus/visibility events, show/close, Windows 11 caption appearance, taskbar badge, checked-close coordination |
+| Distribution | Owned registration/removal commands, per-user installation scripts, local MSVC runtime bundling, architecture/hash/import checks and candidate ZIP manifests |
+
+The reusable code lives in `packages/desktop_services/windows`. Bloat explicitly
+constructs `WindowsDesktopServices` in its runner, sharing the primary store and
+router created before the engine. Windows registration is deliberately explicit
+rather than a second automatically registered DLL with another process owner.
+The plugin's macOS registration is unchanged. Matrix types, account records,
+notification preferences, application identity and data-path choices remain in
+Bloat. Glass and the standalone showcase remain independent.
+
+## Identity, startup and lifetime
+
+Both architectures share these application identities:
+
+- AppUserModelID: `dev.slopbot.Bloat`.
+- Protocol: `dev.slopbot.bloat`, callback `dev.slopbot.bloat:/auth/callback`.
+- Toast activator CLSID: `{C87254B7-C3CB-45A7-99DA-7AF60D68A983}`.
+- Private root: `%LOCALAPPDATA%\dev.slopbot.Bloat`.
+- Installation: `%LOCALAPPDATA%\Programs\Bloat`.
+
+The primary owns `instance.lock` before creating Flutter or opening a Matrix
+store. Later launches forward a show, notification or browser request through
+a pipe restricted to the current user and logon SID. Both peers inspect the
+other process token. Frames are bounded to 16 KiB, replies to eight bytes;
+connect/read/write waits have deadlines. Once a write might have arrived, a
+missing reply is uncertain and never causes an automatic resend or promotion
+to another store owner.
+
+Native activation arguments are consumed before passing entrypoint arguments
+to Dart. Notification clicks may wait for both engine readiness and an account
+binding; a readiness event wakes Dart after the first frame. Browser callbacks
+require an existing pending route and cannot start an authentication operation.
+Nothing persists or logs callback URLs or activation frames.
+
+Checked close uses Flutter's normal exit request plus Bloat's existing save
+coordination. Beginning quit stops activation ingress and cancels browser/file
+requests. A cancelled quit reopens ingress and restores the retained drop
+context. Engine disposal settles pending method replies once, removes channel
+handlers/OLE registration, ends the event stream and revokes COM activation.
+The runner cleans up only when an actual native window is destroyed; initial
+window creation must preserve services prepared before Flutter. The primary lease outlives
+the engine. Forced termination and OS session-end persistence still require
+real Windows acceptance; this implementation does not promise a save after the
+OS forcibly ends the process.
+
+## Secure storage and existing data
+
+`SessionVault` uses the private plugin's opaque storage methods on Windows;
+it never calls the old `flutter_secure_storage_windows` read/recovery code.
+macOS continues using its existing Keychain implementation.
+
+The native store checks a current-user-owned, private directory on a fixed local
+drive. It rejects reparse points, hard-linked vault files, unexpected owners and
+non-private vault DACLs. Transactions reload the committed map under an exclusive
+lease. Writes protect a complete map with current-user DPAPI, flush a protected
+staging file and replace the committed file. Unreadable/corrupt files produce
+errors without deletion, reset, or plaintext fallback. Owned temporary native
+plaintext buffers are wiped; this is not a claim that every Dart/C++ string copy
+can be erased from memory.
+
+The legacy importer reads
+`%APPDATA%\dev.slopbot\Bloat\flutter_secure_storage.dat` through an exclusive
+handle. It accepts only bounded DPAPI plaintext containing a strict JSON object
+of unique string keys and string values. Existing conflicting values fail
+without changing either store. Imported records and a ciphertext-hash receipt
+are committed together and verified before deleting the original through the
+same handle. After interruption, the receipt permits cleanup of the same file,
+not reimporting an account that was subsequently signed out. A changed legacy
+file is preserved and rejected. Missing legacy storage is recorded as absent;
+a later reappearing legacy file cannot silently resurrect credentials.
+
+New Matrix store IDs use private `accounts\<store-id>` directories beneath the
+LocalAppData root. An existing store with that ID under the old RoamingAppData
+root is reopened there; it is not copied into a second crypto store. Finding
+both locations is an error. Matrix still owns database encryption, sync state,
+crypto and the durable send queue. Existing legacy database directory ACLs are
+not silently rewritten. Network/redirected profiles, legacy directory security,
+long paths, disk-full conditions and SQLite/WAL behavior need native validation.
+
+## Notifications and files
+
+Notification posts use the existing bounded `NotificationGate`. App preferences
+and Matrix policy decide whether to post; the adapter checks the current scope,
+configuration, focused view and read markers before the OS call. Seen markers
+and replacement metadata are DPAPI-protected. They contain opaque IDs, not
+preview text. Toast launch arguments contain only opaque routing data. Title and
+body are escaped for XML; silent delivery is explicit. A successful method reply
+means the OS API accepted the toast, not that a banner or sound was observed.
+Delivered cards use stable tags; removing an older read marker preserves a newer
+replacement. Completed and failed delivery attempts release their pending queue
+slots without clearing seen markers or a newer replacement. Replacement metadata
+is committed after toast preparation, with the previous card removed before
+assigning the new marker. Preparation/removal failures retain the previous
+record; a later storage/submission failure cannot strand an older card under a
+new marker. The final scope, read and privacy check runs after WinRT toast
+preparation, immediately before submission. Taskbar overlays retain the current
+count until the shell reports
+that its button exists, and are reapplied after Explorer recreates it.
+
+The per-user Start menu shortcut carries the AppUserModelID and toast activator.
+COM registration points to the quoted executable with `-Embedding`; protocol
+registration uses the app-supplied callback verb and a quoted `%1`. Registration
+checks ownership before changing existing entries or a shortcut. Registration
+failure does not disable messaging or credential storage; notification/browser
+capabilities and calls reflect the failed OS registration.
+
+File selection is limited to four files and 16 MiB per file. PNG/DIB clipboard
+images have bounded source dimensions and are resized to at most 2048 pixels
+before PNG encoding. File reads, image encoding and dialogs run on a worker with
+its own COM apartment. Drops capture the opaque context and epoch at acceptance,
+so switching conversations cannot retarget a pending result. Ordinary paths and
+image bytes are captured before a producer returns. Virtual-file producers with
+`IDataObjectAsyncCapability` negotiate background extraction and receive
+`EndOperation`; other producers supply bounded data synchronously as required by
+OLE. Slow non-async producers can therefore still delay their Drop call.
+Virtual streams are rewound and read with bounded, validated byte counts and
+both EOF conventions. Memory-backed virtual files use the descriptor's valid
+file length to exclude allocation padding; null/mismatched media and invalid
+lengths are rejected.
+Async producer completion and unused marshal-packet cleanup run in the original
+COM apartment. Their lifetime is independent of Flutter, including worker-start
+or unmarshalling failure and cancellation while the engine is being disposed.
+
+Cancellation invalidates worker results and settles the Flutter reply without
+waiting for a slow provider. Workers hold their own native state and never call
+Flutter. Completions wake the normal message loop without an idle polling timer.
+No attachment cache or persistent plaintext staging is created. Export
+writes only the destination selected by the user; a failed direct save can leave
+a partial file at that selected destination. Cloud/network providers, image
+color fidelity, drag feedback, dialog ownership and cancellation timing require
+Windows execution.
+
+## Source-only build and local checks
+
+The [Matrix flake](../packages/bloat_matrix/flake.nix) and its
+[lock](../packages/bloat_matrix/flake.lock) pin dnix and its build dependencies.
+On Windows, the strict hook invokes Nix through `wsl.exe`, snapshots tracked
+native inputs including current local bytes and Git executable modes, and
+passes paths as arguments. It builds on Linux
+storage, disables remote builders and verifies the copied DLL against
+`packages/bloat_matrix/dnix.lock`. It never downloads a prebuilt Matrix asset or
+accepts an unverified fallback. WSL is needed to build, not to run the packaged
+application. An installed distribution can be selected through the package's
+`wsl_distribution` hook user define.
+
+Current reference hashes for both Windows architectures and macOS ARM64 live in
+[dnix.lock](../packages/bloat_matrix/dnix.lock). After native source or toolchain
+changes, rebuild and independently verify every locked target using the
+[native build workflow](native-ffi.md#source-only-dnix).
+
+Run from the repository root:
+
+```sh
+flutter analyze
+cd apps/bloat
+flutter test
+cd ../../packages/desktop_services
+flutter test
+cd ../..
+dart tool/test_windows_native.dart
+dart tool/cross_windows_native.dart
+dart test tool/test_windows_package.dart tool/test_windows_validation.dart
+dart tool/test_windows_install.dart
+```
+
+The installer test command needs PowerShell (`pwsh` on macOS/Linux,
+`powershell.exe` on Windows, or `BLOAT_POWERSHELL` for an explicit executable).
+It also recognizes an isolated `.tools/powershell/runtime/pwsh` installation;
+see Microsoft's [macOS PowerShell installation instructions](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-macos).
+It tests real filesystem transactions with disposable payloads and injects only
+native registration commands. It does not access app accounts, registry keys or
+Start Menu shortcuts. The Windows invocation uses a process-only execution
+policy for this local test script. Windows PowerShell 5.1 and NTFS behavior still
+need the native run; PowerShell 7 on this Mac is not equivalent evidence.
+
+App shortcuts use Ctrl on Windows and Command on macOS, including settings,
+search, room switching, message links and attachment paste. Labels follow the
+same platform rule. Widget regressions cover key repeats, AltGr, active IME
+composition, committed composition ranges and text-paste fallback. Scrolling
+continues to use the existing platform behavior.
+
+The native test
+command executes five portable suites on macOS/Linux. On Windows it additionally
+executes the DPAPI/ACL/migration, separate-process handoff, shell/OLE lifetime,
+and runner/channel lifecycle fixtures. The runner fixture exercises real Win32
+creation, failed setup, recreation, close and destruction, and the actual
+adapter's event-stream disposal. It uses a test messenger and Flutter's test
+engine boundary; no Flutter engine is executed. Synthetic delivery/storage
+failures exercise replacement metadata and read cleanup through the actual
+adapter. The OLE fixture also covers virtual-file decoding with synthetic COM
+producers, without changing the clipboard. The runner's shell identity uses a fresh
+GUID, and its own protocol/COM registration and shortcut are removed afterward.
+Other fixtures use synthetic data and private directories; none access Bloat
+credentials. The native tests need CMake, C++20 and matching Flutter source
+headers. Use Flutter's Dart or set `BLOAT_FLUTTER_SOURCE` to that checkout.
+Cross-checking resolves the SDK, CRT, Zig/Clang, LLD and LLVM from the pinned dnix
+derivation. It links nine test executables for each CPU and
+compiles the runner/service adapter against real Flutter source headers. PE/COFF
+architecture, hashes and logs are recorded under `.tools/windows-cross`. Icon,
+version and application manifest resources also compile to each CPU's COFF
+format. The package auditor independently parses the real fixture executables.
+
+Cross-compilation does **not** execute Windows code, validate MSVC or link the
+complete Flutter app. The review of the complete Windows history, its fixes and
+their validation are in [the Windows review](windows-review.md) and
+[its check record](benchmarks/windows-history-review-20261107.json).
+The [second review record](benchmarks/windows-second-review-20261107.json)
+adds virtual-file and failed-replacement fixes, a new full Mac check run and
+cross-compilation of the expanded fixtures for both CPUs.
+The earlier full checks are in
+[the Mac validation record](benchmarks/windows-macos-validation-20261107.json),
+following [the integration review](benchmarks/windows-integration-review-20261106.json)
+and [the implementation record](benchmarks/windows-desktop-implementation-20261106.json).
+Earlier benchmark records retain their historical source state.
+The [main-branch merge validation](benchmarks/windows-merge-macos-arm64-20261107.json)
+records integration with the newer Matrix ABI and account-opening modules,
+including rebuilt native hashes and the checks run on the combined source.
+
+## Build and install on each Windows architecture
+
+Use native Windows Flutter/Dart, Visual Studio's Desktop development with C++
+workload (including that CPU's compiler/runtime **and matching C++ ATL
+component**), a Windows 11 SDK, Git, CMake,
+and WSL2 with Nix. Run `flutter doctor -v` first. The installed Flutter version
+selects Windows x64 or ARM64 from its native host architecture; do not use x64
+emulation as an ARM64 acceptance run or invent a target-platform build flag.
+The pinned `flutter_secure_storage_windows` plugin still compiles and includes
+`atlstr.h`, even though Bloat uses its private DPAPI implementation for Windows
+credentials. Install ATL for each CPU being built. Optional JNI discovery is
+disabled in this app's Windows CMake configuration: JNI arrives transitively
+through Android's path provider, and Bloat's Windows implementation has no Java
+runtime dependency. Installing a JDK must not change the Windows bundle.
+
+The complete local validation command, run from the repository root with the
+native Flutter SDK's Dart, is:
+
+```sh
+dart tool/validate_windows.dart
+```
+
+Use CMake/CTest 3.21 or later for the JUnit report. This command checks the actual
+Windows CPU with `IsWow64Process2`, records the toolchain, executes all nine
+native fixtures, checks their PE architectures, independently rebuilds the
+pinned Matrix source through WSL and verifies `dnix.lock`, runs analysis and
+Flutter/tool tests and the disposable installer transactions under Windows
+PowerShell, builds the Release app, then audits and packages it. A
+`hooks.user_defines.bloat_matrix.wsl_distribution` setting in the workspace
+pubspec selects the same distribution for the independent rebuild and hook.
+It installs no development tools and does not run Bloat or an installer.
+
+Results are saved in a fresh
+`.tools/windows-validation/x86_64-<run>/` or `arm64-<run>/` directory. `report.json`
+records each stage, source identity, fixture execution and candidate hash;
+`source.json`, JUnit output, tool logs and `candidate/` supply the evidence.
+Failures remain recorded as failures; missing/skipped tests, mixed CPUs,
+source changes during the run and altered archives cannot produce a passed
+report. A checkout lock prevents overlapping validation runs. Running the
+command on one CPU does not validate the other. GUI, account, signing and
+installer acceptance remain explicitly unperformed.
+
+From `apps/bloat`, run `flutter build windows --release`. CMake bundles the
+selected MSVC runtime from the local toolchain; the Matrix hook verifies its
+source-built DLL. From the repository root, audit/package the resulting bundle:
+
+```sh
+dart tool/package_windows.dart --bundle apps/bloat/build/windows/x64/runner/Release --arch x86_64 --output .tools/windows-candidate-x64
+```
+
+For ARM64 use its actual `arm64/runner/Release` directory, `--arch arm64`, and a
+separate output directory. The tool rejects mixed CPUs, missing assets, modified
+Matrix DLLs, development artifacts, links and unresolved non-system DLL imports.
+Executables/DLLs are checked as PE32+; Flutter's `data/app.so` is checked as a
+bounded ELF64 AOT snapshot with the matching CPU, as used by Dart's Windows ELF
+loader. Treating the snapshot as a PE DLL would incorrectly reject valid builds.
+It creates a local ZIP plus file hashes/import metadata. The ZIP includes
+`bloat-install.json`, covering every payload file and all three installer scripts
+with sizes and SHA-256 hashes. Windows path/device-name and installer-path
+collisions are rejected. These integrity checks do not claim
+Authenticode verification, Windows execution or a signed release.
+
+After reviewing/extracting a candidate on Windows, run its `install.ps1` with
+PowerShell. Close Bloat first and run installation from a separately extracted
+candidate. It installs or upgrades `%LOCALAPPDATA%\Programs\Bloat` without
+uninstalling first. The native `--prepare-install` command creates/checks the
+private application lease without reading credentials. Running apps share this
+lease through teardown; installation holds it exclusively to prevent a new
+engine from racing replacement. Registration commands retain the existing
+primary-owner check.
+
+Installation validates the candidate and any existing installation, stages a
+verified copy, journals the replacement, retains the old directory, then calls
+`bloat.exe --register`. Registration failure restores the old files and
+registration. Successful replacement removes the owned previous version. The
+transaction journal is retained if restoring registration also fails, so the
+same recovery can be retried after resolving the OS error. The
+installed `uninstall.ps1` unregisters and removes the owned application files;
+saved accounts and encrypted local data remain in their separate directory.
+Both scripts release their process working directory before renaming files.
+
+The adjacent `Bloat.pending`, `Bloat.previous` and `Bloat.transaction.json` paths
+belong to the active transaction. Rerunning the extracted candidate's install or
+uninstall script recovers an interrupted transaction before proceeding. Partial
+staging copies and committed cleanup can be resumed. Modified/extra files in an
+existing installation, unexpected directories without a journal, and links are
+preserved with an error. Existing installations without a manifest are not
+silently adopted. Neither script forcibly terminates an app or deletes accounts.
+
+Filesystem transactions execute in the local PowerShell tests. Actual NTFS
+sharing, native registration, Windows PowerShell 5.1, certificate selection,
+Authenticode signing and clean-machine acceptance remain Windows release work.
+
+## Native acceptance still to run
+
+Run each item on **both native architectures**, recording Windows, Flutter,
+Visual Studio/SDK, CPU, application commit and artifact hashes:
+
+1. Execute all nine native fixtures and the actual Windows-to-WSL handoff.
+   Confirm mandatory hash checks, interruption recovery and DLL loading on a
+   clean machine with no developer tools or WSL installed for runtime use.
+2. Sign in, restore the same device, rotate tokens, restart, sign out, retain an
+   archived store key, and retry blocked/corrupt/full-disk credential operations.
+   Exercise valid, corrupt, conflicting and interrupted legacy migrations.
+3. Start concurrent processes, idle/malformed peers, second users/logons, rapid
+   close/reopen, cancelled quit and process termination. Verify one SDK owner,
+   bounded handoff waits and no callback/credential diagnostics.
+4. Test notification opt-in/out, denied permissions, previews, sound, focused
+   views, old/new read markers, account changes, live/cold clicks, Explorer
+   restart, taskbar settings, Do Not Disturb and lock-screen behavior.
+5. Complete/cancel browser sign-in and test unsolicited, stale, wrong-route and
+   wrong-state callbacks. The SDK must reject invalid state/PKCE responses.
+6. Pick, paste, drop and save files/images/virtual files; test four-file and size
+   limits, malformed images, cloud providers, destination changes, disposal and
+   cancellation while a dialog or provider is active.
+7. Exercise keyboard navigation, Ctrl shortcuts, IME, accessibility, mixed DPI,
+   multiple monitors, minimize/restore, theme changes, scrolling, session end
+   and clean-machine installation/upgrade/removal. Include failed registration,
+   concurrent launch/installation, interrupted copy/replacement/cleanup, and
+   rerunning recovery. Confirm app removal preserves data.
+
+These are outstanding runtime checks, not code switches to remove later.
+
+Primary API references: [desktop toast identity](https://learn.microsoft.com/en-us/windows/win32/shell/enable-desktop-toast-with-appusermodelid),
+[COM toast activation](https://learn.microsoft.com/en-us/windows/win32/api/notificationactivationcallback/nn-notificationactivationcallback-inotificationactivationcallback),
+[taskbar overlays](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-setoverlayicon),
+[OLE asynchronous transfer](https://learn.microsoft.com/en-us/windows/win32/shell/datascenarios),
+[named-pipe access control](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights).

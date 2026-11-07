@@ -6,18 +6,25 @@ import 'dart:ffi';
 
 import 'package:crypto/crypto.dart';
 
-class NativeBuildFailure implements Exception {
-  const NativeBuildFailure(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
+import 'native_build_error.dart';
+import 'wsl_build.dart';
+
+export 'native_build_error.dart';
+
+typedef NativeSourceBuilder = Future<File> Function(
+  Directory root,
+  String target,
+  Directory output, {
+  bool rebuild,
+  Object? wslDistributionName,
+});
 
 String nativeTarget(String os, String arch) => switch ((os, arch)) {
   ('macos', 'arm64') => 'aarch64-apple-darwin',
   ('macos', 'x64') => 'x86_64-apple-darwin',
   ('linux', 'x64') => 'x86_64-unknown-linux-gnu',
   ('windows', 'x64') => 'x86_64-pc-windows-msvc',
+  ('windows', 'arm64') => 'aarch64-pc-windows-msvc',
   _ => throw NativeBuildFailure('Unsupported native target: $os/$arch.'),
 };
 String libraryName(String target) => target.contains('apple')
@@ -45,24 +52,122 @@ String releaseId(Map<String, dynamic> files) {
 }
 
 Iterable<Uri> nativeInputs(Directory root) sync* {
-  for (final name in ['dnix.json', 'dnix.lock', 'flake.nix', 'flake.lock']) {
-    yield File('${root.path}/$name').uri;
-  }
-  for (final entity in Directory(
-    '${root.path}/rust',
-  ).listSync(recursive: false)) {
-    if (entity is File) yield entity.uri;
-  }
-  for (final name in ['src', 'include', 'vendor', 'patches']) {
-    final directory = Directory('${root.path}/rust/$name');
-    if (!directory.existsSync()) continue;
-    for (final entity in directory.listSync(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entity is File) yield entity.uri;
+  void rejectLink(String path) {
+    if (FileSystemEntity.typeSync(path, followLinks: false) ==
+        FileSystemEntityType.link) {
+      throw const NativeBuildFailure(
+        'Native source symlinks need explicit snapshot support; refusing to omit them.',
+      );
     }
   }
+
+  for (final name in ['dnix.json', 'dnix.lock', 'flake.nix', 'flake.lock']) {
+    rejectLink('${root.path}/$name');
+    yield File('${root.path}/$name').uri;
+  }
+  // Match dnix's Rust workspace filter, including resources and .cargo files.
+  // Only the workspace's own target directory and Git metadata are excluded.
+  Iterable<Uri> scan(Directory directory, {bool workspace = false}) sync* {
+    rejectLink(directory.path);
+    for (final entity in directory.listSync(followLinks: false)) {
+      final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      if (name == '.git' || (workspace && name == 'target')) continue;
+      if (entity is Link) rejectLink(entity.path);
+      if (entity is File) yield entity.uri;
+      if (entity is Directory) yield* scan(entity);
+    }
+  }
+
+  yield* scan(Directory('${root.path}/rust'), workspace: true);
+}
+
+String nativeRelativePath(Directory root, Uri file) {
+  final base = root.absolute.uri.normalizePath();
+  file = file.normalizePath();
+  final prefix = base.pathSegments.where((s) => s.isNotEmpty).toList();
+  final segments = file.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (base.scheme != file.scheme ||
+      base.authority != file.authority ||
+      segments.length <= prefix.length ||
+      !Iterable.generate(
+        prefix.length,
+        (i) => prefix[i] == segments[i],
+      ).every((same) => same)) {
+    throw const NativeBuildFailure('Native input is outside the package.');
+  }
+  return segments.skip(prefix.length).join('/');
+}
+
+/// One Git query avoids Windows' command-line length limit. Read the working
+/// bytes, including staged and unstaged edits, but require every input tracked.
+Future<Map<String, int>> trackedNativeInputs(Directory root) async {
+  final tracked = await Process.run(
+    'git',
+    ['ls-files', '--stage', '-z', '--', '.'],
+    workingDirectory: root.path,
+    stdoutEncoding: utf8,
+  );
+  if (tracked.exitCode != 0) {
+    throw const NativeBuildFailure('Could not inspect tracked native sources.');
+  }
+  final modes = <String, int>{};
+  for (final entry in (tracked.stdout as String).split('\u0000')) {
+    if (entry.isEmpty) continue;
+    final separator = entry.indexOf('\t');
+    final metadata = entry.substring(0, separator).split(' ');
+    if (metadata[2] == '0') {
+      modes[entry.substring(separator + 1)] = int.parse(metadata[0], radix: 8);
+    }
+  }
+  final result = <String, int>{};
+  for (final input in nativeInputs(root)) {
+    final name = nativeRelativePath(root, input);
+    // The initial reference lock does not exist until its first build finishes.
+    if (name == 'dnix.lock') continue;
+    final mode = modes[name];
+    if (mode != 0x81a4 && mode != 0x81ed) {
+      throw NativeBuildFailure(
+        'Native build input "$name" must be a tracked regular file without merge conflicts. '
+        'Stage native sources and flake files locally so Nix includes them; no push is needed.',
+      );
+    }
+    if (name.contains('\n') ||
+        name.contains('\r') ||
+        FileSystemEntity.typeSync(
+              File.fromUri(input).path,
+              followLinks: false,
+            ) !=
+            FileSystemEntityType.file) {
+      throw const NativeBuildFailure(
+        'Unsupported native source path or symlink.',
+      );
+    }
+    result[name] = mode! & 0x1ff;
+  }
+  return result;
+}
+
+/// A Git-independent snapshot for WSL, without app files, .git pointers or
+/// build products. File contents come from this checkout, modes from its index.
+Future<void> writeNativeSourceSnapshot(Directory root, Directory output) async {
+  final files = await trackedNativeInputs(root);
+  if (await output.exists() && await output.list().isEmpty == false) {
+    throw const NativeBuildFailure('Native source snapshot must be empty.');
+  }
+  await output.create(recursive: true);
+  final executable = <String>[];
+  for (final entry in files.entries) {
+    final relative = Uri(pathSegments: entry.key.split('/'));
+    final destination = File.fromUri(output.uri.resolveUri(relative));
+    await destination.parent.create(recursive: true);
+    await File.fromUri(root.uri.resolveUri(relative)).copy(destination.path);
+    if (entry.value == 0x1ed) executable.add(entry.key);
+  }
+  executable.sort();
+  await File('${output.path}/.bloat-executables').writeAsString(
+    executable.isEmpty ? '' : '${executable.join('\n')}\n',
+    flush: true,
+  );
 }
 
 void requirePinnedToolchain() {
@@ -80,7 +185,14 @@ Future<String> nix(List<String> arguments, Directory root) async {
   ].join('\n');
   final process = await Process.start(
     'nix',
-    ['--option', 'builders', '', ...arguments],
+    [
+      '--option',
+      'builders',
+      '',
+      arguments.first,
+      '--no-write-lock-file',
+      ...arguments.skip(1),
+    ],
     workingDirectory: root.path,
     environment: {'NIX_CONFIG': config},
   );
@@ -100,8 +212,10 @@ Future<String> nix(List<String> arguments, Directory root) async {
 Future<File> buildSource(
   Directory root,
   String target,
-  Directory output,
-) async {
+  Directory output, {
+  bool rebuild = false,
+  Object? wslDistributionName,
+}) async {
   requirePinnedToolchain();
   final config = readNativeJson(File('${root.path}/dnix.json'));
   if (!(config['targets'] as List).contains(target)) {
@@ -112,34 +226,35 @@ Future<File> buildSource(
       'flake.lock is required for every source build.',
     );
   }
-  if (Platform.isWindows ||
-      (Platform.isMacOS && Abi.current() == Abi.macosX64)) {
+  if (Platform.isMacOS && Abi.current() == Abi.macosX64) {
     throw const NativeBuildFailure(
-      'dnix source builds require Linux or an Apple Silicon Mac.',
+      'dnix source builds require Linux, an Apple Silicon Mac, or Windows with WSL2.',
     );
   }
   // Flakes omit untracked files. Fail rather than compile an incomplete crate.
-  final sources = nativeInputs(root)
-      .map((uri) => uri.toFilePath().substring(root.path.length + 1))
-      .where((path) => path != 'dnix.lock');
-  final tracked = await Process.run('git', [
-    'ls-files',
-    '--error-unmatch',
-    '--',
-    ...sources,
-  ], workingDirectory: root.path);
-  if (tracked.exitCode != 0) {
-    throw const NativeBuildFailure(
-      'Native build inputs must be tracked locally by Git so Nix includes them. '
-      'Stage the Rust sources, dnix.json, flake.nix and flake.lock locally; no commit or push is needed.',
-    );
-  }
+  await trackedNativeInputs(root);
   final File artifact;
-  if (target.contains('apple')) {
+  if (Platform.isWindows) {
+    await output.create(recursive: true);
+    final attempt = await output.createTemp('wsl-');
+    final snapshot = Directory('${attempt.path}/source');
+    try {
+      await writeNativeSourceSnapshot(root, snapshot);
+      artifact = await buildWithWsl(
+        source: snapshot,
+        target: target,
+        destination: File('${attempt.path}/${libraryName(target)}'),
+        rebuild: rebuild,
+        distribution: wslDistributionName,
+      );
+    } finally {
+      if (await snapshot.exists()) await snapshot.delete(recursive: true);
+    }
+  } else if (target.contains('apple')) {
     final destination = Directory('${output.path}/apple');
     await nix([
       'develop',
-      '${root.path}#apple',
+      '.#apple',
       '--command',
       'dnix-apple-build',
       destination.path,
@@ -147,12 +262,9 @@ Future<File> buildSource(
     ], root);
     artifact = File('${destination.path}/$target/${libraryName(target)}');
   } else {
-    final store = await nix([
-      'build',
-      '${root.path}#$target',
-      '--no-link',
-      '--print-out-paths',
-    ], root);
+    final arguments = ['build', '.#$target', '--no-link', '--print-out-paths'];
+    final store = await nix(arguments, root);
+    if (rebuild) await nix([...arguments, '--rebuild'], root);
     artifact = File('$store/lib/${libraryName(target)}');
   }
   if (!artifact.existsSync()) {
@@ -168,6 +280,8 @@ Future<File> buildVerified(
   String target,
   Directory output, {
   bool rebuild = false,
+  Object? wslDistributionName,
+  NativeSourceBuilder sourceBuilder = buildSource,
 }) async {
   requirePinnedToolchain();
   final lock = readNativeJson(File('${root.path}/dnix.lock'));
@@ -186,12 +300,15 @@ Future<File> buildVerified(
   // Cache only local source builds. Recheck their bytes on every use and key
   // them by the complete pinned inputs; no remote native artifacts are fetched.
   final inputs = nativeInputs(root).toList()
-    ..sort((a, b) => a.path.compareTo(b.path));
+    ..sort(
+      (a, b) =>
+          nativeRelativePath(root, a).compareTo(nativeRelativePath(root, b)),
+    );
   final hashes = <String>[];
   for (final uri in inputs) {
     final file = File.fromUri(uri);
     hashes.add(
-      '${uri.path.substring(root.uri.path.length)} ${sha256.convert(await file.readAsBytes())}',
+      '${nativeRelativePath(root, uri)} ${sha256.convert(await file.readAsBytes())}',
     );
   }
   final sourceId = sha256.convert(utf8.encode(hashes.join('\n'))).toString();
@@ -211,7 +328,13 @@ Future<File> buildVerified(
         sha256.convert(previous).toString() == expected) {
       bytes = previous;
     } else {
-      final built = await buildSource(root, target, output);
+      final built = await sourceBuilder(
+        root,
+        target,
+        output,
+        rebuild: rebuild,
+        wslDistributionName: wslDistributionName,
+      );
       bytes = await built.readAsBytes();
       if (sha256.convert(bytes).toString() != expected) {
         throw NativeBuildFailure(
@@ -223,7 +346,9 @@ Future<File> buildVerified(
   } finally {
     await guard.close();
   }
-  final destination = File('${output.path}/verified/${libraryName(target)}');
+  final destination = File(
+    '${output.path}/verified/$target/${libraryName(target)}',
+  );
   await destination.parent.create(recursive: true);
   await destination.writeAsBytes(bytes, flush: true);
   return destination;

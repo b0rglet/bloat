@@ -1,0 +1,157 @@
+{
+  "date": "2026-11-06",
+  "source_parent": "a878508f0731948bce485408f3e83ef4457e6f7b",
+  "branch": "work/windows-native-support",
+  "status": "Storage/startup WIP; Windows credential calls blocked and desktop capabilities disabled",
+  "host": {
+    "os": "macOS 27.0.1 (26A434)",
+    "architecture": "ARM64",
+    "dart": "3.13.2",
+    "rust": "1.99.1"
+  },
+  "implemented": [
+    "Portable opaque record codec and lease/reload transaction core with bounded data and safe errors",
+    "Win32 current-user DPAPI, private DACL checks, process/transaction leases, protected staging/flush/replacement",
+    "Bounded activation framing, primary/engine/account routing, browser callback route validation and quit/disposal gates",
+    "Explicit SessionVault Windows refusal before calls to the locked destructive dependency",
+    "Pinned dnix Windows compiler/SDK discovery and compile/link/PE checks for both native architectures"
+  ],
+  "checks": {
+    "flutter_analyze": "pass; no issues",
+    "app_flutter_tests": {
+      "passed": 490,
+      "failed": 0
+    },
+    "portable_native_ctest": {
+      "passed": 3,
+      "failed": 0,
+      "command": "dart tool/test_windows_native.dart"
+    },
+    "rust_format": "pass",
+    "rust_clippy_all_targets_warnings_denied": "pass",
+    "rust_tests": {
+      "passed": 92,
+      "failed": 0,
+      "ignored": 3
+    },
+    "cross_command": "dart tool/cross_windows_native.dart",
+    "cross_compile_and_link_warnings_denied": "pass for all four fixtures on both targets",
+    "windows_executables_run": 0
+  },
+  "cross_build": {
+    "tools": {
+      "zig": "/nix/store/akh64lw2krwh17dnh1ahsvzkrixnd7hg-zig-0.17.0",
+      "lld": "/nix/store/ks8z62nfy47p448v530xidy7lkp4w7pi-lld-23.1.3",
+      "llvm": "/nix/store/5lca6gn9rqwb1apcffpr36fzrs627h2a-llvm-23.1.3",
+      "xwin-sdk": "/nix/store/j779xlgw2snyh7j9y9q2l4j2skx74snx-xwin-sdk"
+    },
+    "fixtures": [
+      {
+        "architecture": "x86_64",
+        "fixture": "notification_gate_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "4838b247981e79e1de440b7d426b93c1fcf45cfde8cac72d699bad51d1488a3a",
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "fixture": "protected_store_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "051e24777b71554c66f267274661b9f3de8e4d2f102f5a6cdd686e4baa7ec669",
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "fixture": "startup_router_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "9ca82dde38af1b34e648ac89a4c2a2054a30e539fa9f2a3340d2b7c68f8364dc",
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "fixture": "windows_store_native_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "df362fb79ad59da5cab0e3fe108cacaa5f4f1e72b2e3bf32deb1c13e082bb396",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "notification_gate_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "702a3eff67a5dc7e4b2465c792d8288d9e217d40ddd90818241eaea14d83e3d9",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "protected_store_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "9377af4e3db70595fcbeb062662e2b3b42c7b5786202c16d500a9de1df599555",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "startup_router_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "b3cff3fdff1ec0aff666b7dce34305e2f5b1822cf4119c43783d278c9121cc88",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "windows_store_native_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "5f8cd74d117b2038484b9bc983227362e25ac332689e4a5e81d4bd6b40bda4a2",
+        "executed": false
+      }
+    ]
+  },
+  "native_matrix": {
+    "abi": 17,
+    "dnix_revision": "2fd2ed73b9037fe11436f2cde832d7e28d672fa9",
+    "lock_release": "1f8c0e072db9",
+    "changed_in_this_step": false,
+    "previous_build_evidence": "windows-native-wip-20261106.json"
+  },
+  "limits": [
+    "No Windows hardware, virtualization, native MSVC build or runtime execution was available.",
+    "Portable failure injection validates a simulated backend contract, not Windows crash or power-loss durability.",
+    "The Win32 fixture is only compiled/linked here; DPAPI, ACLs, sharing and owner behavior must execute on both native Windows architectures.",
+    "Separate-process/user tests, long paths, real termination, disk-full and filesystem behavior still need native fixtures and execution.",
+    "No production storage channel or app directory uses vault.v1; legacy flutter_secure_storage.dat migration remains pending.",
+    "Runner wiring, current-user-only IPC, COM/URL registration, browser launch, preference persistence and toast delivery remain pending.",
+    "Callback route validation does not validate OAuth state/PKCE; the Matrix SDK remains responsible.",
+    "Windows Flutter builds, actual WSL handoff and encrypted Matrix runtime acceptance remain pending on both architectures.",
+    "Unchanged macOS native UI/Keychain acceptance, Glass/plugin/package tests, vendored-SDK tests and release builds were not rerun in this step.",
+    "The original working checkout was not edited. No private source/artifact upload, push, issue or PR was performed."
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/platform/session_vault.dart": "d8fed7019dfdf401a0b61bd2ec7832170b9a2e8c097cb28b7b31fff3c8a16755",
+    "apps/bloat/test/session_vault_test.dart": "cf28b0d4e6bd525742ecc61f0fefed61e2674a07309cc81e0e2660cf8f5676ea",
+    "docs/implementation-plan.md": "196f43553858a7db782293538933d86e62cd6093a81833cd8ad8de8c3578ffec",
+    "docs/windows-support.md": "983f913909cec11c4b6394c4fa01eb28817b3b0dfdbaabdf9537453ffd718ab4",
+    "packages/desktop_services/README.md": "f47e18e76e9cc050491593bc322ad366d35902abbe459ebfa317f41f71426333",
+    "packages/desktop_services/windows/README.md": "8b50679b8d60298e3d4bdf03ba6787a1d316a89acb7f06f8cedd276bd1c07d30",
+    "packages/desktop_services/windows/notification_gate.h": "7deb8cd759a35db604feb095f38330a6bd80381c333765d2eec9cef33c54629d",
+    "packages/desktop_services/windows/notification_gate.cpp": "6b3740db45e16765151f112c9f32439920d6a7eaa0ab859ff70fb0dc20077448",
+    "packages/desktop_services/windows/protected_store.h": "080a68b5ba40c1086be90a15feb0e540002afcd217c11b220e983c7aaaedcfeb",
+    "packages/desktop_services/windows/protected_store.cpp": "5954489bd9278a99e5fca867249eeabfb8b8b0ef3f9b9f9cbf53c15aadd285ed",
+    "packages/desktop_services/windows/windows_store.h": "8f0b20810e816d10344bf34df4181d9bcc3d80dec641b213b9414485a3ca07cf",
+    "packages/desktop_services/windows/windows_store.cpp": "badd38a83a31a121ca9b0d563d90add64948176bf853e45e12af2ba966da0046",
+    "packages/desktop_services/windows/startup_router.h": "8b5cb6fc5da5c73b03cdb865e9eb08fc2a0bcdf89290fa847a6644b4db94c6a9",
+    "packages/desktop_services/windows/startup_router.cpp": "325de60811d4fa2c38d30ad2d2183b966d4dac70873353e716014701dbf5b313",
+    "packages/desktop_services/windows/test/CMakeLists.txt": "d1262c43ee16e45de2cfecaf5a01a1017537e62c3104480ed5022cfecd4f2cee",
+    "packages/desktop_services/windows/test/notification_gate_test.cpp": "7686e4f803a9fb7d8ec195cae2f229eb3e9c4f83de88580df9bf6c69713ae8df",
+    "packages/desktop_services/windows/test/protected_store_test.cpp": "64019037a3631ca042cacebf4fb19a6ebd5c67fb552f74be704b48252100978f",
+    "packages/desktop_services/windows/test/windows_store_native_test.cpp": "e7326b35c8ff0e6c1f5d205baf2bafa3ac814ef8bb0f009f4324eec259a70f76",
+    "packages/desktop_services/windows/test/startup_router_test.cpp": "8020ebd15b30d4685dce0448e38d138531a303a41c874fef631273423d8077da",
+    "tool/test_windows_native.dart": "98537ce7435cb6f466210e8781a5aa3ff772f7507050dd09c99101c28661e3f9",
+    "tool/cross_windows_native.dart": "0df9bce8e0aded40a1fac649b851d23b1c33e20da176fb372b2e176a90ce6fbd"
+  }
+}

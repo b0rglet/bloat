@@ -477,15 +477,17 @@ bash tool/run.sh -d macos
 The run helper selects the installed Xcode for the current process on macOS. It
 does not change `xcode-select` or the machine's default Rust toolchain. Flutter
 build hooks compile, hash-check and bundle the Rust library. Nix is required.
-Only macOS ARM64 has a verified native hash. Linux, Intel macOS and Windows
-runners are scaffolded; they need native hash generation and platform testing.
+macOS ARM64 and Windows x86_64/ARM64 have verified native hashes. Windows OS
+services are implemented, with native runtime acceptance still outstanding on
+both CPUs. Linux and Intel macOS need native hash generation and platform testing.
 See [source-only build instructions](native-ffi.md) before changing Rust or its
 toolchain; missing hashes and mismatches fail the build.
 For profile/release macOS commands, set `FLUTTER_MACOS_ARM64_ONLY=true` in the
-command's environment while ARM64 is the sole verified target. Flutter otherwise
-requests a universal binary and the Intel native hash check correctly fails.
-Linux also needs GTK and libsecret development packages; Windows needs the
-Visual Studio desktop C++ toolchain and ATL for secure storage.
+command's environment while ARM64 is the sole verified macOS target. Flutter
+otherwise requests a universal binary and the Intel native hash check correctly fails.
+Linux also needs GTK and libsecret development packages. For Windows, follow
+the [Windows setup and acceptance guide](windows-support.md), including the
+matching Visual Studio C++/ATL toolchain and WSL source-build setup.
 
 The shared macOS Runner scheme runs `tool/finalize_macos_app.sh` after a build.
 An incremental Flutter target change can otherwise leave the outer app seal

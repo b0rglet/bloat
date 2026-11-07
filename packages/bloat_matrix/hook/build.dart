@@ -22,6 +22,7 @@ void main(List<String> args) async {
         root,
         target,
         Directory.fromUri(input.outputDirectory),
+        wslDistributionName: input.userDefines['wsl_distribution'],
       );
       output.assets.code.add(
         CodeAsset(

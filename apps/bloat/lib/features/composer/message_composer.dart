@@ -18,6 +18,7 @@ import '../../core/media_backend.dart';
 import '../../core/room_directory_backend.dart';
 import 'mention_query.dart';
 import '../../platform/desktop_services.dart';
+import '../../platform/desktop_shortcuts.dart';
 
 class MessageComposer extends StatefulWidget {
   const MessageComposer({
@@ -48,6 +49,8 @@ class _MessageComposerState extends State<MessageComposer> {
   MentionQuery? _query;
   List<RoomPerson> _suggestions = const [];
   String? _mentionError;
+  bool get _isComposing =>
+      _text.value.composing.isValid && !_text.value.composing.isCollapsed;
 
   void _completeMention(RoomPerson person) {
     final query = _query;
@@ -106,7 +109,7 @@ class _MessageComposerState extends State<MessageComposer> {
 
   KeyEventResult _mentionKey(KeyEvent event) {
     if (event is! KeyDownEvent ||
-        _text.value.composing.isValid && !_text.value.composing.isCollapsed ||
+        _isComposing ||
         HardwareKeyboard.instance.isMetaPressed ||
         HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isAltPressed ||
@@ -619,16 +622,18 @@ class _MessageComposerState extends State<MessageComposer> {
                         return KeyEventResult.handled;
                       }
                       if (event is KeyDownEvent &&
-                          event.logicalKey == LogicalKeyboardKey.keyV &&
-                          HardwareKeyboard.instance.isMetaPressed &&
-                          HardwareKeyboard.instance.isShiftPressed &&
+                          desktopShortcut(
+                            LogicalKeyboardKey.keyV,
+                            shift: true,
+                          ).accepts(event, HardwareKeyboard.instance) &&
+                          !_isComposing &&
                           _canAttach) {
                         unawaited(_pick(paste: true));
                         return KeyEventResult.handled;
                       }
                       if (event is KeyDownEvent &&
                           event.logicalKey == LogicalKeyboardKey.escape &&
-                          !_text.value.composing.isValid &&
+                          !_isComposing &&
                           _composition != null) {
                         widget.controller.cancelComposition(_draftKey);
                         return KeyEventResult.handled;
@@ -637,11 +642,13 @@ class _MessageComposerState extends State<MessageComposer> {
                           event.logicalKey == LogicalKeyboardKey.enter &&
                           !HardwareKeyboard.instance.isShiftPressed &&
                           !HardwareKeyboard.instance.isAltPressed &&
+                          (usesCommandKey ||
+                              !HardwareKeyboard.instance.isMetaPressed) &&
                           (widget.controller.workspace.appearance.sendKey ==
                                   SendKey.enter ||
                               HardwareKeyboard.instance.isMetaPressed ||
                               HardwareKeyboard.instance.isControlPressed) &&
-                          !_text.value.composing.isValid) {
+                          !_isComposing) {
                         unawaited(_send());
                         return KeyEventResult.handled;
                       }
@@ -687,7 +694,7 @@ class _MessageComposerState extends State<MessageComposer> {
                         : widget.controller.workspace.appearance.sendKey ==
                               SendKey.enter
                         ? 'Send message (Enter)'
-                        : 'Send message (⌘/Ctrl Enter)',
+                        : 'Send message (${desktopShortcutLabel('Enter')})',
                     onPressed:
                         blocked ||
                             _sending ||

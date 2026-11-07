@@ -8,6 +8,7 @@ import '../../app/glass_widgets.dart';
 import '../../app/symbols.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
+import '../../platform/desktop_shortcuts.dart';
 
 class RoomSidebar extends StatefulWidget {
   const RoomSidebar({
@@ -326,7 +327,8 @@ class _RoomSidebarState extends State<RoomSidebar> {
                         ),
                       ),
                       BloatIconButton(
-                        tooltip: 'Quick switcher (⌘/Ctrl K)',
+                        tooltip:
+                            'Quick switcher (${desktopShortcutLabel('K')})',
                         onPressed: widget.onSwitchRoom,
                         icon: const BloatSymbolIcon(
                           BloatSymbol.switcher,
@@ -363,7 +365,9 @@ class _RoomSidebarState extends State<RoomSidebar> {
                           ),
                           BloatMenuItem(
                             value: 'link',
-                            child: Text('Open message link… (⌘/Ctrl L)'),
+                            child: Text(
+                              'Open message link… (${desktopShortcutLabel('L')})',
+                            ),
                           ),
                         ],
                       ),

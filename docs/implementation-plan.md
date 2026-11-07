@@ -412,12 +412,83 @@ policy, notification policy and the decision to quit remain in Bloat; native
 runner lifecycle hooks stay with their owning application. The package README
 records the ownership map and requirements for adding another platform.
 
-Both Windows and Linux explicitly advertise no plugin capabilities until their
-implementations pass real native acceptance. Porting also requires verified
-Matrix native builds/hashes, secure storage, app preference persistence,
-callback registration and runner-specific close/reopen/quit behavior. Separate
-platform packages can be introduced when a real port needs independent
-dependencies or maintenance; the current cleanup adds no new package.
+Linux advertises no plugin capabilities because its native implementation is
+absent. Windows selects implemented services normally; native acceptance is
+recorded separately from actual platform capabilities and permission failures.
+
+The [Windows implementation](windows-support.md) (2026-11-06) targets x86_64 and
+ARM64 together in an isolated worktree. It includes the pinned source-only
+dnix/WSL handoff with mandatory hashes, a pre-engine primary lease and bounded
+same-user/logon IPC, a private DPAPI vault with transactional legacy migration,
+app preferences/data paths, and the Flutter service adapter. WinRT toasts,
+COM click activation, protocol registration, browser sessions, taskbar badges,
+file dialogs, clipboard/WIC and destination-bound OLE drops are implemented.
+The old Windows credential refusal and experimental startup build option have
+been removed. The package audit checks architecture, imports, required assets
+and the Matrix DLL hash before creating a local candidate ZIP. Registration and
+removal are per user and preserve account data.
+
+Five portable native suites execute on this Mac; nine native executables and
+the runner/Flutter adapter are cross-compiled for both CPUs. Flutter, package
+audit and Rust checks supplement this evidence. No Windows installation or
+virtualization is available here, so full Flutter/MSVC linking, native execution,
+OS delivery/lifecycle and clean-machine installer acceptance remain outstanding.
+The [Windows support document](windows-support.md) records those checks without
+adding code switches that need to be removed later.
+
+The integration review fixes notification pending-slot exhaustion and final
+submission checks, keeps async OLE cleanup in its owning apartment after worker
+failure or engine disposal, and corrects the bundle auditor to recognize
+Flutter's ELF AOT snapshot alongside PE executables/DLLs. Migration regressions
+cover failure before and after atomic publication, receipt cleanup retries and
+conflicting records. `tool/validate_windows.dart` prepares native acceptance
+with per-CPU fixture, WSL rebuild, Flutter build and package evidence; its failure
+paths are tested locally. Native runtime acceptance remains outstanding; see the
+[review record](benchmarks/windows-integration-review-20261106.json).
+
+The Mac validation pass adds platform-correct Ctrl/Command shortcuts and labels,
+IME/AltGr/repeat regressions, and transactional Windows installation, upgrades,
+rollback and removal. Installation receipts cover payloads and installer scripts;
+an app-held shared lease excludes replacement until process teardown. Disposable
+PowerShell filesystem tests exercise failures and interruption recovery locally.
+The native validation command also runs those tests under Windows PowerShell and
+includes the Matrix Dart API, Glass and showcase suites. See the
+[Mac validation record](benchmarks/windows-macos-validation-20261107.json) for
+executed checks and the remaining Windows runtime boundary.
+
+The [complete Windows history review](windows-review.md) (2026-11-07) fixes the
+runner's initial destruction of pre-engine services, gives real window teardown
+one cleanup path, ends the adapter event stream on disposal, and removes an
+unused transitive Android JNI dependency from Windows builds. A new native
+runner/channel fixture is compiled for both CPUs and required by native
+validation. Setup now calls out the matching C++ ATL dependency. The
+[review checks](benchmarks/windows-history-review-20261107.json) remain distinct
+from Windows execution, which is still unavailable here.
+
+The second Windows review fixes virtual-file stream position, EOF and length
+handling, validates COM payloads, and prevents failed notification replacement
+from leaving an old card associated with a new read marker. Native fixtures
+exercise the real decoder and adapter with synthetic providers and delivery/
+storage failures. The full Mac check suite and 41 installer transaction tests
+pass; all nine Windows fixtures compile/link for both CPUs. Their runtime
+execution remains pending. See the
+[second review record](benchmarks/windows-second-review-20261107.json).
+
+The third Windows review found no further confirmed defect and left production
+code unchanged. All five portable suites passed under AddressSanitizer and
+UndefinedBehaviorSanitizer; a local decoder/store probe covered every Unicode
+scalar and 200,000 deterministic malformed/round-trip inputs. The 25 Windows
+tooling tests and 41 installer tests also passed again. See the
+[third review record](benchmarks/windows-third-review-20261107.json); native
+Windows acceptance remains outstanding on both CPUs.
+
+The fourth Windows review found no additional confirmed defect. Twenty native
+build/snapshot/WSL tests passed, and Clang static analysis covered all 16 Windows
+runner/plugin translation units for each CPU. The only diagnostics were three
+SDK activation-factory warnings per CPU, also reproduced by a standalone
+SDK-only probe; their classification and limits are recorded in the
+[fourth review record](benchmarks/windows-fourth-review-20261107.json).
+Production code is unchanged; native acceptance remains outstanding.
 
 The pending repository work includes coupled changes, not disposable files:
 

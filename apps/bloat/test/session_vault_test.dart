@@ -9,6 +9,7 @@ import 'package:bloat/platform/session_vault.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+  const windows = MethodChannel('dev.slopbot.desktop_services/methods');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const vault = SessionVault(namespace: 'vault-test');
@@ -57,6 +58,7 @@ void main() {
   });
   tearDown(() {
     messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockMethodCallHandler(windows, null);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -167,5 +169,54 @@ void main() {
       throwsA(isA<ChatFailure>()),
     );
     expect(() => StoredAccount.decode('not json'), throwsA(isA<ChatFailure>()));
+  });
+
+  test(
+    'Windows credentials use the private vault and never the old dependency',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      values[accountKey] = account.encode();
+      values[archiveKey] = 'synthetic-archive';
+      messenger.setMockMethodCallHandler(windows, (call) async {
+        final args = call.arguments as Map;
+        final key = args['key'] as String;
+        switch (call.method) {
+          case 'storage.read':
+            return values[key];
+          case 'storage.write':
+            values[key] = args['value'] as String;
+          case 'storage.delete':
+            values.remove(key);
+          default:
+            throw StateError('Unexpected Windows storage method');
+        }
+        return null;
+      });
+      expect((await vault.read())?.deviceId, account.deviceId);
+      await vault.checkAvailable();
+      await vault.write(account);
+      await vault.preserveStoreKey(account);
+      expect(values[archiveKey], isNot(contains('access_token')));
+      await vault.delete();
+      expect(await vault.read(), isNull);
+      expect(values.containsKey(archiveKey), isTrue);
+      await vault.deleteArchivedStoreKey(account.storeId);
+      expect(calls, isEmpty);
+      expect(values, isEmpty);
+    },
+  );
+  test('a Windows vault failure preserves records without fallback', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    values[accountKey] = account.encode();
+    messenger.setMockMethodCallHandler(windows, (_) async {
+      throw PlatformException(
+        code: 'failed',
+        message: 'synthetic native error',
+      );
+    });
+    await expectLater(vault.read(), throwsA(isA<ChatFailure>()));
+    await expectLater(vault.delete(), throwsA(isA<ChatFailure>()));
+    expect(values[accountKey], account.encode());
+    expect(calls, isEmpty);
   });
 }

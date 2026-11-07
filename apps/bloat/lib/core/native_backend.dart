@@ -142,7 +142,9 @@ class NativeBackend
             generation != _recordGeneration) {
           return;
         }
-        _persistence.warning.value = 'Session updates could not be saved. Keep Bloat open and check your connection and Keychain.';
+        _persistence.warning.value = Platform.isWindows
+            ? 'Session updates could not be saved. Keep Bloat open and check your connection and Windows secure storage.'
+            : 'Session updates could not be saved. Keep Bloat open and check your connection and Keychain.';
       },
     );
   }

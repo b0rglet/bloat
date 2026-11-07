@@ -64,11 +64,13 @@ class Win32Window {
                                  WPARAM const wparam,
                                  LPARAM const lparam) noexcept;
 
-  // Called when CreateAndShow is called, allowing subclass window-related
+  // Called when Create is called, allowing subclass window-related
   // setup. Subclasses should return false if setup fails.
   virtual bool OnCreate();
 
-  // Called when Destroy is called.
+  // Called once when a native window is destroyed, including failed OnCreate
+  // setup. A subclass with owned resources must call Destroy in its destructor
+  // while those resources and its virtual overrides are still alive.
   virtual void OnDestroy();
 
  private:

@@ -7,6 +7,7 @@ import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/maintenance_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/thread_backend.dart';
+import 'package:bloat/platform/desktop_shortcuts.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
@@ -102,7 +103,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(findGlassTooltip('Search messages (⌘/Ctrl F)'));
+        await tester.tap(
+          findGlassTooltip('Search messages (${desktopShortcutLabel('F')})'),
+        );
         await tester.pumpAndSettle();
         if (target == 147) {
           await tester.tap(find.text('All rooms'));

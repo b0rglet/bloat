@@ -11,6 +11,7 @@ from design proposals and records of earlier checks.
 | Repository boundaries and working rules | [AGENTS.md](../AGENTS.md) |
 | Setup, commands, local checks and app lifecycle | [Development](development.md) |
 | Native builds, ownership and wire maintenance | [Native build and ABI](native-ffi.md) |
+| Windows builds, installation and native acceptance | [Windows x86_64 and ARM64](windows-support.md) |
 | Public Matrix package usage | [bloat_matrix](../packages/bloat_matrix/README.md) |
 | Reusable OS mechanics and notification identities | [desktop_services](../packages/desktop_services/README.md) |
 | UI components and standalone showcase | [Glass](../packages/glass/README.md) |

@@ -1,0 +1,136 @@
+{
+  "recorded_at_utc": "2026-11-07T18:19:56.866703Z",
+  "branch": "work/windows-native-support",
+  "reviewed_commit": "186a9b6420b25eba1f6d7a011631920b68fd3f93",
+  "source_parent_commit": "186a9b6420b25eba1f6d7a011631920b68fd3f93",
+  "host": {
+    "os": "macos",
+    "version": "Version 27.0.1 (Build 26A434)",
+    "dart": "3.13.2 (stable) (Tue Aug 25 01:01:12 2026 -0700) on \"macos_arm64\"",
+    "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)\nTarget: arm64-apple-darwin27.0.0\nThread model: posix\nInstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin"
+  },
+  "targets": [
+    "Windows 11 x86_64",
+    "Windows 11 ARM64"
+  ],
+  "additional_confirmed_findings": [],
+  "production_source_changed": false,
+  "review_areas": [
+    "previous virtual-file and notification-replacement fixes",
+    "notification ordering and channel teardown",
+    "file workers, cancellation and COM ownership",
+    "startup/quit routing and shell registration",
+    "browser callbacks",
+    "CMake dependencies and native test boundaries",
+    "installation recovery and bundle validation"
+  ],
+  "checks": {
+    "sanitized_portable_suites": {
+      "commands": [
+        "cmake -S packages/desktop_services/windows/test -B .tools/windows-review3-sanitized -DCMAKE_BUILD_TYPE=RelWithDebInfo '-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer' '-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined'",
+        "cmake --build .tools/windows-review3-sanitized --parallel 2",
+        "ctest --test-dir .tools/windows-review3-sanitized --output-on-failure --no-tests=error --output-junit .tools/windows-review3-sanitized.xml"
+      ],
+      "environment": {
+        "UBSAN_OPTIONS": "halt_on_error=1",
+        "ASAN_OPTIONS": "halt_on_error=1"
+      },
+      "exit_code": 0,
+      "passed": 5,
+      "failed": 0,
+      "sanitizer_diagnostics": 0,
+      "suites": [
+        "notification_gate_test",
+        "protected_store_test",
+        "startup_router_test",
+        "startup_arguments_test",
+        "desktop_codec_test"
+      ],
+      "log": {
+        "path": ".tools/windows-review3-sanitized.log",
+        "sha256": "99ec3323daf7f8a89325effe5959686348084e91f2cf8404b9355056fc7328e9"
+      },
+      "junit": {
+        "path": ".tools/windows-review3-sanitized/.tools/windows-review3-sanitized.xml",
+        "sha256": "04b14d918c9ad521fc9100f78c5cbafcd379cbdd951c80133d40a68751813c6e"
+      },
+      "compiler_flags": {
+        "path": ".tools/windows-review3-sanitized/CMakeFiles/desktop_codec_test.dir/flags.make",
+        "sha256": "076c4e7b1e269f9a36f6c10558f27e3eec7fdb617fa37bf999d518e0f8538453"
+      },
+      "execution_host": "macOS ARM64; portable implementation only"
+    },
+    "sanitized_decoder_probe": {
+      "compile_command": "xcrun clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Ipackages/desktop_services/windows .tools/windows_review3_probe.cpp packages/desktop_services/windows/desktop_codec.cpp packages/desktop_services/windows/protected_store.cpp packages/desktop_services/windows/startup_router.cpp packages/desktop_services/windows/notification_gate.cpp -o .tools/windows-review3-probe",
+      "command": ".tools/windows-review3-probe",
+      "environment": {
+        "UBSAN_OPTIONS": "halt_on_error=1",
+        "ASAN_OPTIONS": "halt_on_error=1"
+      },
+      "exit_code": 0,
+      "sanitizer_diagnostics": 0,
+      "unicode_scalar_values": 1112064,
+      "deterministic_inputs": 200000,
+      "prng_seed": "0x20261107",
+      "scope": "Escaped JSON for all Unicode scalar values, raw UTF-8 where unescaped JSON permits it; activation/field round trips; malformed legacy JSON/store data; rejected writes preserve original bytes.",
+      "data": "Synthetic in-memory records only; no application credentials or OS storage.",
+      "source": {
+        "path": ".tools/windows_review3_probe.cpp",
+        "sha256": "42d0c88a7148a337dfd1b398b8a66d1a76af4dde3fcad78447d5393b27a1e80a"
+      },
+      "executable": {
+        "path": ".tools/windows-review3-probe",
+        "sha256": "1c78862161759ead107ca9911b51751d6d9c573126ef79018dafc969a356c323"
+      },
+      "log": {
+        "path": ".tools/windows-review3-probe.log",
+        "sha256": "dccd62b07527fad0c59d45c53ff92d7166284c053a95484dfb8b96011ed575b1"
+      }
+    },
+    "windows_tool_tests": {
+      "command": "dart test tool/test_windows_package.dart tool/test_windows_validation.dart",
+      "exit_code": 0,
+      "passed": 25,
+      "log": {
+        "path": ".tools/windows-review3-tools.log",
+        "sha256": "c27ca2cfd7cdafedbc6fad4919834d882384069bc7520c508a0ceae70e636234"
+      }
+    },
+    "installer_transactions": {
+      "command": "dart tool/test_windows_install.dart",
+      "exit_code": 0,
+      "passed": 41,
+      "runtime": "PowerShell 7.6.6 macOS ARM64",
+      "native_registration_executed": false,
+      "log": {
+        "path": ".tools/windows-review3-install.log",
+        "sha256": "4ae6a7134e8dbf47e8a311ce78765ce99a01b46e390c78cb6f3be7f7d4679e40"
+      }
+    },
+    "git_diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  },
+  "historical_checks": {
+    "record": "docs/benchmarks/windows-second-review-20261107.json",
+    "not_reexecuted": [
+      "full Flutter/Rust/SDK check suite",
+      "flutter analyze",
+      "Windows cross-compilation"
+    ],
+    "reason": "Production source and dependency/native asset locks are unchanged. This pass adds sanitizer and malformed-input coverage and repeats the relevant tooling/installer tests."
+  },
+  "native_acceptance": {
+    "windows_binaries_executed": false,
+    "flutter_windows_engine_executed": false,
+    "msvc_flutter_link_validated": false,
+    "actual_windows_wsl_handoff_executed": false,
+    "installer_executed_on_windows": false,
+    "required_on_both_cpus": "Follow docs/windows-support.md#native-acceptance-still-to-run"
+  },
+  "changed_document_sha256": {
+    "docs/windows-review.md": "437f35ba34ac50ac8b9e8e23cf87cee2340d64e3f80014805f73458594d7c359",
+    "docs/implementation-plan.md": "3b7c801996ca61a5da29fa538193e07bc2137f92383975d403490d575b31022f"
+  }
+}

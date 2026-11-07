@@ -47,7 +47,9 @@ class SessionPersistence {
         if (!_closed) warning.value = null;
       } catch (_) {
         if (_closed) return;
-        warning.value = 'Your refreshed session could not be saved to Keychain. Unlock Keychain and keep Bloat open while it retries.';
+        warning.value = defaultTargetPlatform == TargetPlatform.windows
+            ? 'Your refreshed session could not be saved to Windows secure storage. Check disk access and keep Bloat open while it retries.'
+            : 'Your refreshed session could not be saved to Keychain. Unlock Keychain and keep Bloat open while it retries.';
         _retry = Timer(const Duration(seconds: 10), () => unawaited(flush()));
         return;
       }
@@ -57,8 +59,10 @@ class SessionPersistence {
   Future<void> flushChecked() async {
     await flush();
     if (_pending != null) {
-      throw const ChatFailure(
-        'The refreshed session has not been saved to Keychain. Unlock Keychain and retry before quitting.',
+      throw ChatFailure(
+        defaultTargetPlatform == TargetPlatform.windows
+            ? 'The refreshed session has not been saved to Windows secure storage. Check disk access and retry before quitting.'
+            : 'The refreshed session has not been saved to Keychain. Unlock Keychain and retry before quitting.',
       );
     }
   }

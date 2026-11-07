@@ -27,11 +27,16 @@ and native asset build hook. App code does not import private bindings.
 | `packages/desktop_services` | Typed OS services: notifications, windows, files, clipboard, drops and browser authentication |
 | `packages/glass` | Shared controls and visual materials, with an independent showcase |
 
-The desktop plugin already isolates reusable macOS mechanics. Windows and Linux
-runner scaffolds exist; their OS services, native build hashes and acceptance
-tests still need implementation. See the plugin's
+The desktop plugin implements reusable macOS and Windows mechanics. Windows
+x86_64 and ARM64 have source-built native DLL hashes; real Windows runtime
+acceptance remains pending. Linux still has a runner scaffold without native
+OS services.
+See the plugin's
 [platform boundaries](packages/desktop_services/README.md#platform-boundaries)
 before adding another platform.
+The [Windows x86_64/ARM64 guide](docs/windows-support.md) describes the source
+build, notifications, protected storage, installation and remaining native
+acceptance checks.
 
 See [native builds and FFI](docs/native-ffi.md) for source-only build policy and
 ownership, and [transport benchmarks](docs/transport-benchmarks.md) for the
@@ -42,7 +47,8 @@ measurement harness and historical baselines.
 Install the [pinned toolchains](docs/development.md#toolchains-and-running),
 including Nix and the required Xcode build on macOS. Native Rust libraries are
 built, hash-checked and bundled automatically. macOS ARM64 is the validated
-target; other desktop targets still need native hashes and platform testing.
+target. Windows has verified native hashes for both CPUs and still needs runtime
+acceptance; Linux and Intel macOS also need native hash generation.
 
 ```sh
 flutter pub get --enforce-lockfile

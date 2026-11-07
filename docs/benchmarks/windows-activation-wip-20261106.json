@@ -1,0 +1,356 @@
+{
+  "date": "2026-11-06",
+  "source_parent": "0e60685b5da8de9a4729f07de53ee12d2f2b9166",
+  "branch": "work/windows-native-support",
+  "status": "Single-instance activation WIP prepared; build option OFF, Windows desktop/credential gates unchanged",
+  "host": {
+    "os": "macOS 27.0.1 (26A434)",
+    "architecture": "ARM64",
+    "dart": "3.13.2",
+    "rust": "1.99.1"
+  },
+  "implemented": [
+    "Bounded owner-thread overlapped named pipe with explicit logon DACL, peer user/logon checks and remote-client rejection",
+    "Versioned acknowledgements; uncertain delivery is never automatically retried or promoted into another store owner",
+    "Request deadlines, cancellation settlement before releasing I/O memory, and peer-close acknowledgement draining",
+    "Experimental runner claims instance lease before Flutter and retains it through engine teardown",
+    "App-specific isolated WIP identity, literal argument parser and checked-quit activation coordination",
+    "Prepared separate-process native fixtures including ownership contention, handoff, timeouts, cancellation and synthetic owner termination"
+  ],
+  "checks": {
+    "flutter_analyze": "pass; no issues",
+    "app_flutter_tests": {
+      "passed": 493,
+      "failed": 0
+    },
+    "portable_native_ctest": {
+      "passed": 4,
+      "failed": 0,
+      "command": "dart tool/test_windows_native.dart"
+    },
+    "rust_format": "pass",
+    "rust_clippy_all_targets_warnings_denied": "pass",
+    "rust_tests": {
+      "passed": 92,
+      "failed": 0,
+      "ignored": 3
+    },
+    "cross_command": "dart tool/cross_windows_native.dart",
+    "native_test_compile_link_and_pe_audit": "pass; six executables per Windows architecture; warnings denied",
+    "runner_compile_and_coff_audit": "pass; six translation units per architecture with real Flutter headers; warnings denied",
+    "app_host_link": "pass inside windows_activation_native_test, including Win32 shell/COM/window dependencies",
+    "windows_executables_run": 0,
+    "full_windows_flutter_application_linked": false
+  },
+  "cross_build": {
+    "tools": {
+      "zig": "/nix/store/akh64lw2krwh17dnh1ahsvzkrixnd7hg-zig-0.17.0",
+      "lld": "/nix/store/ks8z62nfy47p448v530xidy7lkp4w7pi-lld-23.1.3",
+      "llvm": "/nix/store/5lca6gn9rqwb1apcffpr36fzrs627h2a-llvm-23.1.3",
+      "xwin-sdk": "/nix/store/j779xlgw2snyh7j9y9q2l4j2skx74snx-xwin-sdk"
+    },
+    "flutter_source": "~/dev/flutter",
+    "fixtures": [
+      {
+        "architecture": "x86_64",
+        "fixture": "notification_gate_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "4838b247981e79e1de440b7d426b93c1fcf45cfde8cac72d699bad51d1488a3a",
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "fixture": "protected_store_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "051e24777b71554c66f267274661b9f3de8e4d2f102f5a6cdd686e4baa7ec669",
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "fixture": "startup_router_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "ca26dcea3448f857ce205c76b35351d26baf9695207fc434d4a82c9b717e840f",
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "fixture": "startup_arguments_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "e18d93322cc7bbcc13220ad2a5221a1e06925385378d4531f6ceac8c625cf9d2",
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "fixture": "windows_store_native_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "df362fb79ad59da5cab0e3fe108cacaa5f4f1e72b2e3bf32deb1c13e082bb396",
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "fixture": "windows_activation_native_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "0207b762955bf47a61bc2c7c417eefb76f38343cbc0163cd898d308e46532d39",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "notification_gate_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "702a3eff67a5dc7e4b2465c792d8288d9e217d40ddd90818241eaea14d83e3d9",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "protected_store_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "9377af4e3db70595fcbeb062662e2b3b42c7b5786202c16d500a9de1df599555",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "startup_router_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "2330e45399c38e9303a7c7104582cb63299774bf28a81e08e230f5298c2f0c2c",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "startup_arguments_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "2bbc6ae5953448735a81ebc0c3a1ff2d343817ebec1908106faaea2108263d3c",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "windows_store_native_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "5f8cd74d117b2038484b9bc983227362e25ac332689e4a5e81d4bd6b40bda4a2",
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "fixture": "windows_activation_native_test",
+        "compile_and_link": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "b3f54354edb4f0a27a384b5efc76ee134a439195c6e27057e709099ba1a72003",
+        "executed": false
+      }
+    ],
+    "runner_objects": [
+      {
+        "architecture": "x86_64",
+        "source": "main.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "ab8ce627190d47190988111db34fa8ee03b2775f6f4c7155873d28658bacaeb5",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "source": "flutter_window.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "296f9eb6029f58053bfc7234e044416c351be99c662e088f5a53ee2fceb2ca53",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "source": "startup_host.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "c833cc51e7547dddc0be6e0eb5712405e2187d53aa317f053b5913d0efc19bcf",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "source": "startup_arguments.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "25f60e8adfa700b1c66831703eef635d78aed6a29c87f58f1caf7ecb6b1f45b9",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "source": "win32_window.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "cc5b4d5c451ea8595e59f87885cc7db9d531ddf55ce6c03652046ecdb5ab5939",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "x86_64",
+        "source": "utils.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_AMD64",
+        "sha256": "db21ecd22b369266f70736216f1527f66edefa668a65d75bb7803a00649b8cf1",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "source": "main.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "2e6319539d918cb2117f6173b59f83222dc3781731e2d40dca7711759ec62dca",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "source": "flutter_window.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "de7963528d4efc576548936b37fabe4a95a4950f1d7c303d53d162ff351a5c24",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "source": "startup_host.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "3d55c0767cf5377484c588fd3b6b2063ad763f555e6dff64e904800ad9214455",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "source": "startup_arguments.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "9f16f5beaff7b81c52408c549729fdf9da09a4f4079f7db5805e5b49fb96258b",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "source": "win32_window.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "6ec27806b588ae0a74a8c4560ec0c7b0747b19f01eeed58264db38edae680ac3",
+        "linked": false,
+        "executed": false
+      },
+      {
+        "architecture": "aarch64",
+        "source": "utils.cpp",
+        "compile": "pass",
+        "machine": "IMAGE_FILE_MACHINE_ARM64",
+        "sha256": "f6229447f3716dca222fc41f4003480a4983bb9f41729db6bb27bc9f2dc52b4e",
+        "linked": false,
+        "executed": false
+      }
+    ]
+  },
+  "flutter_headers": {
+    "framework_version": "3.47.2",
+    "framework_revision": "d3b14c876900e553bc736ca19295fc09e3853e8e",
+    "engine_revision": "a804b261645ef8c13eb3d5c44a5c2fb0340c5539",
+    "source_header_sha256": {
+      "engine/src/flutter/shell/platform/windows/public/flutter_windows.h": "e7a336bf4dd072e374c760dc745506da084bce2a525394ca199fe3c8cc4910bf",
+      "engine/src/flutter/shell/platform/windows/client_wrapper/include/flutter/flutter_engine.h": "e4837b551ebb6f9477d467334d1267503dd0da379038004fc9e14ff118ba752a",
+      "engine/src/flutter/shell/platform/windows/client_wrapper/include/flutter/plugin_registrar_windows.h": "3439847f54f5fc525f2d28eeac86a12fc979643713e94f609aa4990940bf9d9b",
+      "engine/src/flutter/shell/platform/windows/client_wrapper/include/flutter/flutter_view_controller.h": "e451580a4370c99c469efd0fd52550d034d1a565a994425fca860e99997411f8",
+      "engine/src/flutter/shell/platform/windows/client_wrapper/include/flutter/dart_project.h": "d1232812da1c2f74929bf59057109eba90e90c5c96aeecb6717c5a669ad7e226",
+      "engine/src/flutter/shell/platform/windows/client_wrapper/include/flutter/flutter_view.h": "2af8ad7942c07e4666a8891e9d649f653a533c0b3e3d0bb47bea9bf18cbea651",
+      "engine/src/flutter/shell/platform/common/public/flutter_macros.h": "8121c7814fd0c3a32c09ea0f20b68b219e4b565068bd59e790447c7a4084ab26",
+      "engine/src/flutter/shell/platform/common/public/flutter_messenger.h": "23e8be2fcea235f7782a77b242b52d692c697373e3124ac90d5da832e129cbfb",
+      "engine/src/flutter/shell/platform/common/public/flutter_export.h": "2441f5beaf86b79e34b84876a93ffa6191da560d2362fa4019209d3acc678217",
+      "engine/src/flutter/shell/platform/common/public/flutter_plugin_registrar.h": "ff183b9537d131b12b7a3e4aed1d7e17b25cc6849c7afa7601e313ef85034430",
+      "engine/src/flutter/shell/platform/common/public/flutter_texture_registrar.h": "5611958a654240a07aebd583c016c1e274ec5f6e17b47565ef0bcf73edb1a0b6",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/basic_message_channel.h": "50244dc3961591ab505f93d736aeef91cadf09ab2581698c87163a78ee4f9b7d",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/event_stream_handler_functions.h": "13f1ce6a3353e89d9165235f9c16dda0f0511a20f70081cb1672052800b14b57",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/engine_method_result.h": "29f9ece3c399b1f4d89f218e6408eaa155da3dd340ea48d67ed98657143f5887",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/method_result.h": "1b148ce7d807e562aba4e1e9ef7f67ddea8f564e383b87bcb44fba18978f1a40",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/standard_message_codec.h": "63f41b533f404c2899bf87fd6867116c4891b71e1bab91a7e0b0377509149fd2",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/event_stream_handler.h": "9520a694a6c7da53aaf1fd166ac42a141a1e39e730af7b471129aed1050c3ed0",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/plugin_registry.h": "40224a9827652248286c4e3c5d2cee577cdb53ccd1ad9785dc2de0dd6ecaa676",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/encodable_value.h": "2ca28487a77cc165026948428144aa61275a4c2d14bd36ef79ddf1806e054c39",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/binary_messenger.h": "ad865ed72215527ca36b312c621e69db56156046e267a155fcc7e4a772ae1a88",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/event_sink.h": "dd818a670027650435cc662b84a509cbca2eb470384f40402d5a3b01097e8089",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/plugin_registrar.h": "e681e9886bfd17ebe2220a528aa248c67a449a4a073c7550bd089a9614070806",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/message_codec.h": "52c9ed0cc5e9fa52434475deaf9e31332b94f7b00a7c6d830c445c556fd00f9f",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/method_call.h": "b5ed677ddf77ee40e8b72943a5aba123facc0a1c3664b6f1a2ca570721a0afd2",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/byte_streams.h": "31b92984e2ec95a909f76e1d86c706c4f049e26aeec43e29679d4d58d5cea769",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/method_codec.h": "80086126ccfcd20548765cff764a0caf0f2aa90a3dcad6118f9b66e842da1aea",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/texture_registrar.h": "a9b2ce3cd3ae0aee74a18e23033e7f088a3d69d49f73f835f3c8247cd6add46e",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/standard_codec_serializer.h": "46e90960d8828577dd1549a4f7b40be4dcc085c7ca809d2b5f48dfa54d23c5d8",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/standard_method_codec.h": "67b28d21b6131c3300488559584442358525da175760756ec7975f272cfaed7e",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/event_channel.h": "082e6b7ac4e5f1598ceb2a89815dd17609c40c8068cd4fe49c45707a337a27d7",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/method_channel.h": "43ed307a880c52cb835bf02c174497fd3f35a5fdff4d03efd5fe926ed3f24416",
+      "engine/src/flutter/shell/platform/common/client_wrapper/include/flutter/method_result_functions.h": "9c9e76e2f26dc126c5c6ce2273d3ad6381a43c55f61f968874407cf4b70a5dc9"
+    }
+  },
+  "native_matrix": {
+    "abi": 17,
+    "lock_release": "1f8c0e072db9",
+    "changed_in_this_step": false
+  },
+  "limits": [
+    "No Windows installation, virtualization, native MSVC build or Windows execution was available.",
+    "The separate-process, DPAPI, ACL, peer identity, acknowledgement and cancellation fixtures are compiled/linked only; no native runtime cases are marked passed.",
+    "The Flutter runner is object-compiled only; Windows CMake generation, engine/plugin linkage, GUI lifecycle, native assets and Windows/WSL handoff still need acceptance on both CPUs.",
+    "BLOAT_WINDOWS_STARTUP_WIP defaults to OFF. Native acceptance is required before enabling it by default.",
+    "The experimental app host accepts show requests only; notification/browser requests return unavailable until supported consumers exist.",
+    "Windows sign-in/credentials and desktop capabilities remain disabled. The WIP LocalAppData directory holds leases, not migrated credentials or a Matrix store.",
+    "Peer deadlines do not guarantee an absolute upper bound on kernel I/O cancellation; measure teardown with native Windows fixtures.",
+    "Separate-user/logon denial, elevated launches, foreground restrictions, remote access, real OS shutdown and adversarial process races remain untested.",
+    "Toast/COM delivery, URL registration/browser launch, storage migration, durable preferences and installer work remain pending.",
+    "Unchanged macOS native UI/Keychain acceptance, Glass/plugin/package tests, vendored SDK suites and release builds were not rerun in this step.",
+    "All changes are local to the isolated worktree. No private source/artifact upload, push, issue, PR or original-checkout edits were performed."
+  ],
+  "source_sha256": {
+    "apps/bloat/lib/platform/quit_presentation.dart": "6f467c4bc9d18e036b4d7bb46a7711cb5f24a61406c76ad036f67f6c027d8853",
+    "apps/bloat/test/windows_startup_quit_test.dart": "dacfe408eb962728aaf9ea6b560ea924535d89dd45df85da67f0fec0adf3f28e",
+    "apps/bloat/windows/CMakeLists.txt": "98e771f2037e9a56896c9cca13cf817759e009da7c13d46fa040f17edec96b06",
+    "apps/bloat/windows/runner/CMakeLists.txt": "d0e9c158ae3fc79a43ab3b66546274484bc6b904083dba94b89e02376813248d",
+    "apps/bloat/windows/runner/flutter_window.cpp": "c43c5cd155d2ee3c775c8ad94eb77bf64ccd4fbc73f6a8df0432634617927da3",
+    "apps/bloat/windows/runner/flutter_window.h": "87445f86fc6b738cf145abeeeb09bc0f240b35b56deff8e22d669a342f0cf67e",
+    "apps/bloat/windows/runner/main.cpp": "3622f0b2ba6dbcceddbcb9904a2e5f08aa8e7b117cf82c8ad0840e1aec81652f",
+    "apps/bloat/windows/runner/startup_arguments.cpp": "64b1f58f20576947ec6e76d64e17810992ff1c43c64113b7d762e733acced799",
+    "apps/bloat/windows/runner/startup_arguments.h": "dd7300888306b7ca8aa21000b20e28c81013ea44af4a1cc5ac33b1ba2b05044d",
+    "apps/bloat/windows/runner/startup_host.cpp": "b3e659373885a49715116d7fc71a0fa2b18801ee2ea74138f8187e83cee244ae",
+    "apps/bloat/windows/runner/startup_host.h": "b21213cbf1d07e41d3558bdc837063eb43e8b6e8d6f9918bbc2a8156f6d30cf9",
+    "docs/implementation-plan.md": "c970c079a642cafb3bf067ec381cf0c04541f0787a3346a26267a845223e989f",
+    "docs/windows-support.md": "e59d09316eba6108327558c5641af3a475b0121c7621a46c4aa3338808ec7623",
+    "packages/desktop_services/README.md": "2921c8ea373e97ef92947f187154c6cd13c969b429772a5e82c1604700bc1c5c",
+    "packages/desktop_services/windows/CMakeLists.txt": "934b8dc52a277854ceae9239b7d61c242ce62a19624bbf76cce83b7c5c2c3b7b",
+    "packages/desktop_services/windows/README.md": "1bcb0d19e143e382619838e9215780b03a10c9f0db1ded09c6e7ab5f8395ecde",
+    "packages/desktop_services/windows/notification_gate.cpp": "6b3740db45e16765151f112c9f32439920d6a7eaa0ab859ff70fb0dc20077448",
+    "packages/desktop_services/windows/notification_gate.h": "7deb8cd759a35db604feb095f38330a6bd80381c333765d2eec9cef33c54629d",
+    "packages/desktop_services/windows/protected_store.cpp": "5954489bd9278a99e5fca867249eeabfb8b8b0ef3f9b9f9cbf53c15aadd285ed",
+    "packages/desktop_services/windows/protected_store.h": "080a68b5ba40c1086be90a15feb0e540002afcd217c11b220e983c7aaaedcfeb",
+    "packages/desktop_services/windows/startup_router.cpp": "1868fbdcdc52a7c10ed1ea86a1c8f0db41c3c429ed8bb36ace552f4c9584f131",
+    "packages/desktop_services/windows/startup_router.h": "bd683c1cd67c120261dfe6236a5b00a01234925f2f6848cb79586287710c18db",
+    "packages/desktop_services/windows/test/CMakeLists.txt": "da15dd51632db9830c40a7e0f16f736fb1234a6b4aa722f88bfda2c7d3b69330",
+    "packages/desktop_services/windows/test/notification_gate_test.cpp": "7686e4f803a9fb7d8ec195cae2f229eb3e9c4f83de88580df9bf6c69713ae8df",
+    "packages/desktop_services/windows/test/protected_store_test.cpp": "64019037a3631ca042cacebf4fb19a6ebd5c67fb552f74be704b48252100978f",
+    "packages/desktop_services/windows/test/startup_arguments_test.cpp": "b525507030ddc34dcd957b1eefe8052fb79cab11bcee9c6b980cd8c99b0612bf",
+    "packages/desktop_services/windows/test/startup_router_test.cpp": "acc997f76fbb3fd213bfa161bf43963ad5064069bb4b20187cd310a06546fe37",
+    "packages/desktop_services/windows/test/windows_activation_native_test.cpp": "ffba0d7fd00c51b961f48602e1152b87ce9990f921e8a6ed559052848ffeed26",
+    "packages/desktop_services/windows/test/windows_store_native_test.cpp": "e7326b35c8ff0e6c1f5d205baf2bafa3ac814ef8bb0f009f4324eec259a70f76",
+    "packages/desktop_services/windows/windows_activation.cpp": "8eb9a44471f61413c70704c59acd52dfb2113ec9fd430a38d8e2a89419b0fdb2",
+    "packages/desktop_services/windows/windows_activation.h": "2664890bc8d60a171d1a405445b31c6b6de3fecc04565a59a1ad1eaff92b0b25",
+    "packages/desktop_services/windows/windows_store.cpp": "badd38a83a31a121ca9b0d563d90add64948176bf853e45e12af2ba966da0046",
+    "packages/desktop_services/windows/windows_store.h": "8f0b20810e816d10344bf34df4181d9bcc3d80dec641b213b9414485a3ca07cf",
+    "tool/cross_windows_native.dart": "6e2871fc813628d55114474c01a9b24fa0e60995456287c1455cbfe7757e84e0",
+    "tool/test_windows_native.dart": "b611fae6c39fbab316ccf9b401807827c7e2ee859f1e882049770e5b38b8f091"
+  }
+}

@@ -2,6 +2,11 @@
 
 Date: 2026-10-29. Initial design assessment, updated after the private extraction. Nothing is published.
 
+This is a historical design assessment. The current
+[plugin contract](../packages/desktop_services/README.md) and
+[Windows guide](windows-support.md) describe the implemented platform services
+and remaining native acceptance checks.
+
 ## Recommendation
 
 The recommended private `packages/desktop_services` plugin is now implemented.
@@ -120,6 +125,12 @@ Linux requires capability discovery: actions and persistence vary between notifi
 Windows needs installer/identity and activation work alongside the plugin. Register notification activation before processing startup activation, buffer actions until Dart is ready, and test both running and exited application paths. Elevated applications cannot use these app notifications. Choose packaged/unpackaged distribution deliberately; a C++ Flutter runner is not a WinUI application merely because it calls notification APIs. [Windows notification overview](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/), [activation quickstart](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-quickstart).
 
 These are implementation plans, not claims of Linux/Windows validation on this Mac.
+
+The [2026-11-06 Windows preparation](windows-support.md) adds a concrete inventory,
+build/storage blockers and acceptance sequence. It proposes evaluating the OS
+toast/COM APIs first to preserve the source-only dependency boundary, with the
+Windows App SDK as an alternative requiring deployment review. Neither backend
+has been implemented or validated for Bloat on Windows.
 
 ## Performance and dependency implications
 

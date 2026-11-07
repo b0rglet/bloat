@@ -1,5 +1,5 @@
 name: desktop_services
-description: Private typed desktop OS services with a macOS implementation.
+description: Private typed desktop OS services with macOS and Windows implementations.
 version: 0.1.0
 publish_to: none
 resolution: workspace

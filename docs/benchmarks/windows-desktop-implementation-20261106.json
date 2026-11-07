@@ -1,0 +1,544 @@
+{
+  "recorded_at_utc": "2026-11-07T00:51:43.798749Z",
+  "branch": "work/windows-native-support",
+  "source_parent_commit": "ac35ac5f9b95c6c5f5921562bc8cd2190727e5bc",
+  "source_state": "Local implementation changes identified by the file SHA-256 inventory; this record excludes its own bytes.",
+  "host": {
+    "os": "macos",
+    "version": "Version 27.0.1 (Build 26A434)",
+    "dart": "3.13.2 (stable) (Tue Aug 25 01:01:12 2026 -0700) on \"macos_arm64\"",
+    "flutter": {
+      "frameworkVersion": "3.47.2",
+      "channel": "stable",
+      "repositoryUrl": "https://github.com/flutter/flutter.git",
+      "frameworkRevision": "d3b14c876900e553bc736ca19295fc09e3853e8e",
+      "frameworkCommitDate": "2026-08-26 16:07:51 -0700",
+      "engineRevision": "a804b261645ef8c13eb3d5c44a5c2fb0340c5539",
+      "engineCommitDate": "2026-08-26 18:46:13.000Z",
+      "engineContentHash": "1cf1c4773fb941c4c74a7f8bb144a8837596c0f4",
+      "engineBuildDate": "2026-08-26 12:23:07.677",
+      "dartSdkVersion": "3.13.2",
+      "devToolsVersion": "2.60.0",
+      "flutterVersion": "3.47.2"
+    }
+  },
+  "targets": [
+    "Windows 11 x86_64",
+    "Windows 11 ARM64"
+  ],
+  "runtime_readiness_flags": "none",
+  "implemented": [
+    "explicit Flutter service registration",
+    "primary ownership and activation handoff",
+    "DPAPI storage and transactional legacy migration",
+    "app preferences and store paths",
+    "WinRT notifications and COM activation",
+    "browser protocol registration and cancellation",
+    "taskbar and window operations",
+    "dialogs, clipboard/WIC and OLE drops",
+    "per-user install/remove scripts",
+    "PE/hash/import package audit"
+  ],
+  "checks": {
+    "flutter_analyze": "pass",
+    "app_tests": {
+      "passed": 494
+    },
+    "desktop_plugin_tests": {
+      "passed": 10
+    },
+    "portable_cpp_suites": {
+      "passed": 5
+    },
+    "package_audit_tests": {
+      "passed": 5
+    },
+    "cargo_fmt_check": "pass",
+    "cargo_clippy_all_targets_deny_warnings": "pass",
+    "rust_tests": {
+      "passed": 92,
+      "ignored": 3
+    },
+    "git_diff_check": "pass",
+    "cross_compile_link": {
+      "tools": {
+        "zig": "/nix/store/akh64lw2krwh17dnh1ahsvzkrixnd7hg-zig-0.17.0",
+        "lld": "/nix/store/ks8z62nfy47p448v530xidy7lkp4w7pi-lld-23.1.3",
+        "llvm": "/nix/store/5lca6gn9rqwb1apcffpr36fzrs627h2a-llvm-23.1.3",
+        "xwin-sdk": "/nix/store/j779xlgw2snyh7j9y9q2l4j2skx74snx-xwin-sdk"
+      },
+      "flutter_source": "~/dev/flutter",
+      "fixtures": [
+        {
+          "architecture": "x86_64",
+          "fixture": "notification_gate_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "8ff606948a765094bd2f77c746411f737b2516cf4c48a29e1f61e23307ed340d",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "x86_64",
+          "fixture": "protected_store_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "7260f65c7f69545e69a379f46ac4a81ea3edb1c915e0812adbecb22c0623b8a7",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "x86_64",
+          "fixture": "startup_router_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "4fa5f293ff64213bac5d3e34fdcc00923ac91416ad449b57deff4eb313cf04a6",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "x86_64",
+          "fixture": "startup_arguments_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "762bd7429fbafda4c296c7caaf1c9eda25c9001770a4bcc1262c4f1f0083dba5",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "x86_64",
+          "fixture": "desktop_codec_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "14637b81c69255b8e15d4601e614bc5159e423579b67e238fa722112490cbd1a",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "x86_64",
+          "fixture": "windows_store_native_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "b3e7e988979138dc38d364cac0a59653ed6da3e8261250daedfddbae1535007a",
+          "executed": false,
+          "imports": [
+            "advapi32.dll",
+            "crypt32.dll",
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "x86_64",
+          "fixture": "windows_activation_native_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "bffb41db29431860b6d3fabd2f8f0be4c1dbbe3b46b51783fe0307218a98f55d",
+          "executed": false,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-winrt-error-l1-1-1.dll",
+            "api-ms-win-core-winrt-l1-1-0.dll",
+            "crypt32.dll",
+            "kernel32.dll",
+            "ole32.dll",
+            "oleaut32.dll",
+            "propsys.dll",
+            "shell32.dll",
+            "user32.dll"
+          ]
+        },
+        {
+          "architecture": "x86_64",
+          "fixture": "windows_services_native_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "ee4ebe9e24c16327b31cdbc3c96480c8fb8ce02b79513612bcdc560b466aa8cf",
+          "executed": false,
+          "imports": [
+            "api-ms-win-core-winrt-error-l1-1-1.dll",
+            "kernel32.dll",
+            "ole32.dll",
+            "oleaut32.dll",
+            "shell32.dll",
+            "user32.dll"
+          ]
+        },
+        {
+          "architecture": "aarch64",
+          "fixture": "notification_gate_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "efe66dff6ba1752d4b120453d3d8221dea2e993075168b7e5f536516c8a717ac",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "aarch64",
+          "fixture": "protected_store_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "2a1a6af1ec3bc3efc406321d2b1e713fa1e826c9b95005593ce528d70454f02b",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "aarch64",
+          "fixture": "startup_router_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "f622fe103d2fbd0979dacb2a3698fe574f07c5efaf8149847bfba0d748d03884",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "aarch64",
+          "fixture": "startup_arguments_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "6182664abd6d82a3d734f1fcfd9c25f55c991070600e711d8db669aad972981d",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "aarch64",
+          "fixture": "desktop_codec_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "071a110bf234d0d3ab6ade25a11f8758b133a8ac0544163c6cb0278acbf6ece7",
+          "executed": false,
+          "imports": [
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "aarch64",
+          "fixture": "windows_store_native_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "263d81893f3912ddb01bb61aedbc5cfe957078b976436ff3f323edd559f6cc9c",
+          "executed": false,
+          "imports": [
+            "advapi32.dll",
+            "crypt32.dll",
+            "kernel32.dll"
+          ]
+        },
+        {
+          "architecture": "aarch64",
+          "fixture": "windows_activation_native_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "98a2ad6eb241653aa6aa3c0a8fe0a10227faa256109756198e123351703417d6",
+          "executed": false,
+          "imports": [
+            "advapi32.dll",
+            "api-ms-win-core-winrt-error-l1-1-1.dll",
+            "api-ms-win-core-winrt-l1-1-0.dll",
+            "crypt32.dll",
+            "kernel32.dll",
+            "ole32.dll",
+            "oleaut32.dll",
+            "propsys.dll",
+            "shell32.dll",
+            "user32.dll"
+          ]
+        },
+        {
+          "architecture": "aarch64",
+          "fixture": "windows_services_native_test",
+          "compile_and_link": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "d6b3e6a51668d0c8ec26c9fedd792e3e3f235d3dbc2cafc117d00af66a0a94fa",
+          "executed": false,
+          "imports": [
+            "api-ms-win-core-winrt-error-l1-1-1.dll",
+            "kernel32.dll",
+            "ole32.dll",
+            "oleaut32.dll",
+            "shell32.dll",
+            "user32.dll"
+          ]
+        }
+      ],
+      "runner_objects": [
+        {
+          "architecture": "x86_64",
+          "source": "main.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "af28065752b9f1e34fb2cdd19b6276a7b10066ca65bb924c84d104eb7f3e6407",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "x86_64",
+          "source": "flutter_window.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "f4ae84e269a44ea1b4ad4d6bba400eac5056e77815c7fae5e6de3ed1c9b6c02d",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "x86_64",
+          "source": "startup_host.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "51fcb6af08a02b8e8842322d01bf7538c3e4f80cb0cce25b52d4da8edcc58d10",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "x86_64",
+          "source": "startup_arguments.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "f4a0b68769fa1c205b3ff066f260499d117cb2b5b2151a9f11800c2253ba725e",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "x86_64",
+          "source": "win32_window.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "cc5b4d5c451ea8595e59f87885cc7db9d531ddf55ce6c03652046ecdb5ab5939",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "x86_64",
+          "source": "utils.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "adc06818d9589375fbfbe08ac097fb3734a981e9f1b7c5263f03f0e78088285c",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "x86_64",
+          "source": "../../../../packages/desktop_services/windows/windows_files.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "c55268e430b68a0cbe980f7e9ff2809caf4a475fc6093d83c48ca20dfc1c3534",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "x86_64",
+          "source": "../../../../packages/desktop_services/windows/desktop_services_windows.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "494724ad0a1288b0362085ac5c7b0a0c03f26f1654dfcab42e3de2c0c17bec07",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "source": "main.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "915b9913992feddd655b1fe40effe29132ba2bbbdf3c6c5817ad58f7e9d8f7b8",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "source": "flutter_window.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "661edbf3118618d1b8e613da0d55076e55a5c147f064db7266b35afc354d115c",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "source": "startup_host.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "370c3368501740743fd00bbede855d7ec4edbcad5d4ded8ef30930ec5337116a",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "source": "startup_arguments.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "aab262f4c8bdd4d4ebec6338171da90b36f1cd256e05d2a30df4b83c5448167a",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "source": "win32_window.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "6ec27806b588ae0a74a8c4560ec0c7b0747b19f01eeed58264db38edae680ac3",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "source": "utils.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "1b4788d120a0506263abdd631ffa97da3568489ad2b085106c0433e623b40807",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "source": "../../../../packages/desktop_services/windows/windows_files.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "03f47766dd8ec87e55f8a68c019c806142f7609364262862be69b10390ec477f",
+          "linked": false,
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "source": "../../../../packages/desktop_services/windows/desktop_services_windows.cpp",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "4b73a8cfe074e7bb3eb696c7f582ba858c0991faff636b4963f9da9f5c4c82d4",
+          "linked": false,
+          "executed": false
+        }
+      ],
+      "resource_objects": [
+        {
+          "architecture": "x86_64",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_AMD64",
+          "sha256": "1dd131c493b924caec455ca8bf05233e18dc151863db79313a482495d0134022",
+          "contents": [
+            "icon",
+            "version",
+            "application manifest"
+          ],
+          "executed": false
+        },
+        {
+          "architecture": "aarch64",
+          "compile": "pass",
+          "machine": "IMAGE_FILE_MACHINE_ARM64",
+          "sha256": "4d33b2d8c74cb9b9bd20cd818e95ffc45e9c9975d1536c5dccee8f19cb0331a9",
+          "contents": [
+            "icon",
+            "version",
+            "application manifest"
+          ],
+          "executed": false
+        }
+      ]
+    }
+  },
+  "native_matrix_lock": {
+    "release": "1f8c0e072db9",
+    "date": "2026-11-06",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "234363deec873a9a8564de3e516b77cc332ef55be74058384f619f9631fbd3bf",
+      "x86_64-pc-windows-msvc/bloat_core.dll": "1c9ac7d63439fa1958e9310757a0fb1b07ba5f792d5f7f77ca46a0dfb666c2a3",
+      "aarch64-pc-windows-msvc/bloat_core.dll": "9ec3a5274babdbdee8d4a2646e756b41b448d1ccc65e69e1b4d128b03dc734b8"
+    }
+  },
+  "matrix_abi_changed": false,
+  "windows_runtime_executed": false,
+  "full_windows_flutter_build_linked": false,
+  "msvc_executed": false,
+  "windows_wsl_handoff_executed": false,
+  "installer_or_powershell_executed": false,
+  "candidate_zip_created": false,
+  "authenticode_signing_or_verification": "not performed",
+  "remaining": [
+    "Native Windows/MSVC Flutter build on both CPUs",
+    "DPAPI/ACL/migration and process fixtures on Windows",
+    "OS toast/COM/browser/window/file lifecycle acceptance",
+    "Real encrypted Matrix operations and termination recovery",
+    "Windows-to-WSL build handoff",
+    "Clean-machine installation, runtime dependencies and signing"
+  ],
+  "source_files_sha256": {
+    "AGENTS.md": "8eab91296d191785cb8761006d7d3fde4aa5b75f525fa19f6e1611a49ee11467",
+    "apps/bloat/lib/core/native_backend.dart": "41ebdd1f37fb1d65308734508f9bebf3ddb3a82849cfcb25f2111c03b5cee823",
+    "apps/bloat/lib/features/account/account_panel.dart": "57af10b6dc9ac2ad6250bb6c2af1582a4696ee5a669c19f6927d5cde1095d2b0",
+    "apps/bloat/lib/platform/desktop_services.dart": "458f779671495b57d86ee251a553b70c60935d1e583694901cb1e621664ae3ac",
+    "apps/bloat/lib/platform/quit_presentation.dart": "94e932fff2a62d7be8f1da84c634e0a6e5b73e230f07a9fc30de537ed1efc5d4",
+    "apps/bloat/lib/platform/session_persistence.dart": "af95c1101a8c2678ee10b97af4adb5599a511dce9f7a592a9013df9b7978ebe8",
+    "apps/bloat/lib/platform/session_vault.dart": "ca2816637df1929f6968122d8a085350f3e2167077e455168be3a1fd1fff366c",
+    "apps/bloat/test/notification_settings_action_test.dart": "311e3ca9b587e7be5a7d0d5b47685db11473993dc8be11f66c1a0d85f0405ca8",
+    "apps/bloat/test/session_vault_test.dart": "109962d5554003901af2a9ce6b089605cd11712409d3a7052721d4de5eb718c4",
+    "apps/bloat/windows/CMakeLists.txt": "c06e507d409ca7566ede3226c02e5fc1d39f80cdaef74c72dfb16d9d752d0dba",
+    "apps/bloat/windows/runner/CMakeLists.txt": "29bdc9c491e50c0de6cfbbdfc336b96cc4b7f7e05c3c10576582c07ff55747ab",
+    "apps/bloat/windows/runner/Runner.rc": "28ad0258d18df1022ea3a6c217ef88bb094c2a33300d0ad84ee48974871b28cc",
+    "apps/bloat/windows/runner/flutter_window.cpp": "80907888e1767c2059b59b340aa34e45cf9024bd77ad55b2b550379e126567f0",
+    "apps/bloat/windows/runner/flutter_window.h": "2bc241c11c06acc01bedb66cb7f39d0664e24bed063158ba3463344dce491490",
+    "apps/bloat/windows/runner/main.cpp": "b956f1dced4a1f95202ec1b927161abb24cbec65cfa17b4aac2f13967f62f0b9",
+    "apps/bloat/windows/runner/runner.exe.manifest": "ba6e6e6a1f63454eabf41464893b584e62b7a9d3fa6e2dcecb6b876ad1ab8cae",
+    "apps/bloat/windows/runner/startup_arguments.cpp": "e638a21cc9013dd24c8f37de482abe6afc1e28afb3f90d724de9dde1a55d237a",
+    "apps/bloat/windows/runner/startup_host.cpp": "e3c1cdbaffed3fb26103578a28757e1d8be5f82386b36acf29cb0184614121ea",
+    "apps/bloat/windows/runner/startup_host.h": "318c086d65fd1ca147fe47135bcc6afc07ca9f86484e8d66d32b3df168d1bec7",
+    "docs/implementation-plan.md": "fe247d4172a24e8fdd51f6e5dd9884b7249e3ee71c06540984754947e934917e",
+    "docs/windows-support.md": "b2424e99f6b12cb5edbd71470e154c1b5b2cc8a280acc94d69f75dd025dd5047",
+    "packages/desktop_services/README.md": "149f108b1d4d6fc56faa0f311a28f898e845d9607b1048cfe6a2545e2682f53e",
+    "packages/desktop_services/lib/src/services.dart": "2578b2f8c5a810f9dc1aaeede96e6a443d40a0748ac62528a86d20035c2ec2b2",
+    "packages/desktop_services/test/desktop_services_test.dart": "32604e19a0c2f6a96f82f120112f90bd1f64bf5887e837a4e34429689841d083",
+    "packages/desktop_services/windows/CMakeLists.txt": "c2f9a3da80aab5d7769c049b73b2a571c7d1a22f5e240d44e3d83896d63d3439",
+    "packages/desktop_services/windows/README.md": "1451d9a79743f27513294de4862f4a0b040985290fd69b03583b58affa2efd95",
+    "packages/desktop_services/windows/desktop_codec.cpp": "057cdfe9ed890673d2eadde9f3cbf98bbfa501e39512195221f1c815059ae439",
+    "packages/desktop_services/windows/desktop_codec.h": "9f8028f7d38a68e9665252c9f0987f13ca5f08f79f23cf6ce37f88478f6f3ee3",
+    "packages/desktop_services/windows/desktop_services_windows.cpp": "cd1503d51e94d39d56111473f3053a4da1bfb054f43fc03eeb7334ecb88e385c",
+    "packages/desktop_services/windows/desktop_services_windows.h": "651bca2fc2978b99cb3152f5239fb0d2b610cd1d6ab7a9a428d1421f10a59beb",
+    "packages/desktop_services/windows/protected_store.cpp": "6431cac8cd0e22663932ff452e171f38f82784a93d6f5a66445b8e471fb56dc8",
+    "packages/desktop_services/windows/protected_store.h": "c5d02356e9eec9beee0078e1b0aa9ed961e65413d8f502a9c3885be4f3b3728b",
+    "packages/desktop_services/windows/startup_router.cpp": "a586381cbe3a17dd23bf77648c9b87b7cda8430317bbf18bf14473a38c5e3a19",
+    "packages/desktop_services/windows/test/CMakeLists.txt": "48ca85e2c1ba9ae577b46abf40865156ce592f0f00ca77df098b112af68184a6",
+    "packages/desktop_services/windows/test/desktop_codec_test.cpp": "b3e0a5cc3d68f30f099f41bb93bb6647fbd891645abdfe04f5d36184a61fb5dd",
+    "packages/desktop_services/windows/test/protected_store_test.cpp": "175b5f6a7b7c7e53712009ca944ebbac88f846810742533cb0289524b7112ee1",
+    "packages/desktop_services/windows/test/startup_arguments_test.cpp": "0e8e6194a95df555577297c0bfa015964525530e1120c8656ebaa2a2d0294a23",
+    "packages/desktop_services/windows/test/startup_router_test.cpp": "0b363626caa829efcadcaa8db694be7a8bab5cd69ef3108b46c4777e03b42e62",
+    "packages/desktop_services/windows/test/windows_activation_native_test.cpp": "020cc972b008eefccc951eb48eac221894e031887548630838065e79a675736f",
+    "packages/desktop_services/windows/test/windows_services_native_test.cpp": "6a8f9186064d95fb6e595b2b6a6a646566324e70d1300c50f6ebcda91bc2796a",
+    "packages/desktop_services/windows/test/windows_store_native_test.cpp": "13f79c977a2933adbc9bebb94d44c36f49d38ed25c1559d177933adae2ede62d",
+    "packages/desktop_services/windows/windows_activation.cpp": "facf90fa0a3c5c36ab1d5c784ce112aff7496977670bd897b19b371f8e2c21b2",
+    "packages/desktop_services/windows/windows_files.cpp": "a06087a1d4036320692ce6248424c288182ac79e2ffab88ac82710893cbf6831",
+    "packages/desktop_services/windows/windows_files.h": "54971e92ae16f4ca6a2322d08bf5d254355d9ff29f524824898fcb05684d2f67",
+    "packages/desktop_services/windows/windows_shell.cpp": "ef13a71459ce59335575224a1d3e0c7f8e5a4eda503dd76c7f66b07388715b52",
+    "packages/desktop_services/windows/windows_shell.h": "e8cdcc2670a1e8c519ca04baee2230e295d23082c7047ed041f9cfb56d2fa673",
+    "packages/desktop_services/windows/windows_store.cpp": "c7ae3b958ac74dee78b96c7952071a76a67b044392c403126f9f090ea6aea230",
+    "packages/desktop_services/windows/windows_store.h": "2ff8bbd22e604ef43bac77491b07bed8acc7a210c818db43a758d606d89b37e0",
+    "tool/cross_windows_native.dart": "64915cc92f97f63701cebd1e528551097f569d3767d058f74476254d4e8a1601",
+    "tool/package_windows.dart": "926d87e7ee8d268548c633cf72cfa59eb6eba91de4da9cf2203dca8c1e54bc9d",
+    "tool/test_windows_package.dart": "0ec9ee4107f8601b140fecefe877b90b5d87ed7556da5a1da6f79a3299600b92",
+    "tool/windows/install.ps1": "8da4d32fb748f6a5ab88b6901fda534ad72ea9ed7515566458c29fda71848fbd",
+    "tool/windows/uninstall.ps1": "6059e101230d649e3e8b66b6c2ed9d064513f8766cf191ebb6f9c7ed9af8c050"
+  },
+  "local_validation_logs_sha256": {
+    ".tools/windows-analysis.log": "8c8b4d754b92758a7ceaa42b34b6f7faea32137e588e4e9bb8f470f0965ea681",
+    ".tools/windows-app-tests.log": "8c6d34211ab94aee658a4f283281e16887961902eff91c4523592f40096d50f6",
+    ".tools/windows-desktop-tests.log": "ef5b3250d09be151f244127523838833d17a66fedf9d26970cf815d7e165788d",
+    ".tools/windows-package-tests.log": "ba94f6cfd52d5abce9a5f83cc116f08c1023c7acf5b6d958b737fe586b5315d1",
+    ".tools/windows-portable-tests.log": "d476439849755b85b76312c818a605bd8e1aa7a021444d7328c97319ce8c5de5",
+    ".tools/windows-rust-tests.log": "97b5c7696009b1159c8a365068097063dad543c353ccd23d87769f19f5846fb9",
+    ".tools/windows-clippy.log": "4618eeba4e21359898995b7f544b56cd4d474efe9641525e1447388aaa8fabe6"
+  }
+}

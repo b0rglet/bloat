@@ -4,6 +4,7 @@ import 'package:glass/glass.dart';
 
 import '../core/appearance.dart';
 import 'glass_widgets.dart';
+import '../platform/desktop_shortcuts.dart';
 
 class AppearancePanel extends StatefulWidget {
   const AppearancePanel({
@@ -123,9 +124,9 @@ class _AppearancePanelState extends State<AppearancePanel> {
           const Text('Send a message with'),
           const SizedBox(height: 12),
           GlassSegmentedControl<SendKey>(
-            segments: const {
-              SendKey.enter: Text('Enter'),
-              SendKey.modifiedEnter: Text('⌘/Ctrl + Enter'),
+            segments: {
+              SendKey.enter: const Text('Enter'),
+              SendKey.modifiedEnter: Text(desktopShortcutLabel('Enter')),
             },
             selected: _preferences.sendKey,
             onChanged: (value) =>

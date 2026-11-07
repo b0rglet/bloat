@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:desktop_services/desktop_services.dart' as os;
 
 import '../core/models.dart';
 
@@ -75,15 +77,31 @@ class SessionVault {
   String get _accountKey => '$namespace.account.v1';
   String get _probeKey => '$namespace.storage-check.v1';
 
+  static const _desktop = os.DesktopServices();
+  bool get _windows =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  Future<String?> _read(String key) =>
+      _windows ? _desktop.storage.read(key) : _storage.read(key: key);
+  Future<void> _write(String key, String value) => _windows
+      ? _desktop.storage.write(key, value)
+      : _storage.write(key: key, value: value);
+  Future<void> _delete(String key) =>
+      _windows ? _desktop.storage.delete(key) : _storage.delete(key: key);
+  String _storageMessage(String macMessage, String windowsMessage) =>
+      _windows ? windowsMessage : macMessage;
+
   Future<StoredAccount?> read() async {
     try {
-      final value = await _storage.read(key: _accountKey);
+      final value = await _read(_accountKey);
       return value == null ? null : StoredAccount.decode(value);
     } on ChatFailure {
       rethrow;
     } catch (_) {
-      throw const ChatFailure(
-        'Could not unlock your saved account. Unlock your system keychain and retry.',
+      throw ChatFailure(
+        _storageMessage(
+          'Could not unlock your saved account. Unlock your system keychain and retry.',
+          'Could not read your saved account from Windows secure storage. Existing data was preserved; retry after checking your Windows sign-in and disk access.',
+        ),
       );
     }
   }
@@ -91,26 +109,32 @@ class SessionVault {
   Future<void> checkAvailable() async {
     try {
       final probe = secureRandomHex(16);
-      await _storage.write(key: _probeKey, value: probe);
-      if (await _storage.read(key: _probeKey) != probe) {
+      await _write(_probeKey, probe);
+      if (await _read(_probeKey) != probe) {
         throw const ChatFailure(
           'Secure storage did not retain the account key.',
         );
       }
-      await _storage.delete(key: _probeKey);
+      await _delete(_probeKey);
     } catch (_) {
-      throw const ChatFailure(
-        'Secure credential storage is unavailable. Unlock your system keychain before signing in.',
+      throw ChatFailure(
+        _storageMessage(
+          'Secure credential storage is unavailable. Unlock your system keychain before signing in.',
+          'Windows secure storage is unavailable. Check your Windows sign-in and disk access before signing in.',
+        ),
       );
     }
   }
 
   Future<void> write(StoredAccount account) async {
     try {
-      await _storage.write(key: _accountKey, value: account.encode());
+      await _write(_accountKey, account.encode());
     } catch (_) {
-      throw const ChatFailure(
-        'Could not save the session securely. Check your system keychain and try again.',
+      throw ChatFailure(
+        _storageMessage(
+          'Could not save the session securely. Check your system keychain and try again.',
+          'Could not save the session securely. Check your Windows sign-in, disk space and file access, then retry.',
+        ),
       );
     }
   }
@@ -119,12 +143,15 @@ class SessionVault {
     // Darwin also probes synchronizable items during delete. In an unsigned
     // sandboxed build that probe can fail when the login-keychain item is absent.
     try {
-      if (await _storage.read(key: _accountKey) != null) {
-        await _storage.delete(key: _accountKey);
+      if (await _read(_accountKey) != null) {
+        await _delete(_accountKey);
       }
     } catch (_) {
-      throw const ChatFailure(
-        'Could not remove the saved sign-in from secure storage. Check your system keychain and try again.',
+      throw ChatFailure(
+        _storageMessage(
+          'Could not remove the saved sign-in from secure storage. Check your system keychain and try again.',
+          'Could not remove the saved sign-in from Windows secure storage. Check disk access and retry.',
+        ),
         kind: ChatFailureKind.storage,
         retryable: true,
       );
@@ -134,9 +161,9 @@ class SessionVault {
   Future<void> preserveStoreKey(StoredAccount account) async {
     // Retain access to the local crypto store without retaining a login token.
     try {
-      await _storage.write(
-        key: '$namespace.archived-store.${account.storeId}',
-        value: jsonEncode({
+      await _write(
+        '$namespace.archived-store.${account.storeId}',
+        jsonEncode({
           'storeId': account.storeId,
           'storeSecret': account.storeSecret,
           'userId': account.userId,
@@ -144,8 +171,11 @@ class SessionVault {
         }),
       );
     } catch (_) {
-      throw const ChatFailure(
-        'Could not preserve the local encryption key. Check your system keychain before signing out.',
+      throw ChatFailure(
+        _storageMessage(
+          'Could not preserve the local encryption key. Check your system keychain before signing out.',
+          'Could not preserve the local encryption key. Check Windows secure storage before signing out.',
+        ),
         kind: ChatFailureKind.storage,
         retryable: true,
       );
@@ -158,12 +188,15 @@ class SessionVault {
     }
     final key = '$namespace.archived-store.$storeId';
     try {
-      if (await _storage.read(key: key) != null) {
-        await _storage.delete(key: key);
+      if (await _read(key) != null) {
+        await _delete(key);
       }
     } catch (_) {
-      throw const ChatFailure(
-        'Could not remove the saved local encryption key. Check your system keychain and try again.',
+      throw ChatFailure(
+        _storageMessage(
+          'Could not remove the saved local encryption key. Check your system keychain and try again.',
+          'Could not remove the saved local encryption key from Windows secure storage. Check disk access and retry.',
+        ),
         kind: ChatFailureKind.storage,
         retryable: true,
       );

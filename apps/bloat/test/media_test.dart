@@ -13,6 +13,7 @@ import 'package:bloat/features/media/attachment_view.dart';
 import 'package:bloat/platform/desktop_services.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bloat/core/chat_backend.dart';
@@ -52,11 +53,13 @@ class _Desktop extends DesktopServices {
   List<DesktopFile> selection = [];
   final saved = <String>[];
   bool pasted = false;
+  int pasteRequests = 0;
   @override
   Stream<DesktopEvent> get events => changes.stream;
   @override
   Future<List<DesktopFile>> pickAttachments({bool paste = false}) async {
     pasted = paste;
+    if (paste) pasteRequests++;
     return selection;
   }
 
@@ -102,6 +105,69 @@ class ThreadMediaFixture extends PaneBackend
 }
 
 void main() {
+  testWidgets(
+    'attachment paste uses the primary modifier and preserves IME/AltGr input',
+    (tester) async {
+      final backend = _MediaBackend(), desktop = _Desktop();
+      desktop.selection = [
+        DesktopFile(
+          name: 'Clipboard.txt',
+          mime: 'text/plain',
+          bytes: Uint8List(1),
+        ),
+      ];
+      final controller = ChatController(backend)..start();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: MessageComposer(
+              controller: controller,
+              room: firstRoom,
+              desktop: desktop,
+            ),
+          ),
+        ),
+      );
+      final input = find.byKey(const ValueKey('message-input'));
+      await tester.enterText(input, 'compose');
+      final primary = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      Future<void> paste({bool alt = false}) async {
+        await tester.sendKeyDownEvent(primary);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        if (alt) await tester.sendKeyDownEvent(LogicalKeyboardKey.altRight);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+        if (alt) await tester.sendKeyUpEvent(LogicalKeyboardKey.altRight);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(primary);
+        await tester.pumpAndSettle();
+      }
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'compose',
+          composing: TextRange(start: 0, end: 7),
+        ),
+      );
+      await paste();
+      expect(desktop.pasteRequests, 0);
+      await tester.enterText(input, 'Committed');
+      await paste(alt: true);
+      expect(desktop.pasteRequests, 0);
+      await paste();
+      expect(desktop.pasteRequests, 1);
+      expect(find.text('Clipboard.txt'), findsOneWidget);
+      expect(backend.sent, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(controller.dispose);
+      await tester.runAsync(desktop.changes.close);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
+  );
   testWidgets(
     'desktop stream errors preserve composition and later drops still work',
     (tester) async {
@@ -464,53 +530,61 @@ void main() {
     await tester.runAsync(controller.dispose);
     await tester.runAsync(desktop.changes.close);
   });
-  testWidgets('empty native paste keeps Flutter text paste working', (
-    tester,
-  ) async {
-    addTearDown(() {
+  testWidgets(
+    'empty native paste keeps Flutter text paste working',
+    (tester) async {
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null);
-    });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          SystemChannels.platform,
-          (call) async => call.method == 'Clipboard.getData'
-              ? {'text': 'Pasted plain text'}
-              : null,
-        );
-    final backend = _MediaBackend(), desktop = _Desktop();
-    final controller = ChatController(backend)..start();
-    await tester.pumpWidget(
-      BloatApplication(
-        home: CupertinoPageScaffold(
-          child: MessageComposer(
-            controller: controller,
-            room: firstRoom,
-            desktop: desktop,
+          .setMockMethodCallHandler(
+            SystemChannels.platform,
+            (call) async => call.method == 'Clipboard.getData'
+                ? {'text': 'Pasted plain text'}
+                : null,
+          );
+      final backend = _MediaBackend(), desktop = _Desktop();
+      final controller = ChatController(backend)..start();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: MessageComposer(
+              controller: controller,
+              room: firstRoom,
+              desktop: desktop,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.byKey(const ValueKey('message-input')));
-    await tester.pumpAndSettle();
-    Actions.invoke(
-      tester.widget<EditableText>(find.byType(EditableText)).focusNode.context!,
-      const PasteTextIntent(SelectionChangedCause.keyboard),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<BloatTextField>(find.byType(BloatTextField))
-          .controller!
-          .text,
-      'Pasted plain text',
-    );
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(controller.dispose);
-    await tester.runAsync(desktop.changes.close);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null);
-  });
+      );
+      await tester.tap(find.byKey(const ValueKey('message-input')));
+      await tester.pumpAndSettle();
+      final primary = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(primary);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<BloatTextField>(find.byType(BloatTextField))
+            .controller!
+            .text,
+        'Pasted plain text',
+      );
+      expect(desktop.pasteRequests, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(controller.dispose);
+      await tester.runAsync(desktop.changes.close);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
+  );
   testWidgets(
     'preview is opt-in, decode is bounded, and save uses native export',
     (tester) async {

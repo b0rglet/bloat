@@ -26,6 +26,7 @@ import 'measured_timeline_row.dart';
 import 'message_actions.dart';
 import 'windowed_timeline.dart';
 import 'username_column_handle.dart';
+import '../../platform/desktop_shortcuts.dart';
 
 export 'irc_message_row.dart' show MessageRow;
 
@@ -775,7 +776,7 @@ class _ConversationViewState extends State<ConversationView> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                '⌘ / Ctrl K   Quick switcher',
+                '${desktopShortcutLabel('K')}   Quick switcher',
                 style: TextStyle(fontSize: 11, color: colors.secondaryText),
               ),
             ),
@@ -880,7 +881,8 @@ class _ConversationViewState extends State<ConversationView> {
                       if (!state.isThread &&
                           widget.controller.backend is CachedSearchBackend)
                         BloatIconButton(
-                          tooltip: 'Search messages (⌘/Ctrl F)',
+                          tooltip:
+                              'Search messages (${desktopShortcutLabel('F')})',
                           onPressed: () =>
                               showCachedSearch(context, widget.controller),
                           icon: const BloatSymbolIcon(

@@ -1,0 +1,285 @@
+{
+  "recorded_at_utc": "2026-11-07T23:57:09.272823Z",
+  "branch": "master",
+  "main_parent": "f0b4caa3d255cc55755b245c48c2915295c39f74",
+  "windows_parent": "07e39355f8fb6b81067778348fbaf6e3a1245820",
+  "merge_base": "6fd672c29f389d12167827435817f807d99a1873",
+  "source_index_tree_before_validation_record": "6d21dbae30fa9cda0883549257ab3543572da64d",
+  "initial_worktrees_clean": true,
+  "host": {
+    "os": "macos",
+    "version": "Version 27.0.1 (Build 26A434)",
+    "dart": "3.13.2 (stable) (Tue Aug 25 01:01:12 2026 -0700) on \"macos_arm64\""
+  },
+  "merge_resolutions": [
+    "Keep the main account-opening refactor and move the Windows protected data-path lookup into NativeAccountOpening.",
+    "Retain main typed desktop files and BuildTools.logged tee support in the imported Windows test fixtures.",
+    "Run attachment adapter success, cancellation, malformed-data and event tests for both macOS and Windows; retain unsupported-service checks for Linux.",
+    "Combine native byte-preservation attributes with main patch whitespace rules.",
+    "Keep current documentation organized around source-owned versions/hashes; update Windows status, setup links and all-target native rebuild instructions.",
+    "Rebuild the native lock for main ABI 18 and both Windows CPUs; preserve main Rust/Dart wire sources and all Windows runner/plugin C++ sources."
+  ],
+  "native_abi": 18,
+  "native_lock": {
+    "release": "ced06a31da46",
+    "date": "2026-11-07",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "4ca1f4e97384f1a6371d5ae741f7fdb3ae6bb0d51f258d4a9a138d909c1d7542",
+      "x86_64-pc-windows-msvc/bloat_core.dll": "ae44e8e4a7a7b4ee093b6d1c32a8663899377b478c65232400d83ece516af844",
+      "aarch64-pc-windows-msvc/bloat_core.dll": "f255e54a8819f7b6ef6357182484d7a38a0e009819f8debba9eb73a86db998b4"
+    }
+  },
+  "macos_hash_unchanged_from_main": true,
+  "local_cleanup": {
+    "ignored_symlink_moved_from": "packages/bloat_matrix/rust/vendor/matrix-sdk/target",
+    "preserved_at": ".tools/windows-merge-sdk-target-link",
+    "target_data_preserved_at": ".tools/sdk-tests-target",
+    "reason": "The source snapshot guard rejects native input symlinks. This ignored build-cache link was moved aside; source validation was not weakened."
+  },
+  "checks": {
+    "full_headless": {
+      "command": "bash tool/check.sh --headless",
+      "exit_code": 0,
+      "environment": {
+        "CARGO_BUILD_JOBS": "2",
+        "CARGO_PROFILE_DEV_DEBUG": "0",
+        "CARGO_PROFILE_TEST_DEBUG": "0",
+        "CARGO_INCREMENTAL": "0"
+      },
+      "dart_suite_summaries": [
+        "01:13 +567: All tests passed!",
+        "00:04 +45: All tests passed!",
+        "00:00 +10: All tests passed!",
+        "00:04 +82: All tests passed!",
+        "00:02 +10: All tests passed!",
+        "00:45 +185: All tests passed!"
+      ],
+      "rust_suite_summaries": [
+        "test result: ok. 112 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 38.65s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 166 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.35s",
+        "test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s",
+        "test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 258 filtered out; finished in 6.12s",
+        "test result: ok. 91 passed; 0 failed; 0 ignored; 0 measured; 545 filtered out; finished in 3.57s",
+        "test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 576 filtered out; finished in 1.59s",
+        "test result: ok. 363 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.99s"
+      ],
+      "portable_cpp_suites": 5,
+      "includes": [
+        "Dart analysis",
+        "all workspace Flutter/Dart suites",
+        "portable Windows native tests",
+        "headless macOS native checks",
+        "Rust formatting, Clippy and core/SDK tests",
+        "SDK patch reconstruction",
+        "native license checks",
+        "tooling regressions"
+      ],
+      "log": {
+        "path": ".tools/windows-merge-check.log",
+        "sha256": "c5432e7453f7fc14a63ff6095dce6ba2a037b26dcea81a675c9aa0d4777a2384"
+      }
+    },
+    "flutter_analyze": {
+      "command": "flutter analyze --no-pub",
+      "exit_code": 0,
+      "log": {
+        "path": ".tools/windows-merge-analyze-final.log",
+        "sha256": "a63d88957b93abb973eee0464dec5560df8b67c05c27c2f719a77ad4fe1d7a43"
+      }
+    },
+    "attachment_adapter": {
+      "command": "flutter test test/desktop_attachment_adapter_test.dart",
+      "working_directory": "apps/bloat",
+      "exit_code": 0,
+      "passed": 11,
+      "log": {
+        "path": ".tools/windows-merge-attachment.log",
+        "sha256": "ca8ff5f89b6812f87dba4bd89367fbc2b198739c61ee6a762bd26ff892864258"
+      }
+    },
+    "installer_transactions": {
+      "command": "dart tool/test_windows_install.dart",
+      "exit_code": 0,
+      "passed": 41,
+      "runtime": "PowerShell 7.6.6 macOS ARM64",
+      "native_registration_executed": false,
+      "log": {
+        "path": ".tools/windows-merge-install.log",
+        "sha256": "4ae6a7134e8dbf47e8a311ce78765ce99a01b46e390c78cb6f3be7f7d4679e40"
+      }
+    },
+    "native_reference_builds": {
+      "command": "dart tool/update_native_lock.dart aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc",
+      "working_directory": "packages/bloat_matrix",
+      "exit_code": 0,
+      "log": {
+        "path": ".tools/windows-merge-native-lock.log",
+        "sha256": "0083c39be569000b4937487c27e1badd6b27dd214aae3bb7bc347dc11916f21a"
+      }
+    },
+    "windows_independent_rebuilds": {
+      "x86_64": {
+        "command": "nix --option builders '' --extra-experimental-features 'nix-command flakes' build --no-write-lock-file --rebuild --no-link --print-out-paths .#x86_64-pc-windows-msvc",
+        "working_directory": "packages/bloat_matrix",
+        "exit_code": 0,
+        "output": "/nix/store/nxrnzaqbxj57gy8ykgqwdmv7aj7q2pi3-bloat_matrix-x86_64-pc-windows-msvc",
+        "log": {
+          "path": ".tools/windows-merge-verify-x86_64.log",
+          "sha256": "6623820f565ea9f1b796213359fa3c862b30463fd619a4ac5201c383dfb85047"
+        }
+      },
+      "aarch64": {
+        "command": "nix --option builders '' --extra-experimental-features 'nix-command flakes' build --no-write-lock-file --rebuild --no-link --print-out-paths .#aarch64-pc-windows-msvc",
+        "working_directory": "packages/bloat_matrix",
+        "exit_code": 0,
+        "output": "/nix/store/a43m2hdcdnpxgbn9rl1h0b95lmax9xv2-bloat_matrix-aarch64-pc-windows-msvc",
+        "log": {
+          "path": ".tools/windows-merge-verify-aarch64.log",
+          "sha256": "16627f0c158f8a8d66e0194388672125acd5bb1be41feabaf77adbf277fba727"
+        }
+      }
+    },
+    "native_asset_verification": {
+      "command": "dart .tools/windows_merge_verify_assets.dart",
+      "exit_code": 0,
+      "driver": {
+        "path": ".tools/windows_merge_verify_assets.dart",
+        "sha256": "6c8417779a1d0d277277620732a13b15deceec430a5444cba306dc539773b98b"
+      },
+      "report": {
+        "path": ".tools/windows-merge-assets.json",
+        "sha256": "4251da0e34110a6730dee09e69550f5c6d05a951fb13c6567673a56814ba2812"
+      },
+      "results": {
+        "release": "ced06a31da46",
+        "assets": [
+          {
+            "target": "aarch64-apple-darwin",
+            "sha256": "4ca1f4e97384f1a6371d5ae741f7fdb3ae6bb0d51f258d4a9a138d909c1d7542",
+            "reference": "~/dev/fatrix/packages/bloat_matrix/.dart_tool/dnix-lock/apple/aarch64-apple-darwin/libbloat_core.dylib",
+            "independent_hook_build": ".dart_tool/hooks_runner/shared/bloat_matrix/build/7ad245dadc/verified/aarch64-apple-darwin/libbloat_core.dylib",
+            "hash_matches": true
+          },
+          {
+            "target": "x86_64-pc-windows-msvc",
+            "sha256": "ae44e8e4a7a7b4ee093b6d1c32a8663899377b478c65232400d83ece516af844",
+            "path": "~/dev/fatrix/.tools/windows-merge-verified/verified/x86_64-pc-windows-msvc/bloat_core.dll",
+            "machine": "0x8664",
+            "imports": [
+              "advapi32.dll",
+              "api-ms-win-core-synch-l1-2-0.dll",
+              "api-ms-win-crt-convert-l1-1-0.dll",
+              "api-ms-win-crt-environment-l1-1-0.dll",
+              "api-ms-win-crt-heap-l1-1-0.dll",
+              "api-ms-win-crt-math-l1-1-0.dll",
+              "api-ms-win-crt-runtime-l1-1-0.dll",
+              "api-ms-win-crt-stdio-l1-1-0.dll",
+              "api-ms-win-crt-string-l1-1-0.dll",
+              "api-ms-win-crt-time-l1-1-0.dll",
+              "api-ms-win-crt-utility-l1-1-0.dll",
+              "bcrypt.dll",
+              "bcryptprimitives.dll",
+              "crypt32.dll",
+              "kernel32.dll",
+              "ntdll.dll",
+              "vcruntime140.dll",
+              "ws2_32.dll"
+            ],
+            "hash_matches": true,
+            "executed": false
+          },
+          {
+            "target": "aarch64-pc-windows-msvc",
+            "sha256": "f255e54a8819f7b6ef6357182484d7a38a0e009819f8debba9eb73a86db998b4",
+            "path": "~/dev/fatrix/.tools/windows-merge-verified/verified/aarch64-pc-windows-msvc/bloat_core.dll",
+            "machine": "0xaa64",
+            "imports": [
+              "advapi32.dll",
+              "api-ms-win-core-synch-l1-2-0.dll",
+              "api-ms-win-crt-convert-l1-1-0.dll",
+              "api-ms-win-crt-heap-l1-1-0.dll",
+              "api-ms-win-crt-math-l1-1-0.dll",
+              "api-ms-win-crt-runtime-l1-1-0.dll",
+              "api-ms-win-crt-stdio-l1-1-0.dll",
+              "api-ms-win-crt-string-l1-1-0.dll",
+              "api-ms-win-crt-time-l1-1-0.dll",
+              "api-ms-win-crt-utility-l1-1-0.dll",
+              "bcrypt.dll",
+              "bcryptprimitives.dll",
+              "crypt32.dll",
+              "kernel32.dll",
+              "ntdll.dll",
+              "vcruntime140.dll",
+              "ws2_32.dll"
+            ],
+            "hash_matches": true,
+            "executed": false
+          }
+        ]
+      },
+      "log": {
+        "path": ".tools/windows-merge-assets.log",
+        "sha256": "052e9c26a9066bddec38b6ea0ffdc77955f32e0a8bd99c6c128d1dfb0a2e7a89"
+      },
+      "scope": "Production mandatory hash check on both Windows DLLs after independent Nix rebuilds; PE CPU/import inspection. macOS reference and independently compiled Flutter-hook dylibs match the same hash."
+    },
+    "windows_cross": {
+      "command": "dart tool/cross_windows_native.dart",
+      "exit_code": 0,
+      "fixtures_compiled_linked": 18,
+      "runner_adapter_objects": 16,
+      "resource_objects": 2,
+      "executed": false,
+      "log": {
+        "path": ".tools/windows-merge-cross.log",
+        "sha256": "9117b87fb6aa68e68e71a9076bfd8d62c08bf1f30dc83a0650e94578e202d8d1"
+      },
+      "report": {
+        "path": ".tools/windows-cross/report.json",
+        "sha256": "b9a85bd1e0dddc335c5a0a4b0a287da0416e1ddb17476c3b93379e15ef9bb405"
+      }
+    },
+    "documentation_links": {
+      "command": "dart .tools/windows-merge-check-links.dart",
+      "exit_code": 0,
+      "new_issues": 0,
+      "lost_inbound_targets": 0,
+      "report": {
+        "path": ".tools/windows-merge-links.json",
+        "sha256": "c65c3e74b94aa21bb491c6ad1f477324606d1940ebc9533381f600284ed77815"
+      }
+    },
+    "git_diff_check": {
+      "exit_code": 0
+    }
+  },
+  "initial_failures_corrected": {
+    "analysis": {
+      "issues": [
+        "obsolete PickedAttachment test constructor",
+        "missing tee parameter in Windows validation test override"
+      ],
+      "log": {
+        "path": ".tools/windows-merge-analyze.log",
+        "sha256": "d0c7e4ae08ba38c380723269210ca7550da9866152e62f5e0d37407dfc2167b8"
+      }
+    },
+    "full_check": {
+      "issue": "The main attachment adapter test still expected unsupported Windows services.",
+      "log": {
+        "path": ".tools/windows-merge-check-initial.log",
+        "sha256": "af74cb808c44eed4bf4a91d28c5e33f123f83403812bcecb3f905072eb844f1d"
+      }
+    }
+  },
+  "limits": [
+    "No Windows binaries or Flutter Windows engine executed.",
+    "Real MSVC/ATL builds, WSL handoff and Windows installation/OS-service acceptance remain outstanding on x86_64 and ARM64.",
+    "Nested AppKit host runtime case skipped by --headless; three core Rust integration/worker entries remain ignored without the disposable Matrix fixture.",
+    "No new macOS Release app build or real Matrix integration run is claimed by this merge validation.",
+    "No remote push, pull request, issue or artifact upload."
+  ]
+}

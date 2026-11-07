@@ -46,27 +46,48 @@ disabled by the local launcher.
 Nix flakes include locally Git-tracked inputs. Stage the Rust sources, config,
 and flake files locally before building; no commit or remote operation is
 required. The build refuses omitted native inputs. Toolchain/config/source
-changes require deliberately updating the native hash and verifying a second
-independent compilation:
+changes require deliberately updating every locked target and verifying a
+second independent compilation. On Apple Silicon, rebuild the currently locked
+macOS and Windows targets together:
 
 ```sh
 cd packages/bloat_matrix
 # Run these scripts directly; dart run would invoke the hook first.
-dart tool/update_native_lock.dart aarch64-apple-darwin
+dart tool/update_native_lock.dart aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 dart tool/verify_native.dart aarch64-apple-darwin
+dart tool/verify_native.dart x86_64-pc-windows-msvc
+dart tool/verify_native.dart aarch64-pc-windows-msvc
 ```
 
-`verify_native.dart` bypasses the local artifact cache and does not update the
-lock. Keep the resulting lock under version control. A hash verifies byte
-reproducibility against this project's reference; it is not a signature or a
+`verify_native.dart` bypasses the package's local artifact cache and does not
+update the lock. On Apple targets this runs the source compiler again. On
+non-Apple targets it first ensures a reference derivation exists, then runs
+`nix build --rebuild` to compile it again and compare outputs. This applies to
+the Windows/WSL handoff as well. Keep the resulting lock under version control.
+A hash verifies byte reproducibility against this project's reference; it is
+not a signature or a
 claim that the entire Flutter application is reproducible.
 
-Source builds require Nix on Linux or an Apple Silicon Mac. Apple targets also
-require the exact configured Xcode locally. Only macOS ARM64 has a recorded
-native hash and validation on this machine. Intel macOS, Linux x64, and Windows
-x64 are declared future targets; they fail until their hashes are generated
-and their builds tested. Native Windows source builds are not supported by
-upstream dnix; cross-build Windows on Linux.
+Source builds require Nix on Linux or an Apple Silicon Mac, or Nix in WSL2 on
+a Windows development host. Apple targets also require the exact configured
+Xcode locally. Windows x86_64 and ARM64 map to separate MSVC targets and lock
+entries; neither architecture can reuse the other's DLL. Targets without a
+reference hash fail before compilation.
+
+The custom Windows hook adapts dnix's source handoff and retains mandatory hash
+checks. It snapshots tracked native working files, preserving Git executable
+modes and source bytes, then builds from Linux storage inside WSL. The snapshot
+excludes `.git`, application files and build products, so Windows worktree
+pointers cannot escape into Linux. Native symlinks are rejected until explicit
+snapshot handling exists. A fresh output is atomically copied back, verified
+and placed in an architecture-specific cache. Remote builders and flake lock
+updates are disabled. `wsl_distribution` is an optional package hook setting;
+otherwise WSL's default distribution is used.
+
+Windows runtime validation is still outstanding on both architectures. See the
+[Windows build and acceptance guide](windows-support.md#source-only-build-and-local-checks)
+for commands, host requirements and current build evidence. WSL is a build
+dependency only; shipping Bloat must not require it.
 
 ## HTTP transport
 

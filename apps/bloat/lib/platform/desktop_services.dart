@@ -120,7 +120,9 @@ class DesktopServices {
   }
 
   bool get available =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows);
 
   /// Native code captures this opaque destination before reading dropped files.
   Future<void> setAttachmentDropContext({
@@ -362,7 +364,7 @@ class DesktopServices {
     if (callback == null) {
       throw PlatformException(
         code: 'unavailable',
-        message: 'Browser sign-in is currently available on macOS.',
+        message: 'Browser sign-in is unavailable on this platform.',
       );
     }
     return callback;
