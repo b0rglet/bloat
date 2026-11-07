@@ -140,3 +140,32 @@ records current logs, artifact hashes and changed source hashes separately from
 the first review. Rust, the ABI and native asset locks are unchanged. Earlier
 real Matrix scenarios and the macOS release build were not repeated during this
 pass and remain identified by their original validation record.
+
+## Third review pass — 2026-11-07
+
+Revisited `186a9b6`, including the previous two fixes, notification ordering,
+channel teardown, file workers and COM ownership, startup/quit routing,
+registration/browser handling, CMake dependencies and installation recovery.
+No additional confirmed defect was found, and production code was unchanged.
+
+This pass added a different verification method: all five portable Windows
+state/codec suites ran on macOS ARM64 with AddressSanitizer and
+UndefinedBehaviorSanitizer, in an optimized build with warnings treated as
+errors. They passed without sanitizer diagnostics. A separate local probe of
+the real decoders and protected-store implementation checked all **1,112,064
+Unicode scalar values**, through escaped JSON and applicable raw UTF-8, plus
+**200,000 deterministic malformed/round-trip inputs**. It checked activation
+and field encoding, legacy JSON, corrupt store loading and preservation of
+committed bytes after rejected writes. The probe uses only synthetic in-memory
+data. It also passed under both sanitizers.
+
+The **25 Windows packaging/validation tests** and **41 PowerShell installer
+transaction tests** passed again. The
+[third review check record](benchmarks/windows-third-review-20261107.json)
+identifies the tested commit, sanitizer flags, logs and local probe source.
+The earlier full Flutter/Rust checks and both Windows cross-compilation targets
+remain historical results for the same unchanged production source; they were
+not repeated or relabeled as new results in this pass.
+
+These are additional Mac checks. Native Windows execution and the per-CPU
+acceptance list remain outstanding for both x86_64 and ARM64.

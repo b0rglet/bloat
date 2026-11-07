@@ -462,6 +462,14 @@ pass; all nine Windows fixtures compile/link for both CPUs. Their runtime
 execution remains pending. See the
 [second review record](benchmarks/windows-second-review-20261107.json).
 
+The third Windows review found no further confirmed defect and left production
+code unchanged. All five portable suites passed under AddressSanitizer and
+UndefinedBehaviorSanitizer; a local decoder/store probe covered every Unicode
+scalar and 200,000 deterministic malformed/round-trip inputs. The 25 Windows
+tooling tests and 41 installer tests also passed again. See the
+[third review record](benchmarks/windows-third-review-20261107.json); native
+Windows acceptance remains outstanding on both CPUs.
+
 The pending repository work includes coupled changes, not disposable files:
 
 * SDK source/vendor patches, Cargo dependencies, the Dart/Rust ABI and native
