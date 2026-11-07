@@ -4,7 +4,7 @@ import 'dart:io';
 import 'lib/build_tools.dart';
 import 'lib/matrix_probe.dart';
 import 'lib/tool_runtime.dart';
-import 'test_quit_latency.dart' show QuitProbeHost, runQuitHost;
+import 'lib/quit_fixture.dart' show QuitProbeHost, runQuitHost;
 
 Future<void> exercise(
   String executable,

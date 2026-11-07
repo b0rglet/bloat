@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 
 abstract interface class FixtureCredentialStore {
   Future<String?> getPassword(String service, String account);

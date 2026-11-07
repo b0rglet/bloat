@@ -7,7 +7,8 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_case.dart';
+import 'lib/matrix_worker.dart';
 import 'dendrite_fixture.dart';
 import 'lib/matrix_probe.dart';
 

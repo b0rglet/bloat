@@ -6,7 +6,7 @@ import 'dart:io';
 import 'lib/tool_runtime.dart';
 import 'lib/matrix_probe.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 
 Future<void> main() => toolMain(
   () => withPeerFixture('bloat-media-history-', (fixture) async {

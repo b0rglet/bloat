@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'growing_matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 import 'lib/desktop_acceptance.dart';
 import 'lib/matrix_acceptance.dart';
 import 'lib/profile_measurement.dart';

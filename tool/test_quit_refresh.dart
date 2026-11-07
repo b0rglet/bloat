@@ -6,7 +6,7 @@ import 'lib/build_tools.dart';
 import 'lib/matrix_probe.dart';
 import 'lib/quit_auth_fixture.dart';
 import 'lib/tool_runtime.dart';
-import 'test_quit_latency.dart' show QuitProbeHost, runQuitHost;
+import 'lib/quit_fixture.dart' show QuitProbeHost, runQuitHost;
 
 void require(bool condition, String message) {
   if (!condition) throw ToolFailure(message);

@@ -6,7 +6,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-import 'matrix_process_tests.dart';
+import 'lib/matrix_case.dart';
+import 'lib/matrix_worker.dart';
 import 'matrix_fixture.dart';
 import 'live_history_audit.dart';
 import 'lib/matrix_probe.dart';

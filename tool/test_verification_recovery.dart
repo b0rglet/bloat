@@ -5,8 +5,8 @@ import 'dart:io';
 
 import 'lib/tool_runtime.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
-import 'test_matrix_interop.dart' show JavaScriptClient, requireInterop;
+import 'lib/matrix_worker.dart';
+import 'lib/javascript_client.dart' show JavaScriptClient, requireInterop;
 
 Future<void> main() => toolMain(() async {
   final executable = await buildWorker();

@@ -8,7 +8,8 @@ import 'package:test/test.dart';
 
 import 'live_history_audit.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_case.dart';
+import 'lib/matrix_worker.dart';
 
 void main() => matrixTests({
   'LimitedHistoryTests.test_limited_reconnect_search_context_and_cold_restore': (c) async {

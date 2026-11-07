@@ -7,7 +7,7 @@ import 'package:crypto/crypto.dart';
 
 import 'alpha_install.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 import 'lib/desktop_acceptance.dart';
 import 'lib/matrix_acceptance.dart';
 import 'lib/plist.dart';

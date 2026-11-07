@@ -6,7 +6,7 @@ import 'dart:io';
 import 'lib/matrix_probe.dart';
 import 'lib/tool_runtime.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 import 'oauth_tls_proxy.dart';
 
 Future<void> checkTlsPeer(

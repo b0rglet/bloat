@@ -7,7 +7,7 @@ import 'lib/matrix_acceptance.dart';
 import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 import 'native_desktop_fixture.dart' show launchServicesRegister;
 
 const _identity = 'dev.slopbot.bloat.quit-acceptance';

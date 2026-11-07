@@ -11,7 +11,7 @@ import 'lib/tool_runtime.dart';
 import 'lib/desktop_acceptance.dart' show OwnedProcess;
 import 'matrix_fixture.dart';
 import 'matrix_clients.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 
 Future<void> run(
   List<String> command, {

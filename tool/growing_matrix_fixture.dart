@@ -6,7 +6,7 @@ import 'dart:io';
 
 import 'matrix_clients.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 
 class GrowingMatrixFixture {
   GrowingMatrixFixture._(this.clients, this.rooms, this.roots);

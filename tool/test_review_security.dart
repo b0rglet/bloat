@@ -8,7 +8,7 @@ import 'dart:io';
 import 'lib/security_probe.dart';
 import 'lib/tool_runtime.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart' show eventually;
+import 'lib/matrix_worker.dart' show eventually;
 import 'oauth_tls_proxy.dart';
 
 class MaliciousServer {
@@ -388,9 +388,7 @@ Future<void> reviewSecurity() async {
     );
     await browser.call(
       'browser_finish',
-      args: {
-        'callback': 'dev.slopbot.bloat:/auth/callback?loginToken=invalid',
-      },
+      args: {'callback': 'dev.slopbot.bloat:/auth/callback?loginToken=invalid'},
       expectError: true,
     );
     await browser.call(

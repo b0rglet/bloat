@@ -9,10 +9,12 @@ import 'package:bloat_matrix/bloat_matrix.dart';
 
 // Fixture-only runtime is shared with checkout tools, outside package lib/.
 // ignore: avoid_relative_lib_imports
+import '../../../tool/lib/javascript_client.dart' show JavaScriptClient;
+// ignore: avoid_relative_lib_imports
+import '../../../tool/lib/matrix_worker.dart' show eventually;
+// ignore: avoid_relative_lib_imports
 import '../../../tool/lib/tool_runtime.dart';
 import '../../../tool/matrix_fixture.dart';
-import '../../../tool/matrix_process_tests.dart' show eventually;
-import '../../../tool/test_matrix_interop.dart' show JavaScriptClient;
 
 void checkMedia(bool value, String message) {
   if (!value) throw ToolFailure(message);

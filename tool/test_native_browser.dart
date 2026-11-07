@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'matrix_oauth_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 import 'native_desktop_fixture.dart';
 import 'lib/desktop_acceptance.dart';
 import 'lib/native_browser_policy.dart';

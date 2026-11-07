@@ -3,7 +3,8 @@ library;
 
 import 'package:test/test.dart';
 
-import 'matrix_process_tests.dart';
+import 'lib/matrix_case.dart';
+import 'lib/matrix_worker.dart';
 
 void main() => matrixTests({
   'RoomDirectoryTests.test_private_room_creation_invitation_metadata_and_permission_guards':

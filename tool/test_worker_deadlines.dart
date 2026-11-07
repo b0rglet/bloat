@@ -5,8 +5,8 @@ import 'package:test/test.dart';
 
 import 'lib/security_probe.dart';
 import 'lib/tool_runtime.dart';
-import 'matrix_process_tests.dart';
-import 'test_matrix_interop.dart' show JavaScriptClient;
+import 'lib/matrix_worker.dart';
+import 'lib/javascript_client.dart' show JavaScriptClient;
 
 void main() {
   for (final kind in ['Matrix worker', 'security child', 'JavaScript peer']) {

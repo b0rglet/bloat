@@ -4,7 +4,8 @@ library;
 import 'package:test/test.dart';
 
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_case.dart';
+import 'lib/matrix_worker.dart';
 
 void main() => matrixTests({
   'SyncCompatibilityTests.test_sliding_and_classic_preserve_encrypted_delivery_and_offline_queue':

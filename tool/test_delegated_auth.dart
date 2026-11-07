@@ -9,7 +9,7 @@ import 'package:test/test.dart';
 import 'lib/tool_runtime.dart';
 import 'matrix_fixture.dart';
 import 'matrix_oauth_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 import 'oauth_browser.dart';
 
 String? findSessionToken(dynamic value, String key) {

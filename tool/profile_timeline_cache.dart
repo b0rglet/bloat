@@ -9,7 +9,7 @@ import 'package:args/args.dart';
 import 'lib/matrix_probe.dart';
 import 'lib/tool_runtime.dart';
 import 'matrix_fixture.dart';
-import 'matrix_process_tests.dart';
+import 'lib/matrix_worker.dart';
 
 Future<void> main(List<String> arguments) => toolMain(() async {
   final options =
