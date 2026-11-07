@@ -111,7 +111,10 @@ preview text. Toast launch arguments contain only opaque routing data. Title and
 body are escaped for XML; silent delivery is explicit. A successful method reply
 means the OS API accepted the toast, not that a banner or sound was observed.
 Delivered cards use stable tags; removing an older read marker preserves a newer
-replacement. Taskbar overlays retain the current count until the shell reports
+replacement. Completed and failed delivery attempts release their pending queue
+slots without clearing seen markers or a newer replacement. The final scope,
+read and privacy check runs after WinRT toast preparation, immediately before
+submission. Taskbar overlays retain the current count until the shell reports
 that its button exists, and are reapplied after Explorer recreates it.
 
 The per-user Start menu shortcut carries the AppUserModelID and toast activator.
@@ -130,6 +133,9 @@ image bytes are captured before a producer returns. Virtual-file producers with
 `IDataObjectAsyncCapability` negotiate background extraction and receive
 `EndOperation`; other producers supply bounded data synchronously as required by
 OLE. Slow non-async producers can therefore still delay their Drop call.
+Async producer completion and unused marshal-packet cleanup run in the original
+COM apartment. Their lifetime is independent of Flutter, including worker-start
+or unmarshalling failure and cancellation while the engine is being disposed.
 
 Cancellation invalidates worker results and settles the Flutter reply without
 waiting for a slow provider. Workers hold their own native state and never call
@@ -170,7 +176,7 @@ flutter test
 cd ../..
 dart tool/test_windows_native.dart
 dart tool/cross_windows_native.dart
-dart test tool/test_windows_package.dart
+dart test tool/test_windows_package.dart tool/test_windows_validation.dart
 ```
 
 The native test
@@ -186,7 +192,8 @@ format. The package auditor independently parses the real fixture executables.
 
 Cross-compilation does **not** execute Windows code, validate MSVC or link the
 complete Flutter app. The latest evidence is in
-[the implementation record](benchmarks/windows-desktop-implementation-20261106.json).
+[the integration review](benchmarks/windows-integration-review-20261106.json),
+following [the implementation record](benchmarks/windows-desktop-implementation-20261106.json).
 Earlier benchmark records retain their historical source state.
 
 ## Build and install on each Windows architecture
@@ -196,6 +203,32 @@ workload (including that CPU's compiler/runtime), a Windows 11 SDK, Git, CMake,
 and WSL2 with Nix. Run `flutter doctor -v` first. The installed Flutter version
 selects Windows x64 or ARM64 from its native host architecture; do not use x64
 emulation as an ARM64 acceptance run or invent a target-platform build flag.
+
+The complete local validation command, run from the repository root with the
+native Flutter SDK's Dart, is:
+
+```sh
+dart tool/validate_windows.dart
+```
+
+Use CMake/CTest 3.21 or later for the JUnit report. This command checks the actual
+Windows CPU with `IsWow64Process2`, records the toolchain, executes all eight
+native fixtures, checks their PE architectures, independently rebuilds the
+pinned Matrix source through WSL and verifies `dnix.lock`, runs analysis and
+Flutter/tool tests, builds the Release app, then audits and packages it. A
+`hooks.user_defines.bloat_matrix.wsl_distribution` setting in the workspace
+pubspec selects the same distribution for the independent rebuild and hook.
+It installs no development tools and does not run Bloat or an installer.
+
+Results are saved in a fresh
+`.tools/windows-validation/x86_64-<run>/` or `arm64-<run>/` directory. `report.json`
+records each stage, source identity, fixture execution and candidate hash;
+`source.json`, JUnit output, tool logs and `candidate/` supply the evidence.
+Failures remain recorded as failures; missing/skipped tests, mixed CPUs,
+source changes during the run and altered archives cannot produce a passed
+report. A checkout lock prevents overlapping validation runs. Running the
+command on one CPU does not validate the other. GUI, account, signing and
+installer acceptance remain explicitly unperformed.
 
 From `apps/bloat`, run `flutter build windows --release`. CMake bundles the
 selected MSVC runtime from the local toolchain; the Matrix hook verifies its
@@ -208,6 +241,9 @@ dart tool/package_windows.dart --bundle apps/bloat/build/windows/x64/runner/Rele
 For ARM64 use its actual `arm64/runner/Release` directory, `--arch arm64`, and a
 separate output directory. The tool rejects mixed CPUs, missing assets, modified
 Matrix DLLs, development artifacts, links and unresolved non-system DLL imports.
+Executables/DLLs are checked as PE32+; Flutter's `data/app.so` is checked as a
+bounded ELF64 AOT snapshot with the matching CPU, as used by Dart's Windows ELF
+loader. Treating the snapshot as a PE DLL would incorrectly reject valid builds.
 It creates a local ZIP plus file hashes/import metadata. It does not claim
 Authenticode verification, Windows execution or a signed release.
 

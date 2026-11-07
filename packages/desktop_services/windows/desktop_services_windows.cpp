@@ -216,6 +216,13 @@ struct WindowsDesktopServices::Impl {
         if (configuration < 0) throw StoreFailure(StoreError::kInvalid);
         const auto ticket = gate.Begin(
             post, static_cast<std::uint64_t>(configuration), Focused());
+        struct Attempt {
+          NotificationGate& gate;
+          const std::optional<NotificationTicket>& ticket;
+          ~Attempt() {
+            if (ticket) gate.Finish(*ticket);
+          }
+        } attempt{gate, ticket};
         PersistSeen();
         bool posted = false;
         if (ticket && shell.NotificationsAllowed() &&
@@ -229,8 +236,9 @@ struct WindowsDesktopServices::Impl {
           delivered[post.identifier] = post;
           PersistDelivered();
           if (gate.Current(*ticket, Focused())) {
-            shell.Post(post, title, body, sound && Bool(a, "sound"));
-            posted = true;
+            posted =
+                shell.Post(post, title, body, sound && Bool(a, "sound"),
+                           [&] { return gate.Current(*ticket, Focused()); });
           }
         }
         result->Success(V(posted));

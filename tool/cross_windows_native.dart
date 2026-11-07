@@ -211,6 +211,7 @@ Future<void> main() async {
       'windows_shell.cpp',
     ],
     'windows_services_native_test': [
+      'windows_data_transfer.cpp',
       'windows_files.cpp',
       'windows_shell.cpp',
       'desktop_codec.cpp',

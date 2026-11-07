@@ -38,7 +38,7 @@ struct BadgeTicket {
 };
 
 // Native Windows delivery/activation state, independent of Matrix and Flutter.
-// All calls belong to the owner platform thread. The future OS adapter must
+// All calls belong to the owner platform thread. The OS adapter must
 // recheck tickets immediately before submitting a toast or completing cleanup.
 // This does not claim the OS can recall a banner that has already appeared.
 class NotificationGate {
@@ -59,6 +59,8 @@ class NotificationGate {
                                           std::uint64_t configuration,
                                           bool focused);
   bool Current(const NotificationTicket& ticket, bool focused);
+  // Release a completed/failed attempt without invalidating its replacement.
+  void Finish(const NotificationTicket& ticket);
   void MarkViewed(const std::vector<std::string>& markers);
   bool CanRemove(const std::string& identifier,
                  const std::set<std::string>& markers) const;

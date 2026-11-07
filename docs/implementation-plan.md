@@ -424,6 +424,16 @@ OS delivery/lifecycle and clean-machine installer acceptance remain outstanding.
 The [Windows support document](windows-support.md) records those checks without
 adding code switches that need to be removed later.
 
+The integration review fixes notification pending-slot exhaustion and final
+submission checks, keeps async OLE cleanup in its owning apartment after worker
+failure or engine disposal, and corrects the bundle auditor to recognize
+Flutter's ELF AOT snapshot alongside PE executables/DLLs. Migration regressions
+cover failure before and after atomic publication, receipt cleanup retries and
+conflicting records. `tool/validate_windows.dart` prepares native acceptance
+with per-CPU fixture, WSL rebuild, Flutter build and package evidence; its failure
+paths are tested locally. Native runtime acceptance remains outstanding; see the
+[review record](benchmarks/windows-integration-review-20261106.json).
+
 The pending repository work includes coupled changes, not disposable files:
 
 * SDK source/vendor patches, Cargo dependencies, the Dart/Rust ABI and native

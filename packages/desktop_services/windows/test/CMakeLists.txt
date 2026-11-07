@@ -28,6 +28,7 @@ if(WIN32)
   target_link_libraries(windows_activation_native_test PRIVATE crypt32 advapi32 shell32 ole32 oleaut32 uuid user32 gdi32 propsys runtimeobject)
   set_tests_properties(windows_activation_native_test PROPERTIES TIMEOUT 40)
   state_test(windows_services_native_test windows_services_native_test.cpp
-    ../windows_files.cpp ../windows_shell.cpp ../desktop_codec.cpp ../protected_store.cpp ../startup_router.cpp ../notification_gate.cpp)
+    ../windows_files.cpp ../windows_data_transfer.cpp ../windows_shell.cpp ../desktop_codec.cpp ../protected_store.cpp ../startup_router.cpp ../notification_gate.cpp)
   target_link_libraries(windows_services_native_test PRIVATE crypt32 advapi32 shell32 ole32 oleaut32 uuid user32 gdi32 propsys runtimeobject windowscodecs)
+  set_tests_properties(windows_services_native_test PROPERTIES TIMEOUT 30)
 endif()

@@ -381,8 +381,9 @@ bool WindowsShell::NotificationsAllowed() {
   return impl_->notifier.Setting() ==
          winrt::Windows::UI::Notifications::NotificationSetting::Enabled;
 }
-void WindowsShell::Post(const NotificationPost& post, const std::string& title,
-                        const std::string& body, bool sound) {
+bool WindowsShell::Post(const NotificationPost& post, const std::string& title,
+                        const std::string& body, bool sound,
+                        const std::function<bool()>& current) {
   if (!HasNotifications()) throw StoreFailure(StoreError::kUnavailable);
   auto argument = ActivationArgument({ActivationKind::kNotification,
                                       post.scope,
@@ -399,7 +400,11 @@ void WindowsShell::Post(const NotificationPost& post, const std::string& title,
   winrt::Windows::UI::Notifications::ToastNotification toast(document);
   toast.Tag(Tag(post.identifier));
   toast.Group(L"desktop");
+  // Creating WinRT objects can dispatch incoming apartment calls. Recheck
+  // account/read/privacy state after preparation, at the submission boundary.
+  if (!current()) return false;
   impl_->notifier.Show(toast);
+  return true;
 }
 void WindowsShell::Remove(const std::string& identifier) {
   winrt::Windows::UI::Notifications::ToastNotificationManager::History().Remove(

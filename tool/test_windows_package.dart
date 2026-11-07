@@ -31,7 +31,55 @@ Uint8List image({int machine = 0x8664, String? dependency}) {
   return bytes;
 }
 
+Uint8List aot({int machine = 62}) {
+  final bytes = Uint8List(256), data = ByteData(256);
+  bytes.setAll(0, [0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
+  data.setUint16(16, 3, Endian.little);
+  data.setUint16(18, machine, Endian.little);
+  data.setUint32(20, 1, Endian.little);
+  data.setUint64(32, 64, Endian.little);
+  data.setUint16(52, 64, Endian.little);
+  data.setUint16(54, 56, Endian.little);
+  data.setUint16(56, 1, Endian.little);
+  data.setUint32(64, 1, Endian.little); // PT_LOAD
+  data.setUint32(68, 5, Endian.little); // readable + executable
+  data.setUint64(72, 128, Endian.little);
+  data.setUint64(96, 128, Endian.little);
+  data.setUint64(104, 128, Endian.little);
+  bytes.setRange(16, bytes.length, data.buffer.asUint8List(), 16);
+  return bytes;
+}
+
 void main() {
+  test('Flutter Windows AOT is bounded ELF64, independent of PE DLLs', () {
+    expect(inspectWindowsAot(aot()), 62);
+    expect(inspectWindowsAot(aot(machine: 183)), 183);
+    for (final bytes in [
+      image(),
+      aot(machine: 3),
+      Uint8List.sublistView(aot(), 0, 100),
+    ]) {
+      expect(
+        () => inspectWindowsAot(bytes),
+        throwsA(isA<WindowsPackageFailure>()),
+      );
+    }
+    for (final at in [32, 72, 96]) {
+      final bytes = aot();
+      ByteData.sublistView(bytes)
+          .setUint64(at, 0x7fffffffffffffff, Endian.little);
+      expect(
+        () => inspectWindowsAot(bytes),
+        throwsA(isA<WindowsPackageFailure>()),
+      );
+    }
+    final dataOnly = aot();
+    ByteData.sublistView(dataOnly).setUint32(68, 4, Endian.little);
+    expect(
+      () => inspectWindowsAot(dataOnly),
+      throwsA(isA<WindowsPackageFailure>()),
+    );
+  });
   test('PE parsing reads native machines and bounded imports', () {
     expect(inspectWindowsImage(image()).machine, 0x8664);
     expect(inspectWindowsImage(image(machine: 0xaa64)).machine, 0xaa64);
@@ -66,12 +114,13 @@ void main() {
         'bloat.exe',
         'flutter_windows.dll',
         'bloat_core.dll',
-        'data/app.so',
       ]) {
         final file = File('${root.path}/$name');
         await file.parent.create(recursive: true);
         await file.writeAsBytes(image());
       }
+      await Directory('${root.path}/data').create();
+      await File('${root.path}/data/app.so').writeAsBytes(aot());
       await File('${root.path}/data/icudtl.dat').writeAsBytes([1]);
       await Directory('${root.path}/data/flutter_assets').create();
       await File('${root.path}/data/flutter_assets/AssetManifest.bin')
@@ -86,6 +135,37 @@ void main() {
       };
     });
     tearDown(() async => root.delete(recursive: true));
+    test(
+      'rejects a PE masquerading as AOT and an AOT for the other CPU',
+      () async {
+        for (final bytes in [image(), aot(machine: 183)]) {
+          await File('${root.path}/data/app.so').writeAsBytes(bytes);
+          await expectLater(
+            auditWindowsBundle(root, 'x86_64', lock),
+            throwsA(isA<WindowsPackageFailure>()),
+          );
+        }
+      },
+    );
+    test('accepts matching ARM64 PE binaries and ELF snapshot', () async {
+      for (final name in [
+        'bloat.exe',
+        'flutter_windows.dll',
+        'bloat_core.dll',
+      ]) {
+        await File('${root.path}/$name').writeAsBytes(image(machine: 0xaa64));
+      }
+      await File('${root.path}/data/app.so').writeAsBytes(aot(machine: 183));
+      lock['files'] = {
+        'aarch64-pc-windows-msvc/bloat_core.dll': sha256
+            .convert(image(machine: 0xaa64))
+            .toString(),
+      };
+      expect(
+        (await auditWindowsBundle(root, 'arm64', lock))['architecture'],
+        'arm64',
+      );
+    });
     test(
       'accepts a complete consistent bundle without claiming execution',
       () async {

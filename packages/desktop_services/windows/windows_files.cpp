@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include "windows_files.h"
+#include "windows_data_transfer.h"
 #include "windows_shell.h"
 #include <algorithm>
 #include <atomic>
@@ -415,6 +416,8 @@ struct WindowsFiles::Impl {
             state->cancel = cancel;
           }
           try {
+            if (!cancel)
+              throw FileFailure{"Windows file services are unavailable."};
             result = operation(*state);
           } catch (const FileFailure& error) {
             result.error = error.message;
@@ -487,48 +490,17 @@ struct WindowsFiles::Impl {
                        Worker&) { return FileResult{selected, false, {}}; },
                    std::move(done));
     }
-    winrt::com_ptr<IStream> marshal;
-    Check(CoMarshalInterThreadInterfaceInStream(IID_IDataObject, object,
-                                                marshal.put()));
-    struct Marshalled {
-      winrt::com_ptr<IStream> stream;
-      ~Marshalled() {
-        if (stream) {
-          stream->Seek({}, STREAM_SEEK_SET, nullptr);
-          CoReleaseMarshalData(stream.get());
-        }
-      }
-    };
-    auto stream = std::make_shared<Marshalled>();
-    stream->stream = std::move(marshal);
-    Check(async->StartOperation(nullptr));
-    try {
-      return Start(
-          [stream](Worker& state) {
-            winrt::com_ptr<IDataObject> object;
-            Check(CoGetInterfaceAndReleaseStream(
-                stream->stream.detach(), IID_IDataObject, object.put_void()));
-            auto producer = object.as<IDataObjectAsyncCapability>();
-            struct End {
-              IDataObjectAsyncCapability* producer;
-              bool success = false;
-              ~End() {
-                producer->EndOperation(
-                    success ? S_OK : E_ABORT, nullptr,
-                    success ? DROPEFFECT_COPY : DROPEFFECT_NONE);
-              }
-            } end{producer.get()};
-            if (!state.alive) return FileResult{{}, true, {}};
-            auto selected = Selection(object.get(), state.alive);
-            if (!state.alive) return FileResult{{}, true, {}};
-            end.success = true;
-            return FileResult{std::move(selected), false, {}};
-          },
-          std::move(done));
-    } catch (...) {
-      async->EndOperation(E_ABORT, nullptr, DROPEFFECT_NONE);
-      throw;
-    }
+    auto transfer = WindowsDataTransfer::Begin(object);
+    return Start(
+        [transfer](Worker& state) {
+          if (!state.alive) return FileResult{{}, true, {}};
+          auto source = transfer->Unmarshal();
+          auto selected = Selection(source.get(), state.alive);
+          if (!state.alive) return FileResult{{}, true, {}};
+          transfer->Complete();
+          return FileResult{std::move(selected), false, {}};
+        },
+        std::move(done));
   }
 };
 WindowsFiles::WindowsFiles(void* parent, void* view, Drop drop)

@@ -199,5 +199,34 @@ int main() {
     Fails([&] { store.Import(legacy, "receipt", "different"); }, StoreError::kCorrupt);
     Check(store.Get("archive") == "synthetic-key", "conflict destroyed an archive");
   }
+  for (const auto failure : {Backend::Failure::kRead, Backend::Failure::kDecrypt,
+       Backend::Failure::kEncrypt, Backend::Failure::kStage, Backend::Failure::kFlush,
+       Backend::Failure::kPublish, Backend::Failure::kAfterPublish}) {
+    Backend backend; ProtectedStore store(backend);
+    store.Put("existing", "preserved");
+    const auto previous = backend.committed;
+    const std::map<std::string, std::string> legacy{{"account", "synthetic-token"}, {"archive", "synthetic-key"}};
+    backend.failure = failure;
+    Fails([&] { store.Import(legacy, "receipt", "hash"); }, StoreError::kUnavailable);
+    Check(!backend.locked, "failed migration retained a transaction lease");
+    backend.failure = Backend::Failure::kNone;
+    const bool committed = failure == Backend::Failure::kAfterPublish;
+    if (!committed) {
+      Check(backend.committed == previous && !store.Get("receipt") && !store.Get("account"), "failed migration partially published values/receipt");
+    } else {
+      Check(store.Get("receipt") == "hash" && store.Get("account") == "synthetic-token", "uncertain commit separated migration from receipt");
+      store.Erase("account");
+    }
+    store.Import(legacy, "receipt", "hash");
+    Check(store.Get("existing") == "preserved" && store.Get("archive") == "synthetic-key", "migration retry damaged unrelated data");
+    Check(committed ? !store.Get("account") : store.Get("account") == "synthetic-token", "migration retry resurrected a signed-out credential");
+  }
+  {
+    Backend backend; ProtectedStore store(backend);
+    store.Put("z-conflict", "keep");
+    const auto previous = backend.committed;
+    Fails([&] { store.Import({{"a-new", "new"}, {"z-conflict", "different"}}, "receipt", "hash"); }, StoreError::kCorrupt);
+    Check(backend.committed == previous && !store.Get("a-new") && !store.Get("receipt"), "merge conflict partially imported credentials");
+  }
   std::cout << "Protected store: recovery, corruption, isolation, limits, migration and lease failures passed.\n";
 }

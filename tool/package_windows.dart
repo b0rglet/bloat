@@ -175,6 +175,55 @@ const _systemDlls = {
   'wldap32.dll',
 };
 
+/// Flutter uses Dart's ELF AOT loader on Windows as well as Linux. app.so is
+/// not a PE DLL and its CPU identifiers belong to the ELF namespace.
+int inspectWindowsAot(Uint8List bytes) {
+  final data = ByteData.sublistView(bytes);
+  void bounds(int at, int size) {
+    if (at < 0 || size < 0 || at > bytes.length || size > bytes.length - at) {
+      _fail('Truncated Flutter AOT snapshot.');
+    }
+  }
+
+  bounds(0, 64);
+  int word(int at) => data.getUint16(at, Endian.little);
+  int dword(int at) => data.getUint32(at, Endian.little);
+  int qword(int at) => data.getUint64(at, Endian.little);
+  if (bytes[0] != 0x7f ||
+      bytes[1] != 0x45 ||
+      bytes[2] != 0x4c ||
+      bytes[3] != 0x46 ||
+      bytes[4] != 2 ||
+      bytes[5] != 1 ||
+      bytes[6] != 1 ||
+      word(16) != 3 ||
+      dword(20) != 1 ||
+      word(52) != 64 ||
+      word(54) != 56) {
+    _fail('Expected a little-endian ELF64 Flutter AOT snapshot.');
+  }
+  final machine = word(18), count = word(56), table = qword(32);
+  if (!{62, 183}.contains(machine) || count < 1 || count > 128 || table < 64) {
+    _fail('Invalid Flutter AOT architecture or program headers.');
+  }
+  bounds(table, count * 56);
+  var executable = false;
+  for (var i = 0; i < count; ++i) {
+    final at = table + i * 56;
+    final type = dword(at), flags = dword(at + 4);
+    final offset = qword(at + 8),
+        fileSize = qword(at + 32),
+        memorySize = qword(at + 40);
+    bounds(offset, fileSize);
+    if (type == 1) {
+      if (memorySize < fileSize) _fail('Invalid Flutter AOT load segment.');
+      executable |= fileSize > 0 && flags & 1 != 0;
+    }
+  }
+  if (!executable) _fail('Flutter AOT snapshot has no executable segment.');
+  return machine;
+}
+
 Future<Map<String, Object>> auditWindowsBundle(
   Directory bundle,
   String architecture,
@@ -219,9 +268,11 @@ Future<Map<String, Object>> auditWindowsBundle(
     final bytes = await entity.readAsBytes();
     final digest = sha256.convert(bytes).toString();
     files[relative] = {'size': bytes.length, 'sha256': digest};
-    if (lower.endsWith('.dll') ||
-        lower.endsWith('.exe') ||
-        lower.endsWith('.so')) {
+    if (lower == 'data/app.so') {
+      if (inspectWindowsAot(bytes) != (architecture == 'arm64' ? 183 : 62)) {
+        _fail('Mixed architecture in the Flutter AOT snapshot.');
+      }
+    } else if (lower.endsWith('.dll') || lower.endsWith('.exe')) {
       final image = inspectWindowsImage(bytes);
       if (image.machine != machine) _fail('Mixed architecture in $relative.');
       images[relative] = image.imports;
@@ -230,6 +281,8 @@ Future<Map<String, Object>> auditWindowsBundle(
       if (p.basename(lower) == 'bloat_core.dll' && digest != expected) {
         _fail('Matrix DLL differs from dnix.lock.');
       }
+    } else if (lower.endsWith('.so')) {
+      _fail('Unexpected shared object in the Windows bundle.');
     }
   }
   for (final required in [

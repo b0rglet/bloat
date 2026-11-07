@@ -109,6 +109,29 @@ int main() {
     Check(!gate.Current(pending, false), "evicting viewed history cannot revive a pending toast");
   }
   {
+    NotificationGate gate;
+    gate.Bind("scope");
+    gate.Configure(true);
+    for (std::size_t i = 0; i < NotificationGate::kPendingLimit * 3; ++i) {
+      const auto value = std::to_string(i);
+      const auto ticket = gate.Begin(Post(value, value), gate.configuration(), false);
+      Check(ticket.has_value(), "completed posts must not exhaust pending capacity");
+      gate.Finish(*ticket);
+      Check(!gate.Current(*ticket, false), "completed attempt cannot submit again");
+      Check(!gate.Begin(Post(value, value), gate.configuration(), false), "completion retains seen-marker deduplication");
+    }
+    const auto old = gate.Begin(Post("old"), gate.configuration(), false).value();
+    const auto replacement = gate.Begin(Post("new"), gate.configuration(), false).value();
+    gate.Finish(old);
+    Check(gate.Current(replacement, false), "late completion cannot finish its replacement");
+    gate.Finish(replacement);
+    gate.Finish(replacement);
+    gate.Clear();
+    const auto next = gate.Begin(Post("next"), gate.configuration(), false).value();
+    gate.Finish(old);
+    Check(gate.Current(next, false), "old epoch completion cannot finish a new attempt");
+  }
+  {
     NotificationGate gate({{"a|b", "c"}});
     gate.Bind("a");
     gate.Configure(true);

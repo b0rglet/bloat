@@ -3,9 +3,28 @@
 import 'dart:ffi';
 import 'dart:io';
 
-Future<void> main() async {
+import 'package:args/args.dart';
+
+Future<void> main(List<String> arguments) async {
+  final args =
+      (ArgParser()
+            ..addOption('output')
+            ..addOption('report'))
+          .parse(arguments);
+  if (args.rest.isNotEmpty ||
+      (Platform.isWindows &&
+          Abi.current() != Abi.windowsX64 &&
+          Abi.current() != Abi.windowsArm64)) {
+    stderr.writeln(
+      'Use native Windows x64/ARM64 Dart and optional --output/--report paths.',
+    );
+    exitCode = 2;
+    return;
+  }
   final root = Directory.fromUri(Platform.script.resolve('../'));
-  final output = '${root.path}/.tools/windows-native-${Abi.current()}';
+  final output =
+      args['output'] as String? ??
+      '${root.path}/.tools/windows-native-${Abi.current()}';
   final commands = [
     [
       'cmake',
@@ -19,7 +38,19 @@ Future<void> main() async {
       ],
     ],
     ['cmake', '--build', output, '--config', 'Release'],
-    ['ctest', '--test-dir', output, '-C', 'Release', '--output-on-failure'],
+    [
+      'ctest',
+      '--test-dir',
+      output,
+      '-C',
+      'Release',
+      '--output-on-failure',
+      '--no-tests=error',
+      if (args['report'] != null) ...[
+        '--output-junit',
+        args['report'] as String,
+      ],
+    ],
   ];
   for (final command in commands) {
     final process = await Process.start(

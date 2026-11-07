@@ -27,8 +27,9 @@ class WindowsShell {
   bool NotificationsAllowed();
   bool HasNotifications() const;
   bool HasAuthentication() const;
-  void Post(const NotificationPost& post, const std::string& title,
-            const std::string& body, bool sound);
+  bool Post(const NotificationPost& post, const std::string& title,
+            const std::string& body, bool sound,
+            const std::function<bool()>& current);
   void Remove(const std::string& identifier);
   void Clear();
   void Badge(int count);

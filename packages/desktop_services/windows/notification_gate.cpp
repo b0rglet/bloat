@@ -99,6 +99,16 @@ bool NotificationGate::Current(const NotificationTicket& ticket, bool focused) {
          Permitted(ticket.post, focused);
 }
 
+void NotificationGate::Finish(const NotificationTicket& ticket) {
+  const auto current = latest_.find(ticket.post.identifier);
+  if (ticket.epoch == epoch_ && current != latest_.end() &&
+      current->second.scope == ticket.post.scope &&
+      current->second.target == ticket.post.target &&
+      current->second.marker == ticket.post.marker) {
+    latest_.erase(current);
+  }
+}
+
 void NotificationGate::MarkViewed(const std::vector<std::string>& markers) {
   if (disposed_ || !scope_) return;
   const std::set<std::string> read(markers.begin(), markers.end());
