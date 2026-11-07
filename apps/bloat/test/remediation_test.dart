@@ -8,6 +8,7 @@ import 'package:bloat/core/composition_draft.dart';
 import 'package:bloat/core/message_actions_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/native_backend.dart';
+import 'package:bloat/core/native_model_adapters.dart' show mapCoreErrors;
 import 'package:bloat/core/read_state.dart';
 import 'package:bloat/core/workspace.dart';
 import 'package:bloat/features/timeline/irc_message_row.dart';

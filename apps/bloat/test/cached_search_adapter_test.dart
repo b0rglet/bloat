@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bloat/core/models.dart';
-import 'package:bloat/core/native_backend.dart' show mapCachedSearchSnapshots;
+import 'package:bloat/core/native_model_adapters.dart'
+    show mapCachedSearchSnapshots;
 
 const batch = matrix.CachedSearchBatch(
   results: [],

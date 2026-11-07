@@ -22,53 +22,12 @@ import 'chat_backend.dart';
 import 'thread_backend.dart';
 import 'event_navigation_backend.dart';
 import 'models.dart';
+import 'native_model_adapters.dart';
 import 'workspace.dart';
 import 'room_management_backend.dart';
 import 'room_directory_backend.dart';
 import 'read_state.dart';
 import 'message_actions_backend.dart';
-
-ChatFailure chatFailure(matrix.CoreError error) => ChatFailure(
-  error.message,
-  kind: ChatFailureKind.values.byName(error.kind.name),
-  retryable: error.retryable,
-);
-
-Stream<T> mapCoreErrors<T>(Stream<T> source) =>
-    source.handleError((Object error, StackTrace stack) {
-      Error.throwWithStackTrace(chatFailure(error as matrix.CoreError), stack);
-    }, test: (error) => error is matrix.CoreError);
-
-// Keep the adapter lazy and forward pause/cancel directly to the native stream.
-// An async* + await-for wrapper cannot cancel while awaiting its next idle result.
-Stream<CachedSearchSnapshot> mapCachedSearchSnapshots(
-  Stream<matrix.CachedSearchBatch> source,
-) => source
-    .map(
-      (batch) => CachedSearchSnapshot(
-        results: List.unmodifiable(
-          batch.results.map(
-            (r) => CachedMessageMatch(
-              authenticity: MessageAuthenticity.values[r.authenticity.index],
-              roomId: r.roomId,
-              roomName: r.roomName,
-              eventId: r.eventId,
-              senderId: r.senderId,
-              body: r.body,
-              timestamp: matrixTimestamp(r.timestampMs),
-              timestampKnown: isKnownMatrixTimestamp(r.timestampMs),
-            ),
-          ),
-        ),
-        scannedEvents: batch.scannedEvents,
-        scannedRooms: batch.scannedRooms,
-        complete: batch.complete,
-        limited: batch.limited,
-      ),
-    )
-    .handleError((Object error, StackTrace stack) {
-      Error.throwWithStackTrace(chatFailure(error as matrix.CoreError), stack);
-    }, test: (error) => error is matrix.CoreError);
 
 class NativeBackend
     implements
@@ -109,42 +68,14 @@ class NativeBackend
 
   @override
   Future<ThreadOverviewPage> listThreads(String roomId, {String? from}) =>
-      _securityCall(() async {
-        final value = await _session.listThreads(roomId, from: from);
-        ThreadMessagePreview preview(matrix.ThreadPreview p) =>
-            ThreadMessagePreview(
-              authenticity: MessageAuthenticity.values[p.authenticity.index],
-              eventId: p.eventId,
-              senderId: p.senderId,
-              senderName: p.senderName,
-              body: p.body,
-              timestamp: matrixTimestamp(p.timestampMs),
-              timestampKnown: isKnownMatrixTimestamp(p.timestampMs),
-              kind: switch (p.kind) {
-                matrix.MessageKind.text => MessageKind.text,
-                matrix.MessageKind.missingKeys => MessageKind.missingKeys,
-                matrix.MessageKind.redacted => MessageKind.redacted,
-                matrix.MessageKind.unsupported => MessageKind.unsupported,
-              },
-            );
-        return ThreadOverviewPage(
-          List.unmodifiable(
-            value.items.map(
-              (item) => ThreadOverviewEntry(
-                root: preview(item.root),
-                latest: item.latest == null ? null : preview(item.latest!),
-                replyCount: item.replyCount,
-                unreadCount: item.readCounts?.unread,
-                mentionCount: item.readCounts?.mentions,
-              ),
-            ),
-          ),
-          nextBatch: value.nextBatch,
-        );
-      });
+      coreCall(
+        () async => toThreadOverviewPage(
+          await _session.listThreads(roomId, from: from),
+        ),
+      );
 
   @override
-  Future<ChatBackend> createTimelineView() => _securityCall(
+  Future<ChatBackend> createTimelineView() => coreCall(
     () async => NativeBackend._(
       await _session.createTimelineView(),
       _account,
@@ -330,62 +261,26 @@ class NativeBackend
 
   @override
   Stream<IncomingMessageNotification> watchNotifications() =>
-      _session.watchNotifications().map(
-        (event) => IncomingMessageNotification(
-          authenticity: MessageAuthenticity.values[event.authenticity.index],
-          roomId: event.roomId,
-          eventId: event.eventId,
-          roomName: event.roomName,
-          senderId: event.senderId,
-          senderName: event.senderName,
-          body: event.body,
-          timestamp: matrixTimestamp(event.timestampMs),
-          timestampKnown: isKnownMatrixTimestamp(event.timestampMs),
-          noisy: event.noisy,
-          highlighted: event.highlighted,
-          threadRootId: event.threadRootId,
-        ),
-      );
+      _session.watchNotifications().map(toIncomingNotification);
 
   @override
   Future<RoomDirectory> roomDirectory(String roomId, {String query = ''}) =>
-      _securityCall(() async {
-        final value = await _session.roomDirectory(roomId, query: query);
-        return RoomDirectory(
-          name: value.name,
-          topic: value.topic,
-          encrypted: value.encrypted,
-          canInvite: value.canInvite,
-          canSetName: value.canSetName,
-          canSetTopic: value.canSetTopic,
-          total: value.total,
-          matched: value.matched,
-          members: List.unmodifiable(
-            value.members.map(
-              (m) =>
-                  RoomPerson(id: m.id, name: m.name, membership: m.membership),
-            ),
-          ),
-        );
-      });
+      coreCall(
+        () async =>
+            toRoomDirectory(await _session.roomDirectory(roomId, query: query)),
+      );
   @override
   Future<RoomChange> createPrivateRoom(String name, String topic) =>
-      _securityCall(() async {
-        final v = await _session.createPrivateRoom(name, topic);
-        return RoomChange(
-          revision: v.revision,
-          room: v.room == null ? null : _room(v.room!),
-        );
-      });
+      _roomChange(() => _session.createPrivateRoom(name, topic));
   @override
   Future<void> inviteRoomMember(String roomId, String user) =>
-      _securityCall(() => _session.inviteRoomMember(roomId, user));
+      coreCall(() => _session.inviteRoomMember(roomId, user));
   @override
   Future<void> setRoomName(String roomId, String name) =>
-      _securityCall(() => _session.setRoomName(roomId, name));
+      coreCall(() => _session.setRoomName(roomId, name));
   @override
   Future<void> setRoomTopic(String roomId, String topic) =>
-      _securityCall(() => _session.setRoomTopic(roomId, topic));
+      coreCall(() => _session.setRoomTopic(roomId, topic));
 
   @override
   Future<void> sendAttachment(
@@ -393,7 +288,7 @@ class NativeBackend
     String name,
     String mime,
     Uint8List bytes,
-  ) => _securityCall(
+  ) => coreCall(
     () => _session.sendAttachment(
       roomId: roomId,
       name: name,
@@ -403,7 +298,7 @@ class NativeBackend
   );
   @override
   Future<Uint8List> downloadAttachment(String roomId, String messageId) =>
-      _securityCall(
+      coreCall(
         () => _session.downloadAttachment(roomId: roomId, messageId: messageId),
       );
 
@@ -412,7 +307,7 @@ class NativeBackend
     String roomId,
     String messageId,
     String contentRevision,
-  ) => _securityCall(
+  ) => coreCall(
     () => _session.downloadAttachment(
       roomId: roomId,
       messageId: messageId,
@@ -421,76 +316,32 @@ class NativeBackend
   );
 
   @override
-  Future<MediaHistoryPage> roomMedia(String roomId, {String? from}) =>
-      _securityCall(() async {
-        final page = await _session.roomMedia(roomId, from: from);
-        return MediaHistoryPage(
-          nextBatch: page.nextBatch,
-          scanned: page.scanned,
-          missingKeys: page.missingKeys,
-          skippedItems: page.skippedItems,
-          items: page.items
-              .map(
-                (item) => ChatMessage(
-                  authenticity:
-                      MessageAuthenticity.values[item.authenticity.index],
-                  id: item.eventId,
-                  eventId: item.eventId,
-                  senderId: item.senderId,
-                  senderName: item.senderName,
-                  body: item.attachment.name,
-                  timestamp: matrixTimestamp(item.timestampMs),
-                  timestampKnown: isKnownMatrixTimestamp(item.timestampMs),
-                  threadRootId: item.threadRoot,
-                  attachment: Attachment(
-                    name: item.attachment.name,
-                    mime: item.attachment.mime,
-                    size: item.attachment.size,
-                    image: item.attachment.image,
-                    encrypted: item.attachment.encrypted,
-                    contentRevision: item.attachment.contentRevision,
-                  ),
-                ),
-              )
-              .toList(growable: false),
-        );
-      });
+  Future<MediaHistoryPage> roomMedia(String roomId, {String? from}) => coreCall(
+    () async =>
+        toMediaHistoryPage(await _session.roomMedia(roomId, from: from)),
+  );
 
   @override
   Future<void> markRoomRead(String roomId, String eventId) =>
       _session.markRoomRead(roomId: roomId, eventId: eventId);
 
   @override
-  Future<MediaStorageInfo> mediaStorageUsage() => _securityCall(() async {
-    final value = await _session.mediaStorageUsage();
-    return MediaStorageInfo(bytes: value.bytes, known: value.known);
-  });
+  Future<MediaStorageInfo> mediaStorageUsage() => coreCall(
+    () async => toMediaStorageInfo(await _session.mediaStorageUsage()),
+  );
   @override
-  Future<MediaStorageInfo> clearDownloadedMedia() => _securityCall(() async {
-    final value = await _session.clearDownloadedMedia();
-    return MediaStorageInfo(bytes: value.bytes, known: value.known);
-  });
+  Future<MediaStorageInfo> clearDownloadedMedia() => coreCall(
+    () async => toMediaStorageInfo(await _session.clearDownloadedMedia()),
+  );
   @override
-  Future<List<AccountDeviceInfo>> accountDevices() => _securityCall(
+  Future<List<AccountDeviceInfo>> accountDevices() => coreCall(
     () async => List.unmodifiable(
-      (await _session.accountDevices()).map(
-        (d) => AccountDeviceInfo(
-          id: d.id,
-          name: d.name,
-          current: d.current,
-          trust: d.trust,
-          lastSeen:
-              d.lastSeenMs == null || !isKnownMatrixTimestamp(d.lastSeenMs!)
-              ? null
-              : matrixTimestamp(d.lastSeenMs!),
-          lastSeenIp: d.lastSeenIp,
-        ),
-      ),
+      (await _session.accountDevices()).map(toAccountDeviceInfo),
     ),
   );
   @override
   Future<DeviceRemovalAttempt?> beginDeviceRemoval(String id) =>
-      _securityCall(() async {
+      coreCall(() async {
         final attempt = await _session.beginDeviceRemoval(id);
         return attempt == null ? null : _NativeDeviceRemovalAttempt(attempt);
       });
@@ -502,57 +353,30 @@ class NativeBackend
     _session.searchCachedMessages(query, roomId: roomId),
   );
 
-  Future<T> _securityCall<T>(Future<T> Function() action) async {
-    try {
-      return await action();
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
-
   @override
-  Future<SecurityInfo> securityStatus() => _securityCall(() async {
-    final value = await _session.securityStatus();
-    return SecurityInfo(
-      deviceId: value.deviceId,
-      verified: value.verified,
-      recovery: value.recovery,
-      backup: value.backup,
-      hasIdentity: value.hasIdentity,
-    );
-  });
+  Future<SecurityInfo> securityStatus() =>
+      coreCall(() async => toSecurityInfo(await _session.securityStatus()));
   @override
-  Stream<List<DeviceVerificationOffer>> watchVerificationOffers() =>
-      _session.watchVerificationOffers().map(
-        (offers) => List.unmodifiable(
-          offers.map(
-            (offer) => DeviceVerificationOffer(
-              id: offer.id,
-              userId: offer.userId,
-              deviceId: offer.deviceId,
-            ),
-          ),
-        ),
-      );
+  Stream<List<DeviceVerificationOffer>> watchVerificationOffers() => _session
+      .watchVerificationOffers()
+      .map((offers) => List.unmodifiable(offers.map(toVerificationOffer)));
   @override
-  Future<VerificationSession> acceptVerificationOffer(String id) =>
-      _securityCall(
-        () async =>
-            _NativeVerification(await _session.acceptVerificationOffer(id)),
-      );
+  Future<VerificationSession> acceptVerificationOffer(String id) => coreCall(
+    () async => _NativeVerification(await _session.acceptVerificationOffer(id)),
+  );
   @override
   Future<void> rejectVerificationOffer(String id) =>
-      _securityCall(() => _session.rejectVerificationOffer(id));
+      coreCall(() => _session.rejectVerificationOffer(id));
 
   @override
-  Future<VerificationSession> requestVerification() => _securityCall(
+  Future<VerificationSession> requestVerification() => coreCall(
     () async => _NativeVerification(await _session.requestDeviceVerification()),
   );
   @override
   Future<void> recoverKeys(String key) =>
-      _securityCall(() => _session.recoverKeys(recoveryKey: key));
+      coreCall(() => _session.recoverKeys(recoveryKey: key));
   @override
-  Future<String> enableRecovery() => _securityCall(_session.enableKeyRecovery);
+  Future<String> enableRecovery() => coreCall(_session.enableKeyRecovery);
 
   static Future<void>? _initialization;
 
@@ -729,34 +553,8 @@ class NativeBackend
   @override
   bool get isPreview => false;
 
-  ChatRoom _room(matrix.RoomSummary value) => ChatRoom(
-    id: value.id,
-    name: value.name,
-    topic: value.topic,
-    encrypted: value.encrypted,
-    unreadCount: value.unreadCount,
-    notificationCount: value.notificationCount,
-    mentionCount: value.mentionCount,
-    markedUnread: value.markedUnread,
-    latestEventId: value.latestEventId,
-    readEventId: value.readEventId,
-    fullyReadEventId: value.fullyReadEventId,
-    isSpace: value.isSpace,
-    spaceChildren: value.spaceChildren,
-  );
-  Future<RoomChange> _roomChange(
-    Future<matrix.RoomChange> Function() action,
-  ) async {
-    try {
-      final value = await action();
-      return RoomChange(
-        revision: value.revision,
-        room: value.room == null ? null : _room(value.room!),
-      );
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
+  Future<RoomChange> _roomChange(Future<matrix.RoomChange> Function() action) =>
+      coreCall(() async => toRoomChange(await action()));
 
   @override
   Future<RoomChange> advanceReadState(
@@ -794,32 +592,7 @@ class NativeBackend
 
   @override
   Stream<RoomListUpdate> watchRooms() =>
-      mapCoreErrors(_session.watchRooms()).map(
-        (update) => RoomListUpdate(
-          rooms: update.rooms.map(_room).toList(growable: false),
-          invitations: update.invitations
-              .map(
-                (invite) => RoomInvitation(
-                  id: invite.id,
-                  name: invite.name,
-                  inviterId: invite.inviterId,
-                  inviterName: invite.inviterName,
-                  encrypted: invite.encrypted,
-                  isDirect: invite.isDirect,
-                ),
-              )
-              .toList(growable: false),
-          actionRevision: update.actionRevision,
-          sequence: update.sequence,
-          status: switch (update.status) {
-            matrix.SyncStatus.connecting => ConnectionStatus.connecting,
-            matrix.SyncStatus.online => ConnectionStatus.online,
-            matrix.SyncStatus.reconnecting => ConnectionStatus.reconnecting,
-            matrix.SyncStatus.sessionExpired => ConnectionStatus.expired,
-            matrix.SyncStatus.stopped => ConnectionStatus.stopped,
-          },
-        ),
-      );
+      mapCoreErrors(_session.watchRooms()).map(toRoomListUpdate);
 
   @override
   Stream<TimelineBatch> watchThread(
@@ -843,7 +616,7 @@ class NativeBackend
     String name,
     String mime,
     Uint8List bytes,
-  ) => _messageAction(
+  ) => coreCall(
     () => _session.sendThreadAttachment(
       roomId: roomId,
       rootEventId: rootEventId,
@@ -855,7 +628,7 @@ class NativeBackend
 
   @override
   Future<void> sendThreadText(String roomId, String rootEventId, String body) =>
-      _messageAction(
+      coreCall(
         () => _session.sendThreadText(
           roomId: roomId,
           rootEventId: rootEventId,
@@ -869,7 +642,7 @@ class NativeBackend
     String rootEventId,
     String eventId,
     bool public,
-  ) => _messageAction(
+  ) => coreCall(
     () => _session.markThreadRead(
       roomId: roomId,
       rootEventId: rootEventId,
@@ -897,187 +670,38 @@ class NativeBackend
     ),
   );
 
-  Stream<TimelineBatch> _mapTimeline(
-    Stream<matrix.TimelineUpdate> updates,
-  ) => updates
-      .map(
-        (update) => TimelineBatch(
-          subscriptionId: update.subscriptionId,
-          sequence: update.sequence,
-          readEventId: update.readEventId,
-          fullyReadEventId: update.fullyReadEventId,
-          readStartKnown: update.readStartKnown,
-          messages: update.messages
-              .map(
-                (message) => ChatMessage(
-                  authenticity:
-                      MessageAuthenticity.values[message.authenticity.index],
-                  id: message.id,
-                  threadRootId: message.threadRootId,
-                  threadReplyCount: message.threadReplyCount,
-                  eventId: message.eventId,
-                  transactionId: message.transactionId,
-                  senderId: message.senderId,
-                  senderName: message.senderName,
-                  body: message.body,
-                  timestamp: matrixTimestamp(message.timestampMs),
-                  timestampKnown: isKnownMatrixTimestamp(message.timestampMs),
-                  isOwn: message.isOwn,
-                  readBy: message.readBy
-                      .where((id) => id != userId)
-                      .toList(growable: false),
-                  highlighted: message.highlighted,
-                  notifiable: message.notifiable,
-                  edited: message.edited,
-                  reply: message.reply == null
-                      ? null
-                      : ReplyPreview(
-                          authenticity: MessageAuthenticity
-                              .values[message.reply!.authenticity.index],
-                          eventId: message.reply!.eventId,
-                          senderId: message.reply!.senderId,
-                          senderName: message.reply!.senderName,
-                          body: message.reply!.body,
-                          unavailable: message.reply!.unavailable,
-                        ),
-                  reactions: message.reactions
-                      .map(
-                        (value) => MessageReaction(
-                          key: value.key,
-                          count: value.count,
-                          senders: value.senders,
-                          selected: value.selected,
-                          pending: value.pending,
-                          failed: value.failed,
-                        ),
-                      )
-                      .toList(growable: false),
-                  canReply: message.canReply,
-                  canEdit: message.canEdit,
-                  canRedact: message.canRedact,
-                  canReact: message.canReact,
-                  pendingChanges: message.pendingChanges
-                      .map(
-                        (value) => PendingChange(
-                          transactionId: value.transactionId,
-                          kind: value.kind,
-                          failed: value.failed,
-                          canRetry: value.canRetry,
-                        ),
-                      )
-                      .toList(growable: false),
-                  attachment: message.attachment == null
-                      ? null
-                      : Attachment(
-                          name: message.attachment!.name,
-                          mime: message.attachment!.mime,
-                          size: message.attachment!.size,
-                          image: message.attachment!.image,
-                          encrypted: message.attachment!.encrypted,
-                          contentRevision: message.attachment!.contentRevision,
-                          transferred: message.attachment!.transferred,
-                          total: message.attachment!.total,
-                        ),
-                  editStatus: _sendStatus(message.editStatus),
-                  redactionStatus: _sendStatus(message.redactionStatus),
-                  status: switch (message.status) {
-                    matrix.MessageStatus.pending => SendStatus.pending,
-                    matrix.MessageStatus.sent => SendStatus.sent,
-                    matrix.MessageStatus.failed => SendStatus.failed,
-                  },
-                  kind: switch (message.kind) {
-                    matrix.MessageKind.text => MessageKind.text,
-                    matrix.MessageKind.missingKeys => MessageKind.missingKeys,
-                    matrix.MessageKind.redacted => MessageKind.redacted,
-                    matrix.MessageKind.unsupported => MessageKind.unsupported,
-                  },
-                ),
-              )
-              .toList(growable: false),
-        ),
-      )
-      .handleError((Object error, StackTrace stack) {
-        Error.throwWithStackTrace(
-          error is matrix.CoreError
-              ? chatFailure(error)
-              : const ChatFailure('Could not load this conversation.'),
-          stack,
-        );
-      });
+  Stream<TimelineBatch> _mapTimeline(Stream<matrix.TimelineUpdate> updates) =>
+      mapTimelineUpdates(updates, userId: userId);
 
   @override
-  Future<void> closeTimeline(int subscriptionId) => _securityCall(
-    () => _session.closeTimeline(subscriptionId: subscriptionId),
+  Future<void> closeTimeline(int subscriptionId) =>
+      coreCall(() => _session.closeTimeline(subscriptionId: subscriptionId));
+
+  @override
+  Future<bool> loadEarlier(int subscriptionId) =>
+      coreCall(() => _session.loadEarlier(subscriptionId: subscriptionId));
+
+  @override
+  Future<bool> loadNewer(int subscriptionId) =>
+      coreCall(() => _session.loadNewer(subscriptionId: subscriptionId));
+
+  @override
+  Future<MessageLocation> resolveMessageLink(String link) => coreCall(
+    () async => toMessageLocation(await _session.resolveMessageLink(link)),
   );
 
   @override
-  Future<bool> loadEarlier(int subscriptionId) async {
-    try {
-      return await _session.loadEarlier(subscriptionId: subscriptionId);
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
+  Future<void> sendText(String roomId, String body) =>
+      coreCall(() => _session.sendText(roomId: roomId, body: body));
 
   @override
-  Future<bool> loadNewer(int subscriptionId) async {
-    try {
-      return await _session.loadNewer(subscriptionId: subscriptionId);
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
-
-  @override
-  Future<MessageLocation> resolveMessageLink(String link) async {
-    try {
-      final location = await _session.resolveMessageLink(link);
-      return MessageLocation(
-        roomId: location.roomId,
-        eventId: location.eventId,
-      );
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
-
-  @override
-  Future<void> sendText(String roomId, String body) async {
-    try {
-      await _session.sendText(roomId: roomId, body: body);
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
-
-  @override
-  Future<void> retryMessage(String roomId, String transactionId) async {
-    try {
-      await _session.retryMessage(roomId: roomId, transactionId: transactionId);
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
-
-  static SendStatus? _sendStatus(matrix.MessageStatus? value) =>
-      switch (value) {
-        matrix.MessageStatus.pending => SendStatus.pending,
-        matrix.MessageStatus.sent => SendStatus.sent,
-        matrix.MessageStatus.failed => SendStatus.failed,
-        null => null,
-      };
-
-  Future<void> _messageAction(Future<void> Function() action) async {
-    try {
-      await action();
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
+  Future<void> retryMessage(String roomId, String transactionId) => coreCall(
+    () => _session.retryMessage(roomId: roomId, transactionId: transactionId),
+  );
 
   @override
   Future<void> replyMessage(String roomId, String messageId, String body) =>
-      _messageAction(
+      coreCall(
         () => _session.replyMessage(
           roomId: roomId,
           messageId: messageId,
@@ -1086,7 +710,7 @@ class NativeBackend
       );
   @override
   Future<void> editMessage(String roomId, String messageId, String body) =>
-      _messageAction(
+      coreCall(
         () => _session.editMessage(
           roomId: roomId,
           messageId: messageId,
@@ -1095,7 +719,7 @@ class NativeBackend
       );
   @override
   Future<void> toggleReaction(String roomId, String messageId, String key) =>
-      _messageAction(
+      coreCall(
         () => _session.toggleReaction(
           roomId: roomId,
           messageId: messageId,
@@ -1103,22 +727,17 @@ class NativeBackend
         ),
       );
   @override
-  Future<void> redactMessage(String roomId, String messageId) => _messageAction(
+  Future<void> redactMessage(String roomId, String messageId) => coreCall(
     () => _session.redactMessage(roomId: roomId, messageId: messageId),
   );
   @override
-  Future<void> cancelMessage(String roomId, String transactionId) =>
-      _messageAction(
-        () => _session.cancelMessage(
-          roomId: roomId,
-          transactionId: transactionId,
-        ),
-      );
+  Future<void> cancelMessage(String roomId, String transactionId) => coreCall(
+    () => _session.cancelMessage(roomId: roomId, transactionId: transactionId),
+  );
   @override
-  Future<void> fetchReplyDetails(String roomId, String messageId) =>
-      _messageAction(
-        () => _session.fetchReplyDetails(roomId: roomId, messageId: messageId),
-      );
+  Future<void> fetchReplyDetails(String roomId, String messageId) => coreCall(
+    () => _session.fetchReplyDetails(roomId: roomId, messageId: messageId),
+  );
 
   @override
   Future<void> markSignOutIntent() =>
@@ -1219,13 +838,8 @@ class _NativeDeviceRemovalAttempt implements DeviceRemovalAttempt {
   final matrix.DeviceRemovalAttempt _attempt;
 
   @override
-  Future<void> submitPassword(String password) async {
-    try {
-      await _attempt.submitPassword(password);
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
+  Future<void> submitPassword(String password) =>
+      coreCall(() => _attempt.submitPassword(password));
 
   @override
   void dispose() => _attempt.dispose();
@@ -1235,32 +849,13 @@ class _NativeVerification implements VerificationSession {
   _NativeVerification(this.session);
   final matrix.DeviceVerification session;
   @override
-  Stream<VerificationState> watch() => session.watch().map(
-    (state) => VerificationState(
-      stage: state.stage,
-      deviceId: state.deviceId,
-      emoji: state.emoji,
-      labels: state.emojiLabels,
-      decimals: state.decimals,
-    ),
-  );
+  Stream<VerificationState> watch() => session.watch().map(toVerificationState);
   @override
-  Future<void> confirm() async {
-    try {
-      await session.confirm();
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
+  Future<void> confirm() => coreCall(session.confirm);
 
   @override
-  Future<void> cancel({bool mismatch = false}) async {
-    try {
-      await session.cancel(mismatch: mismatch);
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
-  }
+  Future<void> cancel({bool mismatch = false}) =>
+      coreCall(() => session.cancel(mismatch: mismatch));
 }
 
 class BrowserLoginAttempt {
