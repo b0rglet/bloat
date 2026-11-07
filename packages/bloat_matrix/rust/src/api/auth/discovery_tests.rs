@@ -18,6 +18,13 @@ enum MetadataResponse {
     HttpFailure(u16, &'static str),
 }
 
+#[derive(Clone, Copy)]
+enum LoginResponse {
+    Sso,
+    Disconnect,
+    Http(u16, &'static str),
+}
+
 struct DiscoveryServer {
     origin: String,
     requests: Arc<Mutex<Vec<String>>>,
@@ -27,6 +34,10 @@ struct DiscoveryServer {
 
 impl DiscoveryServer {
     fn new(metadata: MetadataResponse) -> Self {
+        Self::with_login(metadata, LoginResponse::Sso)
+    }
+
+    fn with_login(metadata: MetadataResponse, login: LoginResponse) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -86,9 +97,15 @@ impl DiscoveryServer {
                         }
                     }
                 } else if path.ends_with("/login") {
-                    // Keep legacy SSO available even in failure cases, so a
-                    // mistaken fallback cannot pass by returning another error.
-                    Some((200, r#"{"flows":[{"type":"m.login.sso"}]}"#.to_owned()))
+                    // OAuth tests default to working SSO, so a mistaken
+                    // fallback cannot pass by returning another error.
+                    match login {
+                        LoginResponse::Sso => {
+                            Some((200, r#"{"flows":[{"type":"m.login.sso"}]}"#.to_owned()))
+                        }
+                        LoginResponse::Disconnect => None,
+                        LoginResponse::Http(status, body) => Some((status, body.to_owned())),
+                    }
                 } else {
                     // An absent well-known document lets SDK discovery validate
                     // this same loopback homeserver via /versions.
@@ -265,6 +282,77 @@ async fn explicitly_unsupported_oauth_metadata_allows_legacy_sso() {
     assert!(requests.iter().any(|path| path.ends_with("/auth_metadata")));
     assert!(requests.iter().any(|path| path.ends_with("/login")));
     attempt.cancel().await;
+}
+
+async fn legacy_login_failure(response: LoginResponse) -> CoreError {
+    let server = DiscoveryServer::with_login(MetadataResponse::Unsupported, response);
+    let store = tempfile::tempdir().unwrap();
+    let error = match server.begin(&store).await {
+        Err(error) => error,
+        Ok(attempt) => {
+            attempt.cancel().await;
+            panic!("Failed legacy login lookup unexpectedly produced a browser sign-in");
+        }
+    };
+    let requests = server.requests.lock().unwrap();
+    assert!(requests.iter().any(|path| path.ends_with("/auth_metadata")));
+    assert!(requests.iter().any(|path| path.ends_with("/login")));
+    assert!(!error.message.contains("fixture"));
+    assert!(!error.message.contains(&server.origin));
+    assert!(!error.message.contains(store.path().to_str().unwrap()));
+    assert!(!error.message.contains("account session"));
+    assert!(error.message.contains("sign-in"));
+    error
+}
+
+#[tokio::test]
+async fn legacy_login_lookup_transport_failures_are_retryable() {
+    for response in [
+        LoginResponse::Http(
+            503,
+            r#"{"errcode":"M_UNKNOWN","error":"fixture login unavailable"}"#,
+        ),
+        LoginResponse::Http(
+            429,
+            r#"{"errcode":"M_LIMIT_EXCEEDED","error":"fixture login rate limit","retry_after_ms":1}"#,
+        ),
+        LoginResponse::Disconnect,
+    ] {
+        let error = legacy_login_failure(response).await;
+        assert_eq!(error.kind, CoreErrorKind::Network);
+        assert!(error.retryable);
+    }
+}
+
+#[tokio::test]
+async fn legacy_login_lookup_invalid_responses_are_nonretryable() {
+    for response in [
+        LoginResponse::Http(200, "fixture malformed login response"),
+        LoginResponse::Http(
+            404,
+            r#"{"errcode":"M_UNRECOGNIZED","error":"fixture endpoint unsupported"}"#,
+        ),
+        LoginResponse::Http(
+            403,
+            r#"{"errcode":"M_FORBIDDEN","error":"fixture lookup refused"}"#,
+        ),
+    ] {
+        let error = legacy_login_failure(response).await;
+        assert_eq!(error.kind, CoreErrorKind::Network);
+        assert!(!error.retryable);
+    }
+}
+
+#[tokio::test]
+async fn legacy_login_without_sso_still_reports_browser_sign_in_as_unsupported() {
+    let error = legacy_login_failure(LoginResponse::Http(
+        200,
+        r#"{"flows":[{"type":"m.login.password"}]}"#,
+    ))
+    .await;
+    assert_eq!(error.kind, CoreErrorKind::Authentication);
+    assert!(!error.retryable);
+    assert!(error.message.contains("does not offer browser sign-in"));
 }
 
 #[tokio::test]

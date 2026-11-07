@@ -100,6 +100,19 @@ fn discovery_error(error: &OAuthDiscoveryError) -> CoreError {
     }
 }
 
+fn login_types_error(error: &matrix_sdk::HttpError) -> CoreError {
+    let retryable = super::errors::http_is_retryable(error);
+    CoreError::new(
+        CoreErrorKind::Network,
+        if retryable {
+            "Could not load the homeserver's sign-in methods. Check your connection and try again."
+        } else {
+            "The homeserver returned invalid or unsupported sign-in methods. Check its address or contact its administrator."
+        },
+        retryable,
+    )
+}
+
 fn parse_callback(value: &str) -> Result<Url, CoreError> {
     let invalid = || {
         CoreError::new(
@@ -193,7 +206,7 @@ impl BrowserSignIn {
                 .matrix_auth()
                 .get_login_types()
                 .await
-                .map_err(|_| auth_error())?;
+                .map_err(|error| login_types_error(&error))?;
             let supports_sso = flows.flows.iter().any(|flow| {
                 serde_json::to_value(flow)
                     .ok()
