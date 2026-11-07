@@ -138,7 +138,7 @@ void main() {
         expect(value['status'], 'passed');
         expect(value['architecture'], arm ? 'arm64' : 'x86_64');
         expect(value['native_fixtures_executed'], isTrue);
-        expect(value['native_fixtures'], hasLength(8));
+        expect(value['native_fixtures'], hasLength(9));
         expect(value['wsl_source_rebuild_verified'], isTrue);
         expect(value['flutter_release_built'], isTrue);
         for (final flag in [

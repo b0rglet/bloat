@@ -62,7 +62,9 @@ Checked close uses Flutter's normal exit request plus Bloat's existing save
 coordination. Beginning quit stops activation ingress and cancels browser/file
 requests. A cancelled quit reopens ingress and restores the retained drop
 context. Engine disposal settles pending method replies once, removes channel
-handlers/OLE registration and revokes COM activation. The primary lease outlives
+handlers/OLE registration, ends the event stream and revokes COM activation.
+The runner cleans up only when an actual native window is destroyed; initial
+window creation must preserve services prepared before Flutter. The primary lease outlives
 the engine. Forced termination and OS session-end persistence still require
 real Windows acceptance; this implementation does not promise a save after the
 OS forcibly ends the process.
@@ -198,17 +200,27 @@ continues to use the existing platform behavior.
 
 The native test
 command executes five portable suites on macOS/Linux. On Windows it additionally
-executes the DPAPI/ACL/migration, separate-process handoff, and shell/OLE lifetime
-fixtures, using synthetic data and private fixture directories. The native tests
-need CMake and C++20. Cross-checking resolves the SDK, CRT, Zig/Clang, LLD and LLVM
-from the pinned dnix derivation. It links eight test executables for each CPU and
+executes the DPAPI/ACL/migration, separate-process handoff, shell/OLE lifetime,
+and runner/channel lifecycle fixtures. The runner fixture exercises real Win32
+creation, failed setup, recreation, close and destruction, and the actual
+adapter's event-stream disposal. It uses a test messenger and Flutter's test
+engine boundary; no Flutter engine is executed. Its shell identity uses a fresh
+GUID, and its own protocol/COM registration and shortcut are removed afterward.
+Other fixtures use synthetic data and private directories; none access Bloat
+credentials. The native tests need CMake, C++20 and matching Flutter source
+headers. Use Flutter's Dart or set `BLOAT_FLUTTER_SOURCE` to that checkout.
+Cross-checking resolves the SDK, CRT, Zig/Clang, LLD and LLVM from the pinned dnix
+derivation. It links nine test executables for each CPU and
 compiles the runner/service adapter against real Flutter source headers. PE/COFF
 architecture, hashes and logs are recorded under `.tools/windows-cross`. Icon,
 version and application manifest resources also compile to each CPU's COFF
 format. The package auditor independently parses the real fixture executables.
 
 Cross-compilation does **not** execute Windows code, validate MSVC or link the
-complete Flutter app. The latest evidence is in
+complete Flutter app. The review of the complete Windows history, its fixes and
+their validation are in [the Windows review](windows-review.md) and
+[its check record](benchmarks/windows-history-review-20261107.json).
+The earlier full checks are in
 [the Mac validation record](benchmarks/windows-macos-validation-20261107.json),
 following [the integration review](benchmarks/windows-integration-review-20261106.json)
 and [the implementation record](benchmarks/windows-desktop-implementation-20261106.json).
@@ -217,10 +229,17 @@ Earlier benchmark records retain their historical source state.
 ## Build and install on each Windows architecture
 
 Use native Windows Flutter/Dart, Visual Studio's Desktop development with C++
-workload (including that CPU's compiler/runtime), a Windows 11 SDK, Git, CMake,
+workload (including that CPU's compiler/runtime **and matching C++ ATL
+component**), a Windows 11 SDK, Git, CMake,
 and WSL2 with Nix. Run `flutter doctor -v` first. The installed Flutter version
 selects Windows x64 or ARM64 from its native host architecture; do not use x64
 emulation as an ARM64 acceptance run or invent a target-platform build flag.
+The pinned `flutter_secure_storage_windows` plugin still compiles and includes
+`atlstr.h`, even though Bloat uses its private DPAPI implementation for Windows
+credentials. Install ATL for each CPU being built. Optional JNI discovery is
+disabled in this app's Windows CMake configuration: JNI arrives transitively
+through Android's path provider, and Bloat's Windows implementation has no Java
+runtime dependency. Installing a JDK must not change the Windows bundle.
 
 The complete local validation command, run from the repository root with the
 native Flutter SDK's Dart, is:
@@ -230,7 +249,7 @@ dart tool/validate_windows.dart
 ```
 
 Use CMake/CTest 3.21 or later for the JUnit report. This command checks the actual
-Windows CPU with `IsWow64Process2`, records the toolchain, executes all eight
+Windows CPU with `IsWow64Process2`, records the toolchain, executes all nine
 native fixtures, checks their PE architectures, independently rebuilds the
 pinned Matrix source through WSL and verifies `dnix.lock`, runs analysis and
 Flutter/tool tests and the disposable installer transactions under Windows
@@ -305,7 +324,7 @@ Authenticode signing and clean-machine acceptance remain Windows release work.
 Run each item on **both native architectures**, recording Windows, Flutter,
 Visual Studio/SDK, CPU, application commit and artifact hashes:
 
-1. Execute all eight native fixtures and the actual Windows-to-WSL handoff.
+1. Execute all nine native fixtures and the actual Windows-to-WSL handoff.
    Confirm mandatory hash checks, interruption recovery and DLL loading on a
    clean machine with no developer tools or WSL installed for runtime use.
 2. Sign in, restore the same device, rotate tokens, restart, sign out, retain an

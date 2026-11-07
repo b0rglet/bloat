@@ -9,7 +9,7 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project,
                              bloat::StartupHost* startup)
     : project_(project), startup_(startup) {}
 
-FlutterWindow::~FlutterWindow() {}
+FlutterWindow::~FlutterWindow() { Destroy(); }
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {

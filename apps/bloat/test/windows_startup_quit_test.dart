@@ -29,16 +29,13 @@ void main() {
       expect(calls, ['begin', 'restore', 'finish']);
     },
   );
-  test(
-    'default Windows build tolerates the absent experimental channel',
-    () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      const presentation = QuitPresentation();
-      await presentation.begin();
-      await presentation.restore();
-      await presentation.finish();
-    },
-  );
+  test('headless Windows test tolerates the absent native channel', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    const presentation = QuitPresentation();
+    await presentation.begin();
+    await presentation.restore();
+    await presentation.finish();
+  });
   test('other platforms do not invoke Windows startup', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     var calls = 0;

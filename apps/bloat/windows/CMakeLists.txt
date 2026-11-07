@@ -57,6 +57,10 @@ add_subdirectory("runner")
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+# path_provider_android brings an optional JNI FFI plugin into this list on
+# every host. Bloat's Windows services never use a JVM. A developer's installed
+# JDK must not add dartjni.dll/jvm.dll or another CPU's Java runtime to the app.
+set(CMAKE_DISABLE_FIND_PACKAGE_JNI TRUE)
 include(flutter/generated_plugins.cmake)
 
 

@@ -85,6 +85,7 @@ const windowsFixtures = [
   'windows_store_native_test',
   'windows_activation_native_test',
   'windows_services_native_test',
+  'windows_runner_native_test',
 ];
 
 Future<Map<String, Object?>> _source(BuildTools tools) async {

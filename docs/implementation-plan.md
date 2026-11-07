@@ -416,7 +416,7 @@ been removed. The package audit checks architecture, imports, required assets
 and the Matrix DLL hash before creating a local candidate ZIP. Registration and
 removal are per user and preserve account data.
 
-Five portable native suites execute on this Mac; eight native executables and
+Five portable native suites execute on this Mac; nine native executables and
 the runner/Flutter adapter are cross-compiled for both CPUs. Flutter, package
 audit and Rust checks supplement this evidence. No Windows installation or
 virtualization is available here, so full Flutter/MSVC linking, native execution,
@@ -443,6 +443,15 @@ The native validation command also runs those tests under Windows PowerShell and
 includes the Matrix Dart API, Glass and showcase suites. See the
 [Mac validation record](benchmarks/windows-macos-validation-20261107.json) for
 executed checks and the remaining Windows runtime boundary.
+
+The [complete Windows history review](windows-review.md) (2026-11-07) fixes the
+runner's initial destruction of pre-engine services, gives real window teardown
+one cleanup path, ends the adapter event stream on disposal, and removes an
+unused transitive Android JNI dependency from Windows builds. A new native
+runner/channel fixture is compiled for both CPUs and required by native
+validation. Setup now calls out the matching C++ ATL dependency. The
+[review checks](benchmarks/windows-history-review-20261107.json) remain distinct
+from Windows execution, which is still unavailable here.
 
 The pending repository work includes coupled changes, not disposable files:
 

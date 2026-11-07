@@ -178,7 +178,7 @@ Future<void> main() async {
     'x86_64': 'IMAGE_FILE_MACHINE_AMD64',
     'aarch64': 'IMAGE_FILE_MACHINE_ARM64',
   };
-  const fixtures = {
+  final fixtures = {
     'notification_gate_test': ['notification_gate.cpp'],
     'protected_store_test': ['protected_store.cpp'],
     'startup_router_test': ['startup_router.cpp', 'notification_gate.cpp'],
@@ -219,13 +219,30 @@ Future<void> main() async {
       'startup_router.cpp',
       'notification_gate.cpp',
     ],
+    'windows_runner_native_test': [
+      '../../../apps/bloat/windows/runner/win32_window.cpp',
+      'desktop_services_windows.cpp',
+      'windows_data_transfer.cpp',
+      'windows_files.cpp',
+      'windows_shell.cpp',
+      'desktop_codec.cpp',
+      'protected_store.cpp',
+      'startup_router.cpp',
+      'notification_gate.cpp',
+      '$flutterPlatform/common/client_wrapper/standard_codec.cc',
+      '$flutterPlatform/common/client_wrapper/core_implementations.cc',
+      '$flutterPlatform/common/client_wrapper/testing/stub_flutter_api.cc',
+    ],
   };
   for (final target in targets.entries) {
     final architecture = target.key;
     final directory = await Directory('${_output.path}/$architecture')
         .create(recursive: true);
     for (final fixture in fixtures.entries) {
-      final sources = ['test/${fixture.key}.cpp', ...fixture.value];
+      final sources = [
+        for (final source in ['test/${fixture.key}.cpp', ...fixture.value])
+          p.isAbsolute(source) ? source : '${_root.path}/$_sources/$source',
+      ];
       await _run('${tools['zig']}/bin/zig', [
         'clang',
         '--driver-mode=cl',
@@ -242,6 +259,13 @@ Future<void> main() async {
         '/O2',
         '/Brepro',
         '/I${_root.path}/$_sources',
+        if (fixture.key == 'windows_runner_native_test') ...[
+          '/DFLUTTER_DESKTOP_LIBRARY',
+          '/DNOMINMAX',
+          '/wd4100',
+          for (final include in flutterIncludes) '/imsvc$include',
+          '/imsvc${flutter.path}/engine/src',
+        ],
         for (final include in [
           'crt/include',
           'sdk/include/ucrt',
@@ -250,8 +274,7 @@ Future<void> main() async {
           'sdk/include/winrt',
           'sdk/include/cppwinrt',
         ]) ...['/imsvc${overlay.path}/$include', '/imsvc$sdk/$include'],
-        for (final source in sources)
-          p.relative('${_root.path}/$_sources/$source', from: _package.path),
+        for (final source in sources) p.relative(source, from: _package.path),
         '/Fo${directory.path}/',
       ], log: File('${directory.path}/${fixture.key}.compile.log'));
       final executable = File('${directory.path}/${fixture.key}.exe');
@@ -271,12 +294,14 @@ Future<void> main() async {
           ),
         if (fixture.key == 'windows_store_native_test' ||
             fixture.key == 'windows_activation_native_test' ||
-            fixture.key == 'windows_services_native_test') ...[
+            fixture.key == 'windows_services_native_test' ||
+            fixture.key == 'windows_runner_native_test') ...[
           'crypt32.lib',
           'advapi32.lib',
         ],
         if (fixture.key == 'windows_activation_native_test' ||
-            fixture.key == 'windows_services_native_test') ...[
+            fixture.key == 'windows_services_native_test' ||
+            fixture.key == 'windows_runner_native_test') ...[
           'shell32.lib',
           'ole32.lib',
           'uuid.lib',
@@ -287,6 +312,7 @@ Future<void> main() async {
           'runtimeobject.lib',
           'windowscodecs.lib',
         ],
+        if (fixture.key == 'windows_runner_native_test') 'dwmapi.lib',
       ], log: File('${directory.path}/${fixture.key}.link.log'));
       final audit = await _run('${tools['llvm']}/bin/llvm-readobj', [
         '--file-header',

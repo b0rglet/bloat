@@ -4,6 +4,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> arguments) async {
   final args =
@@ -35,6 +36,7 @@ Future<void> main(List<String> arguments) async {
       if (Platform.isWindows) ...[
         '-A',
         Abi.current() == Abi.windowsArm64 ? 'ARM64' : 'x64',
+        '-DBLOAT_FLUTTER_SOURCE=${Platform.environment['BLOAT_FLUTTER_SOURCE'] ?? p.normalize(p.join(p.dirname(Platform.resolvedExecutable), '../../../..'))}',
       ],
     ],
     ['cmake', '--build', output, '--config', 'Release'],

@@ -120,6 +120,7 @@ struct WindowsDesktopServices::Impl {
     CancelAuthentication();
     if (files) files->Dispose();
     gate.Dispose();
+    if (sink) sink->EndOfStream();
     sink.reset();
   }
   void Call(const flutter::MethodCall<V>& call, std::unique_ptr<R> result) {

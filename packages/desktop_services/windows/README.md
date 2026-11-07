@@ -40,16 +40,21 @@ dart tool/cross_windows_native.dart
 
 The first command needs CMake/C++20 and runs five portable suites on macOS/Linux.
 On Windows it selects the native Dart CPU and adds DPAPI/ACL/migration,
-separate-process activation and OLE lifetime fixtures (eight total). Fixtures
-use synthetic data and isolated directories, not application credentials.
+separate-process activation, OLE lifetime and runner/channel lifecycle fixtures
+(nine total). Fixtures use synthetic data and isolated directories, not
+application credentials. The runner fixture uses a fresh GUID for its shell
+identity and removes its own protocol/COM registration and shortcut afterward.
+It exercises the real Win32 runner and channel adapter with Flutter's test engine
+boundary, including stream completion and callback removal on disposal.
 The OLE fixture covers failed worker/unmarshal startup, failed extraction,
 successful extraction and cleanup after the initiating owner releases its
 reference. Notification and migration regressions also execute portably.
 
 The cross command resolves the SDK, CRT and compilers from the pinned dnix
-flake. It compiles/links all eight executables for both CPUs with warnings denied
+flake. It compiles/links all nine executables for both CPUs with warnings denied
 and checks their PE headers. It also compiles the runner and Flutter adapter
-against the installed Flutter source headers. Use Flutter's Dart or set
+against the installed Flutter source headers. Both native runner tests and
+cross checks need those headers. Use Flutter's Dart or set
 `BLOAT_FLUTTER_SOURCE` to its matching checkout. This does not execute Windows
 binaries or link the full Flutter application.
 
