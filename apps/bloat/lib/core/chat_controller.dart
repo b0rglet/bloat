@@ -287,7 +287,6 @@ class ChatController {
       ),
     );
     if (captured.length > maxDrafts ||
-        utf8.encode(text).length > maxDraftBytes ||
         utf8.encode(jsonEncode(captured)).length > maxCompositionStorageBytes) {
       throw const ChatFailure(
         'Finish or cancel an existing reply or edit before starting another; saved composition storage is full.',

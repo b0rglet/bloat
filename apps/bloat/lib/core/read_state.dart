@@ -370,9 +370,7 @@ class ReadTracker extends ChangeNotifier {
     final warningBefore = capacityWarning;
     // One JSON object's entry contribution includes the comma, rather than
     // braces. For nonempty maps, 1 + sum(costs) is the exact UTF-8 byte count.
-    final size = next.isPersistable
-        ? utf8.encode(jsonEncode({room: next.toJson()})).length - 1
-        : maxBytes + 1;
+    final size = utf8.encode(jsonEncode({room: next.toJson()})).length - 1;
     var count = _progress.length + (old == null ? 1 : 0);
     var bytes = _usedBytes - (_sizes[room] ?? 0) + size;
     final evict = <String>[];
@@ -392,10 +390,7 @@ class ReadTracker extends ChangeNotifier {
     if (count > maxRooms || bytes > maxBytes) {
       // Acknowledged progress can be reconstructed from SDK markers. If even
       // its final flag update cannot fit, release this newly acknowledged slot.
-      if (old != null &&
-          !next.pending &&
-          !next.reminderPending &&
-          next.isPersistable) {
+      if (old != null && !next.pending && !next.reminderPending) {
         _removeProgress(room);
         _capacityLimited = false;
         if (notify) notifyListeners();
