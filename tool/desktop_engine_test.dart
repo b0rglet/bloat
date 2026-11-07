@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'lib/build_tools.dart';
+import 'lib/macos_artifact.dart';
 import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';
 
@@ -18,15 +19,11 @@ Future<void> runEngines(
   final app = Directory('${temporary.path}/Desktop Engine Test.app');
   final source =
       '${context.root.path}/packages/desktop_services/macos/desktop_services/Sources/desktop_services';
-  final product = release ? 'Release' : 'Debug';
-  final built =
-      '${context.root.path}/apps/bloat/build/macos/Build/Products/$product/Bloat.app';
   final environment = {
     ...Platform.environment,
     'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
     'FLUTTER_MACOS_ARM64_ONLY': 'true',
   };
-  final application = Directory('${context.root.path}/apps/bloat');
   try {
     flutterSdk ??= File(
       (await context.output(['/usr/bin/which', 'flutter'])).trim(),
@@ -34,18 +31,13 @@ Future<void> runEngines(
     final sdk = Directory(flutterSdk).parent.parent.path;
     final headers =
         '$sdk/bin/cache/artifacts/engine/darwin-x64/FlutterMacOS.xcframework/macos-arm64_x86_64';
-    await context.run(
-      [
-        'flutter',
-        'build',
-        'macos',
-        '--$mode',
-        '--target=integration_test/bridge_smoke_test.dart',
-      ],
-      cwd: application,
+    final built = await buildMacosArtifact(
+      context,
+      mode: mode,
+      kind: MacosArtifactKind.fixture,
+      arguments: const ['--target=integration_test/bridge_smoke_test.dart'],
       environment: environment,
     );
-    await context.run(['codesign', '--verify', '--deep', '--strict', built]);
     await Directory('${app.path}/Contents/MacOS').create(recursive: true);
     await context.run([
       '/usr/bin/ditto',
@@ -111,9 +103,11 @@ Future<void> runEngines(
     }
   } finally {
     try {
-      await context.run(
-        ['flutter', 'build', 'macos', '--$mode'],
-        cwd: application,
+      await buildMacosArtifact(
+        context,
+        mode: mode,
+        kind: MacosArtifactKind.application,
+        arguments: const ['--target=lib/main.dart'],
         environment: environment,
       );
     } finally {

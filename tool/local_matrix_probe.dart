@@ -8,7 +8,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 
 import 'lib/tool_runtime.dart';
-import 'lib/desktop_acceptance.dart' show OwnedProcess;
+import 'lib/desktop_acceptance.dart' show OwnedProcess, restoreNormalBuilds;
 import 'matrix_fixture.dart';
 import 'matrix_clients.dart';
 import 'lib/matrix_worker.dart';
@@ -321,7 +321,15 @@ Future<void> main(List<String> arguments) => toolMain(() async {
           timeout: const Duration(seconds: 180),
         );
       } finally {
-        await run(['flutter', 'build', 'macos', '--debug']);
+        await restoreNormalBuilds(
+          {
+            ...Platform.environment,
+            if (Platform.isMacOS)
+              'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
+          },
+          'debug',
+          debug: false,
+        );
       }
     }
   }

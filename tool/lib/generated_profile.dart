@@ -27,16 +27,10 @@ Future<void> runGeneratedProfile({required bool history}) async {
   });
   OwnedProcess? process;
   try {
-    await fixtureRun(
-      [
-        'flutter',
-        'build',
-        'macos',
-        '--release',
-        '--target=lib/dev/${target}_probe.dart',
-      ],
+    await buildFixtureMacos(
+      'release',
+      target: 'lib/dev/${target}_probe.dart',
       environment: environment,
-      directory: atRoot('apps/bloat'),
     );
     await assertFramework('release', 'BLOAT_${name}_PREPARED');
     process = await OwnedProcess.start(

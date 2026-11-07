@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'build_tools.dart';
+import 'macos_artifact.dart';
 import 'plist.dart';
 import 'tool_runtime.dart';
 
@@ -85,9 +86,6 @@ Future<void> runQuitHost(
   await output.create(recursive: true);
   final temporary = await output.createTemp('host-');
   final app = Directory('${temporary.path}/Quit Probe.app');
-  final built =
-      '${tools.root.path}/apps/bloat/build/macos/Build/Products/Release/Bloat.app';
-  final application = Directory('${tools.root.path}/apps/bloat');
   final environment = {
     ...Platform.environment,
     'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
@@ -96,21 +94,14 @@ Future<void> runQuitHost(
   final executable = '${app.path}/Contents/MacOS/QuitProbe';
   try {
     stdout.writeln('Building the headless Release quit fixture.');
-    await tools.logged(
-      [
-        'flutter',
-        'build',
-        'macos',
-        '--release',
-        '--no-pub',
-        '--target=$target',
-      ],
-      File('${output.path}/fixture-build.log'),
-      cwd: application,
+    final built = await buildMacosArtifact(
+      tools,
+      mode: 'release',
+      kind: MacosArtifactKind.fixture,
+      arguments: ['--no-pub', '--target=$target'],
+      buildLog: File('${output.path}/fixture-build.log'),
       environment: environment,
     );
-    await tools.run(['bash', 'tool/finalize_macos_app.sh', built]);
-    await tools.run(['codesign', '--verify', '--deep', '--strict', built]);
     await Directory('${app.path}/Contents/MacOS').create(recursive: true);
     await tools.run([
       '/usr/bin/ditto',
@@ -171,16 +162,13 @@ Future<void> runQuitHost(
   } finally {
     try {
       stdout.writeln('Restoring and auditing the normal Release app.');
-      await tools.logged(
-        ['flutter', 'build', 'macos', '--release', '--no-pub'],
-        File('${output.path}/normal-build.log'),
-        cwd: application,
-        environment: environment,
-      );
-      await tools.run(['bash', 'tool/finalize_macos_app.sh', built]);
-      await tools.logged(
-        ['dart', 'tool/package_alpha.dart', '--audit-app', built],
-        File('${output.path}/normal-audit.log'),
+      await buildMacosArtifact(
+        tools,
+        mode: 'release',
+        kind: MacosArtifactKind.application,
+        arguments: const ['--no-pub', '--target=lib/main.dart'],
+        buildLog: File('${output.path}/normal-build.log'),
+        auditLog: File('${output.path}/normal-audit.log'),
         environment: environment,
       );
     } finally {

@@ -320,11 +320,7 @@ Future<void> main() => cli(
             timeout: const Duration(seconds: 10),
           );
         }
-        await fixtureRun(
-          ['flutter', 'build', 'macos', '--debug'],
-          environment: environment,
-          directory: atRoot('apps/bloat'),
-        );
+        await restoreNormalBuilds(environment, 'debug', debug: false);
       }
     }
   }),

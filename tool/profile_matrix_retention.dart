@@ -212,23 +212,11 @@ Future<void> main() => cli(
               launchEnvironment = environment;
           try {
             if (mode == 'release' || diagnostic) {
-              await fixtureRun(
-                [
-                  'flutter',
-                  'build',
-                  'macos',
-                  '--$mode',
-                  '--target=lib/dev/retention_probe.dart',
-                ],
+              await buildFixtureMacos(
+                mode,
+                target: 'lib/dev/retention_probe.dart',
                 environment: environment,
-                directory: atRoot('apps/bloat'),
               );
-              final app = File(appBinary(mode)).parent.parent.parent.path;
-              await fixtureRun([
-                'bash',
-                'tool/finalize_macos_app.sh',
-                app,
-              ], directory: rootPath);
               args = [appBinary(mode)];
               launchEnvironment = {
                 ...environment,

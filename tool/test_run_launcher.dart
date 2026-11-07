@@ -67,6 +67,7 @@ Future<(ProcessResult, List<String>)> runLauncher({
       'run.sh',
       'desktop_build.dart',
       'lib/build_tools.dart',
+      'lib/macos_artifact.dart',
       'lib/tool_runtime.dart',
     ]) {
       await File('${repoRoot.path}/tool/$name').copy('${root.path}/tool/$name');
@@ -292,7 +293,18 @@ void main() {
       isTrue,
     );
     expect(tools.calls.first, contains('--release'));
-    expect(tools.calls.last, ['flutter', 'build', 'macos', '--release']);
+    expect(tools.calls[1], [
+      'flutter',
+      'build',
+      'macos',
+      '--release',
+      '--target=lib/main.dart',
+    ]);
+    expect(tools.calls.last.sublist(0, 3), [
+      'dart',
+      'tool/package_alpha.dart',
+      '--audit-app',
+    ]);
     await withDesktopBuildLock(() async {}, root: root);
   });
 }

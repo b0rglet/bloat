@@ -46,16 +46,10 @@ Future<void> main() => cli(
               'BLOAT_TEST_CONTROL': proxy.controlSecret!,
             }),
           );
-          await fixtureRun(
-            [
-              'flutter',
-              'build',
-              'macos',
-              '--profile',
-              '--target=lib/dev/sleep_probe.dart',
-            ],
+          await buildFixtureMacos(
+            'profile',
+            target: 'lib/dev/sleep_probe.dart',
             environment: environment,
-            directory: atRoot('apps/bloat'),
           );
           await assertFramework('profile', 'BLOAT_SLEEP_READY');
           observer = await OwnedProcess.start([

@@ -86,40 +86,20 @@ Future<void> main(List<String> arguments) => cli(
           directory: previousSource,
           environment: environment,
         );
-        await fixtureRun(
-          [
-            'flutter',
-            'build',
-            'macos',
-            '--release',
-            '--no-pub',
-            '--target=lib/dev/alpha_upgrade_probe.dart',
-          ],
+        await buildFixtureMacos(
+          'release',
+          target: 'lib/dev/alpha_upgrade_probe.dart',
+          arguments: const ['--no-pub'],
           environment: environment,
-          directory: '$previousSource/apps/bloat',
+          sourceRoot: Directory(previousSource),
         );
-        await command([
-          'bash',
-          'tool/finalize_macos_app.sh',
-          '$previousSource/apps/bloat/build/macos/Build/Products/Release/Bloat.app',
-        ]);
       }
-      await fixtureRun(
-        [
-          'flutter',
-          'build',
-          'macos',
-          '--release',
-          '--no-pub',
-          '--target=lib/dev/alpha_upgrade_probe.dart',
-        ],
+      final currentBuild = await buildFixtureMacos(
+        'release',
+        target: 'lib/dev/alpha_upgrade_probe.dart',
+        arguments: const ['--no-pub'],
         environment: environment,
-        directory: atRoot('apps/bloat'),
       );
-      final currentBuild = atRoot(
-        'apps/bloat/build/macos/Build/Products/Release/Bloat.app',
-      );
-      await command(['bash', 'tool/finalize_macos_app.sh', currentBuild]);
       final firstBuild = previousSource == null
           ? currentBuild
           : '$previousSource/apps/bloat/build/macos/Build/Products/Release/Bloat.app';

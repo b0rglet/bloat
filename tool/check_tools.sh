@@ -7,6 +7,7 @@ exec dart test --reporter expanded \
   tool/test_fixture_credentials.dart \
   tool/test_tool_runtime.dart \
   tool/test_build_tools.dart \
+  tool/test_macos_artifact.dart \
   tool/test_desktop_command.dart \
   tool/test_campaign.dart \
   tool/test_oauth_browser.dart \

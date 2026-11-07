@@ -29,16 +29,10 @@ Future<void> main() => cli(
                 Platform.environment['BLOAT_IDLE_SECONDS'] ?? '300',
           }),
         );
-        await fixtureRun(
-          [
-            'flutter',
-            'build',
-            'macos',
-            '--$mode',
-            '--target=lib/dev/idle_probe.dart',
-          ],
+        await buildFixtureMacos(
+          mode,
+          target: 'lib/dev/idle_probe.dart',
           environment: environment,
-          directory: atRoot('apps/bloat'),
         );
         await assertFramework(mode, 'BLOAT_IDLE_PREPARED');
         final result = await measureProfile(

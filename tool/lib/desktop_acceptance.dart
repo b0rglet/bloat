@@ -6,6 +6,8 @@ import 'dart:io';
 import 'dart:math';
 
 import '../fixture_credentials.dart';
+import 'build_tools.dart';
+import 'macos_artifact.dart';
 import 'tool_runtime.dart';
 
 String get rootPath => repoRoot.path;
@@ -353,24 +355,67 @@ Future<void> assertFramework(
 String appBinary(String mode) => atRoot(
   'apps/bloat/build/macos/Build/Products/${mode[0].toUpperCase()}${mode.substring(1)}/Bloat.app/Contents/MacOS/Bloat',
 );
+
+// Preserve private credential pipes and owned Flutter process groups when the
+// shared artifact operation is used by desktop acceptance fixtures.
+class _FixtureBuildTools extends BuildTools {
+  @override
+  Future<ProcessResult> run(
+    List<String> arguments, {
+    Directory? cwd,
+    Map<String, String>? environment,
+    bool quiet = false,
+  }) async {
+    if (arguments.first == 'flutter') {
+      await fixtureRun(
+        arguments,
+        directory: (cwd ?? root).path,
+        environment: environment,
+      );
+      return ProcessResult(0, 0, '', '');
+    }
+    return command(
+      arguments,
+      directory: (cwd ?? root).path,
+      environment: await secureEnvironment(environment ?? Platform.environment),
+    );
+  }
+}
+
+Future<String> buildFixtureMacos(
+  String mode, {
+  required String target,
+  List<String> arguments = const [],
+  Map<String, String>? environment,
+  Directory? sourceRoot,
+}) => buildMacosArtifact(
+  _FixtureBuildTools(),
+  mode: mode,
+  kind: MacosArtifactKind.fixture,
+  arguments: [...arguments, '--target=$target'],
+  environment: environment,
+  sourceRoot: sourceRoot,
+);
+
 Future<void> restoreNormalBuilds(
   Map<String, String> environment,
   String mode, {
   bool debug = true,
+  BuildTools? tools,
 }) async {
+  final context = tools ?? _FixtureBuildTools();
+  Future<String> restore(String mode) => buildMacosArtifact(
+    context,
+    mode: mode,
+    kind: MacosArtifactKind.application,
+    arguments: const ['--target=lib/main.dart'],
+    environment: environment,
+  );
   try {
-    await fixtureRun(
-      ['flutter', 'build', 'macos', '--$mode', '--target=lib/main.dart'],
-      environment: environment,
-      directory: atRoot('apps/bloat'),
-    );
+    await restore(mode);
   } finally {
     if (debug) {
-      await fixtureRun(
-        ['flutter', 'build', 'macos', '--debug', '--target=lib/main.dart'],
-        environment: environment,
-        directory: atRoot('apps/bloat'),
-      );
+      await restore('debug');
     }
   }
 }

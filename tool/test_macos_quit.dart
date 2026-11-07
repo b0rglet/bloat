@@ -72,22 +72,12 @@ Future<void> _run() async {
       environment: environment,
       timeout: const Duration(minutes: 2),
     );
-    await fixtureRun(
-      [
-        'flutter',
-        'build',
-        'macos',
-        '--release',
-        '--no-pub',
-        '--target=lib/dev/macos_quit_probe.dart',
-      ],
+    final built = await buildFixtureMacos(
+      'release',
+      target: 'lib/dev/macos_quit_probe.dart',
+      arguments: const ['--no-pub'],
       environment: environment,
-      directory: atRoot('apps/bloat'),
     );
-    final built = atRoot(
-      'apps/bloat/build/macos/Build/Products/Release/Bloat.app',
-    );
-    await command(['bash', 'tool/finalize_macos_app.sh', built]);
     await command(['/usr/bin/ditto', built, app]);
     final info = File('$app/Contents/Info.plist');
     final metadata = await readPlist(info);

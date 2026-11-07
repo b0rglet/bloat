@@ -353,6 +353,26 @@ SDK crate, manual FFI implementation and native asset build hook. App-specific
 Keychain policy, workspace encryption, Matrix notification/read policy and widgets stay in the app. Shared OS mechanics live in the private `packages/desktop_services` plugin.
 The package has no Flutter UI dependency and can also run in a Dart CLI.
 
+Within the app, [ChatController](../apps/bloat/lib/core/chat_controller.dart)
+owns each pane's navigation, timeline and read tracking.
+[ChatAccountState](../apps/bloat/lib/core/chat_account_state.dart) owns the shared
+account state and workspace writer; its
+[ComposerState](../apps/bloat/lib/core/composer_state.dart) owns drafts and
+reply/edit compositions. Closing a pane leaves those shared values alive.
+[NativeBackend](../apps/bloat/lib/core/native_backend.dart) owns live native
+handles, with account acquisition in
+[native_account_opening.dart](../apps/bloat/lib/core/native_account_opening.dart)
+and package-to-app conversions in
+[native_model_adapters.dart](../apps/bloat/lib/core/native_model_adapters.dart).
+
+Tool entrypoints keep their scenario assertions and delegate reusable mechanics
+to [tool/lib](../tool/lib). Matrix workers, independent JavaScript clients and
+headless quit fixtures have separate helpers there. Package probes share only
+their private-pipe input, safe reporting and polling mechanics through
+[probe_runtime.dart](../packages/bloat_matrix/tool/lib/probe_runtime.dart).
+The [macOS artifact helper](../tool/lib/macos_artifact.dart) builds, finalizes and
+verifies a bundle; callers retain the build lock through use and restoration.
+
 Use `bash tool/run.sh -d macos` from the repository root. Direct Flutter commands
 that target the app run from `apps/bloat`; their Xcode post-action status is
 advisory. The supported launcher and alpha packager verify the completed artifact

@@ -101,16 +101,10 @@ Future<void> main() => cli(
 
         var built = false;
         try {
-          await fixtureRun(
-            [
-              'flutter',
-              'build',
-              'macos',
-              '--release',
-              '--target=lib/dev/startup_probe.dart',
-            ],
+          await buildFixtureMacos(
+            'release',
+            target: 'lib/dev/startup_probe.dart',
             environment: environment,
-            directory: atRoot('apps/bloat'),
           );
           await assertFramework('release', 'BLOAT_STARTUP_READY');
           built = true;

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'lib/build_tools.dart';
+import 'lib/macos_artifact.dart';
 import 'lib/tool_runtime.dart';
 
 Future<int> launchMacos(
@@ -16,26 +17,12 @@ Future<int> launchMacos(
   final context = tools;
   return context.locked(() async {
     final application = Directory('${context.root.path}/apps/bloat');
-    await context.run([
-      'flutter',
-      'build',
-      'macos',
-      '--$mode',
-      ...buildArguments,
-    ], cwd: application);
-    final product = '${mode[0].toUpperCase()}${mode.substring(1)}';
-    final app =
-        '${application.path}/build/macos/Build/Products/$product/Bloat.app';
-    await context.run(['bash', 'tool/finalize_macos_app.sh', app]);
-    await context.run([
-      'dart',
-      if (mode == 'release') ...[
-        'tool/package_alpha.dart',
-        '--audit-app',
-      ] else
-        'packages/bloat_matrix/tool/audit_bundle.dart',
-      app,
-    ]);
+    final app = await buildMacosArtifact(
+      context,
+      mode: mode,
+      kind: MacosArtifactKind.application,
+      arguments: buildArguments,
+    );
     return context.launch([
       'flutter',
       '--suppress-analytics',
