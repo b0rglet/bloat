@@ -400,32 +400,29 @@ policy, notification policy and the decision to quit remain in Bloat; native
 runner lifecycle hooks stay with their owning application. The package README
 records the ownership map and requirements for adding another platform.
 
-Both Windows and Linux explicitly advertise no plugin capabilities until their
-implementations pass real native acceptance. Porting also requires verified
-Matrix native builds/hashes, secure storage, app preference persistence,
-callback registration and runner-specific close/reopen/quit behavior. Separate
-platform packages can be introduced when a real port needs independent
-dependencies or maintenance; the current cleanup adds no new package.
+Linux advertises no plugin capabilities because its native implementation is
+absent. Windows selects implemented services normally; native acceptance is
+recorded separately from actual platform capabilities and permission failures.
 
-The [Windows native WIP](windows-support.md) (2026-11-06) targets x86_64 and
-ARM64 together. The strict source builder now pins dnix's WSL-capable revision,
-adapts its Windows handoff for tracked worktree snapshots and mandatory hashes,
-and forces non-Apple recompilation during independent verification. Portable
-C++ notification-state tests cover activation buffering, account scopes,
-focus/read/privacy races and disposal. The follow-up adds failure-preserving
-protected-store transactions, a Win32 DPAPI/private-ACL backend and instance
-lease, and bounded startup/browser routing. Six native test executables compile
-and link for both Windows CPUs; four portable suites run on this Mac. Windows
-credential calls fail closed before reaching the old storage dependency. The
-named-pipe handoff now checks peer identity, bounds requests/waits, acknowledges
-routing explicitly and never retries uncertain delivery. The default-off
-startup host claims ownership before Flutter, forwards secondary launches and
-coordinates activation with checked quit. Six runner translation units compile
-for both CPUs using real Flutter headers; the native process fixture also links
-the app host. The OS toast/COM adapter, registration, storage migration, plugin
-integration and native acceptance on both architectures remain pending.
-No Windows machine or virtualization is available here; capability gates remain
-disabled. The plan records source-build evidence separately from runtime gates.
+The [Windows implementation](windows-support.md) (2026-11-06) targets x86_64 and
+ARM64 together in an isolated worktree. It includes the pinned source-only
+dnix/WSL handoff with mandatory hashes, a pre-engine primary lease and bounded
+same-user/logon IPC, a private DPAPI vault with transactional legacy migration,
+app preferences/data paths, and the Flutter service adapter. WinRT toasts,
+COM click activation, protocol registration, browser sessions, taskbar badges,
+file dialogs, clipboard/WIC and destination-bound OLE drops are implemented.
+The old Windows credential refusal and experimental startup build option have
+been removed. The package audit checks architecture, imports, required assets
+and the Matrix DLL hash before creating a local candidate ZIP. Registration and
+removal are per user and preserve account data.
+
+Five portable native suites execute on this Mac; eight native executables and
+the runner/Flutter adapter are cross-compiled for both CPUs. Flutter, package
+audit and Rust checks supplement this evidence. No Windows installation or
+virtualization is available here, so full Flutter/MSVC linking, native execution,
+OS delivery/lifecycle and clean-machine installer acceptance remain outstanding.
+The [Windows support document](windows-support.md) records those checks without
+adding code switches that need to be removed later.
 
 The pending repository work includes coupled changes, not disposable files:
 

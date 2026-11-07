@@ -1,0 +1,44 @@
+#ifndef DESKTOP_SERVICES_WINDOWS_WINDOWS_SHELL_H_
+#define DESKTOP_SERVICES_WINDOWS_WINDOWS_SHELL_H_
+#include "desktop_codec.h"
+#include <functional>
+#include <memory>
+namespace desktop_services {
+struct WindowsIdentity {
+  std::wstring app_id, display_name, protocol, activator_clsid;
+  std::wstring show_argument, callback_argument;
+};
+std::wstring Wide(const std::string& text);
+std::string Utf8(const std::wstring& text);
+std::wstring KnownFolder(bool roaming);
+void OpenBrowser(const std::string& url);
+void UnregisterWindowsApplication(const WindowsIdentity& identity);
+
+// App identity is supplied by the host, never inferred from an account.
+class WindowsShell {
+ public:
+  WindowsShell(WindowsIdentity identity,
+               std::function<ActivationResult(const Activation&)> receive);
+  ~WindowsShell();
+  WindowsShell(const WindowsShell&) = delete;
+  WindowsShell& operator=(const WindowsShell&) = delete;
+  void Attach(void* window);
+  void WindowMessage(unsigned int message);
+  bool NotificationsAllowed();
+  bool HasNotifications() const;
+  bool HasAuthentication() const;
+  void Post(const NotificationPost& post, const std::string& title,
+            const std::string& body, bool sound);
+  void Remove(const std::string& identifier);
+  void Clear();
+  void Badge(int count);
+  void OpenNotificationSettings();
+  bool AcceptsCallback(const std::string& uri) const;
+  void Dispose();
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+}  // namespace desktop_services
+#endif

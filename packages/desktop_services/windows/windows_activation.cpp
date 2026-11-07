@@ -73,7 +73,7 @@ struct Identity {
     }
     if (logon.empty()) Unavailable();  // No service/anonymous-session fallback.
   }
-  bool Peer(HANDLE pipe, bool server) const {
+  bool Peer(HANDLE pipe, bool server, ULONG* verified_pid = nullptr) const {
     ULONG pid = 0;
     const BOOL found = server ? GetNamedPipeClientProcessId(pipe, &pid) : GetNamedPipeServerProcessId(pipe, &pid);
     if (!found || !pid) return false;
@@ -81,7 +81,9 @@ struct Identity {
     if (!process.valid()) return false;
     try {
       const Identity peer(process.value);
-      return user == peer.user && logon == peer.logon;
+      if (user != peer.user || logon != peer.logon) return false;
+      if (verified_pid) *verified_pid = pid;
+      return true;
     } catch (...) { return false; }
   }
   std::wstring Name(const std::wstring& name_space) const {
@@ -149,7 +151,11 @@ HandoffStatus ForwardWindowsActivation(const std::wstring& name_space, const Act
       if (!wait) return HandoffStatus::kUnavailable;
       Sleep(wait);  // Secondary process only; no engine/store was opened.
     } while (Remaining(deadline));
-    if (!pipe.valid() || !identity.Peer(pipe.value, false) || !Remaining(deadline)) return HandoffStatus::kUnavailable;
+    ULONG primary_pid = 0;
+    if (!pipe.valid() || !identity.Peer(pipe.value, false, &primary_pid) || !Remaining(deadline)) return HandoffStatus::kUnavailable;
+    // A user-launched secondary can transfer its foreground permission to the
+    // verified primary. Windows still decides whether activation is allowed.
+    AllowSetForegroundWindow(primary_pid);
     DWORD transferred = 0;
     attempted_write = true;
     if (!Transfer(pipe.value, frame->data(), static_cast<DWORD>(frame->size()), true, deadline, transferred) ||

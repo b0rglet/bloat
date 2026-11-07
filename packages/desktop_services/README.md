@@ -1,22 +1,21 @@
 # desktop_services
 
-Private Flutter plugin for desktop OS mechanics. Bloat currently uses its macOS
-implementation for notifications, window focus/visibility, browser authentication,
+Private Flutter plugin for desktop OS mechanics. Bloat uses its macOS and Windows
+implementations for notifications, window focus/visibility, browser authentication,
 file dialogs, clipboard images/files and file drops. It depends only on the
 Flutter SDK. It does not depend on Matrix, Rust, Glass or a binding generator.
 
-Linux and Windows return empty capabilities and explicit `unsupported` errors.
-Their native implementations remain future work. macOS declares a minimum of
+Linux returns empty capabilities and explicit `unsupported` errors because its
+native implementation remains future work. macOS declares a minimum of
 12.0; the current real-OS acceptance machine runs 27.0.1.
 
-The [Windows WIP](../../docs/windows-support.md) targets x86_64 and ARM64.
-Its [native foundation](windows/README.md) includes portable notification,
-startup-routing and protected-store tests, plus a Win32 DPAPI/ACL backend and
-exclusive-owner lease. The named-pipe handoff and Bloat's default-off startup
-host are prepared. Six test executables compile/link for both Windows CPUs;
-four portable suites have run here. The runner's six translation units also
-cross-compile against real Flutter headers. Plugin wiring, storage migration,
-the toast adapter/registration and real Windows validation remain pending.
+The [Windows implementation](../../docs/windows-support.md) targets Windows 11
+x86_64 and ARM64. Bloat registers the adapter explicitly with its primary lease
+and router before Dart uses native services. Notifications, COM/protocol
+registration, DPAPI storage/migration, browser callbacks, dialogs, clipboard,
+drops and window operations are implemented. Both CPUs are cross-compiled;
+actual Windows runtime acceptance remains outstanding. There are no temporary
+readiness flags or validation-based sign-in refusals.
 
 ## Platform boundaries
 
@@ -30,8 +29,8 @@ point rather than importing `src` files.
 | --- | --- |
 | OS notification delivery, focus, windows, file dialogs, clipboard, drops, browser sessions | This plugin, with an implementation per supported OS |
 | Preview preferences, Matrix push/read decisions and opaque account routing | Bloat's `lib/platform/desktop_services.dart` and core coordinators |
-| Credential namespaces, account records, archived store keys and sign-out intent | Bloat; existing secure storage on macOS, Windows access blocked pending acceptance |
-| Reusable Windows protection, private permissions and transaction/ownership mechanics | This plugin's unregistered Windows prototype |
+| Credential namespaces, account records, archived store keys and sign-out intent | Bloat; Keychain on macOS and the private DPAPI service on Windows |
+| Reusable Windows protection, private permissions and transaction/ownership mechanics | This plugin's Windows implementation |
 | Quit/save decisions, application identity, URL registration and process termination | Bloat's coordinator and each native runner |
 | Matrix sync, crypto, durable send queue and native library builds | `bloat_matrix` |
 
@@ -49,11 +48,10 @@ Bloat's macOS `DesktopPreferences.swift` owns its UserDefaults keys, and
 `AppQuitPresentation.swift` integrates the application's approved exit with
 AppKit/Flutter termination. They are application host integration.
 
-Keep both the plugin's supported-platform gate and Bloat's availability gate
-restricted until the new implementation passes real OS acceptance. Tests using
-mocked channels verify API behavior, not working Windows/Linux notifications,
-secure storage, file dialogs or fast quit. Preserve cancellation, bounded data,
-cold activation and multi-engine ownership when implementing each port.
+Select implemented services with ordinary platform checks and report actual
+capabilities/errors. Record native acceptance separately. Mocked channel tests
+verify API behavior, not Windows runtime behavior. Preserve cancellation,
+bounded data, cold activation and process/engine ownership when adding a port.
 
 ## API
 
@@ -73,7 +71,7 @@ if (capabilities.notifications) {
 ```
 
 Separate typed services are available at `notifications`, `window`,
-`authentication` and `files`. `DesktopException` distinguishes unsupported,
+`authentication`, `files` and Windows `storage`. `DesktopException` distinguishes unsupported,
 denied, cancelled, not-ready, invalid-input and failed operations. Picker
 cancellation throws `cancelled`, an empty clipboard selection is an empty list,
 and save-dialog cancellation returns `false`. A missing implementation is never

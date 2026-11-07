@@ -211,7 +211,9 @@ class NativeBackend
             generation != _recordGeneration) {
           return;
         }
-        _persistence.warning.value = 'Session updates could not be saved. Keep Bloat open and check your connection and Keychain.';
+        _persistence.warning.value = Platform.isWindows
+            ? 'Session updates could not be saved. Keep Bloat open and check your connection and Windows secure storage.'
+            : 'Session updates could not be saved. Keep Bloat open and check your connection and Keychain.';
       },
     );
   }
@@ -566,6 +568,10 @@ class NativeBackend
   }
 
   static Future<String> _dataPath(String storeId, {String? storageRoot}) async {
+    if (storageRoot == null && Platform.isWindows) {
+      return (await const MethodChannel('dev.slopbot.bloat/desktop')
+          .invokeMethod<String>('dataPath', {'storeId': storeId}))!;
+    }
     final root = storageRoot ?? (await getApplicationSupportDirectory()).path;
     return '$root${Platform.pathSeparator}accounts${Platform.pathSeparator}$storeId';
   }

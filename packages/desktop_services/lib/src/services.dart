@@ -9,7 +9,10 @@ import 'models.dart';
 const _channel = MethodChannel('dev.slopbot.desktop_services/methods');
 const _eventChannel = EventChannel('dev.slopbot.desktop_services/events');
 int _configuration = 0;
-bool get _supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+bool get _supported =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows);
 final _events = _eventChannel.receiveBroadcastStream().expand<DesktopEvent>((
   raw,
 ) {
@@ -62,6 +65,7 @@ class DesktopServices {
   DesktopWindow get window => const DesktopWindow._();
   DesktopAuthentication get authentication => const DesktopAuthentication._();
   DesktopFiles get files => const DesktopFiles._();
+  DesktopStorage get storage => const DesktopStorage._();
   Stream<DesktopEvent> get events =>
       _supported ? _events : const Stream.empty();
   Future<DesktopCapabilities> capabilities() async {
@@ -84,6 +88,17 @@ class DesktopServices {
 
   /// Terminal for this engine. Cancel subscriptions before disposing.
   Future<void> dispose() => _invoke<void>('dispose');
+}
+
+/// Opaque OS-protected records. Account formats and retention belong to the app.
+class DesktopStorage {
+  const DesktopStorage._();
+  Future<String?> read(String key) =>
+      _invoke<String>('storage.read', {'key': key});
+  Future<void> write(String key, String value) =>
+      _invoke<void>('storage.write', {'key': key, 'value': value});
+  Future<void> delete(String key) =>
+      _invoke<void>('storage.delete', {'key': key});
 }
 
 class DesktopNotifications {

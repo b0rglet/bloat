@@ -29,7 +29,42 @@ void main() {
   Matcher error(DesktopErrorCode code) =>
       isA<DesktopException>().having((e) => e.code, 'code', code);
 
-  for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
+  test(
+    'Windows reaches implemented services through ordinary platform selection',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'capabilities') {
+          return {
+            'notifications': true,
+            'window': true,
+            'authentication': true,
+            'files': true,
+          };
+        }
+        if (call.method == 'storage.read') return 'opaque-record';
+        return null;
+      });
+      final capabilities = await desktop.capabilities();
+      expect(capabilities.notifications, isTrue);
+      expect(capabilities.authentication, isTrue);
+      expect(capabilities.files, isTrue);
+      await desktop.storage.write('opaque', 'opaque-record');
+      expect(await desktop.storage.read('opaque'), 'opaque-record');
+      await desktop.storage.delete('opaque');
+      await desktop.window.show();
+      expect(calls.map((call) => call.method), [
+        'capabilities',
+        'storage.write',
+        'storage.read',
+        'storage.delete',
+        'window.show',
+      ]);
+    },
+  );
+
+  for (final platform in [TargetPlatform.linux]) {
     test(
       '${platform.name} advertises no capabilities and fails operations explicitly',
       () async {

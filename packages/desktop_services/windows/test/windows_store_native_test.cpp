@@ -101,6 +101,28 @@ int main() {
       Write(file, committed);
       store.Erase("account");
       Check(!store.Get("account") && store.Get("archive"), "native erase damaged unrelated key");
+      const auto legacy = root / L"legacy.dat";
+      Write(legacy, {1, 2, 3, 4});
+      Fails([&] { backend.MigrateLegacy(legacy.wstring()); }, StoreError::kUnavailable);
+      Check(Bytes(legacy) == StoreBytes({1, 2, 3, 4}) && store.Get("archive"), "corrupt legacy migration changed data");
+      StoreBytes legacy_bytes;
+      {
+        const auto lease = backend.Acquire();
+        const std::string json = "{\"legacy.account\":\"synthetic-legacy-token\"}";
+        legacy_bytes = backend.Protect(StoreBytes(json.begin(), json.end()));
+      }
+      Write(legacy, legacy_bytes);
+      backend.MigrateLegacy(legacy.wstring());
+      Check(store.Get("legacy.account") == "synthetic-legacy-token" && !std::filesystem::exists(legacy), "DPAPI migration failed");
+      store.Erase("legacy.account");
+      // Simulate interruption after commit, before deleting the original file.
+      Write(legacy, legacy_bytes);
+      backend.MigrateLegacy(legacy.wstring());
+      Check(!store.Get("legacy.account") && !std::filesystem::exists(legacy), "migration cleanup resurrected credentials");
+      Write(legacy, {1, 2, 3, 4});
+      Fails([&] { backend.MigrateLegacy(legacy.wstring()); }, StoreError::kCorrupt);
+      Check(Bytes(legacy) == StoreBytes({1, 2, 3, 4}), "changed legacy file was removed");
+      std::filesystem::remove(legacy);
       store.Clear();
       Check(std::filesystem::exists(file) && !store.Get("archive"), "native clear did not commit empty vault");
     }

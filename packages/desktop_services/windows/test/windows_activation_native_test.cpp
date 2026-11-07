@@ -239,8 +239,10 @@ int wmain(int argc, wchar_t** argv) {
       Check(Child(executable, name + L"-host", L"host", root).Wait(&host) == 11, "app host accepted work during quit");
       host.CancelQuit();
       Check(Child(executable, name + L"-host", L"host", root).Wait(&host) == 0, "app host failed to resume after cancelled quit");
-      Check(Child(executable, name + L"-host", L"host-notification", root).Wait(&host) == 11,
-            "app host acknowledged an unsupported notification capability");
+      Check(Child(executable, name + L"-host", L"host-notification", root).Wait(&host) == 0,
+            "app host did not retain a notification activation");
+      host.router().BindScope("account");
+      Check(host.router().TakeNotifications().size() == 1, "app host lost the routed notification");
     }
     {
       // Real process death, not another backend object in this process.

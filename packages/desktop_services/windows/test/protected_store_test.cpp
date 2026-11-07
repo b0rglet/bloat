@@ -184,5 +184,20 @@ int main() {
     Fails([&] { store.Clear(); }, StoreError::kCorrupt);
     Check(backend.publications == 0, "oversized data was overwritten");
   }
-  std::cout << "Protected store: recovery, corruption, isolation, limits and lease failures passed.\n";
+  {
+    Backend backend; ProtectedStore store(backend);
+    const std::map<std::string, std::string> legacy{{"account", "synthetic-token"}, {"archive", "synthetic-key"}};
+    backend.failure = Backend::Failure::kStage;
+    Fails([&] { store.Import(legacy, "receipt", "hash"); }, StoreError::kUnavailable);
+    Check(!backend.committed, "partial migration was published");
+    backend.failure = Backend::Failure::kNone;
+    store.Import(legacy, "receipt", "hash");
+    Check(store.Get("account") == "synthetic-token" && store.Get("receipt") == "hash", "migration was not atomic");
+    store.Erase("account");
+    store.Import(legacy, "receipt", "hash");
+    Check(!store.Get("account"), "cleanup retry resurrected a signed-out account");
+    Fails([&] { store.Import(legacy, "receipt", "different"); }, StoreError::kCorrupt);
+    Check(store.Get("archive") == "synthetic-key", "conflict destroyed an archive");
+  }
+  std::cout << "Protected store: recovery, corruption, isolation, limits, migration and lease failures passed.\n";
 }

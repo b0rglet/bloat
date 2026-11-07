@@ -143,6 +143,30 @@ void ProtectedStore::Put(const std::string& key, const std::string& value) {
 void ProtectedStore::Erase(const std::string& key) { ValidateKey(key); Change(&key, nullptr); }
 void ProtectedStore::Clear() { Change(nullptr, nullptr); }
 
+void ProtectedStore::Import(const std::map<std::string, std::string>& values,
+                            const std::string& receipt_key, const std::string& receipt) {
+  ValidateKey(receipt_key);
+  if (receipt.size() > kMaxValue || values.count(receipt_key)) throw StoreFailure(StoreError::kInvalid);
+  const auto lease = backend_.Acquire();
+  if (!lease) throw StoreFailure(StoreError::kNotOwner);
+  Records records;
+  Load(backend_, records);
+  const auto existing = records.entries.find(receipt_key);
+  if (existing != records.entries.end()) {
+    if (existing->second != receipt) throw StoreFailure(StoreError::kCorrupt);
+    return;
+  }
+  for (const auto& value : values) {
+    ValidateKey(value.first);
+    if (value.second.size() > kMaxValue) throw StoreFailure(StoreError::kLimit);
+    auto found = records.entries.find(value.first);
+    if (found != records.entries.end() && found->second != value.second) throw StoreFailure(StoreError::kCorrupt);
+    records.entries.insert(value);
+  }
+  records.entries.emplace(receipt_key, receipt);
+  Save(backend_, records);
+}
+
 void ProtectedStore::Change(const std::string* key, const std::string* value) {
   const auto lease = backend_.Acquire();
   if (!lease) throw StoreFailure(StoreError::kNotOwner);

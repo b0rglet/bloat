@@ -14,9 +14,9 @@ import 'chat_controller_test.dart' show ControlledBackend;
 import 'device_verification_notice_test.dart' show status;
 import 'notification_coordinator_test.dart' show TestDesktop;
 
-const _buttonLabel = 'Open macOS notification settings';
+const _buttonLabel = 'Open notification settings';
 const _failureMessage =
-    'Could not open macOS notification settings. Open System Settings → Notifications manually.';
+    'Could not open notification settings. Open your system notification settings manually.';
 
 class _SettingsBackend extends ControlledBackend implements AccountBackend {
   @override

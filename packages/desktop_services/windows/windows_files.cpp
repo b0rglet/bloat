@@ -1,0 +1,693 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include "windows_files.h"
+#include "windows_shell.h"
+#include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <shellapi.h>
+#include <shldisp.h>
+#include <shlobj.h>
+#include <thread>
+#include <wincodec.h>
+#include <winrt/base.h>
+
+namespace desktop_services {
+namespace {
+constexpr DWORD kMaxBytes = 16 * 1024 * 1024;
+constexpr DWORD kMaxCount = 4;
+constexpr UINT kCancel = WM_APP + 57;
+struct FileFailure {
+  const char* message;
+};
+void Check(HRESULT hr) {
+  if (FAILED(hr))
+    throw FileFailure{"Windows could not read or save the selected file."};
+}
+struct Handle {
+  HANDLE value;
+  ~Handle() {
+    if (value != INVALID_HANDLE_VALUE) CloseHandle(value);
+  }
+};
+std::string Name(std::wstring path) {
+  const auto slash = path.find_last_of(L"/\\");
+  if (slash != std::wstring::npos) path.erase(0, slash + 1);
+  if (path.empty() || path.size() > 255 ||
+      path.find_first_of(L"\r\n") != std::wstring::npos)
+    throw FileFailure{"Invalid file name."};
+  return Utf8(path);
+}
+std::string Mime(std::string name) {
+  std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
+    return static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+  });
+  const auto dot = name.find_last_of('.');
+  auto ext = dot == std::string::npos ? "" : name.substr(dot);
+  if (ext == ".png") return "image/png";
+  if (ext == ".jpg" || ext == ".jpeg") return "image/jpeg";
+  if (ext == ".gif") return "image/gif";
+  if (ext == ".webp") return "image/webp";
+  if (ext == ".txt") return "text/plain";
+  if (ext == ".pdf") return "application/pdf";
+  if (ext == ".mp4") return "video/mp4";
+  if (ext == ".mp3") return "audio/mpeg";
+  return "application/octet-stream";
+}
+NativeFile Read(const std::wstring& path, const std::atomic_bool& alive) {
+  NativeFile result;
+  result.name = Name(path);
+  result.mime = Mime(result.name);
+  if (!alive) throw FileFailure{"The file operation was cancelled."};
+  Handle file{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                          OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};
+  LARGE_INTEGER size{};
+  if (file.value == INVALID_HANDLE_VALUE ||
+      GetFileType(file.value) != FILE_TYPE_DISK ||
+      !GetFileSizeEx(file.value, &size))
+    throw FileFailure{"The selected file is unavailable."};
+  if (size.QuadPart <= 0 || size.QuadPart > kMaxBytes)
+    throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
+  result.bytes.resize(static_cast<std::size_t>(size.QuadPart));
+  DWORD at = 0;
+  while (at < result.bytes.size()) {
+    DWORD read = 0;
+    if (!alive ||
+        !ReadFile(file.value, result.bytes.data() + at,
+                  std::min<DWORD>(64 * 1024,
+                                  static_cast<DWORD>(result.bytes.size()) - at),
+                  &read, nullptr) ||
+        !read)
+      throw FileFailure{"The selected file could not be read."};
+    at += read;
+  }
+  return result;
+}
+std::wstring ItemPath(IShellItem* item) {
+  PWSTR value = nullptr;
+  Check(item->GetDisplayName(SIGDN_FILESYSPATH, &value));
+  std::wstring path(value);
+  CoTaskMemFree(value);
+  return path;
+}
+struct Medium {
+  STGMEDIUM value{};
+  ~Medium() {
+    if (value.tymed) ReleaseStgMedium(&value);
+  }
+};
+bool Data(IDataObject* object, CLIPFORMAT format, Medium& medium,
+          LONG index = -1, DWORD storage = TYMED_HGLOBAL) {
+  FORMATETC request{format, nullptr, DVASPECT_CONTENT, index, storage};
+  return SUCCEEDED(object->GetData(&request, &medium.value));
+}
+StoreBytes GlobalBytes(HGLOBAL global) {
+  auto size = GlobalSize(global);
+  if (!size || size > kMaxBytes)
+    throw FileFailure{"Clipboard data exceeds 16 MiB."};
+  auto* data = static_cast<const BYTE*>(GlobalLock(global));
+  if (!data) throw FileFailure{"Clipboard data is unavailable."};
+  StoreBytes bytes(data, data + size);
+  GlobalUnlock(global);
+  return bytes;
+}
+std::vector<std::wstring> Paths(HDROP drop) {
+  const auto count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
+  if (count > kMaxCount) throw FileFailure{"Choose at most four files."};
+  std::vector<std::wstring> out;
+  for (UINT i = 0; i < count; ++i) {
+    const auto size = DragQueryFileW(drop, i, nullptr, 0);
+    if (!size || size > 32767) throw FileFailure{"Invalid dropped file."};
+    std::wstring path(size + 1, L'\0');
+    DragQueryFileW(drop, i, path.data(), size + 1);
+    path.resize(size);
+    out.push_back(std::move(path));
+  }
+  return out;
+}
+NativeFile Png(StoreBytes source, bool dib) {
+  if (dib) {
+    if (source.size() < sizeof(BITMAPINFOHEADER))
+      throw FileFailure{"Invalid clipboard image."};
+    const auto* header =
+        reinterpret_cast<const BITMAPINFOHEADER*>(source.data());
+    if (header->biSize < sizeof(BITMAPINFOHEADER) ||
+        header->biSize > source.size() || header->biPlanes != 1 ||
+        header->biWidth <= 0 || header->biHeight == 0 ||
+        header->biWidth > 32768 || header->biHeight < -32768 ||
+        header->biHeight > 32768 ||
+        (header->biCompression != BI_RGB &&
+         header->biCompression != BI_BITFIELDS))
+      throw FileFailure{"Invalid clipboard image."};
+    const auto colors = header->biClrUsed         ? header->biClrUsed
+                        : header->biBitCount <= 8 ? 1u << header->biBitCount
+                                                  : 0;
+    if (colors > 256) throw FileFailure{"Invalid clipboard image."};
+    const auto offset = sizeof(BITMAPFILEHEADER) + header->biSize +
+                        colors * sizeof(RGBQUAD) +
+                        (header->biSize == sizeof(BITMAPINFOHEADER) &&
+                                 header->biCompression == BI_BITFIELDS
+                             ? 12
+                             : 0);
+    if (offset > source.size() + sizeof(BITMAPFILEHEADER))
+      throw FileFailure{"Invalid clipboard image."};
+    BITMAPFILEHEADER file{
+        0x4d42, static_cast<DWORD>(source.size() + sizeof(BITMAPFILEHEADER)), 0,
+        0, static_cast<DWORD>(offset)};
+    source.insert(source.begin(), reinterpret_cast<const BYTE*>(&file),
+                  reinterpret_cast<const BYTE*>(&file) + sizeof(file));
+  }
+  winrt::com_ptr<IWICImagingFactory> factory;
+  Check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                         IID_PPV_ARGS(factory.put())));
+  winrt::com_ptr<IWICStream> input;
+  Check(factory->CreateStream(input.put()));
+  Check(input->InitializeFromMemory(source.data(),
+                                    static_cast<DWORD>(source.size())));
+  winrt::com_ptr<IWICBitmapDecoder> decoder;
+  Check(factory->CreateDecoderFromStream(
+      input.get(), nullptr, WICDecodeMetadataCacheOnDemand, decoder.put()));
+  winrt::com_ptr<IWICBitmapFrameDecode> frame;
+  Check(decoder->GetFrame(0, frame.put()));
+  UINT width = 0, height = 0;
+  Check(frame->GetSize(&width, &height));
+  if (!width || !height || width > 32768 || height > 32768 ||
+      static_cast<std::uint64_t>(width) * height > 64 * 1024 * 1024)
+    throw FileFailure{"Clipboard image dimensions are too large."};
+  auto bitmap = frame.as<IWICBitmapSource>();
+  if (width > 2048 || height > 2048) {
+    const auto scale = 2048.0 / std::max(width, height);
+    width = std::max(1u, static_cast<UINT>(width * scale));
+    height = std::max(1u, static_cast<UINT>(height * scale));
+    winrt::com_ptr<IWICBitmapScaler> scaler;
+    Check(factory->CreateBitmapScaler(scaler.put()));
+    Check(scaler->Initialize(bitmap.get(), width, height,
+                             WICBitmapInterpolationModeFant));
+    bitmap = scaler.as<IWICBitmapSource>();
+  }
+  winrt::com_ptr<IWICFormatConverter> converter;
+  Check(factory->CreateFormatConverter(converter.put()));
+  Check(converter->Initialize(bitmap.get(), GUID_WICPixelFormat32bppBGRA,
+                              WICBitmapDitherTypeNone, nullptr, 0,
+                              WICBitmapPaletteTypeCustom));
+  winrt::com_ptr<IStream> output;
+  Check(CreateStreamOnHGlobal(nullptr, TRUE, output.put()));
+  winrt::com_ptr<IWICBitmapEncoder> encoder;
+  Check(
+      factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.put()));
+  Check(encoder->Initialize(output.get(), WICBitmapEncoderNoCache));
+  winrt::com_ptr<IWICBitmapFrameEncode> encoded;
+  Check(encoder->CreateNewFrame(encoded.put(), nullptr));
+  Check(encoded->Initialize(nullptr));
+  Check(encoded->SetSize(width, height));
+  auto format = GUID_WICPixelFormat32bppBGRA;
+  Check(encoded->SetPixelFormat(&format));
+  Check(encoded->WriteSource(converter.get(), nullptr));
+  Check(encoded->Commit());
+  Check(encoder->Commit());
+  STATSTG stat{};
+  Check(output->Stat(&stat, STATFLAG_NONAME));
+  if (!stat.cbSize.QuadPart || stat.cbSize.QuadPart > kMaxBytes)
+    throw FileFailure{"Clipboard image exceeds 16 MiB."};
+  StoreBytes bytes(static_cast<std::size_t>(stat.cbSize.QuadPart));
+  Check(output->Seek({}, STREAM_SEEK_SET, nullptr));
+  ULONG read = 0;
+  Check(output->Read(bytes.data(), static_cast<ULONG>(bytes.size()), &read));
+  if (read != bytes.size())
+    throw FileFailure{"Clipboard image could not be read."};
+  return {"clipboard.png", "image/png", std::move(bytes)};
+}
+std::vector<NativeFile> Selection(IDataObject* object,
+                                  const std::atomic_bool& alive) {
+  Medium files;
+  if (Data(object, CF_HDROP, files)) {
+    const auto drop = static_cast<HDROP>(files.value.hGlobal);
+    const auto count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
+    if (count > kMaxCount) throw FileFailure{"Choose at most four files."};
+    std::vector<NativeFile> out;
+    for (UINT i = 0; i < count; ++i) {
+      const auto size = DragQueryFileW(drop, i, nullptr, 0);
+      if (!size || size > 32767) throw FileFailure{"Invalid dropped file."};
+      std::wstring path(size + 1, L'\0');
+      DragQueryFileW(drop, i, path.data(), size + 1);
+      path.resize(size);
+      out.push_back(Read(path, alive));
+    }
+    return out;
+  }
+  // Outlook/browser virtual files are consumed through bounded streams, with
+  // no plaintext staging path and no trust in a producer's advertised length.
+  Medium descriptors;
+  if (Data(object,
+           static_cast<CLIPFORMAT>(
+               RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW)),
+           descriptors)) {
+    auto bytes = GlobalBytes(descriptors.value.hGlobal);
+    if (bytes.size() < sizeof(UINT))
+      throw FileFailure{"Invalid virtual file list."};
+    const auto* group =
+        reinterpret_cast<const FILEGROUPDESCRIPTORW*>(bytes.data());
+    if (!group->cItems || group->cItems > kMaxCount ||
+        bytes.size() < offsetof(FILEGROUPDESCRIPTORW, fgd) +
+                           group->cItems * sizeof(FILEDESCRIPTORW))
+      throw FileFailure{"Choose at most four files."};
+    std::vector<NativeFile> out;
+    for (UINT i = 0; i < group->cItems; ++i) {
+      const auto& description = group->fgd[i];
+      if (wcsnlen(description.cFileName, MAX_PATH) == MAX_PATH ||
+          (description.dwFlags & FD_ATTRIBUTES &&
+           description.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        throw FileFailure{"Folders cannot be attached."};
+      NativeFile file;
+      file.name = Name(description.cFileName);
+      file.mime = Mime(file.name);
+      Medium content;
+      if (!Data(object,
+                static_cast<CLIPFORMAT>(
+                    RegisterClipboardFormatW(CFSTR_FILECONTENTS)),
+                content, static_cast<LONG>(i), TYMED_ISTREAM | TYMED_HGLOBAL))
+        throw FileFailure{"Virtual file contents are unavailable."};
+      if (content.value.tymed == TYMED_HGLOBAL)
+        file.bytes = GlobalBytes(content.value.hGlobal);
+      else
+        for (;;) {
+          BYTE buffer[65536];
+          ULONG read = 0;
+          if (!alive) throw FileFailure{"The file operation was cancelled."};
+          Check(content.value.pstm->Read(buffer, sizeof(buffer), &read));
+          if (read > kMaxBytes - file.bytes.size())
+            throw FileFailure{"Files must be at most 16 MiB."};
+          file.bytes.insert(file.bytes.end(), buffer, buffer + read);
+          if (read == 0) break;
+        }
+      if (file.bytes.empty())
+        throw FileFailure{"Empty files cannot be attached."};
+      out.push_back(std::move(file));
+    }
+    return out;
+  }
+  Medium png;
+  if (Data(object, static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"PNG")),
+           png))
+    return {Png(GlobalBytes(png.value.hGlobal), false)};
+  Medium dib;
+  if (Data(object, CF_DIBV5, dib) || Data(object, CF_DIB, dib))
+    return {Png(GlobalBytes(dib.value.hGlobal), true)};
+  return {};
+}
+struct Worker {
+  std::atomic_bool alive{true};
+  std::mutex mutex;
+  HWND cancel = nullptr;
+  HWND notify = nullptr;
+  IFileDialog* dialog = nullptr;
+  std::optional<FileResult> result;
+};
+LRESULT CALLBACK CancelWindow(HWND window, UINT message, WPARAM wparam,
+                              LPARAM lparam) {
+  auto* worker =
+      reinterpret_cast<Worker*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+  if (message == WM_NCCREATE) {
+    worker = static_cast<Worker*>(
+        reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);
+    SetWindowLongPtrW(window, GWLP_USERDATA,
+                      reinterpret_cast<LONG_PTR>(worker));
+  }
+  if (message == kCancel && worker && worker->dialog)
+    worker->dialog->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));
+  return DefWindowProcW(window, message, wparam, lparam);
+}
+class DropTarget final : public IDropTarget {
+ public:
+  std::function<bool(IDataObject*)> accept;
+  std::function<bool()> enabled;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** value) override {
+    if (!value) return E_POINTER;
+    *value = nullptr;
+    if (id != IID_IUnknown && id != IID_IDropTarget) return E_NOINTERFACE;
+    *value = static_cast<IDropTarget*>(this);
+    AddRef();
+    return S_OK;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+  ULONG STDMETHODCALLTYPE Release() override {
+    auto n = --refs_;
+    if (!n) delete this;
+    return n;
+  }
+  HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* object, DWORD, POINTL,
+                                      DWORD* effect) override {
+    supported_ = false;
+    for (const auto format :
+         {static_cast<CLIPFORMAT>(CF_HDROP), static_cast<CLIPFORMAT>(CF_DIB),
+          static_cast<CLIPFORMAT>(CF_DIBV5),
+          static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"PNG")),
+          static_cast<CLIPFORMAT>(
+              RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW))}) {
+      FORMATETC request{format, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+      if (SUCCEEDED(object->QueryGetData(&request))) supported_ = true;
+    }
+    *effect = supported_ && enabled && enabled() ? (*effect & DROPEFFECT_COPY)
+                                                 : DROPEFFECT_NONE;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL, DWORD* effect) override {
+    *effect = supported_ && enabled && enabled() ? (*effect & DROPEFFECT_COPY)
+                                                 : DROPEFFECT_NONE;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE DragLeave() override {
+    supported_ = false;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE Drop(IDataObject* object, DWORD, POINTL,
+                                 DWORD* effect) override {
+    try {
+      *effect =
+          (*effect & DROPEFFECT_COPY) && supported_ && accept && accept(object)
+              ? DROPEFFECT_COPY
+              : DROPEFFECT_NONE;
+    } catch (...) {
+      *effect = DROPEFFECT_NONE;
+    }
+    supported_ = false;
+    return S_OK;
+  }
+
+ private:
+  std::atomic<ULONG> refs_{1};
+  bool supported_ = false;
+};
+}  // namespace
+struct WindowsFiles::Impl {
+  HWND parent, view;
+  Drop drop;
+  std::optional<DropContext> context;
+  std::shared_ptr<Worker> worker;
+  Completion completion;
+  winrt::com_ptr<DropTarget> target;
+  bool registered = false, disposed = false, suspended = false;
+  bool Start(std::function<FileResult(Worker&)> operation, Completion done) {
+    if (disposed || suspended || worker) return false;
+    auto state = std::make_shared<Worker>();
+    state->notify = parent;
+    worker = state;
+    completion = std::move(done);
+    try {
+      std::thread([state, operation = std::move(operation)] {
+        const auto initialized = OleInitialize(nullptr);
+        FileResult result;
+        if (SUCCEEDED(initialized)) {
+          WNDCLASSW cls{};
+          cls.lpfnWndProc = CancelWindow;
+          cls.hInstance = GetModuleHandleW(nullptr);
+          cls.lpszClassName = L"DesktopServices.FileOperation";
+          RegisterClassW(&cls);
+          auto cancel = CreateWindowExW(0, cls.lpszClassName, L"", 0, 0, 0, 0,
+                                        0, HWND_MESSAGE, nullptr, cls.hInstance,
+                                        state.get());
+          {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->cancel = cancel;
+          }
+          try {
+            result = operation(*state);
+          } catch (const FileFailure& error) {
+            result.error = error.message;
+          } catch (...) {
+            result.error = "The file operation failed.";
+          }
+          {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->cancel = nullptr;
+          }
+          if (cancel) DestroyWindow(cancel);
+          OleUninitialize();
+        } else
+          result.error = "Windows file services are unavailable.";
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->result = std::move(result);
+        // Wake the host's existing message loop without a periodic idle timer.
+        // The message carries no pointer or payload that could outlive us.
+        if (state->notify) PostMessageW(state->notify, WM_NULL, 0, 0);
+      }).detach();
+    } catch (...) {
+      worker.reset();
+      completion = nullptr;
+      throw;
+    }
+    return true;
+  }
+  bool FromObject(IDataObject* object, Completion done) {
+    if (disposed || suspended || worker) return false;
+    // Capture path lists before returning from Drop. Ordinary file reads then
+    // need no COM producer to remain alive, and always happen off the UI
+    // thread.
+    Medium paths;
+    if (Data(object, CF_HDROP, paths)) {
+      auto names = Paths(static_cast<HDROP>(paths.value.hGlobal));
+      return Start(
+          [names = std::move(names)](Worker& state) {
+            FileResult result;
+            for (const auto& name : names)
+              result.files.push_back(Read(name, state.alive));
+            return result;
+          },
+          std::move(done));
+    }
+    winrt::com_ptr<IDataObjectAsyncCapability> async;
+    object->QueryInterface(IID_PPV_ARGS(async.put()));
+    BOOL async_mode = FALSE;
+    if (!async || FAILED(async->GetAsyncMode(&async_mode)) || !async_mode) {
+      // Producers without the asynchronous contract must finish supplying data
+      // before Drop returns. Image decoding remains a background operation.
+      Medium png, dib;
+      bool is_dib = false;
+      StoreBytes image;
+      if (Data(object,
+               static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"PNG")), png))
+        image = GlobalBytes(png.value.hGlobal);
+      else if (Data(object, CF_DIBV5, dib) || Data(object, CF_DIB, dib)) {
+        image = GlobalBytes(dib.value.hGlobal);
+        is_dib = true;
+      }
+      if (!image.empty())
+        return Start(
+            [image = std::move(image), is_dib](Worker&) {
+              return FileResult{{Png(image, is_dib)}, false, {}};
+            },
+            std::move(done));
+      const std::atomic_bool alive{true};
+      auto selected = Selection(object, alive);
+      return Start([selected = std::move(selected)](
+                       Worker&) { return FileResult{selected, false, {}}; },
+                   std::move(done));
+    }
+    winrt::com_ptr<IStream> marshal;
+    Check(CoMarshalInterThreadInterfaceInStream(IID_IDataObject, object,
+                                                marshal.put()));
+    struct Marshalled {
+      winrt::com_ptr<IStream> stream;
+      ~Marshalled() {
+        if (stream) {
+          stream->Seek({}, STREAM_SEEK_SET, nullptr);
+          CoReleaseMarshalData(stream.get());
+        }
+      }
+    };
+    auto stream = std::make_shared<Marshalled>();
+    stream->stream = std::move(marshal);
+    Check(async->StartOperation(nullptr));
+    try {
+      return Start(
+          [stream](Worker& state) {
+            winrt::com_ptr<IDataObject> object;
+            Check(CoGetInterfaceAndReleaseStream(
+                stream->stream.detach(), IID_IDataObject, object.put_void()));
+            auto producer = object.as<IDataObjectAsyncCapability>();
+            struct End {
+              IDataObjectAsyncCapability* producer;
+              bool success = false;
+              ~End() {
+                producer->EndOperation(
+                    success ? S_OK : E_ABORT, nullptr,
+                    success ? DROPEFFECT_COPY : DROPEFFECT_NONE);
+              }
+            } end{producer.get()};
+            if (!state.alive) return FileResult{{}, true, {}};
+            auto selected = Selection(object.get(), state.alive);
+            if (!state.alive) return FileResult{{}, true, {}};
+            end.success = true;
+            return FileResult{std::move(selected), false, {}};
+          },
+          std::move(done));
+    } catch (...) {
+      async->EndOperation(E_ABORT, nullptr, DROPEFFECT_NONE);
+      throw;
+    }
+  }
+};
+WindowsFiles::WindowsFiles(void* parent, void* view, Drop drop)
+    : impl_(std::make_unique<Impl>()) {
+  impl_->parent = static_cast<HWND>(parent);
+  impl_->view = static_cast<HWND>(view);
+  impl_->drop = std::move(drop);
+  impl_->target.attach(new DropTarget());
+  impl_->target->enabled = [this] {
+    return !impl_->disposed && !impl_->suspended &&
+           impl_->context.has_value() && !impl_->worker;
+  };
+  impl_->target->accept = [this](IDataObject* object) {
+    if (!impl_->context) return false;
+    auto context = *impl_->context;
+    try {
+      return impl_->FromObject(object, [this, context](FileResult result) {
+        if (impl_->drop) impl_->drop(std::move(result), context);
+      });
+    } catch (...) {
+      if (impl_->drop)
+        impl_->drop(
+            FileResult{{}, false, "The dropped files could not be read."},
+            context);
+      return false;
+    }
+  };
+  Check(RegisterDragDrop(impl_->view, impl_->target.get()));
+  impl_->registered = true;
+}
+WindowsFiles::~WindowsFiles() { Dispose(); }
+bool WindowsFiles::Pick(Completion done) {
+  auto parent = impl_->parent;
+  return impl_->Start(
+      [parent](Worker& state) {
+        winrt::com_ptr<IFileOpenDialog> dialog;
+        Check(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
+                               CLSCTX_INPROC_SERVER,
+                               IID_PPV_ARGS(dialog.put())));
+        FILEOPENDIALOGOPTIONS options{};
+        Check(dialog->GetOptions(&options));
+        Check(dialog->SetOptions(options | FOS_ALLOWMULTISELECT |
+                                 FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST |
+                                 FOS_NOCHANGEDIR));
+        state.dialog = dialog.get();
+        auto hr = state.alive ? dialog->Show(parent)
+                              : HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        state.dialog = nullptr;
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+          return FileResult{{}, true, {}};
+        Check(hr);
+        winrt::com_ptr<IShellItemArray> items;
+        Check(dialog->GetResults(items.put()));
+        DWORD count = 0;
+        Check(items->GetCount(&count));
+        if (count > kMaxCount) throw FileFailure{"Choose at most four files."};
+        FileResult result;
+        for (DWORD i = 0; i < count; ++i) {
+          winrt::com_ptr<IShellItem> item;
+          Check(items->GetItemAt(i, item.put()));
+          result.files.push_back(Read(ItemPath(item.get()), state.alive));
+        }
+        return result;
+      },
+      std::move(done));
+}
+bool WindowsFiles::Paste(Completion done) {
+  winrt::com_ptr<IDataObject> object;
+  Check(OleGetClipboard(object.put()));
+  return impl_->FromObject(object.get(), std::move(done));
+}
+bool WindowsFiles::Save(std::string name, StoreBytes bytes, Completion done) {
+  if (bytes.empty() || bytes.size() > kMaxBytes)
+    throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
+  auto parent = impl_->parent;
+  auto suggested = Wide(Name(Wide(name)));
+  return impl_->Start(
+      [parent, suggested, bytes = std::move(bytes)](Worker& state) {
+        winrt::com_ptr<IFileSaveDialog> dialog;
+        Check(CoCreateInstance(CLSID_FileSaveDialog, nullptr,
+                               CLSCTX_INPROC_SERVER,
+                               IID_PPV_ARGS(dialog.put())));
+        FILEOPENDIALOGOPTIONS options{};
+        Check(dialog->GetOptions(&options));
+        Check(dialog->SetOptions(options | FOS_FORCEFILESYSTEM |
+                                 FOS_OVERWRITEPROMPT | FOS_NOCHANGEDIR));
+        Check(dialog->SetFileName(suggested.c_str()));
+        state.dialog = dialog.get();
+        auto hr = state.alive ? dialog->Show(parent)
+                              : HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        state.dialog = nullptr;
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+          return FileResult{{}, true, {}};
+        Check(hr);
+        winrt::com_ptr<IShellItem> item;
+        Check(dialog->GetResult(item.put()));
+        auto path = ItemPath(item.get());
+        if (!state.alive) return FileResult{{}, true, {}};
+        // Only the user-selected destination receives exported plaintext.
+        Handle file{CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                                CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
+        if (file.value == INVALID_HANDLE_VALUE ||
+            GetFileType(file.value) != FILE_TYPE_DISK)
+          throw FileFailure{"The selected destination could not be opened."};
+        DWORD written = 0;
+        if (!WriteFile(file.value, bytes.data(),
+                       static_cast<DWORD>(bytes.size()), &written, nullptr) ||
+            written != bytes.size() || !FlushFileBuffers(file.value))
+          throw FileFailure{
+              "The selected destination could not be fully saved."};
+        return FileResult{};
+      },
+      std::move(done));
+}
+void WindowsFiles::SetDropContext(std::optional<DropContext> context) {
+  impl_->context = std::move(context);
+}
+void WindowsFiles::SetSuspended(bool suspended) {
+  impl_->suspended = suspended;
+  if (!suspended) return;
+  if (impl_->worker) {
+    impl_->worker->alive = false;
+    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
+    if (impl_->worker->cancel)
+      PostMessageW(impl_->worker->cancel, kCancel, 0, 0);
+  }
+  auto completion = std::move(impl_->completion);
+  if (completion) completion(FileResult{{}, true, {}});
+}
+void WindowsFiles::Poll() {
+  if (!impl_->worker || impl_->disposed) return;
+  std::optional<FileResult> result;
+  {
+    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
+    result = std::move(impl_->worker->result);
+  }
+  if (!result) return;
+  impl_->worker.reset();
+  auto completion = std::move(impl_->completion);
+  if (completion) completion(std::move(*result));
+}
+void WindowsFiles::Dispose() {
+  if (!impl_ || impl_->disposed) return;
+  impl_->disposed = true;
+  if (impl_->registered) {
+    RevokeDragDrop(impl_->view);
+    impl_->registered = false;
+  }
+  if (impl_->target) {
+    impl_->target->accept = nullptr;
+    impl_->target->enabled = nullptr;
+    impl_->target = nullptr;
+  }
+  SetSuspended(true);
+  if (impl_->worker) {
+    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
+    impl_->worker->notify = nullptr;
+  }
+  impl_->drop = nullptr;
+  impl_->context.reset();
+}
+}  // namespace desktop_services

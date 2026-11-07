@@ -8,6 +8,7 @@
 #include <sddl.h>
 
 #include "windows_store.h"
+#include "desktop_codec.h"
 
 #include <atomic>
 #include <cstddef>
@@ -291,5 +292,54 @@ void WindowsStoreBackend::Publish(const StoreBytes& ciphertext) {
     try { impl_->RemovePending(); } catch (const StoreFailure&) { /* Keep only protected staging bytes. */ }
     throw;
   }
+}
+
+std::wstring WindowsStoreBackend::PrivateDirectory(const std::wstring& leaf) {
+  if (leaf.empty() || leaf.size() > 128 || leaf.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz0123456789-.") != std::wstring::npos || leaf == L"." || leaf == L"..") throw StoreFailure(StoreError::kInvalid);
+  if (!impl_->owner->handle.valid()) throw StoreFailure(StoreError::kNotOwner);
+  Impl child(impl_->directory + L"\\" + leaf);
+  return child.directory;
+}
+
+void WindowsStoreBackend::MigrateLegacy(const std::wstring& path) {
+  if (!impl_->owner->handle.valid()) throw StoreFailure(StoreError::kNotOwner);
+  ProtectedStore store(*this);
+  constexpr auto key = "desktop_services.legacy-dpapi.v1";
+  const auto receipt = store.Get(key);
+  Handle file(CreateFileW(LocalDirectory(path).c_str(), GENERIC_READ | DELETE | READ_CONTROL, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+  if (!file.valid()) {
+    const auto error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) Unavailable();
+    if (!receipt) store.Import({}, key, "absent");
+    return;
+  }
+  BY_HANDLE_FILE_INFORMATION info{};
+  if (GetFileType(file.value) != FILE_TYPE_DISK || !GetFileInformationByHandle(file.value, &info) ||
+      (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) || info.nNumberOfLinks != 1) Unavailable();
+  PSID owner = nullptr; PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (GetSecurityInfo(file.value, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &descriptor) != ERROR_SUCCESS) Unavailable();
+  LocalMemory memory; memory.value = descriptor;
+  if (!owner || !EqualSid(owner, impl_->security.user.data())) Unavailable();
+  LARGE_INTEGER size{};
+  if (!GetFileSizeEx(file.value, &size) || size.QuadPart <= 0 || size.QuadPart > static_cast<LONGLONG>(ProtectedStore::kMaxCiphertext)) throw StoreFailure(StoreError::kCorrupt);
+  StoreBytes bytes(static_cast<std::size_t>(size.QuadPart)); DWORD read = 0;
+  if (!ReadFile(file.value, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) || read != bytes.size()) Unavailable();
+  BYTE digest[32]; DWORD digest_size = sizeof(digest);
+  if (!CryptHashCertificate2(L"SHA256", 0, nullptr, bytes.data(), static_cast<DWORD>(bytes.size()), digest, &digest_size)) Unavailable();
+  std::string hash;
+  for (auto byte : digest) { hash += "0123456789abcdef"[byte >> 4]; hash += "0123456789abcdef"[byte & 15]; }
+  if (receipt && *receipt != hash) throw StoreFailure(StoreError::kCorrupt);
+  if (!receipt) {
+    auto plain = Dpapi(bytes, false);
+    struct PlainGuard { StoreBytes& bytes; ~PlainGuard() { Wipe(bytes.data(), bytes.size()); } } guard{plain};
+    auto records = DecodeLegacyRecords(plain);
+    struct RecordGuard { std::map<std::string, std::string>& records; ~RecordGuard() { for (auto& e : records) Wipe(e.second.data(), e.second.size()); } } records_guard{records};
+    store.Import(records, key, hash);
+    if (store.Get(key) != hash) Unavailable();
+  }
+  // The exclusive original handle prevents replacing the legacy file between
+  // hashing and removal. A crash retries cleanup using the committed receipt.
+  FILE_DISPOSITION_INFO remove{TRUE};
+  if (!SetFileInformationByHandle(file.value, FileDispositionInfo, &remove, sizeof(remove))) Unavailable();
 }
 }  // namespace desktop_services

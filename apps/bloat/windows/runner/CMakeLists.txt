@@ -1,8 +1,6 @@
 cmake_minimum_required(VERSION 3.14)
 project(runner LANGUAGES CXX)
 
-# Native acceptance on both CPUs is required before changing this default.
-option(BLOAT_WINDOWS_STARTUP_WIP "Exercise experimental single-instance startup" OFF)
 add_subdirectory("../../../../packages/desktop_services/windows"
   "${CMAKE_CURRENT_BINARY_DIR}/desktop_services_windows_startup")
 
@@ -26,8 +24,6 @@ add_executable(${BINARY_NAME} WIN32
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME} EXCEPTIONS)
-target_compile_definitions(${BINARY_NAME} PRIVATE
-  BLOAT_WINDOWS_STARTUP_WIP=$<BOOL:${BLOAT_WINDOWS_STARTUP_WIP}>)
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
@@ -43,7 +39,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
-target_link_libraries(${BINARY_NAME} PRIVATE desktop_services_windows_startup shell32 ole32 uuid user32)
+target_link_libraries(${BINARY_NAME} PRIVATE desktop_services_windows_adapter shell32 ole32 uuid user32 runtimeobject)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

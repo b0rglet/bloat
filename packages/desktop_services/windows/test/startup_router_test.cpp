@@ -85,6 +85,10 @@ int main() {
     const auto actions = primary.TakeNotifications();
     Check(actions.size() == 1 && actions[0].marker == "cold", "restored scope did not filter cold activations");
     Check(primary.Receive(Notification("cold")) == ActivationResult::kRejected, "duplicate notification replayed");
+    Check(!primary.TakeShow(), "rejected notification activated the window");
+    Check(primary.Receive(Notification("live")) == ActivationResult::kAccepted && primary.TakeShow(),
+          "accepted notification did not restore the window");
+    Check(primary.TakeNotifications().size() == 1, "live notification action was lost");
     primary.BindScope(std::nullopt);
     Check(primary.Receive(Notification("after-logout")) == ActivationResult::kRejected, "logout allowed navigation");
     primary.BindScope("account");
@@ -128,6 +132,7 @@ int main() {
     }
     const auto accepted = "DEV.SLOPBOT.BLOAT:/auth/callback?code=synthetic&state=opaque";
     Check(primary.Receive(Browser(accepted)) == ActivationResult::kAccepted, "matching route was rejected");
+    Check(primary.TakeShow(), "accepted browser callback did not restore the window");
     Check(primary.Receive(Browser(accepted)) == ActivationResult::kRejected, "duplicate callback queued twice");
     Check(primary.TakeBrowser() == accepted && !primary.TakeBrowser(), "callback was lost or delivered twice");
     Check(primary.Receive(Browser(accepted)) == ActivationResult::kRejected, "settled flow accepted another callback");

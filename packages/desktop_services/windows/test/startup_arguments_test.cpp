@@ -8,6 +8,7 @@ int main() {
   using bloat::ParseStartupArguments;
   Check(ParseStartupArguments({})->kind == ActivationKind::kShow);
   Check(ParseStartupArguments({"--bloat-show"})->kind == ActivationKind::kShow);
+  Check(ParseStartupArguments({"-Embedding"})->kind == ActivationKind::kShow);
   const auto notification = ParseStartupArguments({"--bloat-notification", "opaque scope", "target&value", "marker"});
   Check(notification && notification->scope == "opaque scope" && notification->target == "target&value");
   const auto browser = ParseStartupArguments({"--bloat-callback", "dev.slopbot.bloat:/auth/callback?code=synthetic&state=opaque"});

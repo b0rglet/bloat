@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,6 +57,10 @@ class ProtectedStore {
   // An empty protected map is committed instead of removing the file. An old
   // staging file is never treated as a recovery copy of a deleted credential.
   void Clear();
+  // Commit a legacy import and its receipt together. A matching receipt means
+  // cleanup may be retried, never that deleted records should be imported again.
+  void Import(const std::map<std::string, std::string>& values,
+              const std::string& receipt_key, const std::string& receipt);
  private:
   void Change(const std::string* key, const std::string* value);
   ProtectedStoreBackend& backend_;

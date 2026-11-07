@@ -155,12 +155,14 @@ ActivationResult StartupRouter::Receive(const Activation& value) {
   switch (value.kind) {
     case ActivationKind::kShow: show_ = true; return ActivationResult::kAccepted;
     case ActivationKind::kNotification:
-      return notifications_.Enqueue({value.scope, value.target, value.marker})
-          ? ActivationResult::kAccepted : ActivationResult::kRejected;
+      if (!notifications_.Enqueue({value.scope, value.target, value.marker})) return ActivationResult::kRejected;
+      show_ = true;
+      return ActivationResult::kAccepted;
     case ActivationKind::kBrowser: {
       const auto route = Route(value.uri, false);
       if (!callback_route_ || !route || *route != *callback_route_ || browser_result_) return ActivationResult::kRejected;
       browser_result_ = value.uri;
+      show_ = true;
       return ActivationResult::kAccepted;
     }
   }

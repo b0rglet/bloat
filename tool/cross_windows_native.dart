@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'package_windows.dart' show inspectWindowsImage;
+
 final _root = Directory.fromUri(Platform.script.resolve('../'));
 final _package = Directory('${_root.path}/packages/bloat_matrix');
 final _output = Directory('${_root.path}/.tools/windows-cross');
@@ -90,17 +92,20 @@ Future<Directory> _sdkAliases(String sdk) async {
     'sdk/include/ucrt',
     'sdk/include/um',
     'sdk/include/shared',
+    'sdk/include/winrt',
+    'sdk/include/cppwinrt',
   ];
   final requested = <String>{};
   final files = <String, List<File>>{};
   final includes = RegExp(r'#\s*include\s*[<"]([^>"]+)[>"]');
   for (final directory in includeDirectories) {
     final headers = Directory('$sdk/$directory')
-        .listSync()
+        .listSync(recursive: true)
         .whereType<File>()
         .toList();
-    files[directory] = headers;
     for (final file in headers) {
+      final parent = p.relative(p.dirname(file.path), from: sdk);
+      (files[parent] ??= []).add(file);
       final text = utf8.decode(await file.readAsBytes(), allowMalformed: true);
       for (final match in includes.allMatches(text)) {
         requested.add(p.posix.basename(match.group(1)!.replaceAll('\\', '/')));
@@ -147,6 +152,7 @@ Future<void> main() async {
   final overlay = await _sdkAliases(sdk);
   final reports = <Map<String, Object>>[];
   final runnerReports = <Map<String, Object>>[];
+  final resourceReports = <Map<String, Object>>[];
   final flutter = Directory(
     Platform.environment['BLOAT_FLUTTER_SOURCE'] ??
         p.normalize(
@@ -181,11 +187,33 @@ Future<void> main() async {
       'startup_router.cpp',
       'notification_gate.cpp',
     ],
-    'windows_store_native_test': ['protected_store.cpp', 'windows_store.cpp'],
+    'desktop_codec_test': [
+      'desktop_codec.cpp',
+      'protected_store.cpp',
+      'startup_router.cpp',
+      'notification_gate.cpp',
+    ],
+    'windows_store_native_test': [
+      'protected_store.cpp',
+      'windows_store.cpp',
+      'desktop_codec.cpp',
+      'startup_router.cpp',
+      'notification_gate.cpp',
+    ],
     'windows_activation_native_test': [
       '../../../apps/bloat/windows/runner/startup_host.cpp',
       'windows_activation.cpp',
       'windows_store.cpp',
+      'protected_store.cpp',
+      'startup_router.cpp',
+      'notification_gate.cpp',
+      'desktop_codec.cpp',
+      'windows_shell.cpp',
+    ],
+    'windows_services_native_test': [
+      'windows_files.cpp',
+      'windows_shell.cpp',
+      'desktop_codec.cpp',
       'protected_store.cpp',
       'startup_router.cpp',
       'notification_gate.cpp',
@@ -204,7 +232,9 @@ Future<void> main() async {
         '-resource-dir',
         '${tools['zig']}/lib',
         '/EHsc',
-        '/std:c++17',
+        '/std:c++20',
+        '/DUNICODE',
+        '/D_UNICODE',
         '/W4',
         '/WX',
         '/c',
@@ -216,6 +246,8 @@ Future<void> main() async {
           'sdk/include/ucrt',
           'sdk/include/um',
           'sdk/include/shared',
+          'sdk/include/winrt',
+          'sdk/include/cppwinrt',
         ]) ...['/imsvc${overlay.path}/$include', '/imsvc$sdk/$include'],
         for (final source in sources)
           p.relative('${_root.path}/$_sources/$source', from: _package.path),
@@ -237,15 +269,22 @@ Future<void> main() async {
             from: _package.path,
           ),
         if (fixture.key == 'windows_store_native_test' ||
-            fixture.key == 'windows_activation_native_test') ...[
+            fixture.key == 'windows_activation_native_test' ||
+            fixture.key == 'windows_services_native_test') ...[
           'crypt32.lib',
           'advapi32.lib',
         ],
-        if (fixture.key == 'windows_activation_native_test') ...[
+        if (fixture.key == 'windows_activation_native_test' ||
+            fixture.key == 'windows_services_native_test') ...[
           'shell32.lib',
           'ole32.lib',
           'uuid.lib',
           'user32.lib',
+          'oleaut32.lib',
+          'gdi32.lib',
+          'propsys.lib',
+          'runtimeobject.lib',
+          'windowscodecs.lib',
         ],
       ], log: File('${directory.path}/${fixture.key}.link.log'));
       final audit = await _run('${tools['llvm']}/bin/llvm-readobj', [
@@ -256,6 +295,10 @@ Future<void> main() async {
       if (!audit.contains('Machine: ${target.value} ')) {
         throw StateError('Wrong PE architecture.');
       }
+      final parsed = inspectWindowsImage(await executable.readAsBytes());
+      if (parsed.machine != (architecture == 'x86_64' ? 0x8664 : 0xaa64)) {
+        throw StateError('The package auditor disagrees with the PE machine.');
+      }
       reports.add({
         'architecture': architecture,
         'fixture': fixture.key,
@@ -263,6 +306,7 @@ Future<void> main() async {
         'machine': target.value,
         'sha256': sha256.convert(await executable.readAsBytes()).toString(),
         'executed': false,
+        'imports': parsed.imports,
       });
       stdout.writeln(
         '$architecture ${fixture.key}: compiled, linked and PE-checked; not executed.',
@@ -277,6 +321,8 @@ Future<void> main() async {
       'startup_arguments.cpp',
       'win32_window.cpp',
       'utils.cpp',
+      '../../../../packages/desktop_services/windows/windows_files.cpp',
+      '../../../../packages/desktop_services/windows/desktop_services_windows.cpp',
     ];
     await _run('${tools['zig']}/bin/zig', [
       'clang',
@@ -285,7 +331,7 @@ Future<void> main() async {
       '-resource-dir',
       '${tools['zig']}/lib',
       '/EHsc',
-      '/std:c++17',
+      '/std:c++20',
       '/W4',
       '/WX',
       '/wd4100',
@@ -295,7 +341,6 @@ Future<void> main() async {
       '/DUNICODE',
       '/D_UNICODE',
       '/DNOMINMAX',
-      '/DBLOAT_WINDOWS_STARTUP_WIP=1',
       '/I${_root.path}/$_sources',
       '/I${_root.path}/apps/bloat/windows',
       for (final include in flutterIncludes) '/imsvc$include',
@@ -304,6 +349,8 @@ Future<void> main() async {
         'sdk/include/ucrt',
         'sdk/include/um',
         'sdk/include/shared',
+        'sdk/include/winrt',
+        'sdk/include/cppwinrt',
       ]) ...['/imsvc${overlay.path}/$include', '/imsvc$sdk/$include'],
       for (final source in runnerSources)
         p.relative(
@@ -334,10 +381,69 @@ Future<void> main() async {
       });
     }
     stdout.writeln(
-      '$architecture runner: six translation units compiled with real Flutter headers; not linked or executed.',
+      '$architecture runner and service adapter: ${runnerSources.length} translation units compiled with real Flutter headers; not linked or executed.',
+    );
+    final runner = '${_root.path}/apps/bloat/windows/runner';
+    final resourceSource = File('${runnerDirectory.path}/resources.rc');
+    await resourceSource.writeAsString(
+      '#include ${jsonEncode('$runner/Runner.rc')}\n1 24 ${jsonEncode('$runner/runner.exe.manifest')}\n',
+    );
+    final preprocessed = '${runnerDirectory.path}/resources.rc.i';
+    await _run('${tools['zig']}/bin/zig', [
+      'clang',
+      '--target=$architecture-pc-windows-msvc',
+      '-E',
+      '-xc',
+      '-Werror',
+      '-DRC_INVOKED',
+      '-DUNICODE',
+      '-D_UNICODE',
+      for (final include in ['sdk/include/um', 'sdk/include/shared']) ...[
+        '-isystem',
+        '${overlay.path}/$include',
+        '-isystem',
+        '$sdk/$include',
+      ],
+      '-I$runner',
+      '-o',
+      preprocessed,
+      resourceSource.path,
+    ], log: File('${runnerDirectory.path}/resources.preprocess.log'));
+    final resource = '${runnerDirectory.path}/Runner.res';
+    await _run('${tools['llvm']}/bin/llvm-rc', [
+      '/no-preprocess',
+      '/I',
+      runner,
+      '/FO',
+      resource,
+      p.relative(preprocessed, from: _package.path),
+    ], log: File('${runnerDirectory.path}/resources.compile.log'));
+    final object = File('${runnerDirectory.path}/Runner.resources.obj');
+    await _run('${tools['llvm']}/bin/llvm-cvtres', [
+      '/machine:${architecture == 'x86_64' ? 'x64' : 'arm64'}',
+      '/out:${object.path}',
+      p.relative(resource, from: _package.path),
+    ], log: File('${runnerDirectory.path}/resources.coff.log'));
+    final resourceAudit = await _run('${tools['llvm']}/bin/llvm-readobj', [
+      '--file-header',
+      object.path,
+    ], log: File('${runnerDirectory.path}/resources.pe.log'));
+    if (!resourceAudit.contains('Machine: ${target.value} ')) {
+      throw StateError('Wrong resource object architecture.');
+    }
+    resourceReports.add({
+      'architecture': architecture,
+      'compile': 'pass',
+      'machine': target.value,
+      'sha256': sha256.convert(await object.readAsBytes()).toString(),
+      'contents': ['icon', 'version', 'application manifest'],
+      'executed': false,
+    });
+    stdout.writeln(
+      '$architecture icon, version and manifest: compiled and COFF-checked.',
     );
   }
   await File('${_output.path}/report.json').writeAsString(
-    '${const JsonEncoder.withIndent('  ').convert({'tools': tools, 'flutter_source': flutter.path, 'fixtures': reports, 'runner_objects': runnerReports})}\n',
+    '${const JsonEncoder.withIndent('  ').convert({'tools': tools, 'flutter_source': flutter.path, 'fixtures': reports, 'runner_objects': runnerReports, 'resource_objects': resourceReports})}\n',
   );
 }

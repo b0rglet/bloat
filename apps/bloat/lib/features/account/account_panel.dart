@@ -405,15 +405,13 @@ class _AccountPanelState extends State<AccountPanel> {
                 const BloatDivider(),
                 const SizedBox(height: 16),
                 Text(
-                  'macOS notifications',
+                  'Desktop notifications',
                   style: BloatTheme.of(context).text.title,
                 ),
                 if (notifications == null || account == null)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Text(
-                      'Notifications are available when signed in on macOS.',
-                    ),
+                    child: Text('Notifications are available when signed in.'),
                   )
                 else
                   ValueListenableBuilder(
@@ -425,7 +423,7 @@ class _AccountPanelState extends State<AccountPanel> {
                         children: [
                           const SizedBox(height: 8),
                           const Text(
-                            'Matrix mute and notification rules apply. The conversation you are reading stays quiet. macOS controls Focus and alert delivery.',
+                            'Matrix mute and notification rules apply. The conversation you are reading stays quiet. Your system controls alert delivery.',
                           ),
                           BloatSwitchTile(
                             contentPadding: EdgeInsets.zero,
@@ -444,7 +442,7 @@ class _AccountPanelState extends State<AccountPanel> {
                           ),
                           if (prefs.enabled && !status.authorized) ...[
                             const Text(
-                              'Notifications are blocked in macOS. Allow Bloat in System Settings → Notifications.',
+                              'Notifications are blocked by your system. Allow Bloat in notification settings.',
                             ),
                             BloatTextButton(
                               onPressed: _busy
@@ -453,12 +451,9 @@ class _AccountPanelState extends State<AccountPanel> {
                                       () => notifications.desktop.invoke<void>(
                                         'notificationSettings',
                                       ),
-                                      failureMessage:
-                                          'Could not open macOS notification settings. Open System Settings → Notifications manually.',
+                                      failureMessage: 'Could not open notification settings. Open your system notification settings manually.',
                                     ),
-                              child: const Text(
-                                'Open macOS notification settings',
-                              ),
+                              child: const Text('Open notification settings'),
                             ),
                           ],
                           BloatSwitchTile(
@@ -467,7 +462,7 @@ class _AccountPanelState extends State<AccountPanel> {
                               'Show names and message previews',
                             ),
                             subtitle: const Text(
-                              'Names and content are hidden by default; macOS retains notification routing metadata',
+                              'Names and content are hidden by default; your system retains notification routing metadata',
                             ),
                             value: prefs.previews,
                             onChanged: _busy

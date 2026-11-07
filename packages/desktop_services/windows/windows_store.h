@@ -5,8 +5,7 @@
 
 namespace desktop_services {
 
-// WIP Win32 adapter. Never register/enable without native acceptance on both
-// architectures. The caller supplies a dedicated private directory on a fixed
+// Win32 adapter. The caller supplies a dedicated private directory on a fixed
 // local drive with an existing trusted parent; this does not choose application
 // identity or migrate stores.
 // Serialize lifecycle and operations on the owner thread. Use ProtectedStore
@@ -26,6 +25,10 @@ class WindowsStoreBackend final : public ProtectedStoreBackend {
   StoreBytes Protect(const StoreBytes& plaintext) override;
   StoreBytes Unprotect(const StoreBytes& ciphertext) override;
   void Publish(const StoreBytes& ciphertext) override;
+  // Current-user DPAPI legacy file; import+receipt precede deletion. Failures
+  // preserve both stores. Call before exposing any credential operation.
+  void MigrateLegacy(const std::wstring& file);
+  std::wstring PrivateDirectory(const std::wstring& leaf);
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

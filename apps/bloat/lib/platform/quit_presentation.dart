@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// macOS presentation and experimental Windows activation coordination.
+/// Native quit presentation and activation coordination.
 /// Persistence remains with the current account owner.
 class QuitPresentation {
   const QuitPresentation();
@@ -40,8 +40,8 @@ class QuitPresentation {
     try {
       await channel.invokeMethod<void>(method);
     } on MissingPluginException {
-      // The Windows WIP channel is absent by default. Checked shutdown remains
-      // in Dart; this never enables fast quit or unsupported OS capabilities.
+      // Headless tests have no native presentation channel. Persistence still
+      // completes through the account's checked shutdown path.
     }
   }
 }
