@@ -177,8 +177,7 @@ Future<File> buildVerified(
       'dnix.lock contains an inconsistent release hash.',
     );
   }
-  final key = '$target/${libraryName(target)}',
-      expected = files['$target/${libraryName(target)}'];
+  final key = '$target/${libraryName(target)}', expected = files[key];
   if (expected is! String) {
     throw NativeBuildFailure(
       'No verified native hash for $target. Run dart tool/update_native_lock.dart $target in packages/bloat_matrix.',
