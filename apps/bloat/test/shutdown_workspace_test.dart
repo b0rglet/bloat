@@ -60,6 +60,22 @@ class _Backend extends WorkspaceTestBackend
       const RoomChange(revision: 1);
 }
 
+class _QueuedRoomsBackend extends WorkspaceTestBackend {
+  _QueuedRoomsBackend() {
+    updates = StreamController<RoomListUpdate>(
+      onPause: () => pauses++,
+      onResume: () => resumes++,
+    );
+  }
+  late final StreamController<RoomListUpdate> updates;
+  int watches = 0, pauses = 0, resumes = 0;
+  @override
+  Stream<RoomListUpdate> watchRooms() {
+    watches++;
+    return updates.stream;
+  }
+}
+
 Future<void> _exit(WidgetTester tester, List<Object?> responses) =>
     tester.binding.defaultBinaryMessenger.handlePlatformMessage(
       'flutter/platform',
@@ -111,6 +127,46 @@ Future<ChatController> _attach(WidgetTester tester, _Backend backend) async {
 }
 
 void main() {
+  test(
+    'room subscription started during shutdown pauses and resumes once',
+    () async {
+      final backend = _QueuedRoomsBackend();
+      final controller = ChatController(backend);
+      addTearDown(() async {
+        await controller.dispose();
+        await backend.updates.close();
+      });
+      var deliveries = 0;
+      controller.rooms.addListener(() => deliveries++);
+      await controller.prepareWorkspaceShutdown();
+      controller.start();
+      controller.start();
+      expect(backend.watches, 1);
+      expect(backend.pauses, 1);
+      backend.updates.add(
+        const RoomListUpdate(
+          rooms: [firstRoom],
+          status: ConnectionStatus.online,
+          sequence: 0,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.rooms.value, isEmpty);
+      expect(deliveries, 0);
+      expect(backend.resumes, 0);
+
+      controller.cancelWorkspaceShutdown();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.rooms.value.map((room) => room.id), [firstRoom.id]);
+      expect(deliveries, 1);
+      expect(backend.resumes, 1);
+      controller.cancelWorkspaceShutdown();
+      await Future<void>.delayed(Duration.zero);
+      expect(deliveries, 1);
+      expect(backend.resumes, 1);
+    },
+  );
+
   test('account shutdown drains a side-pane send and cancellation resumes both streams', () async {
     final backend = PaneBackend();
     final owner = ChatController(backend)..start();

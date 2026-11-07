@@ -1,4 +1,5 @@
 import 'composer_state.dart';
+import 'chat_account_state.dart';
 import 'attachment_drop_state.dart';
 
 import 'appearance.dart';
@@ -20,76 +21,42 @@ import 'scroll_anchor.dart';
 import 'message_actions_backend.dart';
 
 class ChatController {
-  ChatController(this.backend) : _parent = null {
+  ChatController(this.backend)
+    : _parent = null,
+      _account = ChatAccountState(
+        persistence: backend is WorkspaceBackend
+            ? backend as WorkspaceBackend
+            : null,
+      ) {
     _initialize();
   }
-  ChatController._view(this.backend, this._parent) {
+  ChatController._view(this.backend, this._parent, this._account) {
     _initialize();
   }
   final ChatController? _parent;
+  final ChatAccountState _account;
   bool get isThreadPane => _parent != null;
 
   void _initialize() {
-    _workspace =
-        _parent?.workspace ??
-        (backend is WorkspaceBackend
-            ? (backend as WorkspaceBackend).initialWorkspace
-            : const WorkspaceSnapshot());
-    rooms = _parent?.rooms ?? ValueNotifier<List<ChatRoom>>(const []);
-    connection =
-        _parent?.connection ?? ValueNotifier(ConnectionStatus.connecting);
-    roomActions =
-        _parent?.roomActions ??
-        ValueNotifier<Map<String, RoomActionState>>(const {});
-    messageRequests =
-        _parent?.messageRequests ?? ValueNotifier<Set<String>>(const {});
-    threadReads = _parent?.threadReads ?? ValueNotifier(_workspace.threadReads);
-    shareReadReceipts =
-        _parent?.shareReadReceipts ??
-        ValueNotifier(_workspace.shareReadReceipts);
-    readWarning = _parent?.readWarning ?? ValueNotifier<String?>(null);
-    conversationObscured =
-        _parent?.conversationObscured ?? ValueNotifier(false);
-    attachmentDrops = _parent?.attachmentDrops ?? AttachmentDropState();
-    if (_parent == null) {
-      attachmentComposer.addListener(_attachmentDropChanged);
-      conversationObscured.addListener(_attachmentDropChanged);
-      selection.addListener(_refreshInspectorBusy);
-    }
-    _composer =
-        _parent?._composer ??
-        ComposerState(
-          drafts: _workspace.drafts,
-          savedCompositions: _workspace.compositions,
-        );
+    if (_parent == null) selection.addListener(_refreshInspectorBusy);
     selectedSpace.value = _workspace.selectedSpaceId;
     // Each rendered pane has its own coverage/order. Thread coverage must not
     // replace the room's window or advance its fully-read frontier.
     reads = ReadTracker(_parent == null ? _workspace.readProgress : {});
-    _workspaceWriter = WorkspaceWriter((value) async {
-      if (_parent == null && backend is WorkspaceBackend) {
-        await (backend as WorkspaceBackend).saveWorkspace(value);
-      }
-    });
-    if (_parent == null) {
-      reads.addListener(_readChanged);
-    }
+    if (_parent == null) reads.addListener(_readChanged);
   }
 
   final ChatBackend backend;
-  late final ValueNotifier<List<ChatRoom>> rooms;
+  ValueNotifier<List<ChatRoom>> get rooms => _account.rooms;
   final verificationOffers = ValueNotifier<List<DeviceVerificationOffer>>(
     const [],
   );
   StreamSubscription<List<DeviceVerificationOffer>>? _verificationSubscription;
-  late final ValueNotifier<Map<String, ThreadReadPosition>> threadReads;
-  final _threadReceiptFrontiers = <String, String>{};
-  late final AttachmentDropState attachmentDrops;
-  void _attachmentDropChanged() => attachmentDrops.updateTarget(
-    _disposed || conversationObscured.value ? null : attachmentComposer.value,
-  );
+  ValueNotifier<Map<String, ThreadReadPosition>> get threadReads =>
+      _account.threadReads;
+  AttachmentDropState get attachmentDrops => _account.attachmentDrops;
   void recordThreadRead(String room, String root, String event) {
-    if (_disposed) return;
+    if (_disposed || _account.disposed) return;
     if (!threadReadFits(ThreadReadPosition(room, root, event))) {
       readWarning.value = 'This message has an unsupported identifier; its thread read position has not been saved.';
       return;
@@ -103,9 +70,7 @@ class ChatController {
       _parent?.reads.recordThreadViewed(room, message);
       // The account retains ordering beyond pane disposal and acknowledgement.
       // Pending workspace positions also seed this fence after process restore.
-      final owner = _parent ?? this;
-      final frontiers = owner._threadReceiptFrontiers;
-      final previous = frontiers[key] ?? owner.threadReads.value[key]?.eventId;
+      final previous = _account.threadReceiptFrontier(key);
       final nextIndex = messages.indexWhere((m) => m.eventId == event);
       final previousIndex = messages.indexWhere((m) => m.eventId == previous);
       if (previous == event ||
@@ -117,44 +82,15 @@ class ChatController {
                   previousIndex >= 0 && nextIndex < previousIndex)) {
         return;
       }
-      frontiers.remove(key);
-      frontiers[key] = event;
-      while (frontiers.length > 100) {
-        frontiers.remove(frontiers.keys.first);
-      }
+      _account.rememberThreadReceipt(key, event);
     }
-    if (_parent != null) {
-      _parent.recordThreadRead(room, root, event);
-      return;
+    if (_account.recordThreadRead(ThreadReadPosition(room, root, event))) {
+      _saveWorkspace();
     }
-    if (_disposed || threadReads.value[key]?.eventId == event) return;
-    final next = {...threadReads.value}..remove(key);
-    next[key] = ThreadReadPosition(room, root, event);
-    while (next.length > maxThreadReads ||
-        threadReadBytes(next) > maxThreadReadBytes) {
-      next.remove(next.keys.first);
-    }
-    threadReads.value = Map.unmodifiable(next);
-    _saveWorkspace();
   }
 
   void acknowledgeThreadRead(String key, ThreadReadPosition position) {
-    if (_parent != null) {
-      _parent.acknowledgeThreadRead(key, position);
-      return;
-    }
-    if (_disposed || !identical(threadReads.value[key], position)) return;
-    // A restored pending receipt can be sent before any pane is opened. Keep
-    // its accepted frontier when removing the durable pending position too.
-    _threadReceiptFrontiers.remove(key);
-    _threadReceiptFrontiers[key] = position.eventId;
-    while (_threadReceiptFrontiers.length > 100) {
-      _threadReceiptFrontiers.remove(_threadReceiptFrontiers.keys.first);
-    }
-    threadReads.value = Map.unmodifiable(
-      Map.of(threadReads.value)..remove(key),
-    );
-    _saveWorkspace();
+    if (_account.acknowledgeThreadRead(key, position)) _saveWorkspace();
   }
 
   final selectedSpace = ValueNotifier<String?>(null);
@@ -190,10 +126,10 @@ class ChatController {
 
   final invitations = ValueNotifier<List<RoomInvitation>>(const []);
   final invitation = ValueNotifier<RoomInvitation?>(null);
-  late final ValueNotifier<Map<String, RoomActionState>> roomActions;
+  ValueNotifier<Map<String, RoomActionState>> get roomActions =>
+      _account.roomActions;
   final Map<String, Future<void>> _roomRequests = {};
   int _minimumRoomRevision = 0;
-  int _overlayDepth = 0;
   bool get canManageRooms => backend is RoomManagementBackend;
   RoomManagementBackend get _roomBackend {
     if (backend is! RoomManagementBackend) {
@@ -203,8 +139,8 @@ class ChatController {
   }
 
   late final ReadTracker reads;
-  late final ValueNotifier<bool> shareReadReceipts;
-  late final ValueNotifier<String?> readWarning;
+  ValueNotifier<bool> get shareReadReceipts => _account.shareReadReceipts;
+  ValueNotifier<String?> get readWarning => _account.readWarning;
   final visibility = ValueNotifier(const ConversationVisibility());
   final supplementalVisibility = ValueNotifier(const ConversationVisibility());
   void reportSupplementalVisibility(ConversationVisibility report) {
@@ -215,16 +151,16 @@ class ChatController {
   List<ChatRoom> _rawRooms = const [];
   int _lastRoomSequence = -1;
   final selection = ValueNotifier<ChatRoom?>(null);
-  late final ValueNotifier<ConnectionStatus> connection;
+  ValueNotifier<ConnectionStatus> get connection => _account.connection;
   final timeline = ValueNotifier(const TimelineState());
   // Set only after the live end has actually been laid out by the conversation.
   final viewAtLiveEnd = ValueNotifier(false);
   final notificationEvent = ValueNotifier<String?>(null);
-  late final ValueNotifier<bool> conversationObscured;
-  late final ComposerState _composer;
+  ValueNotifier<bool> get conversationObscured => _account.conversationObscured;
+  ComposerState get _composer => _account.composer;
   ValueNotifier<Map<String, MessageComposition>> get compositions =>
       _composer.compositions;
-  late final ValueNotifier<Set<String>> messageRequests;
+  ValueNotifier<Set<String>> get messageRequests => _account.messageRequests;
   bool get canActOnMessages => backend is MessageActionsBackend;
   MessageActionsBackend get _messageBackend {
     if (backend is! MessageActionsBackend) {
@@ -268,12 +204,12 @@ class ChatController {
   }
 
   void cancelComposition(String room) {
-    if (_disposed || _workspaceOwner._workspaceFrozen) return;
+    if (_disposed || _account.workspaceFrozen) return;
     if (_composer.cancel(room)) _saveWorkspace();
   }
 
   bool saveComposerText(String room, String body) {
-    if (_workspaceOwner._workspaceFrozen) return false;
+    if (_account.workspaceFrozen) return false;
     if (compositionFor(room)?.kind != CompositionKind.edit) {
       return saveDraft(room, body);
     }
@@ -353,8 +289,8 @@ class ChatController {
           .replyMessage(room, composition.target.id, body);
     }
     if (_disposed) return;
-    if (!_workspaceOwner._disposed &&
-        !_workspaceOwner._workspaceFrozen &&
+    if (!_account.disposed &&
+        !_account.workspaceFrozen &&
         _composer.acknowledge(key, composition, body)) {
       _saveWorkspace();
       await flushLocalState();
@@ -369,9 +305,9 @@ class ChatController {
     String id,
     Future<void> Function() action,
   ) async {
-    final owner = _workspaceOwner;
+    final owner = _account;
     if (_disposed ||
-        owner._disposed ||
+        owner.disposed ||
         messageRequests.value.contains('$room|$id')) {
       return;
     }
@@ -381,7 +317,7 @@ class ChatController {
       await action();
     } finally {
       // A closed thread pane still shares this guard with its live owner.
-      if (!owner._disposed) {
+      if (!owner.disposed) {
         messageRequests.value = Set.unmodifiable(
           Set.of(messageRequests.value)..remove(key),
         );
@@ -419,111 +355,45 @@ class ChatController {
         message.id,
         () => _actionsFor(message).fetchReplyDetails(room, message.id),
       );
-  late WorkspaceSnapshot _workspace;
-  late final WorkspaceWriter _workspaceWriter;
-  WorkspaceSnapshot get workspace => _parent?.workspace ?? _workspace;
-  ValueListenable<String?> get workspaceWarning =>
-      _parent?.workspaceWarning ?? _workspaceWriter.warning;
-  Future<void> flushLocalState() =>
-      _parent?.flushLocalState() ?? _workspaceWriter.flush();
-  Future<void> flushLocalStateChecked() =>
-      _parent?.flushLocalStateChecked() ?? _workspaceWriter.flushChecked();
-  Future<void> discardLocalState() =>
-      _workspaceOwner._workspaceWriter.close(discard: true);
+  WorkspaceSnapshot get _workspace => _account.workspace;
+  WorkspaceSnapshot get workspace => _account.workspace;
+  ValueListenable<String?> get workspaceWarning => _account.workspaceWarning;
+  Future<void> flushLocalState() => _account.flushWorkspace();
+  Future<void> flushLocalStateChecked() => _account.flushWorkspaceChecked();
+  Future<void> discardLocalState() => _account.discardWorkspace();
 
-  final _workspaceWork = <Future<void>>{};
-  final _sendWork = <Future<void>>{};
-  final _pausedForShutdown = <StreamSubscription<dynamic>>{};
-  bool _workspacePreparing = false, _workspaceFrozen = false;
-  ChatController get _workspaceOwner => _parent?._workspaceOwner ?? this;
-  bool get preparingShutdown => _workspaceOwner._workspacePreparing;
-  bool get acceptingSends =>
-      !_disposed &&
-      !_workspaceOwner._disposed &&
-      !_workspaceOwner._workspaceFrozen;
+  bool get preparingShutdown => _account.preparingShutdown;
+  bool get acceptingSends => !_disposed && _account.acceptingChanges;
 
-  /// Include the whole state-changing operation, including its acknowledgement
-  /// and draft cleanup, in the account's final persistence boundary. Sends can
-  /// be excluded from that boundary by explicit user quit.
   Future<void> finishBeforeShutdown(
     Future<void> Function() action, {
     bool isSend = false,
-  }) {
-    final owner = _workspaceOwner;
-    if (owner._workspaceFrozen || owner._disposed) {
-      return Future.error(const ChatFailure('Bloat is preparing to quit.'));
-    }
-    final operation = Future<void>.sync(action);
-    final pending = isSend ? owner._sendWork : owner._workspaceWork;
-    late final Future<void> settled;
-    settled = operation
-        .then<void>((_) {}, onError: (Object _, StackTrace _) {})
-        .whenComplete(() => pending.remove(settled));
-    pending.add(settled);
-    return operation;
-  }
+  }) => _account.finishBeforeShutdown(action, isSend: isSend);
 
   // Navigation, history and server-reconciled room actions must not hold the
   // process open. Publication is frozen at the final persistence boundary;
   // owner disposal makes their late completions inert.
   Future<void> _whileOpen(Future<void> Function() action) {
-    final owner = _workspaceOwner;
-    if (_disposed || owner._disposed || owner._workspaceFrozen) {
-      return Future.value();
-    }
+    if (_disposed || !_account.acceptingChanges) return Future.value();
     return Future<void>.sync(action);
   }
 
-  void _pauseForShutdown(StreamSubscription<dynamic>? subscription) {
-    final owner = _workspaceOwner;
-    if (owner._workspacePreparing &&
-        subscription != null &&
-        owner._pausedForShutdown.add(subscription)) {
-      subscription.pause();
+  Future<void> prepareWorkspaceShutdown({bool waitForSends = true}) {
+    if (_parent != null) {
+      return _parent.prepareWorkspaceShutdown(waitForSends: waitForSends);
     }
-  }
-
-  Future<void> prepareWorkspaceShutdown({bool waitForSends = true}) async {
-    final owner = _workspaceOwner;
-    if (owner != this) {
-      return owner.prepareWorkspaceShutdown(waitForSends: waitForSends);
-    }
-    _workspacePreparing = true;
-    // User quit saves the current draft snapshot. A late send acknowledgement
-    // cannot clear it while local persistence is running.
-    if (!waitForSends) _workspaceFrozen = true;
-    _pauseForShutdown(_roomSubscription);
-    _pauseForShutdown(_timelineSubscription);
-    threadPanel.value?._pauseForShutdown(
-      threadPanel.value?._timelineSubscription,
+    return _account.prepareShutdown(
+      subscriptions: [
+        _roomSubscription,
+        _timelineSubscription,
+        threadPanel.value?._timelineSubscription,
+      ],
+      waitForSends: waitForSends,
     );
-    Future<void> settle() async {
-      while (_workspaceWork.isNotEmpty ||
-          waitForSends && _sendWork.isNotEmpty) {
-        await Future.wait([..._workspaceWork, if (waitForSends) ..._sendWork]);
-      }
-    }
-
-    try {
-      await settle().timeout(const Duration(seconds: 45));
-    } on TimeoutException {
-      throw const ChatFailure(
-        'Local work is still being saved. Keep Bloat open and retry quitting.',
-      );
-    }
   }
 
-  void freezeWorkspaceForShutdown() => _workspaceOwner._workspaceFrozen = true;
-
-  void cancelWorkspaceShutdown() {
-    final owner = _workspaceOwner;
-    owner._workspaceFrozen = false;
-    owner._workspacePreparing = false;
-    for (final subscription in owner._pausedForShutdown) {
-      subscription.resume();
-    }
-    owner._pausedForShutdown.clear();
-  }
+  void freezeWorkspaceForShutdown() => _account.freezeWorkspace();
+  void cancelWorkspaceShutdown() => _account.cancelShutdown();
 
   StreamSubscription<RoomListUpdate>? _roomSubscription;
   StreamSubscription<TimelineBatch>? _timelineSubscription;
@@ -618,6 +488,7 @@ class ChatController {
             : 'The Matrix connection stopped. Reopen the account to reconnect.';
       },
     );
+    _account.pauseIfPreparing(_roomSubscription);
   }
 
   String? _readCapacityWarning;
@@ -664,9 +535,7 @@ class ChatController {
   String draftFor(String roomId) => _composer.draftFor(roomId);
 
   bool saveDraft(String roomId, String text) {
-    if (_disposed ||
-        _workspaceOwner._disposed ||
-        _workspaceOwner._workspaceFrozen) {
+    if (_disposed || _account.disposed || _account.workspaceFrozen) {
       return false;
     }
     if (!_composer.saveDraft(roomId, text)) return false;
@@ -693,7 +562,7 @@ class ChatController {
   }
 
   void saveScrollAnchor(String roomId, ScrollAnchor? anchor) {
-    if (_workspaceOwner._workspaceFrozen) return;
+    if (_account.workspaceFrozen) return;
     if (_parent != null) {
       _parent.saveScrollAnchor(roomId, anchor);
       return;
@@ -753,11 +622,8 @@ class ChatController {
     _publishWorkspace(next);
   }
 
-  void _publishWorkspace(WorkspaceSnapshot next) {
-    if (_workspaceOwner._workspaceFrozen) return;
-    _workspace = admitWorkspacePreferences(next, _workspace);
-    if (backend is WorkspaceBackend) _workspaceWriter.update(_workspace);
-  }
+  void _publishWorkspace(WorkspaceSnapshot next) =>
+      _account.publishWorkspace(next);
 
   int _navigationIntent = 0;
   int get navigationIntent => _navigationIntent;
@@ -896,11 +762,9 @@ class ChatController {
   final threadSidebarPage = ValueNotifier(ThreadSidebarPage.overview);
   final threadPanel = ValueNotifier<ChatController?>(null);
   final threadTargetRoot = ValueNotifier<String?>(null);
-  final _attachmentComposer = ValueNotifier<String?>(null);
-  ValueNotifier<String?> get attachmentComposer =>
-      _parent?.attachmentComposer ?? _attachmentComposer;
+  ValueNotifier<String?> get attachmentComposer => _account.attachmentComposer;
   void focusAttachmentComposer(String key) {
-    if (!_disposed && _parent?._disposed != true) {
+    if (!_disposed && !_account.disposed) {
       attachmentComposer.value = key;
     }
   }
@@ -1029,7 +893,7 @@ class ChatController {
         await view.shutdown();
         return;
       }
-      final pane = ChatController._view(view, this);
+      final pane = ChatController._view(view, this, _account);
       threadPanel.value = pane;
       await pane._openTimeline(
         room,
@@ -1344,7 +1208,7 @@ class ChatController {
         );
       },
     );
-    _pauseForShutdown(_timelineSubscription);
+    _account.pauseIfPreparing(_timelineSubscription);
   }
 
   Future<void> _redirectThreadLink(ChatRoom room, String root, String event) =>
@@ -1551,20 +1415,7 @@ class ChatController {
   }
 
   /// Dialogs may outlive the conversation they were opened from (e.g. Leave).
-  /// The returned callback balances nested overlays without touching disposed state.
-  VoidCallback obscureConversation() {
-    if (_parent != null) return _parent.obscureConversation();
-    if (_disposed) return () {};
-    _overlayDepth++;
-    conversationObscured.value = true;
-    var active = true;
-    return () {
-      if (!active) return;
-      active = false;
-      _overlayDepth--;
-      if (!_disposed) conversationObscured.value = _overlayDepth > 0;
-    };
-  }
+  VoidCallback obscureConversation() => _account.obscureConversation();
 
   Future<void> _clearTimeline() => _whileOpen(_clearTimelineWork);
   Future<void> _clearTimelineWork() async {
@@ -1774,10 +1625,8 @@ class ChatController {
   void _prepareDisposal() {
     _disposed = true;
     if (_parent == null) {
-      attachmentComposer.removeListener(_attachmentDropChanged);
-      conversationObscured.removeListener(_attachmentDropChanged);
+      _account.invalidate();
       selection.removeListener(_refreshInspectorBusy);
-      attachmentDrops.dispose();
     }
     // Capture the owners before disposing presentation state. Retried actions
     // must never read a disposed notifier or reopen a detached thread pane.
@@ -1789,20 +1638,9 @@ class ChatController {
       _disposalSteps.add(() async => await closingThread);
       if (pane != null) _disposalSteps.add(pane.dispose);
     }
-    if (_parent != null) {
-      _disposalSteps.add(_workspaceOwner._workspaceWriter.flush);
-    }
-    _disposalSteps.add(() async {
-      try {
-        await _workspaceWriter.close();
-      } catch (_) {
-        // Normal quit checks and freezes persistence before disposing owners.
-        // An owner already being removed must still report this failure, but
-        // cannot leave retry timers writing to a closed or deleted account.
-        await _workspaceWriter.close(discard: true);
-        rethrow;
-      }
-    });
+    _disposalSteps.add(
+      _parent == null ? _account.closeWorkspace : _account.flushWorkspace,
+    );
     final timelineSubscription = _timelineSubscription;
     _timelineSubscription = null;
     if (_parent != null) {
@@ -1858,28 +1696,19 @@ class ChatController {
     threadPanel.dispose();
     threadTargetRoot.dispose();
     messageReveal.dispose();
-    _attachmentComposer.dispose();
     threadWarning.dispose();
     verificationOffers.dispose();
-    if (_parent == null) threadReads.dispose();
     selectedSpace.dispose();
-    if (_parent == null) rooms.dispose();
     selection.dispose();
-    if (_parent == null) connection.dispose();
     timeline.dispose();
     viewAtLiveEnd.dispose();
     notificationEvent.dispose();
-    if (_parent == null) conversationObscured.dispose();
     reads.removeListener(_readChanged);
     reads.dispose();
-    if (_parent == null) shareReadReceipts.dispose();
-    if (_parent == null) readWarning.dispose();
     visibility.dispose();
     supplementalVisibility.dispose();
     invitations.dispose();
     invitation.dispose();
-    if (_parent == null) roomActions.dispose();
-    if (_parent == null) _composer.dispose();
-    if (_parent == null) messageRequests.dispose();
+    if (_parent == null) _account.dispose();
   }
 }
