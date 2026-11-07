@@ -169,3 +169,44 @@ not repeated or relabeled as new results in this pass.
 
 These are additional Mac checks. Native Windows execution and the per-CPU
 acceptance list remain outstanding for both x86_64 and ARM64.
+
+## Fourth review pass — 2026-11-07
+
+Revisited `b5c4adf`, concentrating on the source-build/WSL boundary, native
+snapshot byte preservation and Git modes, Windows test assumptions, CMake and
+runtime dependencies, and protected storage. No additional confirmed defect
+was found, and production code was unchanged.
+
+The **20 native-build, snapshot and WSL tests** passed. They cover both target
+architectures, mandatory DLL hashes, cache checks, worktree snapshots, symlink
+rejection and argument quoting. The real POSIX handoff script runs with
+controlled tools in these tests; this does not execute `wsl.exe` on Windows.
+
+Clang static analysis with the pinned Windows SDK and real Flutter headers
+examined all **16 Windows runner/plugin translation units for each CPU**
+(32 analyses), using the `core`, `cplusplus` and `deadcode` checkers. Thirty
+analyses produced no diagnostics. `windows_shell.cpp` produced three
+`core.CallAndMessage` null-factory warnings per CPU, inside SDK C++/WinRT code
+for `XmlDocument`, `ToastNotification` and notification history. A standalone
+program containing only those SDK calls reproduced the same three warnings
+for each CPU, without Bloat headers or implementation.
+
+The traces allow a null factory after the SDK's checked activation call.
+Microsoft documents successful activation-factory retrieval as returning the
+factory/interface, with failures reported through HRESULT. The SDK checks
+that HRESULT before using the factory. Together with the standalone
+reproduction, this supports treating the warnings as limitations in modeling
+the external WinRT factory calls, rather than confirmed Bloat defects. This is
+an analysis judgment, not a Windows runtime result. Diagnostics are retained
+in the local logs; no warning suppression or production workaround was added.
+See Microsoft's contracts for
+[RoGetActivationFactory](https://learn.microsoft.com/en-us/windows/win32/api/roapi/nf-roapi-rogetactivationfactory)
+and [get_activation_factory](https://learn.microsoft.com/en-us/uwp/cpp-ref-for-winrt/get-activation-factory).
+
+The [fourth review check record](benchmarks/windows-fourth-review-20261107.json)
+records the source revision, analyzer configuration, warning comparison and log
+hashes. Earlier full Flutter/Rust checks, sanitizer runs, installer tests and
+Windows cross-compilation remain historical results for unchanged production
+source; they were not repeated or relabeled in this pass. Native MSVC/Flutter
+linking, real WSL handoff and runtime acceptance still require Windows on both
+x86_64 and ARM64.

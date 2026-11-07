@@ -1,0 +1,203 @@
+{
+  "recorded_at_utc": "2026-11-07T19:44:22.543726Z",
+  "branch": "work/windows-native-support",
+  "reviewed_commit": "b5c4adfda988eaf81c8934577061ff8e75ca81c1",
+  "production_source_commit": "186a9b6420b25eba1f6d7a011631920b68fd3f93",
+  "host": {
+    "os": "macos",
+    "version": "Version 27.0.1 (Build 26A434)",
+    "dart": "3.13.2 (stable) (Tue Aug 25 01:01:12 2026 -0700) on \"macos_arm64\""
+  },
+  "targets": [
+    "Windows 11 x86_64",
+    "Windows 11 ARM64"
+  ],
+  "additional_confirmed_findings": [],
+  "production_source_changed": false,
+  "review_areas": [
+    "native source snapshots, line endings, Git modes and mandatory DLL verification",
+    "WSL source handoff and cache checks for both target architectures",
+    "Windows test assumptions and validation automation",
+    "CMake, runtime dependencies and protected-storage boundary",
+    "static analysis of every Windows runner/plugin translation unit using real SDK/Flutter headers"
+  ],
+  "checks": {
+    "native_build_tests": {
+      "working_directory": "packages/bloat_matrix",
+      "command": "dart test test/native_build_test.dart test/native_snapshot_test.dart test/wsl_build_test.dart",
+      "exit_code": 0,
+      "passed": 20,
+      "log": {
+        "path": ".tools/windows-review4-native-build.log",
+        "sha256": "517b86c31bebc1deff696555f5aa337953fc1e102f54d3dccdeb28bde9fb9dc9"
+      },
+      "actual_windows_wsl_handoff_executed": false,
+      "scope": "Dart tests and actual POSIX handoff script with controlled tools on macOS; includes both Windows target hashes and snapshot copying/modes."
+    },
+    "windows_static_analysis": {
+      "command": "dart .tools/windows_review4_analyze.dart",
+      "compiler": "clang version 22.1.8\nTarget: aarch64-unknown-darwin27.0.0\nThread model: posix\nInstalledDir: /nix/store/akh64lw2krwh17dnh1ahsvzkrixnd7hg-zig-0.17.0/bin",
+      "compiler_path": "/nix/store/akh64lw2krwh17dnh1ahsvzkrixnd7hg-zig-0.17.0/bin/zig",
+      "sdk": "/nix/store/j779xlgw2snyh7j9y9q2l4j2skx74snx-xwin-sdk",
+      "flutter_source": "~/dev/flutter",
+      "flutter_revision": "d3b14c876900e553bc736ca19295fc09e3853e8e",
+      "targets": [
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc"
+      ],
+      "checkers": [
+        "core",
+        "cplusplus",
+        "deadcode"
+      ],
+      "flags": [
+        "--analyze",
+        "-std=c++20",
+        "-fms-extensions",
+        "-fms-compatibility",
+        "-fexceptions",
+        "-fcxx-exceptions",
+        "-DUNICODE",
+        "-D_UNICODE",
+        "-DNOMINMAX"
+      ],
+      "driver": {
+        "path": ".tools/windows_review4_analyze.dart",
+        "sha256": "f4eee784cf8583a46a69e169f3a448b34b9eb377efaf80f63da989af4d09e6ac"
+      },
+      "report": {
+        "path": ".tools/windows-review4-analyzer/report.json",
+        "sha256": "e4dc75f988dafd7f3f4527139af5217ce295762d062988e785703504ec27b589"
+      },
+      "log": {
+        "path": ".tools/windows-review4-analyzer.log",
+        "sha256": "8fcbd79cc64d5e04287bac5403e5d204aa1d2205a442a2b505da6aadb97063ae"
+      },
+      "translation_units_per_cpu": 16,
+      "total_analyses": 32,
+      "exit_code": 0,
+      "analyses_without_diagnostics": 30,
+      "total_warnings": 6,
+      "diagnostics_by_cpu": [
+        {
+          "architecture": "x86_64",
+          "translation_units": 16,
+          "translation_units_without_diagnostics": 15,
+          "warning_count": 3,
+          "warnings": [
+            "winrt/base.h:6608:31: warning: Called C++ object pointer is null [core.CallAndMessage]",
+            "winrt/Windows.UI.Notifications.h:3399:27: warning: Called C++ object pointer is null [core.CallAndMessage]",
+            "winrt/Windows.UI.Notifications.h:3855:27: warning: Called C++ object pointer is null [core.CallAndMessage]"
+          ],
+          "source_log": {
+            "path": ".tools/windows-review4-analyzer/x86_64/windows_shell.log",
+            "sha256": "c196d64d70416baed3cd6ce794025bc5d6632ddec3d809dc35d54d510e27018e"
+          },
+          "sdk_only_probe_warning_count": 3,
+          "sdk_only_probe_same_warning_locations_and_messages": true,
+          "probe_log": {
+            "path": ".tools/windows-review4-analyzer/x86_64/windows_review4_winrt_probe.log",
+            "sha256": "58e6dc7de6ac04b9666548eb5dbe781cd0ad592d1cad315069228ce355bedcd3"
+          }
+        },
+        {
+          "architecture": "aarch64",
+          "translation_units": 16,
+          "translation_units_without_diagnostics": 15,
+          "warning_count": 3,
+          "warnings": [
+            "winrt/base.h:6608:31: warning: Called C++ object pointer is null [core.CallAndMessage]",
+            "winrt/Windows.UI.Notifications.h:3399:27: warning: Called C++ object pointer is null [core.CallAndMessage]",
+            "winrt/Windows.UI.Notifications.h:3855:27: warning: Called C++ object pointer is null [core.CallAndMessage]"
+          ],
+          "source_log": {
+            "path": ".tools/windows-review4-analyzer/aarch64/windows_shell.log",
+            "sha256": "c196d64d70416baed3cd6ce794025bc5d6632ddec3d809dc35d54d510e27018e"
+          },
+          "sdk_only_probe_warning_count": 3,
+          "sdk_only_probe_same_warning_locations_and_messages": true,
+          "probe_log": {
+            "path": ".tools/windows-review4-analyzer/aarch64/windows_review4_winrt_probe.log",
+            "sha256": "58e6dc7de6ac04b9666548eb5dbe781cd0ad592d1cad315069228ce355bedcd3"
+          }
+        }
+      ],
+      "source_sha256": {
+        "apps/bloat/windows/runner/flutter_window.cpp": "840b3f21dde23688db652dc95cbaab411d44065595957bb99fd44c503ca542b6",
+        "apps/bloat/windows/runner/main.cpp": "6abdbef369dce04c9a7da0260a7361703d10e4183f939bec88954c88a9baf6fa",
+        "apps/bloat/windows/runner/startup_arguments.cpp": "e638a21cc9013dd24c8f37de482abe6afc1e28afb3f90d724de9dde1a55d237a",
+        "apps/bloat/windows/runner/startup_host.cpp": "deb9a34754875a5b99dac1137d4c4aeb49bd183ea44d294a66878f90b4e9a668",
+        "apps/bloat/windows/runner/utils.cpp": "6c2c87106b4b29d534c7edcafb3b7f7b9079caa3cdafa7e56671ad2adf5a2543",
+        "apps/bloat/windows/runner/win32_window.cpp": "f036d9918b35ea319f9cc5db69174321a42bca8eaae7107c10b7f9ef3955975c",
+        "packages/desktop_services/windows/desktop_codec.cpp": "057cdfe9ed890673d2eadde9f3cbf98bbfa501e39512195221f1c815059ae439",
+        "packages/desktop_services/windows/desktop_services_windows.cpp": "b637a998837bd5b57dbd5bdb7fb2f53473ebbc6116e45db6f8ef964b415e8efc",
+        "packages/desktop_services/windows/notification_gate.cpp": "f73b393fc23850c288994648e0692797cfc9a3cb55d9ff326f17145a50df99a2",
+        "packages/desktop_services/windows/protected_store.cpp": "6431cac8cd0e22663932ff452e171f38f82784a93d6f5a66445b8e471fb56dc8",
+        "packages/desktop_services/windows/startup_router.cpp": "a586381cbe3a17dd23bf77648c9b87b7cda8430317bbf18bf14473a38c5e3a19",
+        "packages/desktop_services/windows/windows_activation.cpp": "facf90fa0a3c5c36ab1d5c784ce112aff7496977670bd897b19b371f8e2c21b2",
+        "packages/desktop_services/windows/windows_data_transfer.cpp": "588a3b307975276b42bc6d21a477232ea5e01aeacb82a87b186c0efd7e685492",
+        "packages/desktop_services/windows/windows_files.cpp": "9a97ed0ec596063a30af758fa0071abe8dad8b995d7b744aa91c8147328b7a93",
+        "packages/desktop_services/windows/windows_shell.cpp": "2107a223acec50e407a7b8083942e66809b19899cf7e62ac5e21242db5568348",
+        "packages/desktop_services/windows/windows_store.cpp": "0a633fd05fd99140ff66fde52c51af7bbf1c78199264ab7648d67b4c4d713f5b"
+      },
+      "sdk_only_comparison": {
+        "command": "dart .tools/windows_review4_analyze.dart .tools/windows_review4_winrt_probe.cpp",
+        "source": {
+          "path": ".tools/windows_review4_winrt_probe.cpp",
+          "sha256": "c5df6ba9c1a83dc1ff7aae41d2a2ddba20459590ed575a7838cfd05f4ab32f12"
+        },
+        "source_text": "// Static-analysis comparison only. No Bloat headers, state or implementation.\n#define WIN32_LEAN_AND_MEAN\n#include <windows.h>\n#include <winrt/Windows.Data.Xml.Dom.h>\n#include <winrt/Windows.UI.Notifications.h>\n\nvoid ProbeXml() {\n  winrt::Windows::Data::Xml::Dom::XmlDocument document;\n}\nvoid ProbeToast(const winrt::Windows::Data::Xml::Dom::XmlDocument& document) {\n  winrt::Windows::UI::Notifications::ToastNotification toast(document);\n}\nvoid ProbeHistory() {\n  winrt::Windows::UI::Notifications::ToastNotificationManager::History();\n}\n",
+        "report": {
+          "path": ".tools/windows-review4-analyzer/probe-report.json",
+          "sha256": "7070071418b314d6b3c4023efe1d85d50de31f4415ee7bd529079633bb99e60c"
+        },
+        "log": {
+          "path": ".tools/windows-review4-winrt-probe.log",
+          "sha256": "16edf2a46592d335724f40c8275246aa5bb7f47b81a6fb9d7dbef6c5727aeff2"
+        },
+        "scope": "Same three SDK calls without Bloat headers, state or implementation; analysis only, never executed."
+      },
+      "warning_assessment": "All three warning sites reproduce for each CPU in SDK-only code. Paths allow null factories after the SDK HRESULT check. Given the documented factory retrieval contract, these are consistent with analyzer limitations modeling external WinRT calls, not confirmed Bloat defects. Diagnostics are retained; no suppression or production workaround was added.",
+      "references": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/roapi/nf-roapi-rogetactivationfactory",
+        "https://learn.microsoft.com/en-us/uwp/cpp-ref-for-winrt/get-activation-factory"
+      ],
+      "windows_binaries_executed": false,
+      "limits": "Selected Clang checkers, not proof of correctness or MSVC compatibility; no Windows runtime, Flutter engine or OS service execution."
+    },
+    "git_diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  },
+  "historical_checks": {
+    "records": [
+      "docs/benchmarks/windows-second-review-20261107.json",
+      "docs/benchmarks/windows-third-review-20261107.json"
+    ],
+    "not_reexecuted": [
+      "full Flutter/Rust/SDK check suite",
+      "flutter analyze",
+      "Windows cross-compilation",
+      "portable sanitizer suites and decoder probe",
+      "packaging/validation tools and installer tests"
+    ],
+    "reason": "Production source and dependency/native asset locks are unchanged. This pass adds Windows-target static analysis and reruns the native-build/snapshot/WSL tests.",
+    "windows_cross_report": {
+      "path": ".tools/windows-cross/report.json",
+      "sha256": "fa810f4e98741a9fa08323c4790db0f973c799bfb1c65beaa1bc2f33edd6831c"
+    }
+  },
+  "native_acceptance": {
+    "windows_binaries_executed": false,
+    "flutter_windows_engine_executed": false,
+    "msvc_flutter_link_validated": false,
+    "actual_windows_wsl_handoff_executed": false,
+    "installer_executed_on_windows": false,
+    "required_on_both_cpus": "Follow docs/windows-support.md#native-acceptance-still-to-run"
+  },
+  "changed_document_sha256": {
+    "docs/windows-review.md": "a5e2bd94f38eafc70fe4d5ecd1b502b4dc5d2a7859628477eb33f1ded982301c",
+    "docs/implementation-plan.md": "a091d3c06cca6885fa35b82cb9a3e948b24954722af5f239c249e831a0584824"
+  }
+}

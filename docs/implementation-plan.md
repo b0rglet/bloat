@@ -470,6 +470,14 @@ tooling tests and 41 installer tests also passed again. See the
 [third review record](benchmarks/windows-third-review-20261107.json); native
 Windows acceptance remains outstanding on both CPUs.
 
+The fourth Windows review found no additional confirmed defect. Twenty native
+build/snapshot/WSL tests passed, and Clang static analysis covered all 16 Windows
+runner/plugin translation units for each CPU. The only diagnostics were three
+SDK activation-factory warnings per CPU, also reproduced by a standalone
+SDK-only probe; their classification and limits are recorded in the
+[fourth review record](benchmarks/windows-fourth-review-20261107.json).
+Production code is unchanged; native acceptance remains outstanding.
+
 The pending repository work includes coupled changes, not disposable files:
 
 * SDK source/vendor patches, Cargo dependencies, the Dart/Rust ABI and native
