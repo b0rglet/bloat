@@ -238,11 +238,11 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       let held = heldResponse; heldResponse = nil
       reply(held.map { routeResponse($0) } ?? false)
     case "testPending":
-      guard ProcessInfo.processInfo.environment["DESKTOP_SERVICES_ACCEPTANCE"] == "1" || Bundle.main.object(forInfoDictionaryKey: "DesktopServicesTesting") as? Bool == true else { reply(FlutterMethodNotImplemented); return }
+      guard acceptsTesting else { reply(FlutterMethodNotImplemented); return }
       // Deliberately held by the real reply tracker until explicit disposal.
       return
     case "testState":
-      guard (ProcessInfo.processInfo.environment["DESKTOP_SERVICES_ACCEPTANCE"] == "1" || Bundle.main.object(forInfoDictionaryKey: "DesktopServicesTesting") as? Bool == true),
+      guard acceptsTesting,
         let scope = args["scope"] as? String, gate.scope == nil || gate.scope == scope else { reply(FlutterMethodNotImplemented); return }
       center.getDeliveredNotifications { [weak self] values in
         guard let self = self else { return }
