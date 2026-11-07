@@ -1,7 +1,7 @@
 {
-  "release": "260dfe0cf88e",
+  "release": "b42f4fc52946",
   "date": "2026-11-07",
   "files": {
-    "aarch64-apple-darwin/libbloat_core.dylib": "dd6db6b6686df50c6d80f15b929e7f66ad4a812f76e0f2212331fd6ab94a0d1e"
+    "aarch64-apple-darwin/libbloat_core.dylib": "2cbfee5ad6ad585e73a1ea2bc41ac31f499b2127ecfc42ab43e1b656d26eefe0"
   }
 }

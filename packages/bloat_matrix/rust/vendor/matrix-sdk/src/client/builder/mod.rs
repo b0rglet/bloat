@@ -1,3 +1,7 @@
+// Modified for Bloat from matrix-sdk 0.19.1.
+// See the crate-root BLOAT-PATCH.md for the changes.
+// SPDX-License-Identifier: Apache-2.0
+
 // Copyright 2022 The Matrix.org Foundation C.I.C.
 // Copyright 2022 Kévin Commaille
 //
@@ -278,8 +282,8 @@ impl ClientBuilder {
     ///
     /// With [`Self::disable_well_known_lookup`], the discovery step is skipped
     /// and only the homeserver URL check is performed, so a homeserver URL
-    /// still works while a delegating server name fails with
-    /// [`ClientBuildError::InvalidServerName`].
+    /// still works. If that check fails, its HTTP error is returned as
+    /// [`ClientBuildError::Http`].
     pub fn server_name_or_homeserver_url(mut self, server_name_or_url: impl AsRef<str>) -> Self {
         self.homeserver_cfg = Some(HomeserverConfig::ServerNameOrHomeserverUrl(
             server_name_or_url.as_ref().to_owned(),
@@ -407,8 +411,9 @@ impl ClientBuilder {
     ///   host for any deployment that delegates.
     /// * [`Self::server_name_or_homeserver_url`] skips the well-known step and
     ///   goes straight to checking whether the value points at a homeserver, so
-    ///   it works when given a homeserver URL, and fails with
-    ///   [`ClientBuildError::InvalidServerName`] otherwise.
+    ///   it works when given a homeserver URL. A failed check returns
+    ///   [`ClientBuildError::Http`]; an invalid value that cannot be checked
+    ///   returns [`ClientBuildError::InvalidServerName`].
     ///
     /// [`Client::discover_rtc_transports`]: crate::Client::discover_rtc_transports
     /// [`Client::tile_server`]: crate::Client::tile_server
@@ -1070,9 +1075,10 @@ pub(crate) mod tests {
         builder = builder.server_name_or_homeserver_url(server.uri());
         let error = builder.build().await.unwrap_err();
 
-        // Then the operation should fail with a server discovery error.
-        assert_let!(ClientBuildError::AutoDiscovery(e) = error);
-        assert_matches!(*e, FromHttpResponseError::Server(_));
+        // Then the operation should preserve the failed homeserver check.
+        assert_matches!(error, ClientBuildError::Http(error) => {
+            assert_eq!(error.as_client_api_error().unwrap().status_code.as_u16(), 404);
+        });
     }
 
     #[async_test]
@@ -1108,9 +1114,11 @@ pub(crate) mod tests {
         builder = builder.server_name_or_homeserver_url(server.uri());
         let error = builder.build().await.unwrap_err();
 
-        // Then the operation should fail due to the well-known file's contents.
-        assert_let!(ClientBuildError::AutoDiscovery(e) = error);
-        assert_matches!(*e, FromHttpResponseError::Deserialization(_));
+        // The malformed well-known falls back to the homeserver check, whose
+        // failure is returned rather than the earlier parse error.
+        assert_matches!(error, ClientBuildError::Http(error) => {
+            assert_eq!(error.as_client_api_error().unwrap().status_code.as_u16(), 404);
+        });
     }
 
     #[async_test]

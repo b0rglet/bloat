@@ -40,6 +40,18 @@ A real delayed HTTP OAuth regression in Bloat cancels the original caller,
 verifies the final rotated record, resumes after simulated save failure, and
 checks committed shutdown cannot rotate again.
 
+Homeserver discovery also preserves the HTTP error from the `/versions`
+fallback when well-known discovery fails. Previously a missing well-known
+document could mask an unavailable or rate-limited homeserver with its earlier
+404 error; disabling well-known lookup instead reduced the failure to an
+invalid server name. The fallback now returns `ClientBuildError::Http` with
+the actual response or transport failure. URL validation and successful
+discovery are unchanged. Bloat's login regressions exercise well-known 404
+followed by fallback 503, 429, connection loss, permanent 404 and malformed
+success responses, including proxy-generated bodies and credential-safe
+classification. The SDK's disabled-discovery regression checks the preserved
+404 response. No request, retry, crypto or C ABI policy changes.
+
 Files changed from the published crate carry Bloat modification notices. Their
 upstream copyright notices and Apache-2.0 terms remain in force; this local
 maintenance policy adds no restriction to those license grants. Publication is

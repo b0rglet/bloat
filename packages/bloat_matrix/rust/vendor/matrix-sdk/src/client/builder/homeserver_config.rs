@@ -1,3 +1,7 @@
+// Modified for Bloat from matrix-sdk 0.19.1.
+// See the crate-root BLOAT-PATCH.md for the changes.
+// SPDX-License-Identifier: Apache-2.0
+
 // Copyright 2024 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -181,6 +185,9 @@ async fn discover_homeserver_from_server_name_or_url(
             }
             Err(e) => {
                 debug!(error = %e, "Checking supported versions failed.");
+                // Preserve the homeserver check's failure instead of masking
+                // it with an earlier well-known discovery error.
+                return Err(ClientBuildError::Http(e));
             }
         }
     }
@@ -426,7 +433,9 @@ mod tests {
             .err()
             .unwrap();
 
-        assert_matches!(error, ClientBuildError::InvalidServerName);
+        assert_matches!(error, ClientBuildError::Http(error) => {
+            assert_eq!(error.as_client_api_error().unwrap().status_code.as_u16(), 404);
+        });
     }
 
     #[async_test]

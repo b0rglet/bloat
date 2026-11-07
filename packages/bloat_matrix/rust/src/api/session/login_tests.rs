@@ -18,6 +18,8 @@ enum LoginResponse {
     Http(u16, &'static str),
     Disconnect,
     DiscoveryDisconnect,
+    FallbackHttp(u16, &'static str),
+    FallbackDisconnect,
     Stall,
     ChangeDevice,
 }
@@ -25,6 +27,8 @@ enum LoginResponse {
 struct LoginServer {
     origin: String,
     login_calls: Arc<AtomicUsize>,
+    well_known_calls: Arc<AtomicUsize>,
+    fallback_calls: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
@@ -38,6 +42,10 @@ impl LoginServer {
         let stopping = stop.clone();
         let login_calls = Arc::new(AtomicUsize::new(0));
         let received = login_calls.clone();
+        let well_known_calls = Arc::new(AtomicUsize::new(0));
+        let received_well_known = well_known_calls.clone();
+        let fallback_calls = Arc::new(AtomicUsize::new(0));
+        let received_fallback = fallback_calls.clone();
         let worker = std::thread::spawn(move || {
             while !stopping.load(Ordering::SeqCst) {
                 let (mut socket, _) = match listener.accept() {
@@ -59,15 +67,28 @@ impl LoginServer {
                 let Some((method, path)) = request_route(&mut socket) else {
                     continue;
                 };
+                if path == "/.well-known/matrix/client" {
+                    received_well_known.fetch_add(1, Ordering::SeqCst);
+                }
                 let response = if matches!(login_response, LoginResponse::DiscoveryDisconnect) {
                     None
                 } else if path == "/_matrix/client/versions" {
-                    Some((200, r#"{"versions":["v1.15"]}"#.to_owned()))
+                    received_fallback.fetch_add(1, Ordering::SeqCst);
+                    match login_response {
+                        LoginResponse::FallbackHttp(status, body) => {
+                            Some((status, body.to_owned()))
+                        }
+                        LoginResponse::FallbackDisconnect => None,
+                        _ => Some((200, r#"{"versions":["v1.15"]}"#.to_owned())),
+                    }
                 } else if method == "POST" && path.ends_with("/login") {
                     let call = received.fetch_add(1, Ordering::SeqCst);
                     match login_response {
                         LoginResponse::Http(status, body) => Some((status, body.to_owned())),
-                        LoginResponse::Disconnect | LoginResponse::DiscoveryDisconnect => None,
+                        LoginResponse::Disconnect
+                        | LoginResponse::DiscoveryDisconnect
+                        | LoginResponse::FallbackHttp(..)
+                        | LoginResponse::FallbackDisconnect => None,
                         LoginResponse::Stall => {
                             // The timeout test uses a short reqwest deadline; allow
                             // fixture teardown to wake this bounded stall promptly.
@@ -106,6 +127,8 @@ impl LoginServer {
         Self {
             origin,
             login_calls,
+            well_known_calls,
+            fallback_calls,
             stop,
             worker: Some(worker),
         }
@@ -345,6 +368,63 @@ async fn disconnected_discovery_before_password_login_is_a_network_error() {
     assert_eq!(error.kind, CoreErrorKind::Network);
     assert!(error.retryable);
     assert_safe_message(&error, &server);
+}
+
+async fn assert_fallback_discovery_failure(response: LoginResponse, retryable: bool) {
+    // This fixture returns 404 for well-known, forcing the SDK to try /versions.
+    let server = LoginServer::new(response);
+    let store = tempfile::tempdir().unwrap();
+    let error = match server.login(store.path()).await {
+        Err(error) => error,
+        Ok(session) => {
+            session.shutdown().await;
+            panic!("Failed fallback discovery unexpectedly produced a session");
+        }
+    };
+    assert!(server.well_known_calls.load(Ordering::SeqCst) > 0);
+    assert!(server.fallback_calls.load(Ordering::SeqCst) > 0);
+    assert_eq!(server.login_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(error.kind, CoreErrorKind::Network);
+    assert_eq!(error.retryable, retryable);
+    assert_safe_message(&error, &server);
+    if let LoginResponse::FallbackHttp(_, body) = response {
+        assert!(
+            !error.message.contains(body),
+            "discovery error exposed a response body"
+        );
+    }
+}
+
+#[tokio::test]
+async fn unavailable_fallback_discovery_after_missing_well_known_is_retryable() {
+    for response in [
+        LoginResponse::FallbackHttp(
+            503,
+            r#"{"errcode":"M_UNKNOWN","error":"fixture-login-detail"}"#,
+        ),
+        LoginResponse::FallbackHttp(503, "<html>fixture-login-detail</html>"),
+        LoginResponse::FallbackHttp(
+            429,
+            r#"{"errcode":"M_LIMIT_EXCEEDED","error":"fixture-login-detail","retry_after_ms":1}"#,
+        ),
+        LoginResponse::FallbackHttp(429, "<html>fixture-login-detail</html>"),
+        LoginResponse::FallbackDisconnect,
+    ] {
+        assert_fallback_discovery_failure(response, true).await;
+    }
+}
+
+#[tokio::test]
+async fn invalid_fallback_discovery_after_missing_well_known_is_not_retryable() {
+    for response in [
+        LoginResponse::FallbackHttp(
+            404,
+            r#"{"errcode":"M_NOT_FOUND","error":"fixture-login-detail"}"#,
+        ),
+        LoginResponse::FallbackHttp(200, r#"{"versions":false}"#),
+    ] {
+        assert_fallback_discovery_failure(response, false).await;
+    }
 }
 
 #[tokio::test]

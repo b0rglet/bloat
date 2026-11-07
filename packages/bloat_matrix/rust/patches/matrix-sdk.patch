@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,60 @@
 +# Private room-cache publication ordering patch
 +
 +Snapshot: matrix-sdk 0.19.1 from the published Cargo registry package.
@@ -43,6 +43,18 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +A real delayed HTTP OAuth regression in Bloat cancels the original caller,
 +verifies the final rotated record, resumes after simulated save failure, and
 +checks committed shutdown cannot rotate again.
++
++Homeserver discovery also preserves the HTTP error from the `/versions`
++fallback when well-known discovery fails. Previously a missing well-known
++document could mask an unavailable or rate-limited homeserver with its earlier
++404 error; disabling well-known lookup instead reduced the failure to an
++invalid server name. The fallback now returns `ClientBuildError::Http` with
++the actual response or transport failure. URL validation and successful
++discovery are unchanged. Bloat's login regressions exercise well-known 404
++followed by fallback 503, 429, connection loss, permanent 404 and malformed
++success responses, including proxy-generated bodies and credential-safe
++classification. The SDK's disabled-discovery regression checks the preserved
++404 response. No request, retry, crypto or C ABI policy changes.
 +
 +Files changed from the published crate carry Bloat modification notices. Their
 +upstream copyright notices and Apache-2.0 terms remain in force; this local
@@ -476,6 +488,101 @@ diff -ruN a/src/authentication/oauth/mod.rs b/src/authentication/oauth/mod.rs
              match this
                  .refresh_access_token_inner(
                      refresh_token,
+diff -ruN a/src/client/builder/homeserver_config.rs b/src/client/builder/homeserver_config.rs
+--- a/src/client/builder/homeserver_config.rs
++++ b/src/client/builder/homeserver_config.rs
+@@ -1,3 +1,7 @@
++// Modified for Bloat from matrix-sdk 0.19.1.
++// See the crate-root BLOAT-PATCH.md for the changes.
++// SPDX-License-Identifier: Apache-2.0
++
+ // Copyright 2024 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -181,6 +185,9 @@
+             }
+             Err(e) => {
+                 debug!(error = %e, "Checking supported versions failed.");
++                // Preserve the homeserver check's failure instead of masking
++                // it with an earlier well-known discovery error.
++                return Err(ClientBuildError::Http(e));
+             }
+         }
+     }
+@@ -426,7 +433,9 @@
+             .err()
+             .unwrap();
+ 
+-        assert_matches!(error, ClientBuildError::InvalidServerName);
++        assert_matches!(error, ClientBuildError::Http(error) => {
++            assert_eq!(error.as_client_api_error().unwrap().status_code.as_u16(), 404);
++        });
+     }
+ 
+     #[async_test]
+diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
+--- a/src/client/builder/mod.rs
++++ b/src/client/builder/mod.rs
+@@ -1,3 +1,7 @@
++// Modified for Bloat from matrix-sdk 0.19.1.
++// See the crate-root BLOAT-PATCH.md for the changes.
++// SPDX-License-Identifier: Apache-2.0
++
+ // Copyright 2022 The Matrix.org Foundation C.I.C.
+ // Copyright 2022 Kévin Commaille
+ //
+@@ -278,8 +282,8 @@
+     ///
+     /// With [`Self::disable_well_known_lookup`], the discovery step is skipped
+     /// and only the homeserver URL check is performed, so a homeserver URL
+-    /// still works while a delegating server name fails with
+-    /// [`ClientBuildError::InvalidServerName`].
++    /// still works. If that check fails, its HTTP error is returned as
++    /// [`ClientBuildError::Http`].
+     pub fn server_name_or_homeserver_url(mut self, server_name_or_url: impl AsRef<str>) -> Self {
+         self.homeserver_cfg = Some(HomeserverConfig::ServerNameOrHomeserverUrl(
+             server_name_or_url.as_ref().to_owned(),
+@@ -407,8 +411,9 @@
+     ///   host for any deployment that delegates.
+     /// * [`Self::server_name_or_homeserver_url`] skips the well-known step and
+     ///   goes straight to checking whether the value points at a homeserver, so
+-    ///   it works when given a homeserver URL, and fails with
+-    ///   [`ClientBuildError::InvalidServerName`] otherwise.
++    ///   it works when given a homeserver URL. A failed check returns
++    ///   [`ClientBuildError::Http`]; an invalid value that cannot be checked
++    ///   returns [`ClientBuildError::InvalidServerName`].
+     ///
+     /// [`Client::discover_rtc_transports`]: crate::Client::discover_rtc_transports
+     /// [`Client::tile_server`]: crate::Client::tile_server
+@@ -1070,9 +1075,10 @@
+         builder = builder.server_name_or_homeserver_url(server.uri());
+         let error = builder.build().await.unwrap_err();
+ 
+-        // Then the operation should fail with a server discovery error.
+-        assert_let!(ClientBuildError::AutoDiscovery(e) = error);
+-        assert_matches!(*e, FromHttpResponseError::Server(_));
++        // Then the operation should preserve the failed homeserver check.
++        assert_matches!(error, ClientBuildError::Http(error) => {
++            assert_eq!(error.as_client_api_error().unwrap().status_code.as_u16(), 404);
++        });
+     }
+ 
+     #[async_test]
+@@ -1108,9 +1114,11 @@
+         builder = builder.server_name_or_homeserver_url(server.uri());
+         let error = builder.build().await.unwrap_err();
+ 
+-        // Then the operation should fail due to the well-known file's contents.
+-        assert_let!(ClientBuildError::AutoDiscovery(e) = error);
+-        assert_matches!(*e, FromHttpResponseError::Deserialization(_));
++        // The malformed well-known falls back to the homeserver check, whose
++        // failure is returned rather than the earlier parse error.
++        assert_matches!(error, ClientBuildError::Http(error) => {
++            assert_eq!(error.as_client_api_error().unwrap().status_code.as_u16(), 404);
++        });
+     }
+ 
+     #[async_test]
 diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod.rs
 --- a/src/event_cache/caches/room/mod.rs
 +++ b/src/event_cache/caches/room/mod.rs
