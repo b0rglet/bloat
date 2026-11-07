@@ -98,7 +98,9 @@ Each badge count update also invalidates previous settings lookups, including
 when the new count clears the badge.
 
 Pass viewed opaque markers to `markViewed`; an older marker cannot clear a newer
-unseen replacement. `updateView(suppressedTargets: {...})` replaces the set of
+unseen replacement. It invalidates matching posts already in progress, even if
+their markers later leave the bounded viewed history.
+`updateView(suppressedTargets: {...})` replaces the set of
 opaque content targets suppressed while the window is focused. An empty set
 clears this suppression without marking anything read. Multiple visible content
 areas can be suppressed together while other targets in the same routing group

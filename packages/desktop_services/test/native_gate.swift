@@ -117,6 +117,41 @@ import Foundation
       precondition(!transient.current(epoch: visible, scope: "a", target: "group", marker: "visible", identifier: "visible-card", focused: false), "Transient focused visibility before an async callback permanently suppresses the matching post")
       precondition(transient.current(epoch: sibling, scope: "a", target: "group", marker: "sibling", identifier: "sibling-card", focused: false), "Transient focused visibility preserves unrelated pending posts")
     }
+    var revivedPosts: [String] = []
+    for cumulative in [false, true] {
+      let clears = NotificationGate()
+      clears.bind("a"); clears.configure(enabled: true, sound: true, badge: true)
+      let cleared = clears.begin(scope: "a", target: "group", marker: "cleared", identifier: "cleared-card", configuration: clears.configuration, focused: false)!
+      let sibling = clears.begin(scope: "a", target: "group", marker: "sibling", identifier: "sibling-card", configuration: clears.configuration, focused: false)!
+      _ = clears.begin(scope: "a", target: "group", marker: "replaced", identifier: "replacement-card", configuration: clears.configuration, focused: false)!
+      let replacement = clears.begin(scope: "a", target: "group", marker: "replacement", identifier: "replacement-card", configuration: clears.configuration, focused: false)!
+      clears.markViewed(["replaced"])
+      let otherMarkers = (0..<1000).map { "other-\($0)" }
+      if cumulative {
+        clears.markViewed(["cleared"])
+        precondition(!clears.current(epoch: cleared, scope: "a", target: "group", marker: "cleared", identifier: "cleared-card", focused: false), "The original clear must invalidate the pending post before cache eviction")
+        for marker in otherMarkers { clears.markViewed([marker]) }
+      } else {
+        clears.markViewed(["cleared"] + otherMarkers)
+      }
+      // Settings, add-completion and presentation callbacks can all arrive
+      // after other clears have evicted this marker from bounded history.
+      if clears.current(epoch: cleared, scope: "a", target: "group", marker: "cleared", identifier: "cleared-card", focused: false) {
+        revivedPosts.append(cumulative ? "cumulative clears" : "1001-marker batch")
+      }
+      precondition(clears.canRemove(identifier: "cleared-card", markers: ["cleared"]), "The cleared card remains removable by the OS cleanup callback")
+      precondition(clears.current(epoch: sibling, scope: "a", target: "group", marker: "sibling", identifier: "sibling-card", focused: false), "Clearing markers must preserve unrelated cards in the same target")
+      precondition(clears.current(epoch: replacement, scope: "a", target: "group", marker: "replacement", identifier: "replacement-card", focused: false), "A clear for an older marker must preserve its newer replacement")
+      precondition(!clears.canRemove(identifier: "replacement-card", markers: ["replaced"]), "Delayed cleanup must not remove the newer replacement")
+      let afterClear = clears.begin(scope: "a", target: "group", marker: "after-clear", identifier: "cleared-card", configuration: clears.configuration, focused: false)!
+      precondition(clears.current(epoch: afterClear, scope: "a", target: "group", marker: "after-clear", identifier: "cleared-card", focused: false), "New content can reuse a cleared card identifier")
+      precondition(!clears.canRemove(identifier: "cleared-card", markers: ["cleared"]), "Late cleanup of the cleared post cannot remove new content")
+      clears.updateView(targets: ["group"], focused: true)
+      clears.markViewed(otherMarkers)
+      clears.updateView(targets: [], focused: false)
+      precondition(!clears.current(epoch: afterClear, scope: "a", target: "group", marker: "after-clear", identifier: "cleared-card", focused: false), "Viewed-cache eviction cannot replay focused-visible suppression")
+    }
+    precondition(revivedPosts.isEmpty, "Cleared pending posts revived after: \(revivedPosts.joined(separator: ", "))")
     let bounded = NotificationGate()
     for i in 0..<100 { precondition(bounded.enqueue(DesktopAction(scope: "a", target: "t", marker: "\(i)"))) }
     precondition(bounded.takeActions().count == 32)
@@ -139,6 +174,6 @@ import Foundation
     let beforeConfiguration = badges.beginBadgeUpdate()
     badges.configure(enabled: false, sound: true, badge: true)
     precondition(!badges.currentBadgeUpdate(beforeConfiguration))
-    print("Native notification gate: cold restore, logout, stale scope, privacy race, multiple visible targets, focus/read race and bounds passed.")
+    print("Native notification gate: cold restore, logout, stale scope, privacy race, multiple visible targets, focus/read race, viewed-marker eviction and bounds passed.")
   }
 }

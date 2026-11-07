@@ -74,6 +74,9 @@ final class NotificationGate {
   }
   func markViewed(_ markers: [String]) {
     guard let scope = scope else { return }
+    // A cleared in-flight post must stay invalid after viewed history eviction.
+    let marked = Set(markers)
+    latest = latest.filter { !marked.contains($0.value.marker) }
     for marker in markers {
       let id = key(scope, marker)
       if !viewed.contains(id) { viewed.append(id) }
