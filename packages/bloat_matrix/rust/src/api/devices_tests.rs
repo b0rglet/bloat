@@ -26,6 +26,8 @@ enum Mode {
     Immediate,
     Unsupported,
     UnavailableSubmit,
+    SubmitResponse(u16, &'static str),
+    SubmitChallenge(Option<&'static str>),
     HoldSubmit,
 }
 
@@ -121,6 +123,10 @@ impl Fixture {
     }
 
     async fn session(&self) -> ChatSession {
+        self.session_with_timeout(Duration::from_secs(2)).await
+    }
+
+    async fn session_with_timeout(&self, timeout: Duration) -> ChatSession {
         let client = Client::builder()
             .homeserver_url(&self.origin)
             .server_versions([MatrixVersion::V1_15])
@@ -129,11 +135,7 @@ impl Fixture {
                 auto_enable_backups: false,
                 ..Default::default()
             })
-            .request_config(
-                RequestConfig::new()
-                    .retry_limit(0)
-                    .timeout(Duration::from_secs(2)),
-            )
+            .request_config(RequestConfig::new().retry_limit(0).timeout(timeout))
             .build()
             .await
             .unwrap();
@@ -202,6 +204,30 @@ impl State {
                 json!({"errcode":"M_UNKNOWN","error":"fixture unavailable"}),
                 false,
             );
+        }
+        if let Mode::SubmitResponse(status, code) = self.mode {
+            return (
+                status,
+                json!({
+                    "errcode":code,
+                    "error":format!("fixture response {PASSWORD} synthetic-device-token"),
+                    "retry_after_ms":1,
+                }),
+                false,
+            );
+        }
+        if let Mode::SubmitChallenge(code) = self.mode {
+            let mut response = json!({
+                "session":session,
+                "flows":[{"stages":["m.login.password"]}],
+                "params":{},
+            });
+            if let Some(code) = code {
+                response["errcode"] = json!(code);
+                response["error"] = json!(format!("fixture response {PASSWORD}"));
+                response["retry_after_ms"] = json!(1);
+            }
+            return (401, response, false);
         }
         let valid = session
             .as_ref()
@@ -327,6 +353,8 @@ async fn wrong_password_consumes_attempt_and_retry_gets_a_fresh_challenge() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, CoreErrorKind::Authentication);
+    assert!(error.retryable);
+    assert!(error.message.contains("password"));
     assert!(!error.message.contains("synthetic-wrong-password"));
     assert_consumed(&first);
     assert_eq!(
@@ -346,6 +374,112 @@ async fn wrong_password_consumes_attempt_and_retry_gets_a_fresh_challenge() {
             .collect::<Vec<_>>(),
         [Some("challenge-1"), Some("challenge-2")]
     );
+}
+
+#[tokio::test]
+async fn device_password_submission_classifies_http_failures_without_exposing_response_bodies() {
+    for (status, code, kind, retryable) in [
+        (503, "M_UNKNOWN", CoreErrorKind::Network, true),
+        (503, "M_FORBIDDEN", CoreErrorKind::Network, true),
+        (503, "M_UNKNOWN_TOKEN", CoreErrorKind::Network, true),
+        (429, "M_LIMIT_EXCEEDED", CoreErrorKind::Network, true),
+        (401, "M_UNKNOWN_TOKEN", CoreErrorKind::SessionExpired, false),
+        (400, "M_BAD_JSON", CoreErrorKind::Network, false),
+    ] {
+        let fixture = Fixture::new(Mode::SubmitResponse(status, code));
+        let session = fixture.session().await;
+        let attempt = begin(&session).await;
+        let error = submit(&attempt, PASSWORD).await.unwrap_err();
+        assert_eq!(error.kind, kind, "HTTP {status} {code}");
+        assert_eq!(error.retryable, retryable, "HTTP {status} {code}");
+        assert!(!error.message.contains("password"));
+        assert!(!error.message.contains("synthetic-device-token"));
+        assert!(!error.message.contains("fixture response"));
+        assert_consumed(&attempt);
+        assert_eq!(
+            submit(&attempt, PASSWORD).await.unwrap_err().kind,
+            CoreErrorKind::Closed
+        );
+        assert_eq!(fixture.state.lock().unwrap().submitted.len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn device_password_submission_distinguishes_further_authentication_and_uiaa_rate_limits() {
+    for (code, kind) in [
+        (None, CoreErrorKind::Authentication),
+        (Some("M_LIMIT_EXCEEDED"), CoreErrorKind::Network),
+    ] {
+        let fixture = Fixture::new(Mode::SubmitChallenge(code));
+        let session = fixture.session().await;
+        let attempt = begin(&session).await;
+        let error = submit(&attempt, PASSWORD).await.unwrap_err();
+        assert_eq!(error.kind, kind);
+        assert!(error.retryable);
+        assert!(!error.message.contains("password"));
+        assert!(!error.message.contains("fixture response"));
+        assert_consumed(&attempt);
+        assert_eq!(fixture.state.lock().unwrap().submitted.len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn device_removal_refresh_failures_preserve_retry_and_session_expiry() {
+    for (status, code, kind, retryable) in [
+        (503, "M_UNKNOWN", CoreErrorKind::Network, true),
+        (503, "M_UNKNOWN_TOKEN", CoreErrorKind::Network, true),
+        (401, "M_UNKNOWN_TOKEN", CoreErrorKind::SessionExpired, false),
+    ] {
+        let fixture = Fixture::new(Mode::SubmitResponse(status, code));
+        let session = fixture.session().await;
+        let auth = uiaa::Password::new(
+            uiaa::UserIdentifier::Matrix(uiaa::MatrixUserIdentifier::new(
+                "@fixture:localhost".to_owned(),
+            )),
+            PASSWORD.to_owned(),
+        );
+        let error = Arc::new(
+            session
+                .client
+                .delete_devices(&["OTHER".into()], Some(uiaa::AuthData::Password(auth)))
+                .await
+                .unwrap_err(),
+        );
+        for cached in [false, true] {
+            let refresh =
+                HttpError::RefreshToken(matrix_sdk::RefreshTokenError::MatrixAuth(error.clone()));
+            let mapped = removal_error(if cached {
+                HttpError::Cached(Arc::new(refresh))
+            } else {
+                refresh
+            });
+            assert_eq!(mapped.kind, kind, "HTTP {status}, cached={cached}");
+            assert_eq!(
+                mapped.retryable, retryable,
+                "HTTP {status}, cached={cached}"
+            );
+            assert!(!mapped.message.contains("password"));
+            assert!(!mapped.message.contains("synthetic-device-token"));
+            assert!(!mapped.message.contains("fixture response"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn device_password_submission_timeout_is_retryable_without_blame_on_credentials() {
+    let fixture = Fixture::new(Mode::HoldSubmit);
+    let session = fixture
+        .session_with_timeout(Duration::from_millis(250))
+        .await;
+    let attempt = begin(&session).await;
+    let error = submit(&attempt, PASSWORD).await.unwrap_err();
+    fixture.release.store(true, Ordering::SeqCst);
+    assert_eq!(error.kind, CoreErrorKind::Network);
+    assert!(error.retryable);
+    assert!(!error.message.contains("password"));
+    assert!(!error.message.contains(&fixture.origin));
+    assert_consumed(&attempt);
+    assert_eq!(fixture.state.lock().unwrap().submitted.len(), 1);
 }
 
 #[tokio::test]

@@ -1,10 +1,13 @@
 use super::{runtime_value::RuntimeValue, session::ChatSession, types::*};
 use matrix_sdk::{
-    Client,
+    Client, HttpError,
     encryption::VerificationState,
     ruma::{
         OwnedDeviceId,
-        api::client::uiaa::{self, AuthType},
+        api::{
+            client::uiaa::{self, AuthType},
+            error::ErrorKind,
+        },
     },
 };
 use std::sync::Mutex;
@@ -16,6 +19,65 @@ fn failed() -> CoreError {
         CoreErrorKind::Network,
         "Could not update your devices. Check your connection and try again.",
         true,
+    )
+}
+
+fn removal_error(error: HttpError) -> CoreError {
+    let mut response = &error;
+    while let HttpError::Cached(inner) = response {
+        response = inner;
+    }
+    // HTTP status takes precedence over an authentication code in a temporary
+    // server failure. Never turn a failed request into a rejected password.
+    let request_error = match response {
+        HttpError::RefreshToken(matrix_sdk::RefreshTokenError::MatrixAuth(inner)) => inner,
+        _ => response,
+    };
+    if super::errors::http_is_retryable(request_error) {
+        return failed();
+    }
+    let challenge = response.as_uiaa_response();
+    let kind = challenge
+        .and_then(|challenge| challenge.auth_error.as_ref().map(|error| &error.kind))
+        .or_else(|| response.client_api_error_kind());
+    if matches!(kind, Some(ErrorKind::LimitExceeded(_))) {
+        return CoreError::new(
+            CoreErrorKind::Network,
+            "Too many device-removal attempts. Wait a moment and try again.",
+            true,
+        );
+    }
+    if matches!(kind, Some(ErrorKind::Forbidden | ErrorKind::Unauthorized)) {
+        return CoreError::new(
+            CoreErrorKind::Authentication,
+            "The homeserver rejected device-removal authentication. Check your password and try again.",
+            true,
+        );
+    }
+    if challenge.is_some() {
+        return CoreError::new(
+            CoreErrorKind::Authentication,
+            "The homeserver requires further authentication to remove this device. Start a new attempt.",
+            true,
+        );
+    }
+    let refresh_failed = matches!(response, HttpError::RefreshToken(_));
+    if super::session::session_token_is_invalid(&error.into()) {
+        return CoreError::new(
+            CoreErrorKind::SessionExpired,
+            "Your session has expired. Sign in again before removing devices.",
+            false,
+        );
+    }
+    // A refresh failure belongs to the saved session, not the password just
+    // submitted. Only definite token rejection above makes that session expire.
+    if refresh_failed {
+        return failed();
+    }
+    CoreError::new(
+        CoreErrorKind::Network,
+        "The homeserver returned an invalid or unsupported device-removal response. Contact its administrator if this continues.",
+        false,
     )
 }
 fn device_id(value: &str) -> Result<OwnedDeviceId, CoreError> {
@@ -83,11 +145,7 @@ impl DeviceRemovalAttempt {
             biased;
             _ = self.stop.cancelled() => Err(inactive_attempt()),
             result = self.client.delete_devices(&devices, Some(uiaa::AuthData::Password(auth))) => {
-                result.map(|_| ()).map_err(|_| CoreError::new(
-                    CoreErrorKind::Authentication,
-                    "Could not authenticate device removal. Check your password and try again.",
-                    true,
-                ))
+                result.map(|_| ()).map_err(removal_error)
             }
         }
     }
