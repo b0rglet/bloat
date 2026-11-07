@@ -1,10 +1,11 @@
 // Disposable HTTPS acceptance through the public manual ABI. Secrets use stdin.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bloat_matrix/bloat_matrix.dart';
+
+import 'lib/probe_runtime.dart';
 
 Future<void> main() async {
   ChatSession? session;
@@ -13,7 +14,7 @@ Future<void> main() async {
   var stage = 'configuration';
   void marker(String value) {
     stage = value;
-    stdout.writeln(jsonEncode({'media_transport': true, 'stage': stage}));
+    writeProbeRecord('media_transport', {'stage': stage});
   }
 
   Future<void> until(bool Function() ready) async {
@@ -32,11 +33,7 @@ Future<void> main() async {
   }
 
   try {
-    final input = await stdin
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .first;
-    final config = jsonDecode(input) as Map<String, dynamic>;
+    final config = await readProbeConfiguration();
     final mode = config['mode'] as String;
     final uri = Uri.parse(config['server'] as String);
     final trusted = mode != 'untrusted';
@@ -94,7 +91,7 @@ Future<void> main() async {
           'The invalid TLS peer was not rejected as a network error.',
         );
       }
-      stdout.writeln(jsonEncode({'media_transport': true, 'passed': true}));
+      writeProbeRecord('media_transport', {'passed': true});
       return;
     }
     if (rejected != null) throw rejected;
@@ -163,25 +160,17 @@ Future<void> main() async {
       (message) =>
           message.isOwn && message.attachment?.name == 'tls-upload.bin',
     );
-    stdout.writeln(
-      jsonEncode({
-        'media_transport': true,
-        'passed': true,
-        'uploaded_event': uploaded.eventId,
-      }),
-    );
+    writeProbeRecord('media_transport', {
+      'passed': true,
+      'uploaded_event': uploaded.eventId,
+    });
   } catch (error) {
     // No exception text: native failures can contain account or request data.
-    stdout.writeln(
-      jsonEncode({
-        'media_transport': true,
-        'passed': false,
-        'category': error is CoreError
-            ? error.kind.name
-            : error.runtimeType.toString(),
-        'detail': stage,
-      }),
-    );
+    writeProbeRecord('media_transport', {
+      'passed': false,
+      'category': probeErrorCategory(error),
+      'detail': stage,
+    });
     exitCode = 1;
   } finally {
     var cleanupFailed = false;
@@ -202,14 +191,11 @@ Future<void> main() async {
       }
     }
     if (cleanupFailed) {
-      stdout.writeln(
-        jsonEncode({
-          'media_transport': true,
-          'passed': false,
-          'category': 'cleanup',
-          'detail': stage,
-        }),
-      );
+      writeProbeRecord('media_transport', {
+        'passed': false,
+        'category': 'cleanup',
+        'detail': stage,
+      });
       exitCode = 1;
     }
   }

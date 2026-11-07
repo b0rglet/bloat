@@ -1,31 +1,27 @@
 // Real manual-ABI late-key recovery; all credentials arrive through stdin.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:bloat_matrix/bloat_matrix.dart';
+
+import 'lib/probe_runtime.dart';
 
 Future<void> main() async {
   ChatSession? session;
   StreamSubscription<RoomUpdate>? rooms;
   StreamSubscription<TimelineUpdate>? timeline;
   Object? streamError;
-  Future<void> until(bool Function() ready) async {
-    final end = DateTime.now().add(const Duration(seconds: 60));
-    while (!ready()) {
-      if (streamError != null || DateTime.now().isAfter(end)) {
-        throw StateError('Late-key probe did not reach the expected state.');
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-  }
+  Future<void> until(bool Function() ready) => waitForProbe(
+    ready,
+    timeout: const Duration(seconds: 60),
+    interval: const Duration(milliseconds: 50),
+    failed: () => streamError != null,
+    failure: () =>
+        StateError('Late-key probe did not reach the expected state.'),
+  );
 
   try {
-    final input = await stdin
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .first;
-    final config = jsonDecode(input) as Map<String, dynamic>;
+    final config = await readProbeConfiguration();
     final server = Uri.parse(config['server'] as String);
     if (server.scheme != 'http' || server.host != '127.0.0.1') {
       throw StateError('Only the disposable loopback fixture is permitted.');
@@ -78,28 +74,20 @@ Future<void> main() async {
         );
       }
     }
-    stdout.writeln(
-      jsonEncode({
-        'bloat_missing_keys': true,
-        'passed': true,
-        'initially_missing_keys': true,
-        'same_row': row == target!.id,
-        'same_event': target!.eventId == config['event'],
-        if (config['unsupported_threads'] == true)
-          'unsupported_threads_classified': true,
-      }),
-    );
+    writeProbeRecord('bloat_missing_keys', {
+      'passed': true,
+      'initially_missing_keys': true,
+      'same_row': row == target!.id,
+      'same_event': target!.eventId == config['event'],
+      if (config['unsupported_threads'] == true)
+        'unsupported_threads_classified': true,
+    });
   } catch (error) {
     // Exception types only: no inputs, tokens, keys, session JSON or bodies.
-    stdout.writeln(
-      jsonEncode({
-        'bloat_missing_keys': true,
-        'passed': false,
-        'category': error is CoreError
-            ? error.kind.name
-            : error.runtimeType.toString(),
-      }),
-    );
+    writeProbeRecord('bloat_missing_keys', {
+      'passed': false,
+      'category': probeErrorCategory(error),
+    });
     exitCode = 1;
   } finally {
     await session?.shutdown();

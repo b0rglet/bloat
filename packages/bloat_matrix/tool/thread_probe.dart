@@ -7,29 +7,31 @@ import 'dart:typed_data';
 
 import 'package:bloat_matrix/bloat_matrix.dart';
 
+import 'lib/probe_runtime.dart';
+
 void check(bool value, [String message = 'Thread fixture assertion failed.']) {
   if (!value) throw StateError(message);
 }
 
 void marker(String stage) =>
-    stdout.writeln(jsonEncode({'bloat_threads': true, 'stage': stage}));
+    writeProbeRecord('bloat_threads', {'stage': stage});
 Future<void> until(
   bool Function() predicate, [
   Object? Function()? error,
   String stage = 'Thread fixture',
-]) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 75));
-  while (!predicate()) {
-    if (error?.call() != null || DateTime.now().isAfter(deadline)) {
-      final failure = error?.call();
-      final kind = failure is CoreError
-          ? failure.kind.name
-          : failure?.runtimeType;
-      throw StateError('$stage state was not reached (error: $kind).');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 25));
-  }
-}
+]) => waitForProbe(
+  predicate,
+  timeout: const Duration(seconds: 75),
+  interval: const Duration(milliseconds: 25),
+  failed: () => error?.call() != null,
+  failure: () {
+    final failure = error?.call();
+    final kind = failure is CoreError
+        ? failure.kind.name
+        : failure?.runtimeType;
+    return StateError('$stage state was not reached (error: $kind).');
+  },
+);
 
 Future<ChatSession> login(Map<String, dynamic> c, String suffix) =>
     ChatSession.login(
@@ -68,9 +70,7 @@ Future<void> main() async {
   StreamSubscription<IncomingNotification>? notifications;
   bool passed = false;
   try {
-    final c = jsonDecode(
-      await stdin.transform(utf8.decoder).transform(const LineSplitter()).first,
-    ) as Map<String, dynamic>;
+    final c = await readProbeConfiguration();
     final server = Uri.parse(c['server'] as String);
     check(
       server.scheme == 'http' &&
@@ -585,13 +585,10 @@ Future<void> main() async {
     marker('isolate_teardown');
     passed = true;
   } catch (e) {
-    stdout.writeln(
-      jsonEncode({
-        'bloat_threads': true,
-        'category': e is CoreError ? e.kind.name : e.runtimeType.toString(),
-        if (e is StateError) 'detail': e.message,
-      }),
-    );
+    writeProbeRecord('bloat_threads', {
+      'category': probeErrorCategory(e),
+      if (e is StateError) 'detail': e.message,
+    });
   } finally {
     await view?.shutdown();
     await parent?.shutdown();
@@ -601,7 +598,7 @@ Future<void> main() async {
     await notifications?.cancel();
     view?.dispose();
     parent?.dispose();
-    stdout.writeln(jsonEncode({'bloat_threads': true, 'passed': passed}));
+    writeProbeRecord('bloat_threads', {'passed': passed});
     if (!passed) exitCode = 1;
   }
 }

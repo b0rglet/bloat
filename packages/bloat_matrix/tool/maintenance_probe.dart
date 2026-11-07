@@ -1,10 +1,11 @@
 // Disposable real operations through the public manual ABI; credentials use stdin.
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:bloat_matrix/bloat_matrix.dart';
+
+import 'lib/probe_runtime.dart';
 
 Future<void> _abandonedSearch((SendPort, Map<String, dynamic>) input) async {
   final config = input.$2;
@@ -29,24 +30,18 @@ Future<void> main() async {
   final searches = <StreamSubscription<CachedSearchBatch>>[];
   Object? error;
   bool passed = false;
-  Future<void> until(bool Function() predicate) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 90));
-    while (!predicate()) {
-      if (error != null || DateTime.now().isAfter(deadline)) {
-        throw StateError('Maintenance fixture state was not reached.');
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-  }
+  Future<void> until(bool Function() predicate) => waitForProbe(
+    predicate,
+    timeout: const Duration(seconds: 90),
+    interval: const Duration(milliseconds: 25),
+    failed: () => error != null,
+    failure: () => StateError('Maintenance fixture state was not reached.'),
+  );
 
   void marker(String stage) =>
-      stdout.writeln(jsonEncode({'bloat_maintenance': true, 'stage': stage}));
+      writeProbeRecord('bloat_maintenance', {'stage': stage});
   try {
-    final input = await stdin
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .first;
-    final config = jsonDecode(input) as Map<String, dynamic>;
+    final config = await readProbeConfiguration();
     final uri = Uri.parse(config['server'] as String);
     if (uri.scheme != 'http' ||
         uri.host != '127.0.0.1' ||
@@ -224,27 +219,21 @@ Future<void> main() async {
     await Future<void>.delayed(const Duration(milliseconds: 150));
     await coreVersion();
     passed = true;
-    stdout.writeln(
-      jsonEncode({
-        'bloat_maintenance': true,
-        'passed': true,
-        'search_edits_redactions': true,
-        'search_scope_errors': true,
-        'current_device_guard': true,
-        'media_controls': true,
-        'members_and_room_management': true,
-        'paused_cancellation': true,
-        'isolate_teardown': true,
-      }),
-    );
+    writeProbeRecord('bloat_maintenance', {
+      'passed': true,
+      'search_edits_redactions': true,
+      'search_scope_errors': true,
+      'current_device_guard': true,
+      'media_controls': true,
+      'members_and_room_management': true,
+      'paused_cancellation': true,
+      'isolate_teardown': true,
+    });
   } catch (e) {
-    stdout.writeln(
-      jsonEncode({
-        'bloat_maintenance': true,
-        'passed': false,
-        'category': e is CoreError ? e.kind.name : e.runtimeType.toString(),
-      }),
-    );
+    writeProbeRecord('bloat_maintenance', {
+      'passed': false,
+      'category': probeErrorCategory(e),
+    });
     exitCode = 1;
   } finally {
     for (final search in searches) {

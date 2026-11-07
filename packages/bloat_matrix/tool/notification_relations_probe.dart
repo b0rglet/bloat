@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:bloat_matrix/bloat_matrix.dart';
 
+import 'lib/probe_runtime.dart';
+
 class ProbeFailure implements Exception {
   const ProbeFailure(this.check);
   final String check;
@@ -15,28 +17,23 @@ void check(bool condition, String name) {
   if (!condition) throw ProbeFailure(name);
 }
 
-void report(Map<String, Object> fields) => stdout.writeln(
-  jsonEncode({'bloat_notification_relations': true, ...fields}),
-);
+void report(Map<String, Object> fields) =>
+    writeProbeRecord('bloat_notification_relations', fields);
 
 Future<void> main() async {
-  final input = StreamIterator(
-    stdin.transform(utf8.decoder).transform(const LineSplitter()),
-  );
+  final input = StreamIterator(probeInputLines());
   ChatSession? session;
   StreamSubscription<RoomUpdate>? rooms;
   StreamSubscription<TimelineUpdate>? timeline;
   StreamSubscription<IncomingNotification>? notifications;
   Object? streamError;
-  Future<void> until(bool Function() ready, String name) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 60));
-    while (!ready()) {
-      if (streamError != null || DateTime.now().isAfter(deadline)) {
-        throw ProbeFailure(name);
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-  }
+  Future<void> until(bool Function() ready, String name) => waitForProbe(
+    ready,
+    timeout: const Duration(seconds: 60),
+    interval: const Duration(milliseconds: 25),
+    failed: () => streamError != null,
+    failure: () => ProbeFailure(name),
+  );
 
   try {
     check(await input.moveNext(), 'configuration');
@@ -115,9 +112,7 @@ Future<void> main() async {
     // Only static check names and exception types leave the private fixture.
     report({
       'passed': false,
-      'category': error is CoreError
-          ? error.kind.name
-          : error.runtimeType.toString(),
+      'category': probeErrorCategory(error),
       if (error is ProbeFailure) 'detail': error.check,
     });
     exitCode = 1;

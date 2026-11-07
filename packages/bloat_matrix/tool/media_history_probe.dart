@@ -5,26 +5,23 @@ import 'dart:io';
 
 import 'package:bloat_matrix/bloat_matrix.dart';
 
+import 'lib/probe_runtime.dart';
+
 Future<void> main() async {
-  final input = StreamIterator(
-    stdin.transform(utf8.decoder).transform(const LineSplitter()),
-  );
+  final input = StreamIterator(probeInputLines());
   ChatSession? session;
   final subscriptions = <StreamSubscription<dynamic>>[];
   Object? failure;
   void marker(String stage) =>
-      stdout.writeln(jsonEncode({'media_history': true, 'stage': stage}));
-  Future<void> until(bool Function() ready) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 90));
-    while (!ready()) {
-      if (failure != null || DateTime.now().isAfter(deadline)) {
-        throw StateError(
-          'Media history fixture did not reach its expected state.',
-        );
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-  }
+      writeProbeRecord('media_history', {'stage': stage});
+  Future<void> until(bool Function() ready) => waitForProbe(
+    ready,
+    timeout: const Duration(seconds: 90),
+    interval: const Duration(milliseconds: 20),
+    failed: () => failure != null,
+    failure: () =>
+        StateError('Media history fixture did not reach its expected state.'),
+  );
 
   try {
     await input.moveNext();
@@ -176,22 +173,16 @@ Future<void> main() async {
       }
       if (!invalid) throw StateError('Invalid media cursor accepted.');
     }
-    stdout.writeln(
-      jsonEncode({
-        'media_history': true,
-        'passed': true,
-        'pages': pages,
-        'files': found.length,
-      }),
-    );
+    writeProbeRecord('media_history', {
+      'passed': true,
+      'pages': pages,
+      'files': found.length,
+    });
   } catch (error) {
-    stdout.writeln(
-      jsonEncode({
-        'media_history': true,
-        'category': error.runtimeType.toString(),
-        'detail': error is StateError ? error.message : null,
-      }),
-    );
+    writeProbeRecord('media_history', {
+      'category': error.runtimeType.toString(),
+      'detail': error is StateError ? error.message : null,
+    });
     exitCode = 1;
   } finally {
     for (final subscription in subscriptions) {
