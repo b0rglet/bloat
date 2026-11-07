@@ -1,7 +1,5 @@
-import 'composition_draft.dart';
+import 'composer_state.dart';
 import 'attachment_drop_state.dart';
-
-import 'dart:convert';
 
 import 'appearance.dart';
 
@@ -58,19 +56,11 @@ class ChatController {
       conversationObscured.addListener(_attachmentDropChanged);
       selection.addListener(_refreshInspectorBusy);
     }
-    _drafts = _parent?._drafts ?? Map.of(_workspace.drafts);
-    _editDrafts = _parent?._editDrafts ?? {};
-    compositions =
-        _parent?.compositions ??
-        ValueNotifier(
-          Map.unmodifiable(
-            _workspace.compositions.map((room, draft) {
-              if (draft.kind == CompositionKind.edit) {
-                _editDrafts[room] = draft.text;
-              }
-              return MapEntry(room, draft.restore());
-            }),
-          ),
+    _composer =
+        _parent?._composer ??
+        ComposerState(
+          drafts: _workspace.drafts,
+          savedCompositions: _workspace.compositions,
         );
     selectedSpace.value = _workspace.selectedSpaceId;
     // Each rendered pane has its own coverage/order. Thread coverage must not
@@ -231,10 +221,10 @@ class ChatController {
   final viewAtLiveEnd = ValueNotifier(false);
   final notificationEvent = ValueNotifier<String?>(null);
   late final ValueNotifier<bool> conversationObscured;
-  late final Map<String, String> _drafts;
-  late final ValueNotifier<Map<String, MessageComposition>> compositions;
+  late final ComposerState _composer;
+  ValueNotifier<Map<String, MessageComposition>> get compositions =>
+      _composer.compositions;
   late final ValueNotifier<Set<String>> messageRequests;
-  late final Map<String, String> _editDrafts;
   bool get canActOnMessages => backend is MessageActionsBackend;
   MessageActionsBackend get _messageBackend {
     if (backend is! MessageActionsBackend) {
@@ -262,119 +252,34 @@ class ChatController {
     return owner as MessageActionsBackend;
   }
 
-  MessageComposition? compositionFor(String room) => compositions.value[room];
-  String composerTextFor(String room) =>
-      compositionFor(room)?.kind == CompositionKind.edit
-      ? _editDrafts[room] ?? ''
-      : draftFor(room);
-
-  void _checkComposition(String key, MessageComposition next, String text) {
-    if (!CompositionDraft.acceptsTarget(next.target)) {
-      throw const ChatFailure(
-        'This message has an unsupported identifier and cannot be replied to or edited.',
-      );
-    }
-    if (utf8.encode(text).length > maxDraftBytes) {
-      throw const ChatFailure('This edit is too large to save locally.');
-    }
-    final captured = {...compositions.value, key: next}.map(
-      (room, value) => MapEntry(
-        room,
-        CompositionDraft.capture(
-          value,
-          room == key ? text : composerTextFor(room),
-        ).toJson(),
-      ),
-    );
-    if (captured.length > maxDrafts ||
-        utf8.encode(jsonEncode(captured)).length > maxCompositionStorageBytes) {
-      throw const ChatFailure(
-        'Finish or cancel an existing reply or edit before starting another; saved composition storage is full.',
-      );
-    }
-  }
+  MessageComposition? compositionFor(String room) =>
+      _composer.compositionFor(room);
+  String composerTextFor(String room) => _composer.textFor(room);
 
   void beginReply(String room, ChatMessage message) {
     if (_disposed || !canActOnMessages || !message.canReply) return;
-    if (!compositions.value.containsKey(room) &&
-        compositions.value.length >= maxDrafts) {
-      throw const ChatFailure(
-        'Finish or cancel an existing reply or edit before starting another.',
-      );
-    }
-    _checkComposition(
-      room,
-      MessageComposition(CompositionKind.reply, message),
-      '',
-    );
-    _editDrafts.remove(room);
-    compositions.value = {
-      ...compositions.value,
-      room: MessageComposition(CompositionKind.reply, message),
-    };
+    _composer.beginReply(room, message);
     _saveWorkspace();
   }
 
   void beginEdit(String room, ChatMessage message) {
     if (_disposed || !canActOnMessages || !message.canEdit) return;
-    if (!compositions.value.containsKey(room) &&
-        compositions.value.length >= maxDrafts) {
-      throw const ChatFailure(
-        'Finish or cancel an existing reply or edit before starting another.',
-      );
-    }
-    if (compositionFor(room)?.kind == CompositionKind.edit &&
-        compositionFor(room)?.target.id == message.id) {
-      return;
-    }
-    _checkComposition(
-      room,
-      MessageComposition(CompositionKind.edit, message),
-      message.body,
-    );
-    _editDrafts[room] = message.body;
-    compositions.value = {
-      ...compositions.value,
-      room: MessageComposition(CompositionKind.edit, message),
-    };
-    _saveWorkspace();
+    if (_composer.beginEdit(room, message)) _saveWorkspace();
   }
 
   void cancelComposition(String room) {
-    if (_disposed ||
-        _workspaceOwner._workspaceFrozen ||
-        !compositions.value.containsKey(room)) {
-      return;
-    }
-    _editDrafts.remove(room);
-    compositions.value = Map.unmodifiable(
-      Map.of(compositions.value)..remove(room),
-    );
-    _saveWorkspace();
+    if (_disposed || _workspaceOwner._workspaceFrozen) return;
+    if (_composer.cancel(room)) _saveWorkspace();
   }
 
   bool saveComposerText(String room, String body) {
     if (_workspaceOwner._workspaceFrozen) return false;
-    if (compositionFor(room)?.kind == CompositionKind.edit) {
-      if (utf8.encode(body).length > maxDraftBytes) return false;
-      final captured = compositions.value.map(
-        (key, value) => MapEntry(
-          key,
-          CompositionDraft.capture(
-            value,
-            key == room ? body : composerTextFor(key),
-          ).toJson(),
-        ),
-      );
-      if (utf8.encode(jsonEncode(captured)).length >
-          maxCompositionStorageBytes) {
-        return false;
-      }
-      _editDrafts[room] = body;
-      _saveWorkspace();
-      return true;
+    if (compositionFor(room)?.kind != CompositionKind.edit) {
+      return saveDraft(room, body);
     }
-    return saveDraft(room, body);
+    if (!_composer.saveText(room, body)) return false;
+    _saveWorkspace();
+    return true;
   }
 
   Future<void> submitMessage(
@@ -448,10 +353,10 @@ class ChatController {
           .replyMessage(room, composition.target.id, body);
     }
     if (_disposed) return;
-    if (identical(composition.intent, compositionFor(key)?.intent) &&
-        composerTextFor(key) == body) {
-      if (composition.kind == CompositionKind.reply) saveDraft(key, '');
-      cancelComposition(key);
+    if (!_workspaceOwner._disposed &&
+        !_workspaceOwner._workspaceFrozen &&
+        _composer.acknowledge(key, composition, body)) {
+      _saveWorkspace();
       await flushLocalState();
     }
     if (composition.kind == CompositionKind.reply) {
@@ -756,7 +661,7 @@ class ChatController {
     await flushLocalState();
   }
 
-  String draftFor(String roomId) => _drafts[roomId] ?? '';
+  String draftFor(String roomId) => _composer.draftFor(roomId);
 
   bool saveDraft(String roomId, String text) {
     if (_disposed ||
@@ -764,18 +669,7 @@ class ChatController {
         _workspaceOwner._workspaceFrozen) {
       return false;
     }
-    final next = Map.of(_drafts);
-    if (text.isEmpty) {
-      next.remove(roomId);
-    } else {
-      next[roomId] = text;
-    }
-    if (!draftsFit(next)) return false;
-    if (text.isEmpty) {
-      _drafts.remove(roomId);
-    } else {
-      _drafts[roomId] = text;
-    }
+    if (!_composer.saveDraft(roomId, text)) return false;
     _saveWorkspace();
     return true;
   }
@@ -786,7 +680,7 @@ class ChatController {
       appearance: _workspace.appearance,
       threadReads: threadReads.value,
       compositions: _workspace.compositions,
-      drafts: Map.unmodifiable(_drafts),
+      drafts: _composer.drafts,
       selectedSpaceId: selectedSpace.value,
       selectedRoomId: _workspace.selectedRoomId,
       usernameWidth: usernameWidth ?? _workspace.usernameWidth,
@@ -844,15 +738,8 @@ class ChatController {
     final next = WorkspaceSnapshot(
       appearance: appearance ?? _workspace.appearance,
       threadReads: threadReads.value,
-      compositions: Map.unmodifiable(
-        compositions.value.map(
-          (room, value) => MapEntry(
-            room,
-            CompositionDraft.capture(value, composerTextFor(room)),
-          ),
-        ),
-      ),
-      drafts: Map.unmodifiable(_drafts),
+      compositions: _composer.captureCompositions(),
+      drafts: _composer.drafts,
       selectedSpaceId: selectedSpace.value,
       selectedRoomId: clearSelection
           ? null
@@ -1392,61 +1279,7 @@ class ChatController {
         final messages = threadRootId == null
             ? batch.messages
             : _threadMessages(batch.messages, threadRootId);
-        final composition = compositionFor(draftKey);
-        if (composition != null) {
-          final target = messages
-              .where(
-                (message) => composition.target.eventId != null
-                    ? message.eventId == composition.target.eventId
-                    : composition.target.transactionId != null
-                    ? message.transactionId == composition.target.transactionId
-                    : composition.targetLoaded &&
-                          message.id == composition.target.id,
-              )
-              .firstOrNull;
-          var targetFits = true;
-          if (target != null) {
-            try {
-              _checkComposition(
-                draftKey,
-                MessageComposition(composition.kind, target),
-                composerTextFor(draftKey),
-              );
-            } on ChatFailure {
-              targetFits = false;
-            }
-          }
-          if (target != null && !targetFits) {
-            if (composition.targetLoaded) {
-              compositions.value = {
-                ...compositions.value,
-                draftKey: MessageComposition(
-                  composition.kind,
-                  composition.target,
-                  intent: composition.intent,
-                  targetLoaded: false,
-                ),
-              };
-            }
-          } else if (target != null &&
-              (!composition.targetLoaded ||
-                  target.id != composition.target.id ||
-                  target.eventId != composition.target.eventId ||
-                  target.transactionId != composition.target.transactionId ||
-                  target.body != composition.target.body ||
-                  target.kind != composition.target.kind ||
-                  target.canReply != composition.target.canReply ||
-                  target.canEdit != composition.target.canEdit)) {
-            compositions.value = {
-              ...compositions.value,
-              draftKey: MessageComposition(
-                composition.kind,
-                target,
-                intent: composition.intent,
-              ),
-            };
-          }
-        }
+        _composer.rebindTarget(draftKey, messages);
         final previous = timeline.value;
         timeline.value = TimelineState(
           room: selection.value ?? room,
@@ -1913,13 +1746,13 @@ class ChatController {
         );
         reads.forget(room.id);
         final contexts = {
-          ..._drafts.keys,
+          ..._composer.draftKeys,
           ...compositions.value.keys,
           ..._workspace.scrollAnchors.keys,
         }.where((key) => conversationBelongsToRoom(key, room.id)).toList();
         for (final key in contexts) {
           saveScrollAnchor(key, null);
-          _drafts.remove(key);
+          _composer.removeDraft(key);
           cancelComposition(key);
         }
         threadReads.value = Map.unmodifiable(
@@ -2046,7 +1879,7 @@ class ChatController {
     invitations.dispose();
     invitation.dispose();
     if (_parent == null) roomActions.dispose();
-    if (_parent == null) compositions.dispose();
+    if (_parent == null) _composer.dispose();
     if (_parent == null) messageRequests.dispose();
   }
 }
