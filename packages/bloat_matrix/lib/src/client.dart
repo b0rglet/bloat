@@ -188,10 +188,7 @@ class ChatSession extends NativeHandle {
     (r) {},
   );
 
-  Future<SessionRecord> sessionRecord() {
-    final w = WireWriter();
-    return _call(3, w, readSessionRecord);
-  }
+  Future<SessionRecord> sessionRecord() => _call(3, null, readSessionRecord);
 
   Stream<List<VerificationOffer>> watchVerificationOffers() => _watch(
     72,
@@ -209,10 +206,7 @@ class ChatSession extends NativeHandle {
   Future<void> rejectVerificationOffer(String id) =>
       _call(74, WireWriter()..string(id), (r) {});
 
-  Stream<RoomUpdate> watchRooms() {
-    final w = WireWriter();
-    return _watch(4, w, readRoomUpdate);
-  }
+  Stream<RoomUpdate> watchRooms() => _watch(4, null, readRoomUpdate);
 
   /// Subscription IDs increase within this owner. A newer selection supersedes
   /// older streams, which may finish without emitting updates. Opening can
@@ -397,20 +391,12 @@ class ChatSession extends NativeHandle {
   Future<SessionRecord> prepareShutdown() => _call(90, null, readSessionRecord);
   Future<void> cancelShutdown() => _call(91, null, (r) {});
 
-  Future<void> shutdown() {
-    final w = WireWriter();
-    return _call(10, w, (r) {});
-  }
+  Future<void> shutdown() => _call(10, null, (r) {});
 
-  Future<void> logout() {
-    final w = WireWriter();
-    return _call(11, w, (r) {});
-  }
+  Future<void> logout() => _call(11, null, (r) {});
 
-  Stream<IncomingNotification> watchNotifications() {
-    final w = WireWriter();
-    return _watch(12, w, readIncomingNotification);
-  }
+  Stream<IncomingNotification> watchNotifications() =>
+      _watch(12, null, readIncomingNotification);
 
   Future<void> markRoomRead({required String roomId, required String eventId}) {
     final w = WireWriter();
@@ -444,15 +430,11 @@ class ChatSession extends NativeHandle {
     readRoomChange,
   );
 
-  Future<AccountSecurity> securityStatus() {
-    final w = WireWriter();
-    return _call(14, w, readAccountSecurity);
-  }
+  Future<AccountSecurity> securityStatus() =>
+      _call(14, null, readAccountSecurity);
 
-  Future<DeviceVerification> requestDeviceVerification() {
-    final w = WireWriter();
-    return _call(15, w, (r) => DeviceVerification._(r.u64()));
-  }
+  Future<DeviceVerification> requestDeviceVerification() =>
+      _call(15, null, (r) => DeviceVerification._(r.u64()));
 
   Future<void> recoverKeys({required String recoveryKey}) {
     final w = WireWriter();
@@ -460,15 +442,10 @@ class ChatSession extends NativeHandle {
     return _call(16, w, (r) {});
   }
 
-  Future<String> enableKeyRecovery() {
-    final w = WireWriter();
-    return _call(17, w, (r) => r.string());
-  }
+  Future<String> enableKeyRecovery() => _call(17, null, (r) => r.string());
 
-  Stream<SessionRecord> watchSessionRecords() {
-    final w = WireWriter();
-    return _watch(18, w, readSessionRecord);
-  }
+  Stream<SessionRecord> watchSessionRecords() =>
+      _watch(18, null, readSessionRecord);
 
   Future<RoomChange> startDirectMessage({required String user}) {
     final w = WireWriter();
