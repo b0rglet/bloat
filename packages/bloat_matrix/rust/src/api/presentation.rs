@@ -57,13 +57,20 @@ pub(super) fn event_authenticity(event: &TimelineEvent, room: &Room) -> Authenti
         Authenticity::Unknown
     }
 }
+pub(super) fn format_sender_name(
+    user: &matrix_sdk::ruma::UserId,
+    name: Option<impl std::fmt::Display + Into<String>>,
+    ambiguous: bool,
+) -> String {
+    match name {
+        Some(name) if ambiguous => format!("{name} ({user})"),
+        Some(name) => name.into(),
+        None => user.to_string(),
+    }
+}
 pub(super) async fn sender_name(room: &Room, user: &matrix_sdk::ruma::UserId) -> String {
     match room.get_member_no_sync(user).await.ok().flatten() {
-        Some(member) => match member.display_name() {
-            Some(name) if !member.name_ambiguous() => name.to_owned(),
-            Some(name) => format!("{name} ({user})"),
-            None => user.to_string(),
-        },
+        Some(member) => format_sender_name(user, member.display_name(), member.name_ambiguous()),
         None => user.to_string(),
     }
 }

@@ -1215,17 +1215,11 @@ fn map_window_for_user<'a>(
         .filter_map(|(_, event)| event.event_id().map(|id| (id.as_str(), *event)))
         .collect();
     let profile_name = |event: &EventTimelineItem| match event.sender_profile() {
-        TimelineDetails::Ready(profile) => profile
-            .display_name
-            .clone()
-            .map(|name| {
-                if profile.display_name_ambiguous {
-                    format!("{name} ({})", event.sender())
-                } else {
-                    name
-                }
-            })
-            .unwrap_or_else(|| event.sender().to_string()),
+        TimelineDetails::Ready(profile) => super::presentation::format_sender_name(
+            event.sender(),
+            profile.display_name.as_deref(),
+            profile.display_name_ambiguous,
+        ),
         _ => event.sender().to_string(),
     };
     events
@@ -1235,46 +1229,42 @@ fn map_window_for_user<'a>(
             let reply = event.content().in_reply_to().map(|reply| {
                 // A live loaded target overrides embedded details, including edits
                 // and redactions. Never keep showing a removed message's old quote.
-                let (sender_id, sender_name, body, unavailable) =
-                    if let Some(target) = by_id.get(reply.event_id.as_str()) {
-                        (
-                            target.sender().to_string(),
-                            profile_name(target),
-                            message_body(target.content())
-                                .map(|value| value.0)
-                                .unwrap_or_else(|| "Earlier event".to_owned()),
-                            false,
-                        )
-                    } else if let TimelineDetails::Ready(target) = reply.event {
-                        let name = match target.sender_profile {
-                            TimelineDetails::Ready(profile) => profile
-                                .display_name
-                                .map(|name| {
-                                    if profile.display_name_ambiguous {
-                                        format!("{name} ({})", target.sender)
-                                    } else {
-                                        name
-                                    }
-                                })
-                                .unwrap_or_else(|| target.sender.to_string()),
-                            _ => target.sender.to_string(),
-                        };
-                        (
-                            target.sender.to_string(),
-                            name,
-                            message_body(&target.content)
-                                .map(|value| value.0)
-                                .unwrap_or_else(|| "Earlier event".to_owned()),
-                            false,
-                        )
-                    } else {
-                        (
-                            String::new(),
-                            String::new(),
-                            "Earlier message — click to load".to_owned(),
-                            true,
-                        )
+                let (sender_id, sender_name, body, unavailable) = if let Some(target) =
+                    by_id.get(reply.event_id.as_str())
+                {
+                    (
+                        target.sender().to_string(),
+                        profile_name(target),
+                        message_body(target.content())
+                            .map(|value| value.0)
+                            .unwrap_or_else(|| "Earlier event".to_owned()),
+                        false,
+                    )
+                } else if let TimelineDetails::Ready(target) = reply.event {
+                    let name = match target.sender_profile {
+                        TimelineDetails::Ready(profile) => super::presentation::format_sender_name(
+                            &target.sender,
+                            profile.display_name,
+                            profile.display_name_ambiguous,
+                        ),
+                        _ => target.sender.to_string(),
                     };
+                    (
+                        target.sender.to_string(),
+                        name,
+                        message_body(&target.content)
+                            .map(|value| value.0)
+                            .unwrap_or_else(|| "Earlier event".to_owned()),
+                        false,
+                    )
+                } else {
+                    (
+                        String::new(),
+                        String::new(),
+                        "Earlier message — click to load".to_owned(),
+                        true,
+                    )
+                };
                 let authenticity = by_id
                     .get(reply.event_id.as_str())
                     .map(|target| super::presentation::timeline_authenticity(target))
