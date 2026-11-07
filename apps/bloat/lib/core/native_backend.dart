@@ -5,9 +5,6 @@ import 'media_backend.dart';
 import 'maintenance_backend.dart';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-
-import 'package:path_provider/path_provider.dart';
 
 import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
 
@@ -23,6 +20,7 @@ import 'thread_backend.dart';
 import 'event_navigation_backend.dart';
 import 'models.dart';
 import 'native_model_adapters.dart';
+import 'native_account_opening.dart';
 import 'workspace.dart';
 import 'room_management_backend.dart';
 import 'room_directory_backend.dart';
@@ -378,124 +376,33 @@ class NativeBackend
   @override
   Future<String> enableRecovery() => coreCall(_session.enableKeyRecovery);
 
-  static Future<void>? _initialization;
+  static Future<void> initialize() => NativeAccountOpening.initialize();
 
-  static Future<void> initialize() async {
-    try {
-      await (_initialization ??= matrix.MatrixSdk.initialize());
-    } catch (_) {
-      _initialization = null;
-      rethrow;
-    }
-  }
-
-  static Future<String> _dataPath(String storeId, {String? storageRoot}) async {
-    final root = storageRoot ?? (await getApplicationSupportDirectory()).path;
-    return '$root${Platform.pathSeparator}accounts${Platform.pathSeparator}$storeId';
-  }
-
-  static Future<void> _discardUncommittedStore(String path) async {
-    try {
-      if (await FileSystemEntity.type(path, followLinks: false) ==
-          FileSystemEntityType.directory) {
-        await Directory(path).delete(recursive: true);
-      }
-    } catch (_) {
-      // Preserve the original failure; an undeletable store stays protected.
-    }
-  }
-
-  static Future<NativeBackend> _open(
-    matrix.ChatSession session,
-    StoredAccount account,
-    SessionVault vault, {
-    String? storageRoot,
-  }) async {
-    final store = WorkspaceStore(
-      file: File(
-        '${await _dataPath(account.storeId, storageRoot: storageRoot)}/workspace.v1.enc',
-      ),
-      accountId: account.storeId,
-      storeSecret: account.storeSecret,
-    );
-    try {
-      return NativeBackend._(
-        session,
-        account,
-        vault,
-        store,
-        await store.read(),
-      );
-    } catch (error, stack) {
-      try {
-        await session.shutdown();
-      } catch (_) {
-        // Preserve the original workspace/storage failure.
-      } finally {
-        session.dispose();
-      }
-      Error.throwWithStackTrace(error, stack);
-    }
-  }
+  static Future<NativeBackend> _adopt(OpenedNativeAccount opened) =>
+      coreCall(() async {
+        try {
+          return NativeBackend._(
+            opened.session,
+            opened.account,
+            opened.vault,
+            opened.workspaceStore,
+            opened.initialWorkspace,
+          );
+        } catch (_) {
+          await opened.closeAfterFailedAdoption();
+          rethrow;
+        }
+      });
 
   static Future<NativeBackend?> restore({
     SessionVault vault = const SessionVault(),
     String? storageRoot,
   }) async {
-    final account = await vault.read();
-    if (account == null) return null;
-    final path = await _dataPath(account.storeId, storageRoot: storageRoot);
-    final intent = LogoutIntent(File('$path/logout.intent.v1'));
-    if (await intent.exists) {
-      Future<void> finishLogout() async {
-        await intent.resume(
-          revoke: () async {
-            await initialize();
-            final session = await matrix.ChatSession.restore(
-              homeserver: account.homeserver,
-              sessionJson: account.sessionJson,
-              dataPath: path,
-              storeSecret: account.storeSecret,
-            );
-            try {
-              await session.logout();
-            } finally {
-              try {
-                await session.shutdown();
-              } finally {
-                session.dispose();
-              }
-            }
-          },
-          deleteCredentials: () async {
-            // Quit may have interrupted sign-out before its archive write.
-            // Retain the local store key before removing its last active copy;
-            // a failed archive leaves this cleanup retryable and signed out.
-            await vault.preserveStoreKey(account);
-            await vault.delete();
-          },
-        );
-      }
-
-      try {
-        await finishLogout();
-      } catch (_) {
-        throw LogoutCleanupFailure(retryCleanup: finishLogout);
-      }
-      return null;
-    }
-    await initialize();
-    try {
-      final session = await matrix.ChatSession.restore(
-        homeserver: account.homeserver,
-        sessionJson: account.sessionJson,
-        dataPath: path,
-        storeSecret: account.storeSecret,
-      );
-      return await _open(session, account, vault, storageRoot: storageRoot);
-    } on matrix.CoreError catch (error) {
-      throw chatFailure(error);
-    }
+    final opened = await NativeAccountOpening.restore(
+      vault: vault,
+      storageRoot: storageRoot,
+    );
+    return opened == null ? null : await _adopt(opened);
   }
 
   static Future<NativeBackend> login({
@@ -504,49 +411,15 @@ class NativeBackend
     required String password,
     SessionVault vault = const SessionVault(),
     String? storageRoot,
-  }) async {
-    await vault.checkAvailable();
-    await initialize();
-    final storeId = secureRandomHex(16);
-    final secret = secureRandomHex(32);
-    matrix.ChatSession? session;
-    var persistingAccount = false;
-    final path = await _dataPath(storeId, storageRoot: storageRoot);
-    try {
-      session = await matrix.ChatSession.login(
-        homeserver: homeserver,
-        username: username,
-        password: password,
-        dataPath: path,
-        storeSecret: secret,
-      );
-      final record = await session.sessionRecord();
-      final account = StoredAccount(
-        storeId: storeId,
-        storeSecret: secret,
-        homeserver: record.homeserver,
-        userId: record.userId,
-        deviceId: record.deviceId,
-        sessionJson: record.sessionJson,
-      );
-      persistingAccount = true;
-      await vault.write(account);
-      return await _open(session, account, vault, storageRoot: storageRoot);
-    } catch (error) {
-      try {
-        await session?.shutdown();
-      } catch (_) {
-        // Preserve the original authentication or storage failure.
-      } finally {
-        session?.dispose();
-      }
-      // This path is fresh and random. Before any Keychain write can refer
-      // to it, a failed attempt has no user workspace or durable sends to keep.
-      if (!persistingAccount) await _discardUncommittedStore(path);
-      if (error is matrix.CoreError) throw chatFailure(error);
-      rethrow;
-    }
-  }
+  }) async => _adopt(
+    await NativeAccountOpening.login(
+      homeserver: homeserver,
+      username: username,
+      password: password,
+      vault: vault,
+      storageRoot: storageRoot,
+    ),
+  );
 
   @override
   String get userId => _account.userId;
@@ -860,109 +733,27 @@ class _NativeVerification implements VerificationSession {
 
 class BrowserLoginAttempt {
   BrowserLoginAttempt({
-    this.desktop = const DesktopServices(),
-    this.storageRoot,
-    this.vault = const SessionVault(),
-  });
-  final DesktopServices desktop;
-  final String? storageRoot;
-  final SessionVault vault;
-  matrix.BrowserSignIn? _auth;
-  final _cancellation = SignInCancellation();
-  ValueListenable<bool> get canCancel => _cancellation.canCancel;
-  void _check() => _cancellation.check();
-  void dispose() => _cancellation.dispose();
+    DesktopServices desktop = const DesktopServices(),
+    String? storageRoot,
+    SessionVault vault = const SessionVault(),
+  }) : _attempt = NativeBrowserLoginAttempt(
+         desktop: desktop,
+         storageRoot: storageRoot,
+         vault: vault,
+       );
 
-  Future<void> cancel() async {
-    if (!_cancellation.cancel()) return;
-    try {
-      try {
-        await desktop.invoke<void>('cancelAuthentication');
-      } finally {
-        await _auth?.cancel();
-      }
-    } catch (_) {
-      _cancellation.allowCancellationRetry();
-      rethrow;
-    }
-  }
+  final NativeBrowserLoginAttempt _attempt;
+  DesktopServices get desktop => _attempt.desktop;
+  String? get storageRoot => _attempt.storageRoot;
+  SessionVault get vault => _attempt.vault;
+  ValueListenable<bool> get canCancel => _attempt.canCancel;
+  Future<void> cancel() => _attempt.cancel();
+  void dispose() => _attempt.dispose();
 
   Future<NativeBackend> start({
     required String homeserver,
     String? clientId,
-  }) async {
-    _check();
-    await vault.checkAvailable();
-    _check();
-    await NativeBackend.initialize();
-    final storeId = secureRandomHex(16), secret = secureRandomHex(32);
-    matrix.ChatSession? session;
-    var persistingAccount = false;
-    final path = await NativeBackend._dataPath(
-      storeId,
-      storageRoot: storageRoot,
-    );
-    try {
-      _check();
-      _auth = await matrix.BrowserSignIn.begin(
-        homeserver: homeserver,
-        dataPath: path,
-        storeSecret: secret,
-        clientId: clientId,
-      );
-      _check();
-      final url = await _auth!.authorizationUrl();
-      _check();
-      final callback = await desktop.authenticate(url);
-      _check();
-      return await _cancellation.commit(() async {
-        // The callback exchange can already create an authenticated server
-        // device. Disabling Cancel only at the later Keychain write loses it.
-        session = await _auth!.finish(callbackUrl: callback);
-        final record = await session!.sessionRecord();
-        final account = StoredAccount(
-          storeId: storeId,
-          storeSecret: secret,
-          homeserver: record.homeserver,
-          userId: record.userId,
-          deviceId: record.deviceId,
-          sessionJson: record.sessionJson,
-        );
-        persistingAccount = true;
-        await vault.write(account);
-        return NativeBackend._open(
-          session!,
-          account,
-          vault,
-          storageRoot: storageRoot,
-        );
-      });
-    } catch (error) {
-      try {
-        await session?.shutdown();
-      } catch (_) {
-        // Preserve the sign-in failure while releasing the native owner.
-      } finally {
-        session?.dispose();
-      }
-      if (error is matrix.CoreError) throw chatFailure(error);
-      if (error is PlatformException) {
-        throw ChatFailure(error.message ?? 'Browser sign-in failed.');
-      }
-      rethrow;
-    } finally {
-      _cancellation.finish();
-      try {
-        await _auth?.cancel();
-      } catch (_) {
-        // The result/failure above owns the outcome; cancellation is cleanup.
-      } finally {
-        _auth?.dispose();
-        _auth = null;
-        if (!persistingAccount) {
-          await NativeBackend._discardUncommittedStore(path);
-        }
-      }
-    }
-  }
+  }) async => NativeBackend._adopt(
+    await _attempt.start(homeserver: homeserver, clientId: clientId),
+  );
 }

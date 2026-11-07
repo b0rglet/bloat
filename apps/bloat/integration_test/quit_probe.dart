@@ -16,22 +16,10 @@ import 'package:bloat/platform/quit_presentation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'support/native_account_acquisition.dart';
+
 const _relay = MethodChannel('dev.slopbot.bloat/quit_probe');
 AppLifecycleListener? _lifecycle;
-
-class _Vault extends SessionVault {
-  StoredAccount? account;
-  @override
-  Future<void> checkAvailable() async {}
-  @override
-  Future<StoredAccount?> read() async => account;
-  @override
-  Future<void> write(StoredAccount value) async => account = value;
-  @override
-  Future<void> preserveStoreKey(StoredAccount value) async {}
-  @override
-  Future<void> delete() async => account = null;
-}
 
 class _Desktop extends DesktopServices {
   @override
@@ -103,7 +91,17 @@ void main() async {
     final config = Map<String, dynamic>.from(
       (await _relay.invokeMethod<Map>('config'))!,
     );
-    final vault = _Vault();
+    if (config['acquisitionFailure'] case final String scenario) {
+      final result = await verifyNativeAccountAcquisition(
+        scenario: scenario,
+        server: config['server'] as String,
+        password: config['password'] as String,
+        path: config['path'] as String,
+      );
+      await _relay.invokeMethod<void>('finished', result);
+      return;
+    }
+    final vault = MemorySessionVault();
     final previous = config['account'] as String?;
     if (previous != null) vault.account = StoredAccount.decode(previous);
     await _relay.invokeMethod<void>(

@@ -12,6 +12,47 @@ Future<void> exercise(
   Directory output,
 ) async {
   final samples = <Map<String, Object>>[];
+  final acquisitions = <Map<String, dynamic>>[];
+  for (final scenario in ['vault-write', 'workspace-read']) {
+    await withPeerFixture('bloat-account-acquisition-', (fixture) async {
+      final host = QuitProbeHost(
+        await Process.start(
+          executable,
+          [],
+          environment: environment,
+          includeParentEnvironment: false,
+        ),
+      );
+      try {
+        await host.send({
+          'server': fixture.server.url,
+          'password': fixture.password,
+          'path': '${fixture.root.path}/app',
+          'acquisitionFailure': scenario,
+        });
+        final result = Map<String, dynamic>.from(
+          (await host.next('finished'))['record'] as Map,
+        );
+        final code = await host.process.exitCode;
+        if (code != 0 ||
+            result['scenario'] != scenario ||
+            result['failurePreserved'] != true ||
+            result['credentialsRetained'] != true ||
+            result['storeRetained'] != true ||
+            result['restored'] != true ||
+            scenario == 'workspace-read' &&
+                result['workspacePreserved'] != true) {
+          throw ToolFailure('Account acquisition case failed: $scenario.');
+        }
+        acquisitions.add(result);
+        stdout.writeln(
+          '$scenario: original failure, retained store and session restore passed.',
+        );
+      } finally {
+        await host.close();
+      }
+    });
+  }
   for (final operation in ['logout', 'shutdown']) {
     for (final route in ['keyboard', 'menu']) {
       await withPeerFixture('bloat-quit-account-', (fixture) async {
@@ -67,7 +108,8 @@ Future<void> exercise(
       'passed': true,
       'budget_ms': 300,
       'samples': samples,
-      'scope': 'Real SDK account logout/shutdown followed by quit before controller disposal, using a RAM vault and disposable loopback accounts.',
+      'acquisitions': acquisitions,
+      'scope': 'Real SDK account acquisition failure/restore and logout/shutdown followed by quit before controller disposal, using a RAM vault and disposable loopback accounts.',
     }),
   );
 }
