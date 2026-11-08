@@ -1,14 +1,16 @@
 # Documentation map
 
-Start with the [repository overview](../README.md) and
-[development guide](development.md). This map separates maintained instructions
-from design proposals and records of earlier checks.
+Start with the [architecture overview](architecture.md),
+[repository overview](../README.md) and [development guide](development.md).
+This map separates maintained instructions from design proposals and records of
+earlier checks.
 
 ## Maintained guides
 
 | Subject | Primary reference |
 | --- | --- |
 | Repository boundaries and working rules | [AGENTS.md](../AGENTS.md) |
+| Components, account ownership, message flow and storage | [Architecture overview](architecture.md) |
 | Setup, commands, local checks and app lifecycle | [Development](development.md) |
 | Native builds, ownership and wire maintenance | [Native build and ABI](native-ffi.md) |
 | Windows builds, installation and native acceptance | [Windows x86_64 and ARM64](windows-support.md) |
