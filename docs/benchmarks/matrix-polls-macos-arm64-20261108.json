@@ -1,0 +1,130 @@
+{
+  "base_commit": "730c1fdae5808161249706a98d59542eca4badf5",
+  "branch": "work/room-polls",
+  "scope": "Matrix MSC3381 polls, typed ABI 19, Cupertino/Glass composer and timeline UI, encrypted room/thread voting and SDK-owned queue cancellation.",
+  "native_abi": 19,
+  "native_lock": {
+    "release": "8020686caaa7",
+    "date": "2026-11-08",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "c01e9d31783093163dd1b12a016ff79654de5ca8f6cbf1cf254191b740b9cb62",
+      "x86_64-pc-windows-msvc/bloat_core.dll": "c01e8abd85649e847883787abf088f3eafaeac26b335271d4d2f77a70010efd2",
+      "aarch64-pc-windows-msvc/bloat_core.dll": "3c57804eee6cdeeeccef19becca85dd7044dbc46019131d3171f42861e751784"
+    }
+  },
+  "checks": {
+    "flutter_analyze": "passed",
+    "flutter_tests": {
+      "passed": 573,
+      "command": "cd apps/bloat && flutter test --no-pub"
+    },
+    "matrix_package_tests": {
+      "passed": 46,
+      "command": "cd packages/bloat_matrix && dart test",
+      "coverage": [
+        "wire decoding and ABI compatibility",
+        "bounded streams and paused cancellation",
+        "owner disposal and isolate teardown",
+        "existing device-removal operations"
+      ]
+    },
+    "rust_core": {
+      "passed": 115,
+      "ignored": 3,
+      "command": "cargo test --locked --manifest-path packages/bloat_matrix/rust/Cargo.toml",
+      "note": "Existing opt-in integration entry points remain ignored in the unit suite; the poll public-ABI fixture ran separately."
+    },
+    "sdk_ui": {
+      "passed": 367,
+      "coverage": [
+        "closure creator/moderator authorization",
+        "end-before-start and earliest valid timestamp",
+        "queued closure cancellation",
+        "redacted closures restore remaining end or reopen"
+      ]
+    },
+    "sdk_send_queue_unit": {
+      "passed": 8,
+      "coverage": [
+        "cancelled in-flight echoes stay absent from snapshots",
+        "unrelated queued requests remain visible"
+      ]
+    },
+    "sdk_send_queue_integration": {
+      "passed": 45,
+      "coverage": [
+        "send, edit, reaction and redaction flows",
+        "in-flight cancellation",
+        "media upload retry and cancellation",
+        "queue restoration"
+      ]
+    },
+    "rust_format": "passed",
+    "clippy": {
+      "core": "passed with warnings denied",
+      "sdk": "passed with warnings denied",
+      "sdk_ui": "passed with warnings denied"
+    },
+    "sdk_patch_reconstruction": {
+      "verified_packages": 5
+    },
+    "native_licenses": "inventory and bundled MPL source archive regenerated and verified",
+    "public_abi": {
+      "command": "dart tool/test_matrix_polls.dart",
+      "exit_code": 0,
+      "result": {
+        "bloat_polls": true,
+        "passed": true,
+        "encrypted_votes": true,
+        "vote_change_and_withdrawal": true,
+        "hidden_results": true,
+        "closed_poll_guard": true,
+        "offline_queue_and_closure_cancellation": true,
+        "thread_polls": true,
+        "paused_subscription_cancellation": true,
+        "redaction": true
+      },
+      "fixture_teardown_complete": true
+    },
+    "native_reproducibility": {
+      "status": "passed",
+      "lockfile": "packages/bloat_matrix/dnix.lock",
+      "source_builds": "Pinned dnix source builds; independent rebuilds matched every locked artifact.",
+      "targets": [
+        {
+          "target": "aarch64-apple-darwin",
+          "artifact": "aarch64-apple-darwin/libbloat_core.dylib",
+          "sha256": "c01e9d31783093163dd1b12a016ff79654de5ca8f6cbf1cf254191b740b9cb62",
+          "command": "cd packages/bloat_matrix && dart tool/verify_native.dart aarch64-apple-darwin",
+          "exit_code": 0
+        },
+        {
+          "target": "x86_64-pc-windows-msvc",
+          "artifact": "x86_64-pc-windows-msvc/bloat_core.dll",
+          "sha256": "c01e8abd85649e847883787abf088f3eafaeac26b335271d4d2f77a70010efd2",
+          "command": "cd packages/bloat_matrix && dart tool/verify_native.dart x86_64-pc-windows-msvc",
+          "exit_code": 0
+        },
+        {
+          "target": "aarch64-pc-windows-msvc",
+          "artifact": "aarch64-pc-windows-msvc/bloat_core.dll",
+          "sha256": "3c57804eee6cdeeeccef19becca85dd7044dbc46019131d3171f42861e751784",
+          "command": "cd packages/bloat_matrix && dart tool/verify_native.dart aarch64-pc-windows-msvc",
+          "exit_code": 0
+        }
+      ]
+    }
+  },
+  "environment": {
+    "host": "macOS ARM64",
+    "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer",
+    "homeserver": "source-verified disposable loopback Tuwunel"
+  },
+  "limits": [
+    "Headless tests and disposable accounts; no production account, foreground app, OS Keychain prompt or notification acceptance was run.",
+    "Windows x64 and ARM64 libraries were cross-compiled; Windows runtime execution remains untested.",
+    "No Element UI interoperability session was run. Events use the SDK's MSC3381 unstable schema.",
+    "Poll editing and automatic closure are not exposed; results reflect responses known to the SDK."
+  ],
+  "recorded_at_utc": "2026-11-08 02:56:06 UTC"
+}

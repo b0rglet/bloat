@@ -286,6 +286,28 @@ ChatMessage _timelineMessage(
   senderId: message.senderId,
   senderName: message.senderName,
   body: message.body,
+  poll: message.poll == null
+      ? null
+      : ChatPoll(
+          question: message.poll!.question,
+          answers: List.unmodifiable(
+            message.poll!.answers.map(
+              (a) => PollAnswer(
+                id: a.id,
+                text: a.text,
+                votes: a.votes,
+                selected: a.selected,
+              ),
+            ),
+          ),
+          maxSelections: message.poll!.maxSelections,
+          totalVoters: message.poll!.totalVoters,
+          closed: message.poll!.closed,
+          resultsVisible: message.poll!.resultsVisible,
+          canVote: message.poll!.canVote,
+          canEnd: message.poll!.canEnd,
+          edited: message.poll!.edited,
+        ),
   timestamp: matrixTimestamp(message.timestampMs),
   timestampKnown: isKnownMatrixTimestamp(message.timestampMs),
   isOwn: message.isOwn,
@@ -357,6 +379,7 @@ MessageAuthenticity _authenticity(matrix.MessageAuthenticity value) =>
 
 MessageKind _messageKind(matrix.MessageKind value) => switch (value) {
   matrix.MessageKind.text => MessageKind.text,
+  matrix.MessageKind.poll => MessageKind.poll,
   matrix.MessageKind.missingKeys => MessageKind.missingKeys,
   matrix.MessageKind.redacted => MessageKind.redacted,
   matrix.MessageKind.unsupported => MessageKind.unsupported,

@@ -20,6 +20,7 @@ import 'room_directory_backend.dart';
 import 'read_state.dart';
 import 'scroll_anchor.dart';
 import 'message_actions_backend.dart';
+import 'poll_backend.dart';
 
 class ChatController {
   ChatController(this.backend)
@@ -326,6 +327,67 @@ class ChatController {
       }
     }
   }
+
+  bool get canUsePolls => backend is PollBackend;
+
+  PollBackend _pollBackend(ChatBackend owner) {
+    if (owner is! PollBackend) {
+      throw const ChatFailure('Sign in to Matrix to use polls.');
+    }
+    return owner as PollBackend;
+  }
+
+  Future<void> createPoll(
+    String room,
+    String question,
+    List<String> answers, {
+    int maxSelections = 1,
+    bool hideResults = false,
+    String? threadRootId,
+  }) => finishBeforeShutdown(() async {
+    if (roomActions.value[room]?.blocksSending == true) {
+      throw const ChatFailure(
+        'Wait for this room action to finish before sending.',
+      );
+    }
+    final generation = _generation;
+    await _pollBackend(backend).createPoll(
+      room,
+      question,
+      answers,
+      maxSelections: maxSelections,
+      hideResults: hideResults,
+      threadRootId: threadRootId,
+    );
+    await revealQueuedMessages(room, generation: generation);
+  }, isSend: true);
+
+  Future<void> votePoll(
+    String room,
+    ChatMessage message,
+    List<String> answers,
+  ) => finishBeforeShutdown(
+    () => runMessageAction(
+      room,
+      message.id,
+      () =>
+          _pollBackend(backendForMessage(message))
+              .votePoll(room, message.id, answers),
+    ),
+    isSend: true,
+  );
+
+  Future<void> endPoll(String room, ChatMessage message) =>
+      finishBeforeShutdown(
+        () => runMessageAction(
+          room,
+          message.id,
+          () =>
+              _pollBackend(backendForMessage(message))
+                  .endPoll(room, message.id),
+        ),
+        isSend: true,
+      );
 
   Future<void> toggleReaction(String room, ChatMessage message, String key) =>
       runMessageAction(

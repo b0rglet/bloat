@@ -26,6 +26,7 @@ pub(crate) fn timeline(rows: u32, body_bytes: u32, sequence: u32) -> TimelineUpd
         read_start_known: false,
         messages: (0..rows)
             .map(|i| TimelineMessage {
+                poll: None,
                 authenticity: Authenticity::Verified,
                 thread_root_id: None,
                 thread_reply_count: 0,
@@ -123,6 +124,7 @@ pub(crate) fn encode_timeline(value: TimelineUpdate) -> Vec<u8> {
                 MessageKind::MissingKeys => 1,
                 MessageKind::Redacted => 2,
                 MessageKind::Unsupported => 3,
+                MessageKind::Poll => 4,
             },
         );
     }

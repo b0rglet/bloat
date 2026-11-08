@@ -12,7 +12,7 @@ diff -ruN a/.cargo_vcs_info.json b/.cargo_vcs_info.json
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,60 @@
 +# Private timeline coherence patches
 +
 +Published matrix-sdk-ui 0.19.1 source snapshot, Cargo registry package SHA-256:
@@ -57,6 +57,22 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +their original copyright notices and Apache-2.0 terms. Publication is a separate
 +repository action requiring authorization; that maintenance policy adds no
 +restriction to the Apache-2.0 license grants.
++
++## Poll closure correctness
++
++Bloat's poll UI uses the SDK's MSC3381 state and send queue. Poll end aggregations
++now retain their sender and the SDK room's redaction permission when received.
++Only the creator or a moderator can close the poll, including when the closure
++is received before its start event. Unknown permissions fail closed for other
++senders. Local queued closures wait for their server echo before closing; a
++failed or cancelled closure therefore leaves voting available. Out-of-order
++valid closures choose the earliest server timestamp, as MSC3381 requires.
++Each valid closure retains its event ID. Redacting a closure, including the
++SDK's cancellation of an in-flight send, restores the next earliest closure
++or reopens the poll when none remain.
++The poll regressions cover unauthorized and moderator closures, deferred
++aggregation, cancellation and timestamp ordering. Crypto and vote aggregation
++remain SDK-owned.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -470,6 +486,114 @@ diff -ruN a/src/timeline/builder.rs b/src/timeline/builder.rs
 +        );
      }
  }
+diff -ruN a/src/timeline/controller/aggregations.rs b/src/timeline/controller/aggregations.rs
+--- a/src/timeline/controller/aggregations.rs
++++ b/src/timeline/controller/aggregations.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: validate poll closures and keep queued closures cancellable.
+ // Copyright 2025 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -110,6 +111,8 @@
+ 
+     /// This is the marker of the end of a poll.
+     PollEnd {
++        sender: OwnedUserId,
++        can_end_others: bool,
+         /// Timestamp at which the poll ends, i.e. all the responses with a
+         /// timestamp prior to this one should be taken into account
+         /// (and all the responses with a timestamp after this one
+@@ -331,15 +334,31 @@
+                 }
+             }
+ 
+-            AggregationKind::PollEnd { end_date } => match poll_state_from_item(event) {
+-                Ok(state) => {
+-                    if !state.end(*end_date) {
+-                        return ApplyAggregationResult::Error(AggregationError::PollAlreadyEnded);
++            AggregationKind::PollEnd { end_date, sender, can_end_others } => {
++                // Bloat: only a server echo can close a poll. A queued closure can
++                // fail or be cancelled, and its local timestamp is not authoritative.
++                // Keep authorization on the aggregation for end-before-start pagination.
++                if self.send_state.is_some() {
++                    // Notify consumers so they can expose the queued operation.
++                    return ApplyAggregationResult::UpdatedItem;
++                }
++                if event.sender() != sender && !can_end_others {
++                    return ApplyAggregationResult::LeftItemIntact;
++                }
++                let TimelineEventItemId::EventId(id) = &self.own_id else {
++                    return ApplyAggregationResult::LeftItemIntact;
++                };
++                match poll_state_from_item(event) {
++                    Ok(state) => {
++                        if state.end(id.clone(), *end_date) {
++                            ApplyAggregationResult::UpdatedItem
++                        } else {
++                            ApplyAggregationResult::LeftItemIntact
++                        }
+                     }
+-                    ApplyAggregationResult::UpdatedItem
++                    Err(err) => ApplyAggregationResult::Error(err),
+                 }
+-                Err(err) => ApplyAggregationResult::Error(err),
+-            },
++            }
+ 
+             AggregationKind::Reaction { key, sender, timestamp } => {
+                 let Some(reactions) = event.content().reactions() else {
+@@ -432,8 +451,22 @@
+             }
+ 
+             AggregationKind::PollEnd { .. } => {
+-                // Assume we can't undo a poll end event at the moment.
+-                ApplyAggregationResult::Error(AggregationError::CantUndoPollEnd)
++                if self.send_state.is_some() {
++                    return ApplyAggregationResult::UpdatedItem;
++                }
++                let TimelineEventItemId::EventId(id) = &self.own_id else {
++                    return ApplyAggregationResult::LeftItemIntact;
++                };
++                match poll_state_from_item(event) {
++                    Ok(state) => {
++                        if state.remove_end(id) {
++                            ApplyAggregationResult::UpdatedItem
++                        } else {
++                            ApplyAggregationResult::LeftItemIntact
++                        }
++                    }
++                    Err(err) => ApplyAggregationResult::Error(err),
++                }
+             }
+ 
+             AggregationKind::Redaction => {
+@@ -549,9 +582,10 @@
+                 true
+             }
+ 
+-            AggregationKind::PollResponse { .. }
+-            | AggregationKind::PollEnd { .. }
+-            | AggregationKind::BeaconUpdate { .. }
++            // Bloat: notify presentation consumers of hidden poll send failures,
++            // acknowledgement and cancellation, even when totals are unchanged.
++            AggregationKind::PollResponse { .. } | AggregationKind::PollEnd { .. } => true,
++            AggregationKind::BeaconUpdate { .. }
+             | AggregationKind::BeaconStop { .. }
+             | AggregationKind::CallDeclined { .. } => false,
+         }
+@@ -1220,12 +1254,6 @@
+ 
+ #[derive(Debug, thiserror::Error)]
+ pub(crate) enum AggregationError {
+-    #[error("trying to end a poll twice")]
+-    PollAlreadyEnded,
+-
+-    #[error("a poll end can't be unapplied")]
+-    CantUndoPollEnd,
+-
+     #[error("a redaction can't be unapplied")]
+     CantUndoRedaction,
+ 
 diff -ruN a/src/timeline/controller/mod.rs b/src/timeline/controller/mod.rs
 --- a/src/timeline/controller/mod.rs
 +++ b/src/timeline/controller/mod.rs
@@ -521,10 +645,27 @@ diff -ruN a/src/timeline/controller/observable_items.rs b/src/timeline/controlle
      }
  
      /// Remove a remote event at the `event_index` position.
+diff -ruN a/src/timeline/controller/state.rs b/src/timeline/controller/state.rs
+--- a/src/timeline/controller/state.rs
++++ b/src/timeline/controller/state.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: validate poll closures and keep queued closures cancellable.
+ // Copyright 2023 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -168,6 +169,7 @@
+         };
+ 
+         let ctx = TimelineEventContext {
++            sender_can_end_polls: false,
+             sender: own_user_id,
+             sender_profile: own_profile,
+             forwarder: None,
 diff -ruN a/src/timeline/controller/state_transaction.rs b/src/timeline/controller/state_transaction.rs
 --- a/src/timeline/controller/state_transaction.rs
 +++ b/src/timeline/controller/state_transaction.rs
-@@ -1,3 +1,7 @@
+@@ -1,3 +1,8 @@
++// Bloat modification: validate poll closures and keep queued closures cancellable.
 +// Modified for Bloat from matrix-sdk-ui 0.19.1.
 +// See the crate-root BLOAT-PATCH.md for the changes.
 +// SPDX-License-Identifier: Apache-2.0
@@ -532,7 +673,29 @@ diff -ruN a/src/timeline/controller/state_transaction.rs b/src/timeline/controll
  // Copyright 2025 The Matrix.org Foundation C.I.C.
  //
  // Licensed under the Apache License, Version 2.0 (the "License");
-@@ -955,6 +959,11 @@
+@@ -258,6 +263,10 @@
+         let (forwarder, forwarder_profile) = get_forwarder_info(&event, room_data_provider).await;
+ 
+         let mut ctx = TimelineEventContext {
++                sender_can_end_polls: if timeline_actions.iter().any(|action| matches!(action,
++                    TimelineAction::HandleAggregation { kind: crate::timeline::event_handler::HandleAggregationKind::PollEnd, .. })) {
++                    room_data_provider.can_end_others_polls(&sender).await
++                } else { false },
+             sender,
+             sender_profile,
+             forwarder,
+@@ -837,6 +846,10 @@
+ 
+             let mut item_added = false;
+             let ctx = TimelineEventContext {
++                sender_can_end_polls: if timeline_actions.iter().any(|action| matches!(action,
++                    TimelineAction::HandleAggregation { kind: crate::timeline::event_handler::HandleAggregationKind::PollEnd, .. })) {
++                    room_data_provider.can_end_others_polls(&sender).await
++                } else { false },
+                 sender,
+                 sender_profile,
+                 forwarder,
+@@ -955,6 +968,11 @@
                      ObservableItemsTransactionEntry::remove_timeline_index_and_remote_event(entry);
                  }
              });
@@ -544,6 +707,151 @@ diff -ruN a/src/timeline/controller/state_transaction.rs b/src/timeline/controll
  
              // Remove adjacent date dividers.
              let mut idx = 0;
+diff -ruN a/src/timeline/event_handler.rs b/src/timeline/event_handler.rs
+--- a/src/timeline/event_handler.rs
++++ b/src/timeline/event_handler.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: validate poll closures and keep queued closures cancellable.
+ // Copyright 2022 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -113,6 +114,7 @@
+ 
+ pub(super) struct TimelineEventContext {
+     pub(super) sender: OwnedUserId,
++    pub(super) sender_can_end_polls: bool,
+     pub(super) sender_profile: Option<Profile>,
+     /// If the keys used to decrypt this event were shared-on-invite as part of
+     /// an [MSC4268] key bundle, the user ID of the forwarder.
+@@ -819,7 +821,11 @@
+     fn handle_poll_end(&mut self, poll_event_id: OwnedEventId) {
+         let target = TimelineEventItemId::EventId(poll_event_id);
+         let aggregation =
+-            self.new_aggregation(AggregationKind::PollEnd { end_date: self.ctx.timestamp });
++            self.new_aggregation(AggregationKind::PollEnd {
++                end_date: self.ctx.timestamp,
++                sender: self.ctx.sender.clone(),
++                can_end_others: self.ctx.sender_can_end_polls,
++            });
+         self.meta.aggregations.add(target.clone(), aggregation.clone());
+         find_item_and_apply_aggregation(
+             &self.meta.aggregations,
+diff -ruN a/src/timeline/event_item/content/mod.rs b/src/timeline/event_item/content/mod.rs
+--- a/src/timeline/event_item/content/mod.rs
++++ b/src/timeline/event_item/content/mod.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: export the answer type used by public poll results.
+ // Copyright 2023 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -82,7 +83,7 @@
+     message::Message,
+     msg_like::{MsgLikeContent, MsgLikeKind, ThreadSummary},
+     other::OtherMessageLike,
+-    polls::{PollResult, PollState},
++    polls::{PollResult, PollResultAnswer, PollState},
+     reply::{EmbeddedEvent, InReplyToDetails},
+ };
+ use super::ReactionsByKeyBySender;
+diff -ruN a/src/timeline/event_item/content/polls.rs b/src/timeline/event_item/content/polls.rs
+--- a/src/timeline/event_item/content/polls.rs
++++ b/src/timeline/event_item/content/polls.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: validate poll closures and keep queued closures cancellable.
+ // Copyright 2024 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -17,7 +18,7 @@
+ use std::collections::HashMap;
+ 
+ use ruma::{
+-    MilliSecondsSinceUnixEpoch, OwnedUserId, UserId,
++    EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId, UserId,
+     events::poll::{
+         PollResponseData, compile_unstable_poll_results,
+         start::PollKind,
+@@ -42,6 +43,7 @@
+     pub(in crate::timeline) poll_start: UnstablePollStartContentBlock,
+     pub(in crate::timeline) response_data: Vec<ResponseData>,
+     pub(in crate::timeline) end_event_timestamp: Option<MilliSecondsSinceUnixEpoch>,
++    end_events: HashMap<OwnedEventId, MilliSecondsSinceUnixEpoch>,
+     pub(in crate::timeline) has_been_edited: bool,
+ }
+ 
+@@ -62,6 +64,7 @@
+             poll_start,
+             response_data: vec![],
+             end_event_timestamp: None,
++            end_events: HashMap::new(),
+             has_been_edited: false,
+         }
+     }
+@@ -111,14 +114,23 @@
+ 
+     /// Marks the poll as ended.
+     ///
+-    /// Returns false if the poll was already ended, true otherwise.
+-    pub(crate) fn end(&mut self, timestamp: MilliSecondsSinceUnixEpoch) -> bool {
+-        if self.end_event_timestamp.is_none() {
+-            self.end_event_timestamp = Some(timestamp);
+-            true
+-        } else {
+-            false
+-        }
++    /// Bloat: accept the earliest valid closure, including out-of-order history.
++    pub(crate) fn end(
++        &mut self,
++        event_id: OwnedEventId,
++        timestamp: MilliSecondsSinceUnixEpoch,
++    ) -> bool {
++        let previous = self.end_events.insert(event_id, timestamp);
++        self.end_event_timestamp = self.end_events.values().copied().min();
++        previous != Some(timestamp)
++    }
++
++    /// Bloat: cancellation of an in-flight send can arrive as a remote redaction.
++    /// Retain every valid closure so removing one restores the next earliest end.
++    pub(crate) fn remove_end(&mut self, event_id: &EventId) -> bool {
++        let removed = self.end_events.remove(event_id).is_some();
++        self.end_event_timestamp = self.end_events.values().copied().min();
++        removed
+     }
+ 
+     pub fn fallback_text(&self) -> Option<String> {
+diff -ruN a/src/timeline/event_item/mod.rs b/src/timeline/event_item/mod.rs
+--- a/src/timeline/event_item/mod.rs
++++ b/src/timeline/event_item/mod.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: export the answer type used by public poll results.
+ // Copyright 2022 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -45,7 +46,7 @@
+     content::{
+         AnyOtherStateEventContentChange, BeaconInfo, EmbeddedEvent, EncryptedMessage,
+         InReplyToDetails, LiveLocationState, MemberProfileChange, MembershipChange, Message,
+-        MsgLikeContent, MsgLikeKind, OtherMessageLike, OtherState, PollResult, PollState,
++        MsgLikeContent, MsgLikeKind, OtherMessageLike, OtherState, PollResult, PollResultAnswer, PollState,
+         RoomMembershipChange, RoomPinnedEventsChange, Sticker, ThreadSummary, TimelineItemContent,
+     },
+     local::{EventSendState, MediaUploadProgress},
+diff -ruN a/src/timeline/mod.rs b/src/timeline/mod.rs
+--- a/src/timeline/mod.rs
++++ b/src/timeline/mod.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: export the answer type used by public poll results.
+ // Copyright 2022 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -94,7 +95,7 @@
+         AnyOtherStateEventContentChange, BeaconInfo, EditRevision, EmbeddedEvent, EncryptedMessage,
+         EventItemOrigin, EventSendState, EventTimelineItem, InReplyToDetails, LiveLocationState,
+         MediaUploadProgress, MemberProfileChange, MembershipChange, Message, MsgLikeContent,
+-        MsgLikeKind, OtherMessageLike, OtherState, PollResult, PollState, Profile, ReactionInfo,
++        MsgLikeKind, OtherMessageLike, OtherState, PollResult, PollResultAnswer, PollState, Profile, ReactionInfo,
+         ReactionsByKeyBySender, RoomMembershipChange, RoomPinnedEventsChange, Sticker,
+         ThreadSummary, TimelineDetails, TimelineEventItemId, TimelineEventShieldState,
+         TimelineEventShieldStateCode, TimelineItemContent,
 diff -ruN a/src/timeline/tasks/bloat_tests.rs b/src/timeline/tasks/bloat_tests.rs
 --- a/src/timeline/tasks/bloat_tests.rs
 +++ b/src/timeline/tasks/bloat_tests.rs
@@ -960,3 +1268,167 @@ diff -ruN a/src/timeline/tests/basic.rs b/src/timeline/tests/basic.rs
 +        1
 +    );
  }
+diff -ruN a/src/timeline/tests/mod.rs b/src/timeline/tests/mod.rs
+--- a/src/timeline/tests/mod.rs
++++ b/src/timeline/tests/mod.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: validate poll closures and keep queued closures cancellable.
+ // Copyright 2023 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -271,6 +272,7 @@
+ struct TestRoomDataProvider {
+     /// The room ID.
+     room_id: Option<OwnedRoomId>,
++    poll_moderators: Vec<OwnedUserId>,
+ 
+     /// The ID of our own user.
+     own_user_id: Option<OwnedUserId>,
+@@ -340,6 +342,10 @@
+ }
+ 
+ impl RoomDataProvider for TestRoomDataProvider {
++    async fn can_end_others_polls(&self, user: &UserId) -> bool {
++        self.poll_moderators.iter().any(|u| u == user)
++    }
++
+     fn room_id(&self) -> &RoomId {
+         self.room_id.as_deref().unwrap_or(room_id!("!r0"))
+     }
+diff -ruN a/src/timeline/tests/polls.rs b/src/timeline/tests/polls.rs
+--- a/src/timeline/tests/polls.rs
++++ b/src/timeline/tests/polls.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: validate poll closures and keep queued closures cancellable.
+ use assert_matches2::assert_let;
+ use fakes::poll_a2;
+ use matrix_sdk_test::{ALICE, BOB, async_test};
+@@ -11,6 +12,98 @@
+ };
+ 
+ use crate::timeline::{EventTimelineItem, event_item::PollState, tests::TestTimeline};
++
++#[async_test]
++async fn test_bloat_poll_closure_requires_creator_or_moderator_even_before_start() {
++    use crate::timeline::tests::{TestRoomDataProvider, TestTimelineBuilder};
++    let timeline = TestTimeline::new().await;
++    let id = event_id!("$poll");
++    timeline.send_poll_end(&BOB, "invalid", id).await;
++    timeline.handle_live_event(poll_a2(&timeline.factory).sender(&ALICE).event_id(id)).await;
++    assert!(timeline.poll_state().await.results().end_time.is_none());
++    timeline.send_poll_end(&BOB, "still invalid", id).await;
++    assert!(timeline.poll_state().await.results().end_time.is_none());
++    timeline.send_poll_end(&ALICE, "closed", id).await;
++    assert!(timeline.poll_state().await.results().end_time.is_some());
++
++    let moderated = TestTimelineBuilder::new()
++        .provider(TestRoomDataProvider {
++            poll_moderators: vec![BOB.to_owned()],
++            ..Default::default()
++        })
++        .build()
++        .await;
++    moderated.send_poll_start(&ALICE, fakes::poll_a()).await;
++    let id = moderated.poll_event().await.event_id().unwrap().to_owned();
++    moderated.send_poll_end(&BOB, "moderated", &id).await;
++    assert!(moderated.poll_state().await.results().end_time.is_some());
++}
++
++#[async_test]
++async fn test_bloat_queued_poll_closure_is_cancellable_without_closing_poll() {
++    use ruma::events::poll::unstable_end::UnstablePollEndEventContent;
++    let timeline = TestTimeline::new().await;
++    timeline.send_poll_start(&ALICE, fakes::poll_a()).await;
++    let id = timeline.poll_event().await.event_id().unwrap().to_owned();
++    let txn = timeline
++        .handle_local_event(UnstablePollEndEventContent::new("closed", id.clone()).into())
++        .await;
++    assert!(timeline.poll_state().await.results().end_time.is_none());
++    assert!(timeline.controller.discard_local_echo(&txn).await);
++    assert!(timeline.poll_state().await.results().end_time.is_none());
++    timeline.send_poll_response(&BOB, vec!["id_up"], &id).await;
++    assert_eq!(timeline.poll_state().await.results().votes["id_up"], vec![BOB.to_string()]);
++    timeline.send_poll_end(&ALICE, "closed", &id).await;
++    assert!(timeline.poll_state().await.results().end_time.is_some());
++}
++
++#[async_test]
++async fn test_bloat_poll_uses_earliest_authorized_end_timestamp() {
++    use ruma::MilliSecondsSinceUnixEpoch;
++    let timeline = TestTimeline::new().await;
++    timeline.send_poll_start(&ALICE, fakes::poll_a()).await;
++    let id = timeline.poll_event().await.event_id().unwrap().to_owned();
++    for ms in [500u32, 200, 800] {
++        timeline
++            .handle_live_event(
++                timeline
++                    .factory
++                    .poll_end("closed", &id)
++                    .sender(&ALICE)
++                    .server_ts(MilliSecondsSinceUnixEpoch(ms.into())),
++            )
++            .await;
++    }
++    assert_eq!(timeline.poll_state().await.results().end_time.unwrap().0, 200u32.into());
++}
++
++#[async_test]
++async fn test_bloat_redacted_closures_restore_remaining_end_or_reopen() {
++    use ruma::MilliSecondsSinceUnixEpoch;
++    let timeline = TestTimeline::new().await;
++    timeline.send_poll_start(&ALICE, fakes::poll_a()).await;
++    let id = timeline.poll_event().await.event_id().unwrap().to_owned();
++    let first = event_id!("$end1");
++    let second = event_id!("$end2");
++    for (event, ms) in [(first, 200u32), (second, 500)] {
++        timeline
++            .handle_live_event(
++                timeline
++                    .factory
++                    .poll_end("closed", &id)
++                    .sender(&ALICE)
++                    .event_id(event)
++                    .server_ts(MilliSecondsSinceUnixEpoch(ms.into())),
++            )
++            .await;
++    }
++    timeline.handle_live_event(timeline.factory.redaction(first).sender(&ALICE)).await;
++    assert_eq!(timeline.poll_state().await.results().end_time.unwrap().0, 500u32.into());
++    timeline.handle_live_event(timeline.factory.redaction(second).sender(&ALICE)).await;
++    assert!(timeline.poll_state().await.results().end_time.is_none());
++    timeline.send_poll_response(&BOB, vec!["id_up"], &id).await;
++    assert_eq!(timeline.poll_state().await.results().votes["id_up"], vec![BOB.to_string()]);
++}
+ 
+ #[async_test]
+ async fn test_poll_is_displayed() {
+diff -ruN a/src/timeline/traits.rs b/src/timeline/traits.rs
+--- a/src/timeline/traits.rs
++++ b/src/timeline/traits.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: validate poll closures and keep queued closures cancellable.
+ // Copyright 2025 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -99,6 +100,10 @@
+ pub(super) trait RoomDataProvider:
+     Clone + PaginableRoom + PaginableThread + 'static
+ {
++    /// Bloat: MSC3381 permits moderators to close polls created by others.
++    fn can_end_others_polls<'a>(&'a self, user: &'a UserId)
++        -> impl Future<Output = bool> + SendOutsideWasm + 'a;
++
+     fn room_id(&self) -> &RoomId;
+     fn own_user_id(&self) -> &UserId;
+     fn room_version_rules(&self) -> RoomVersionRules;
+@@ -162,6 +167,10 @@
+ }
+ 
+ impl RoomDataProvider for Room {
++    async fn can_end_others_polls(&self, user: &UserId) -> bool {
++        self.power_levels().await.is_ok_and(|levels| levels.user_can_redact_event_of_other(user))
++    }
++
+     fn room_id(&self) -> &RoomId {
+         (**self).room_id()
+     }

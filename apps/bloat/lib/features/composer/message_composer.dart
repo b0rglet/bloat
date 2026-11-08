@@ -17,6 +17,7 @@ import '../../core/message_actions_backend.dart';
 import '../../core/media_backend.dart';
 import '../../core/room_directory_backend.dart';
 import 'mention_query.dart';
+import 'poll_dialog.dart';
 import '../../platform/desktop_services.dart';
 import '../../platform/desktop_shortcuts.dart';
 
@@ -610,6 +611,26 @@ class _MessageComposerState extends State<MessageComposer> {
                           ? null
                           : () => _pick(),
                       icon: const BloatSymbolIcon(BloatSymbol.attach, size: 17),
+                    ),
+                  ),
+                if (widget.controller.canUsePolls)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: BloatIconButton(
+                      tooltip: 'Create poll',
+                      onPressed:
+                          blocked ||
+                              _sending ||
+                              _composition != null ||
+                              !widget.controller.acceptingSends
+                          ? null
+                          : () => showPollDialog(
+                              context,
+                              widget.controller,
+                              widget.room.id,
+                              threadRootId: widget.threadRootId,
+                            ),
+                      icon: const Icon(CupertinoIcons.chart_bar, size: 17),
                     ),
                   ),
                 Expanded(

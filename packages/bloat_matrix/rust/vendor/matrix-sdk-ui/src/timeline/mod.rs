@@ -1,3 +1,4 @@
+// Bloat modification: export the answer type used by public poll results.
 // Copyright 2022 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -94,7 +95,7 @@ pub use self::{
         AnyOtherStateEventContentChange, BeaconInfo, EditRevision, EmbeddedEvent, EncryptedMessage,
         EventItemOrigin, EventSendState, EventTimelineItem, InReplyToDetails, LiveLocationState,
         MediaUploadProgress, MemberProfileChange, MembershipChange, Message, MsgLikeContent,
-        MsgLikeKind, OtherMessageLike, OtherState, PollResult, PollState, Profile, ReactionInfo,
+        MsgLikeKind, OtherMessageLike, OtherState, PollResult, PollResultAnswer, PollState, Profile, ReactionInfo,
         ReactionsByKeyBySender, RoomMembershipChange, RoomPinnedEventsChange, Sticker,
         ThreadSummary, TimelineDetails, TimelineEventItemId, TimelineEventShieldState,
         TimelineEventShieldStateCode, TimelineItemContent,

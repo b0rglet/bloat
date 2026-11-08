@@ -27,6 +27,7 @@ import 'room_notification_backend.dart';
 import 'room_directory_backend.dart';
 import 'read_state.dart';
 import 'message_actions_backend.dart';
+import 'poll_backend.dart';
 
 class NativeBackend
     implements
@@ -43,6 +44,7 @@ class NativeBackend
         RoomDirectoryBackend,
         ReadStateBackend,
         MessageActionsBackend,
+        PollBackend,
         MediaBackend,
         RevisionedMediaBackend,
         EventNavigationBackend,
@@ -570,6 +572,42 @@ class NativeBackend
   Future<MessageLocation> resolveMessageLink(String link) => coreCall(
     () async => toMessageLocation(await _session.resolveMessageLink(link)),
   );
+
+  @override
+  Future<void> createPoll(
+    String roomId,
+    String question,
+    List<String> answers, {
+    int maxSelections = 1,
+    bool hideResults = false,
+    String? threadRootId,
+  }) => coreCall(
+    () => _session.createPoll(
+      roomId: roomId,
+      question: question,
+      answers: answers,
+      maxSelections: maxSelections,
+      hideResults: hideResults,
+      threadRootId: threadRootId,
+    ),
+  );
+
+  @override
+  Future<void> votePoll(
+    String roomId,
+    String messageId,
+    List<String> answers,
+  ) => coreCall(
+    () => _session.votePoll(
+      roomId: roomId,
+      messageId: messageId,
+      answers: answers,
+    ),
+  );
+
+  @override
+  Future<void> endPoll(String roomId, String messageId) =>
+      coreCall(() => _session.endPoll(roomId: roomId, messageId: messageId));
 
   @override
   Future<void> sendText(String roomId, String body) =>

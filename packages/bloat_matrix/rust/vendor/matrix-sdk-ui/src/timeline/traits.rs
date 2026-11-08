@@ -1,3 +1,4 @@
+// Bloat modification: validate poll closures and keep queued closures cancellable.
 // Copyright 2025 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -99,6 +100,10 @@ impl RoomExt for Room {
 pub(super) trait RoomDataProvider:
     Clone + PaginableRoom + PaginableThread + 'static
 {
+    /// Bloat: MSC3381 permits moderators to close polls created by others.
+    fn can_end_others_polls<'a>(&'a self, user: &'a UserId)
+        -> impl Future<Output = bool> + SendOutsideWasm + 'a;
+
     fn room_id(&self) -> &RoomId;
     fn own_user_id(&self) -> &UserId;
     fn room_version_rules(&self) -> RoomVersionRules;
@@ -162,6 +167,10 @@ pub(super) trait RoomDataProvider:
 }
 
 impl RoomDataProvider for Room {
+    async fn can_end_others_polls(&self, user: &UserId) -> bool {
+        self.power_levels().await.is_ok_and(|levels| levels.user_can_redact_event_of_other(user))
+    }
+
     fn room_id(&self) -> &RoomId {
         (**self).room_id()
     }

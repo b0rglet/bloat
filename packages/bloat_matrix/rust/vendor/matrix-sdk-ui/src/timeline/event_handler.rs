@@ -1,3 +1,4 @@
+// Bloat modification: validate poll closures and keep queued closures cancellable.
 // Copyright 2022 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -113,6 +114,7 @@ impl Flow {
 
 pub(super) struct TimelineEventContext {
     pub(super) sender: OwnedUserId,
+    pub(super) sender_can_end_polls: bool,
     pub(super) sender_profile: Option<Profile>,
     /// If the keys used to decrypt this event were shared-on-invite as part of
     /// an [MSC4268] key bundle, the user ID of the forwarder.
@@ -819,7 +821,11 @@ impl<'a, 'o> TimelineEventHandler<'a, 'o> {
     fn handle_poll_end(&mut self, poll_event_id: OwnedEventId) {
         let target = TimelineEventItemId::EventId(poll_event_id);
         let aggregation =
-            self.new_aggregation(AggregationKind::PollEnd { end_date: self.ctx.timestamp });
+            self.new_aggregation(AggregationKind::PollEnd {
+                end_date: self.ctx.timestamp,
+                sender: self.ctx.sender.clone(),
+                can_end_others: self.ctx.sender_can_end_polls,
+            });
         self.meta.aggregations.add(target.clone(), aggregation.clone());
         find_item_and_apply_aggregation(
             &self.meta.aggregations,

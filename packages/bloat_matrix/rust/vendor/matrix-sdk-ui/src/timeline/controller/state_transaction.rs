@@ -1,3 +1,4 @@
+// Bloat modification: validate poll closures and keep queued closures cancellable.
 // Modified for Bloat from matrix-sdk-ui 0.19.1.
 // See the crate-root BLOAT-PATCH.md for the changes.
 // SPDX-License-Identifier: Apache-2.0
@@ -262,6 +263,10 @@ impl<'a, P: RoomDataProvider> TimelineStateTransaction<'a, P> {
         let (forwarder, forwarder_profile) = get_forwarder_info(&event, room_data_provider).await;
 
         let mut ctx = TimelineEventContext {
+                sender_can_end_polls: if timeline_actions.iter().any(|action| matches!(action,
+                    TimelineAction::HandleAggregation { kind: crate::timeline::event_handler::HandleAggregationKind::PollEnd, .. })) {
+                    room_data_provider.can_end_others_polls(&sender).await
+                } else { false },
             sender,
             sender_profile,
             forwarder,
@@ -841,6 +846,10 @@ impl<'a, P: RoomDataProvider> TimelineStateTransaction<'a, P> {
 
             let mut item_added = false;
             let ctx = TimelineEventContext {
+                sender_can_end_polls: if timeline_actions.iter().any(|action| matches!(action,
+                    TimelineAction::HandleAggregation { kind: crate::timeline::event_handler::HandleAggregationKind::PollEnd, .. })) {
+                    room_data_provider.can_end_others_polls(&sender).await
+                } else { false },
                 sender,
                 sender_profile,
                 forwarder,

@@ -40,7 +40,7 @@ extension MessageAuthenticityPresentation on MessageAuthenticity {
   };
 }
 
-enum MessageKind { text, missingKeys, redacted, unsupported }
+enum MessageKind { text, missingKeys, redacted, unsupported, poll }
 
 /// A deliberate local reveal. Identity allows repeating the same request.
 class MessageRevealRequest {
@@ -142,8 +142,41 @@ class PendingChange {
 }
 
 @immutable
+class PollAnswer {
+  const PollAnswer({
+    required this.id,
+    required this.text,
+    required this.votes,
+    required this.selected,
+  });
+  final String id, text;
+  final int votes;
+  final bool selected;
+}
+
+@immutable
+class ChatPoll {
+  const ChatPoll({
+    required this.question,
+    required this.answers,
+    required this.maxSelections,
+    required this.totalVoters,
+    required this.closed,
+    required this.resultsVisible,
+    required this.canVote,
+    required this.canEnd,
+    this.edited = false,
+  });
+  final String question;
+  final List<PollAnswer> answers;
+  final int maxSelections, totalVoters;
+  final bool closed, resultsVisible, canVote, canEnd, edited;
+}
+
+@immutable
 class ChatMessage {
   const ChatMessage({
+    this.poll,
     this.authenticity = MessageAuthenticity.unknown,
     required this.id,
     required this.senderId,
@@ -174,6 +207,7 @@ class ChatMessage {
     this.threadReplyCount = 0,
   });
 
+  final ChatPoll? poll;
   final MessageAuthenticity authenticity;
   final String id;
   final String? threadRootId;
@@ -216,7 +250,9 @@ class ChatMessage {
     SendStatus? editStatus,
     SendStatus? redactionStatus,
     bool clearReply = false,
+    ChatPoll? poll,
   }) => ChatMessage(
+    poll: kind != null && kind != MessageKind.poll ? null : poll ?? this.poll,
     authenticity: authenticity,
     timestampKnown: timestampKnown,
     id: id ?? this.id,

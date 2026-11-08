@@ -1,3 +1,4 @@
+// Bloat modification: validate poll closures and keep queued closures cancellable.
 // Copyright 2024 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,7 +18,7 @@
 use std::collections::HashMap;
 
 use ruma::{
-    MilliSecondsSinceUnixEpoch, OwnedUserId, UserId,
+    EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId, UserId,
     events::poll::{
         PollResponseData, compile_unstable_poll_results,
         start::PollKind,
@@ -42,6 +43,7 @@ pub struct PollState {
     pub(in crate::timeline) poll_start: UnstablePollStartContentBlock,
     pub(in crate::timeline) response_data: Vec<ResponseData>,
     pub(in crate::timeline) end_event_timestamp: Option<MilliSecondsSinceUnixEpoch>,
+    end_events: HashMap<OwnedEventId, MilliSecondsSinceUnixEpoch>,
     pub(in crate::timeline) has_been_edited: bool,
 }
 
@@ -62,6 +64,7 @@ impl PollState {
             poll_start,
             response_data: vec![],
             end_event_timestamp: None,
+            end_events: HashMap::new(),
             has_been_edited: false,
         }
     }
@@ -111,14 +114,23 @@ impl PollState {
 
     /// Marks the poll as ended.
     ///
-    /// Returns false if the poll was already ended, true otherwise.
-    pub(crate) fn end(&mut self, timestamp: MilliSecondsSinceUnixEpoch) -> bool {
-        if self.end_event_timestamp.is_none() {
-            self.end_event_timestamp = Some(timestamp);
-            true
-        } else {
-            false
-        }
+    /// Bloat: accept the earliest valid closure, including out-of-order history.
+    pub(crate) fn end(
+        &mut self,
+        event_id: OwnedEventId,
+        timestamp: MilliSecondsSinceUnixEpoch,
+    ) -> bool {
+        let previous = self.end_events.insert(event_id, timestamp);
+        self.end_event_timestamp = self.end_events.values().copied().min();
+        previous != Some(timestamp)
+    }
+
+    /// Bloat: cancellation of an in-flight send can arrive as a remote redaction.
+    /// Retain every valid closure so removing one restores the next earliest end.
+    pub(crate) fn remove_end(&mut self, event_id: &EventId) -> bool {
+        let removed = self.end_events.remove(event_id).is_some();
+        self.end_event_timestamp = self.end_events.values().copied().min();
+        removed
     }
 
     pub fn fallback_text(&self) -> Option<String> {

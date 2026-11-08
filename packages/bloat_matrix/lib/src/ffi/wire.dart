@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
-const nativeAbiVersion = 18;
+const nativeAbiVersion = 19;
 
 void validateNativeAbi({
   required int libraryVersion,
@@ -191,6 +191,25 @@ SessionRecord readSessionRecord(WireReader r) => SessionRecord(
   deviceId: r.string(),
   sessionJson: r.string(),
 );
+Poll readPoll(WireReader r) => Poll(
+  question: r.string(),
+  answers: r.list(
+    () => PollAnswer(
+      id: r.string(),
+      text: r.string(),
+      votes: r.u32(),
+      selected: r.boolean(),
+    ),
+  ),
+  maxSelections: r.u32(),
+  totalVoters: r.u32(),
+  closed: r.boolean(),
+  resultsVisible: r.boolean(),
+  canVote: r.boolean(),
+  canEnd: r.boolean(),
+  edited: r.boolean(),
+);
+
 TimelineMessage readTimelineMessage(WireReader r) => TimelineMessage(
   id: r.string(),
   eventId: r.optional(r.string),
@@ -219,6 +238,7 @@ TimelineMessage readTimelineMessage(WireReader r) => TimelineMessage(
   threadRootId: r.optional(r.string),
   threadReplyCount: r.u32(),
   authenticity: MessageAuthenticity.values[r.u32()],
+  poll: r.optional(() => readPoll(r)),
 );
 TimelineUpdate readTimelineUpdate(WireReader r) => TimelineUpdate(
   subscriptionId: r.u32(),

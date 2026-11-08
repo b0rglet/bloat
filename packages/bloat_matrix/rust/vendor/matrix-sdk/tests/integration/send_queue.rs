@@ -1,3 +1,4 @@
+// Bloat modification: cancelled in-flight sends stay absent from echo snapshots.
 use std::{ops::Not as _, sync::Arc, time::Duration};
 
 use as_variant::as_variant;
@@ -914,10 +915,11 @@ async fn test_cancellation() {
     // the initial array of values.
     let (mut local_echoes, _) = q.subscribe().await.unwrap();
 
-    // At this point, local echoes = txn1, txn4, txn5.
-    assert_eq!(local_echoes.len(), 3);
+    // Bloat: cancellation hides txn1 even while its request is in flight.
+    // The snapshot agrees with the cancellation updates: only txn4 and txn5 remain.
+    assert_eq!(local_echoes.len(), 2);
 
-    let local_echo4 = local_echoes.remove(1);
+    let local_echo4 = local_echoes.remove(0);
     assert_eq!(local_echo4.transaction_id, txn4, "local echoes: {local_echoes:?}");
 
     let LocalEchoContent::Event { send_handle: handle4, .. } = local_echo4.content else {

@@ -372,7 +372,8 @@ impl ChatSession {
                 }
             }
             if messages.iter().any(|message| {
-                message.edit_status.is_some()
+                message.poll.is_some()
+                    || message.edit_status.is_some()
                     || message.redaction_status.is_some()
                     || message
                         .reactions
@@ -818,7 +819,8 @@ impl ChatSession {
     }
 
     pub(crate) fn allows_operation(&self, op: u32) -> bool {
-        !self.view_only || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=44 | 70..=71 | 81 | 88)
+        !self.view_only
+            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=44 | 70..=71 | 81 | 88 | 94..=96)
     }
 
     pub(super) fn ensure_open(&self) -> Result<(), CoreError> {

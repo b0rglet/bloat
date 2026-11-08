@@ -358,6 +358,46 @@ class ChatSession extends NativeHandle {
     required String messageId,
   }) => _messageAction(35, roomId, messageId);
 
+  Future<void> createPoll({
+    required String roomId,
+    required String question,
+    required List<String> answers,
+    int maxSelections = 1,
+    bool hideResults = false,
+    String? threadRootId,
+  }) {
+    final w = WireWriter()
+      ..string(roomId)
+      ..string(question)
+      ..u32(answers.length);
+    for (final answer in answers) {
+      w.string(answer);
+    }
+    w
+      ..u32(maxSelections)
+      ..boolean(hideResults)
+      ..optionalString(threadRootId);
+    return _call(94, w, (r) {});
+  }
+
+  Future<void> votePoll({
+    required String roomId,
+    required String messageId,
+    required List<String> answers,
+  }) {
+    final w = WireWriter()
+      ..string(roomId)
+      ..string(messageId)
+      ..u32(answers.length);
+    for (final answer in answers) {
+      w.string(answer);
+    }
+    return _call(95, w, (r) {});
+  }
+
+  Future<void> endPoll({required String roomId, required String messageId}) =>
+      _messageAction(96, roomId, messageId);
+
   Future<void> sendAttachment({
     required String roomId,
     required String name,

@@ -42,3 +42,19 @@ verification. Modified upstream files carry Bloat modification notices and keep
 their original copyright notices and Apache-2.0 terms. Publication is a separate
 repository action requiring authorization; that maintenance policy adds no
 restriction to the Apache-2.0 license grants.
+
+## Poll closure correctness
+
+Bloat's poll UI uses the SDK's MSC3381 state and send queue. Poll end aggregations
+now retain their sender and the SDK room's redaction permission when received.
+Only the creator or a moderator can close the poll, including when the closure
+is received before its start event. Unknown permissions fail closed for other
+senders. Local queued closures wait for their server echo before closing; a
+failed or cancelled closure therefore leaves voting available. Out-of-order
+valid closures choose the earliest server timestamp, as MSC3381 requires.
+Each valid closure retains its event ID. Redacting a closure, including the
+SDK's cancellation of an in-flight send, restores the next earliest closure
+or reopens the poll when none remain.
+The poll regressions cover unauthorized and moderator closures, deferred
+aggregation, cancellation and timestamp ordering. Crypto and vote aggregation
+remain SDK-owned.

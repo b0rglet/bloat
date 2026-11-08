@@ -3,6 +3,7 @@ mod client_setup;
 mod errors;
 pub mod message_actions;
 pub mod notifications;
+mod polls;
 pub mod read_state;
 mod room_notifications;
 pub mod rooms;

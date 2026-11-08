@@ -1,3 +1,4 @@
+// Bloat modification: validate poll closures and keep queued closures cancellable.
 // Copyright 2025 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -110,6 +111,8 @@ pub(crate) enum AggregationKind {
 
     /// This is the marker of the end of a poll.
     PollEnd {
+        sender: OwnedUserId,
+        can_end_others: bool,
         /// Timestamp at which the poll ends, i.e. all the responses with a
         /// timestamp prior to this one should be taken into account
         /// (and all the responses with a timestamp after this one
@@ -331,15 +334,31 @@ impl Aggregation {
                 }
             }
 
-            AggregationKind::PollEnd { end_date } => match poll_state_from_item(event) {
-                Ok(state) => {
-                    if !state.end(*end_date) {
-                        return ApplyAggregationResult::Error(AggregationError::PollAlreadyEnded);
-                    }
-                    ApplyAggregationResult::UpdatedItem
+            AggregationKind::PollEnd { end_date, sender, can_end_others } => {
+                // Bloat: only a server echo can close a poll. A queued closure can
+                // fail or be cancelled, and its local timestamp is not authoritative.
+                // Keep authorization on the aggregation for end-before-start pagination.
+                if self.send_state.is_some() {
+                    // Notify consumers so they can expose the queued operation.
+                    return ApplyAggregationResult::UpdatedItem;
                 }
-                Err(err) => ApplyAggregationResult::Error(err),
-            },
+                if event.sender() != sender && !can_end_others {
+                    return ApplyAggregationResult::LeftItemIntact;
+                }
+                let TimelineEventItemId::EventId(id) = &self.own_id else {
+                    return ApplyAggregationResult::LeftItemIntact;
+                };
+                match poll_state_from_item(event) {
+                    Ok(state) => {
+                        if state.end(id.clone(), *end_date) {
+                            ApplyAggregationResult::UpdatedItem
+                        } else {
+                            ApplyAggregationResult::LeftItemIntact
+                        }
+                    }
+                    Err(err) => ApplyAggregationResult::Error(err),
+                }
+            }
 
             AggregationKind::Reaction { key, sender, timestamp } => {
                 let Some(reactions) = event.content().reactions() else {
@@ -432,8 +451,22 @@ impl Aggregation {
             }
 
             AggregationKind::PollEnd { .. } => {
-                // Assume we can't undo a poll end event at the moment.
-                ApplyAggregationResult::Error(AggregationError::CantUndoPollEnd)
+                if self.send_state.is_some() {
+                    return ApplyAggregationResult::UpdatedItem;
+                }
+                let TimelineEventItemId::EventId(id) = &self.own_id else {
+                    return ApplyAggregationResult::LeftItemIntact;
+                };
+                match poll_state_from_item(event) {
+                    Ok(state) => {
+                        if state.remove_end(id) {
+                            ApplyAggregationResult::UpdatedItem
+                        } else {
+                            ApplyAggregationResult::LeftItemIntact
+                        }
+                    }
+                    Err(err) => ApplyAggregationResult::Error(err),
+                }
             }
 
             AggregationKind::Redaction => {
@@ -549,9 +582,10 @@ impl Aggregation {
                 true
             }
 
-            AggregationKind::PollResponse { .. }
-            | AggregationKind::PollEnd { .. }
-            | AggregationKind::BeaconUpdate { .. }
+            // Bloat: notify presentation consumers of hidden poll send failures,
+            // acknowledgement and cancellation, even when totals are unchanged.
+            AggregationKind::PollResponse { .. } | AggregationKind::PollEnd { .. } => true,
+            AggregationKind::BeaconUpdate { .. }
             | AggregationKind::BeaconStop { .. }
             | AggregationKind::CallDeclined { .. } => false,
         }
@@ -1220,12 +1254,6 @@ enum ApplyAggregationResult {
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AggregationError {
-    #[error("trying to end a poll twice")]
-    PollAlreadyEnded,
-
-    #[error("a poll end can't be unapplied")]
-    CantUndoPollEnd,
-
     #[error("a redaction can't be unapplied")]
     CantUndoRedaction,
 

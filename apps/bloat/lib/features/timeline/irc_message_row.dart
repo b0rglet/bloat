@@ -23,6 +23,7 @@ class MessageRow extends StatelessWidget {
     this.onOpenThread,
     this.targeted = false,
     this.attachmentView,
+    this.pollView,
   });
 
   final ChatMessage message;
@@ -35,6 +36,7 @@ class MessageRow extends StatelessWidget {
   final ValueChanged<String>? onMessageLink;
   final bool targeted;
   final Widget? attachmentView;
+  final Widget? pollView;
 
   Color _nameColor(BloatColors colors, Color? senderColor) {
     if (message.isOwn) return colors.accent;
@@ -283,22 +285,25 @@ class MessageRow extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                            MessageText(
-                              body: message.body,
-                              edited: message.edited,
-                              onMessageLink: onMessageLink,
-                              key: ValueKey('message-body-${message.id}'),
-                              style: TextStyle(
-                                fontSize: chat.fontSize,
-                                height: 1.5,
-                                color: message.kind == MessageKind.text
-                                    ? colors.text
-                                    : colors.secondaryText,
-                                fontStyle: message.kind == MessageKind.text
-                                    ? FontStyle.normal
-                                    : FontStyle.italic,
+                            if (pollView != null)
+                              pollView!
+                            else
+                              MessageText(
+                                body: message.body,
+                                edited: message.edited,
+                                onMessageLink: onMessageLink,
+                                key: ValueKey('message-body-${message.id}'),
+                                style: TextStyle(
+                                  fontSize: chat.fontSize,
+                                  height: 1.5,
+                                  color: message.kind == MessageKind.text
+                                      ? colors.text
+                                      : colors.secondaryText,
+                                  fontStyle: message.kind == MessageKind.text
+                                      ? FontStyle.normal
+                                      : FontStyle.italic,
+                                ),
                               ),
-                            ),
                             if (message.threadReplyCount > 0 &&
                                 onOpenThread != null)
                               Align(

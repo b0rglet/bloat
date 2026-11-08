@@ -124,6 +124,29 @@ pub enum MessageKind {
     MissingKeys,
     Redacted,
     Unsupported,
+    Poll,
+}
+
+#[derive(Clone, Debug)]
+pub struct PollAnswer {
+    pub id: String,
+    pub text: String,
+    pub votes: u32,
+    pub selected: bool,
+}
+
+/// SDK-derived totals. Undisclosed open polls expose only our own selections.
+#[derive(Clone, Debug)]
+pub struct Poll {
+    pub question: String,
+    pub answers: Vec<PollAnswer>,
+    pub max_selections: u32,
+    pub total_voters: u32,
+    pub closed: bool,
+    pub results_visible: bool,
+    pub can_vote: bool,
+    pub can_end: bool,
+    pub edited: bool,
 }
 
 /// SDK authenticity, independent of the room-level encryption indicator.
@@ -171,6 +194,7 @@ pub struct PendingChange {
 
 #[derive(Clone, Debug)]
 pub struct TimelineMessage {
+    pub poll: Option<Poll>,
     pub id: String,
     pub event_id: Option<String>,
     pub transaction_id: Option<String>,

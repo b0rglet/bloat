@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v18; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v19; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Arguments are exclusively owned input buffers. request consumes them even
  * on rejection. Free only inputs that were never submitted; never libc-free.
  * post is Dart NativeApi.postCObject, VM API major 2, not a Dart callback.

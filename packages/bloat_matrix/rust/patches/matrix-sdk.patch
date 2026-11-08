@@ -1,8 +1,15 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,77 @@
 +# Private room-cache publication ordering patch
++
++The local echo snapshot also omits requests with a persisted cancellation
++intent. Cancelling an in-flight send already emits a cancellation update while
++the SDK finishes its network request and dependent redaction. A later snapshot
++must not resurrect that cancelled echo. A controlled queue regression keeps a
++request in flight and verifies that cancellation hides only that request,
++without deleting or replacing the SDK's durable work.
 +
 +Snapshot: matrix-sdk 0.19.1 from the published Cargo registry package.
 +Original package SHA-256:
@@ -970,3 +977,132 @@ diff -ruN a/src/notification_settings/mod.rs b/src/notification_settings/mod.rs
          Ok(())
      }
  
+diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
+--- a/src/send_queue/mod.rs
++++ b/src/send_queue/mod.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: omit cancelled in-flight requests from local echo snapshots.
+ // Copyright 2024 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -135,7 +136,7 @@
+ //! remembered and fixed up into the media event, just before sending it.
+ 
+ use std::{
+-    collections::{BTreeMap, HashMap},
++    collections::{BTreeMap, HashMap, HashSet},
+     future::IntoFuture,
+     ops::Not,
+     str::FromStr as _,
+@@ -2007,6 +2008,22 @@
+ 
+         let queued_requests = store.load_send_queue_requests(&self.room_id).await?;
+ 
++        // Bloat: aborting an in-flight event persists a dependent redaction. The
++        // cancellation update already removes its timeline echo; new snapshots
++        // must agree even while the network request is still settling.
++        let dependent_requests = store.load_dependent_queued_requests(&self.room_id).await?;
++        let cancelled: HashSet<_> = dependent_requests
++            .iter()
++            .filter_map(|request| {
++                matches!(
++                    request.kind,
++                    DependentQueuedRequestKind::RedactEvent
++                        | DependentQueuedRequestKind::RedactEventWithReason { .. }
++                )
++                .then_some(request.parent_transaction_id.clone())
++            })
++            .collect();
++
+         // Media upload requests aren't returned as echoes themselves (the media event,
+         // represented as a dependent request, is), so carry their send errors over to
+         // the dependent request's echo: a wedged upload wedges the media event.
+@@ -2021,6 +2038,9 @@
+             .collect();
+ 
+         let local_requests = queued_requests.into_iter().filter_map(|queued| {
++            if cancelled.contains(&queued.transaction_id) {
++                return None;
++            }
+             Some(LocalEcho {
+                 transaction_id: queued.transaction_id.clone(),
+                 content: match queued.kind {
+@@ -2056,10 +2076,13 @@
+             })
+         });
+ 
+-        let dependent_requests = store.load_dependent_queued_requests(&self.room_id).await?;
+-
+-        let reactions_and_medias =
+-            dependent_requests.into_iter().filter_map(|dep| match dep.kind {
++        let reactions_and_medias = dependent_requests
++            .into_iter()
++            .filter(|dep| {
++                !cancelled.contains(&*dep.own_transaction_id)
++                    && !cancelled.contains(&dep.parent_transaction_id)
++            })
++            .filter_map(|dep| match dep.kind {
+                 DependentQueuedRequestKind::EditEvent { .. }
+                 | DependentQueuedRequestKind::RedactEvent
+                 | DependentQueuedRequestKind::RedactEventWithReason { .. } => {
+@@ -3238,6 +3261,37 @@
+ 
+     use super::canonicalize_dependent_requests;
+     use crate::{client::WeakClient, test_utils::logged_in_client};
++
++    #[async_test]
++    async fn test_bloat_cancelled_inflight_echo_is_absent_from_snapshots() {
++        let client = logged_in_client(None).await;
++        client.send_queue().set_enabled(false).await;
++        let room_id = room_id!("!cancel:b.c");
++        client
++            .base_client()
++            .receive_sync_response(
++                SyncResponseBuilder::new()
++                    .add_joined_room(JoinedRoomBuilder::new(room_id))
++                    .build_sync_response(),
++            )
++            .await
++            .unwrap();
++        let room = client.get_room(room_id).unwrap();
++        let queue = room.send_queue();
++        let cancelled =
++            queue.send(RoomMessageEventContent::text_plain("cancel").into()).await.unwrap();
++        let retained =
++            queue.send(RoomMessageEventContent::text_plain("keep").into()).await.unwrap();
++        assert_eq!(queue.subscribe().await.unwrap().0.len(), 2);
++        // Hold an in-flight request without network timing: abort must persist
++        // its cancellation intent, rather than remove the queued request yet.
++        let (inflight, _) = queue.inner.queue.peek_next_to_send().await.unwrap().unwrap();
++        assert_eq!(inflight.transaction_id, cancelled.transaction_id);
++        assert!(cancelled.abort().await.unwrap());
++        let echoes = queue.subscribe().await.unwrap().0;
++        assert_eq!(echoes.len(), 1);
++        assert_eq!(echoes[0].transaction_id, retained.transaction_id);
++    }
+ 
+     #[test]
+     fn test_canonicalize_dependent_events_created_at() {
+diff -ruN a/tests/integration/send_queue.rs b/tests/integration/send_queue.rs
+--- a/tests/integration/send_queue.rs
++++ b/tests/integration/send_queue.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: cancelled in-flight sends stay absent from echo snapshots.
+ use std::{ops::Not as _, sync::Arc, time::Duration};
+ 
+ use as_variant::as_variant;
+@@ -914,10 +915,11 @@
+     // the initial array of values.
+     let (mut local_echoes, _) = q.subscribe().await.unwrap();
+ 
+-    // At this point, local echoes = txn1, txn4, txn5.
+-    assert_eq!(local_echoes.len(), 3);
++    // Bloat: cancellation hides txn1 even while its request is in flight.
++    // The snapshot agrees with the cancellation updates: only txn4 and txn5 remain.
++    assert_eq!(local_echoes.len(), 2);
+ 
+-    let local_echo4 = local_echoes.remove(1);
++    let local_echo4 = local_echoes.remove(0);
+     assert_eq!(local_echo4.transaction_id, txn4, "local echoes: {local_echoes:?}");
+ 
+     let LocalEchoContent::Event { send_handle: handle4, .. } = local_echo4.content else {

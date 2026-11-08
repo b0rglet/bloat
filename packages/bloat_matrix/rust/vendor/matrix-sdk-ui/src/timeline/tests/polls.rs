@@ -1,3 +1,4 @@
+// Bloat modification: validate poll closures and keep queued closures cancellable.
 use assert_matches2::assert_let;
 use fakes::poll_a2;
 use matrix_sdk_test::{ALICE, BOB, async_test};
@@ -11,6 +12,98 @@ use ruma::{
 };
 
 use crate::timeline::{EventTimelineItem, event_item::PollState, tests::TestTimeline};
+
+#[async_test]
+async fn test_bloat_poll_closure_requires_creator_or_moderator_even_before_start() {
+    use crate::timeline::tests::{TestRoomDataProvider, TestTimelineBuilder};
+    let timeline = TestTimeline::new().await;
+    let id = event_id!("$poll");
+    timeline.send_poll_end(&BOB, "invalid", id).await;
+    timeline.handle_live_event(poll_a2(&timeline.factory).sender(&ALICE).event_id(id)).await;
+    assert!(timeline.poll_state().await.results().end_time.is_none());
+    timeline.send_poll_end(&BOB, "still invalid", id).await;
+    assert!(timeline.poll_state().await.results().end_time.is_none());
+    timeline.send_poll_end(&ALICE, "closed", id).await;
+    assert!(timeline.poll_state().await.results().end_time.is_some());
+
+    let moderated = TestTimelineBuilder::new()
+        .provider(TestRoomDataProvider {
+            poll_moderators: vec![BOB.to_owned()],
+            ..Default::default()
+        })
+        .build()
+        .await;
+    moderated.send_poll_start(&ALICE, fakes::poll_a()).await;
+    let id = moderated.poll_event().await.event_id().unwrap().to_owned();
+    moderated.send_poll_end(&BOB, "moderated", &id).await;
+    assert!(moderated.poll_state().await.results().end_time.is_some());
+}
+
+#[async_test]
+async fn test_bloat_queued_poll_closure_is_cancellable_without_closing_poll() {
+    use ruma::events::poll::unstable_end::UnstablePollEndEventContent;
+    let timeline = TestTimeline::new().await;
+    timeline.send_poll_start(&ALICE, fakes::poll_a()).await;
+    let id = timeline.poll_event().await.event_id().unwrap().to_owned();
+    let txn = timeline
+        .handle_local_event(UnstablePollEndEventContent::new("closed", id.clone()).into())
+        .await;
+    assert!(timeline.poll_state().await.results().end_time.is_none());
+    assert!(timeline.controller.discard_local_echo(&txn).await);
+    assert!(timeline.poll_state().await.results().end_time.is_none());
+    timeline.send_poll_response(&BOB, vec!["id_up"], &id).await;
+    assert_eq!(timeline.poll_state().await.results().votes["id_up"], vec![BOB.to_string()]);
+    timeline.send_poll_end(&ALICE, "closed", &id).await;
+    assert!(timeline.poll_state().await.results().end_time.is_some());
+}
+
+#[async_test]
+async fn test_bloat_poll_uses_earliest_authorized_end_timestamp() {
+    use ruma::MilliSecondsSinceUnixEpoch;
+    let timeline = TestTimeline::new().await;
+    timeline.send_poll_start(&ALICE, fakes::poll_a()).await;
+    let id = timeline.poll_event().await.event_id().unwrap().to_owned();
+    for ms in [500u32, 200, 800] {
+        timeline
+            .handle_live_event(
+                timeline
+                    .factory
+                    .poll_end("closed", &id)
+                    .sender(&ALICE)
+                    .server_ts(MilliSecondsSinceUnixEpoch(ms.into())),
+            )
+            .await;
+    }
+    assert_eq!(timeline.poll_state().await.results().end_time.unwrap().0, 200u32.into());
+}
+
+#[async_test]
+async fn test_bloat_redacted_closures_restore_remaining_end_or_reopen() {
+    use ruma::MilliSecondsSinceUnixEpoch;
+    let timeline = TestTimeline::new().await;
+    timeline.send_poll_start(&ALICE, fakes::poll_a()).await;
+    let id = timeline.poll_event().await.event_id().unwrap().to_owned();
+    let first = event_id!("$end1");
+    let second = event_id!("$end2");
+    for (event, ms) in [(first, 200u32), (second, 500)] {
+        timeline
+            .handle_live_event(
+                timeline
+                    .factory
+                    .poll_end("closed", &id)
+                    .sender(&ALICE)
+                    .event_id(event)
+                    .server_ts(MilliSecondsSinceUnixEpoch(ms.into())),
+            )
+            .await;
+    }
+    timeline.handle_live_event(timeline.factory.redaction(first).sender(&ALICE)).await;
+    assert_eq!(timeline.poll_state().await.results().end_time.unwrap().0, 500u32.into());
+    timeline.handle_live_event(timeline.factory.redaction(second).sender(&ALICE)).await;
+    assert!(timeline.poll_state().await.results().end_time.is_none());
+    timeline.send_poll_response(&BOB, vec!["id_up"], &id).await;
+    assert_eq!(timeline.poll_state().await.results().votes["id_up"], vec![BOB.to_string()]);
+}
 
 #[async_test]
 async fn test_poll_is_displayed() {

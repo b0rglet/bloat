@@ -1,3 +1,4 @@
+// Bloat modification: export the answer type used by public poll results.
 // Copyright 2023 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -82,7 +83,7 @@ pub use self::{
     message::Message,
     msg_like::{MsgLikeContent, MsgLikeKind, ThreadSummary},
     other::OtherMessageLike,
-    polls::{PollResult, PollState},
+    polls::{PollResult, PollResultAnswer, PollState},
     reply::{EmbeddedEvent, InReplyToDetails},
 };
 use super::ReactionsByKeyBySender;

@@ -66,7 +66,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 18;
+const ABI_VERSION: u32 = 19;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -362,6 +362,13 @@ impl Reader {
             Err(error("Unexpected native arguments."))
         }
     }
+    fn poll_answers(&mut self) -> Result<Vec<String>, CoreError> {
+        let count = self.u32()?;
+        if count > 20 {
+            return Err(error("Polls allow at most 20 answers."));
+        }
+        (0..count).map(|_| self.string()).collect()
+    }
 }
 
 async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Result<(), CoreError> {
@@ -434,6 +441,37 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
             let a = r.string()?;
             let b = r.string()?;
             reply!(session(handle)?.send_text(a, b).await?);
+        }
+        94 => {
+            let room = r.string()?;
+            let question = r.string()?;
+            let answers = r.poll_answers()?;
+            let max_selections = r.u32()?;
+            let hide_results = r.boolean()?;
+            let thread = r.optional()?;
+            reply!(
+                session(handle)?
+                    .create_poll(
+                        room,
+                        question,
+                        answers,
+                        max_selections,
+                        hide_results,
+                        thread
+                    )
+                    .await?
+            );
+        }
+        95 => {
+            let room = r.string()?;
+            let row = r.string()?;
+            let answers = r.poll_answers()?;
+            reply!(session(handle)?.vote_poll(room, row, answers).await?);
+        }
+        96 => {
+            let room = r.string()?;
+            let row = r.string()?;
+            reply!(session(handle)?.end_poll(room, row).await?);
         }
         9 => {
             let a = r.string()?;
@@ -970,8 +1008,8 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 18);
-        assert!(include_str!("../include/bloat_matrix.h").contains("Desktop ABI v18;"));
+        assert_eq!(bloat_abi_version(), 19);
+        assert!(include_str!("../include/bloat_matrix.h").contains("Desktop ABI v19;"));
     }
 
     #[test]

@@ -1,5 +1,12 @@
 # Private room-cache publication ordering patch
 
+The local echo snapshot also omits requests with a persisted cancellation
+intent. Cancelling an in-flight send already emits a cancellation update while
+the SDK finishes its network request and dependent redaction. A later snapshot
+must not resurrect that cancelled echo. A controlled queue regression keeps a
+request in flight and verifies that cancellation hides only that request,
+without deleting or replacing the SDK's durable work.
+
 Snapshot: matrix-sdk 0.19.1 from the published Cargo registry package.
 Original package SHA-256:
 `2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e`.

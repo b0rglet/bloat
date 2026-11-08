@@ -122,6 +122,19 @@ record!(
     failed
 );
 record!(PendingChange, transaction_id, kind, failed, can_retry);
+record!(PollAnswer, id, text, votes, selected);
+record!(
+    Poll,
+    question,
+    answers,
+    max_selections,
+    total_voters,
+    closed,
+    results_visible,
+    can_vote,
+    can_end,
+    edited
+);
 record!(
     TimelineMessage,
     id,
@@ -150,7 +163,8 @@ record!(
     attachment,
     thread_root_id,
     thread_reply_count,
-    authenticity
+    authenticity,
+    poll
 );
 record!(
     TimelineUpdate,

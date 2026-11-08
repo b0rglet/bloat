@@ -5,10 +5,51 @@ import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:bloat_matrix/bloat_matrix.dart';
 
 void main() {
-  test('ABI 18 rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 18);
-    validateNativeAbi(libraryVersion: 18, dartApiMajor: 2);
-    for (final version in [0, 17, 19]) {
+  test(
+    'poll wire preserves Unicode, selection, visibility and permissions',
+    () {
+      final w = WireWriter()
+        ..string('Lunch? 🥗')
+        ..u32(2)
+        ..string('one')
+        ..string('Pizza')
+        ..u32(3)
+        ..boolean(true)
+        ..string('two')
+        ..string('Soup')
+        ..u32(1)
+        ..boolean(false)
+        ..u32(2)
+        ..u32(3)
+        ..boolean(false)
+        ..boolean(true)
+        ..boolean(true)
+        ..boolean(false)
+        ..boolean(true);
+      final bytes = w.finish();
+      final reader = WireReader(bytes);
+      final poll = readPoll(reader);
+      reader.finish();
+      expect(poll.question, 'Lunch? 🥗');
+      expect(poll.answers.first.selected, isTrue);
+      expect(poll.answers.last.votes, 1);
+      expect(poll.maxSelections, 2);
+      expect(poll.totalVoters, 3);
+      expect(poll.canVote, isTrue);
+      expect(poll.canEnd, isFalse);
+      expect(poll.edited, isTrue);
+      expect(
+        () => readPoll(
+          WireReader(Uint8List.sublistView(bytes, 0, bytes.length - 1)),
+        ),
+        throwsRangeError,
+      );
+    },
+  );
+  test('ABI 19 rejects mismatched libraries, VM APIs and reply frames', () {
+    expect(nativeAbiVersion, 19);
+    validateNativeAbi(libraryVersion: 19, dartApiMajor: 2);
+    for (final version in [0, 18, 20]) {
       expect(
         () => validateNativeAbi(libraryVersion: version, dartApiMajor: 2),
         throwsStateError,
@@ -16,24 +57,24 @@ void main() {
     }
     for (final version in [1, 3]) {
       expect(
-        () => validateNativeAbi(libraryVersion: 18, dartApiMajor: version),
+        () => validateNativeAbi(libraryVersion: 19, dartApiMajor: version),
         throwsStateError,
       );
     }
     for (final frame in [
       null,
       Uint8List(0),
-      Uint8List.fromList([17]),
-      Uint8List.fromList([19]),
+      Uint8List.fromList([18]),
+      Uint8List.fromList([20]),
     ]) {
       expect(() => readNativeFrame(frame), throwsFormatException);
     }
-    final frame = readNativeFrame(Uint8List.fromList([18, 7, 0, 0, 0]));
+    final frame = readNativeFrame(Uint8List.fromList([19, 7, 0, 0, 0]));
     expect(frame.u32(), 7);
     frame.finish();
   });
   test(
-    'ABI 18 room changes preserve unknown and all SDK notification modes',
+    'ABI 19 room changes preserve unknown and all SDK notification modes',
     () {
       for (final mode in [null, ...RoomNotificationMode.values]) {
         final writer = WireWriter()
@@ -74,7 +115,7 @@ void main() {
       }
     },
   );
-  test('ABI 18 notification threading follows trust without changing routing identity', () {
+  test('ABI 19 notification threading follows trust without changing routing identity', () {
     for (final root in [null, r'$thread-root']) {
       final writer = WireWriter()
         ..string('!room:test')
@@ -98,7 +139,7 @@ void main() {
       expect(notification.threadRootId, root);
     }
   });
-  test('ABI 18 media pages preserve skipped count, encryption, thread targets and cursors', () {
+  test('ABI 19 media pages preserve skipped count, encryption, thread targets and cursors', () {
     final writer = WireWriter()
       ..u32(1)
       ..string(r'$file')
@@ -241,7 +282,7 @@ void main() {
     expect(() => WireReader(Uint8List(1)).finish(), throwsFormatException);
   });
 
-  test('ABI 18 message actions, trust and thread metadata preserve independent states', () {
+  test('ABI 19 message actions, trust and thread metadata preserve independent states', () {
     final w = WireWriter()
       ..string('stable-row')
       ..optionalString('event')
@@ -290,7 +331,8 @@ void main() {
       ..u32(0)
       ..optionalString(r'$thread-root')
       ..u32(7)
-      ..u32(MessageAuthenticity.verified.index);
+      ..u32(MessageAuthenticity.verified.index)
+      ..boolean(false);
     final r = WireReader(w.finish());
     final message = readTimelineMessage(r);
     r.finish();

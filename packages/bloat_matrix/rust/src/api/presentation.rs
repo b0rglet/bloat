@@ -93,6 +93,7 @@ pub(super) fn message_body(content: &TimelineItemContent) -> Option<(String, Mes
                 MessageKind::MissingKeys,
             ),
             MsgLikeKind::Redacted => ("Message removed".to_owned(), MessageKind::Redacted),
+            MsgLikeKind::Poll(poll) => (poll.results().question, MessageKind::Poll),
             _ => (
                 "This message type is not supported yet".to_owned(),
                 MessageKind::Unsupported,
@@ -227,6 +228,7 @@ pub(super) fn map_window_for_user<'a>(
                 )
             });
             TimelineMessage {
+                poll: super::polls::presentation(event, user),
                 authenticity: timeline_authenticity(event),
                 id: item.unique_id().0.clone(),
                 event_id: event.event_id().map(ToString::to_string),
@@ -257,7 +259,7 @@ pub(super) fn map_window_for_user<'a>(
                 reactions,
                 can_reply: event.content().as_message().is_some() && event.can_be_replied_to(),
                 can_edit: text && event.is_editable(),
-                can_redact: event.content().as_message().is_some()
+                can_redact: (event.content().as_message().is_some() || event.content().is_poll())
                     && event.is_own()
                     && event.is_remote_event(),
                 can_react: event.content().as_message().is_some() && event.event_id().is_some(),

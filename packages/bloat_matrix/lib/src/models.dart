@@ -42,7 +42,7 @@ extension MessageAuthenticityPresentation on MessageAuthenticity {
   };
 }
 
-enum MessageKind { text, missingKeys, redacted, unsupported }
+enum MessageKind { text, missingKeys, redacted, unsupported, poll }
 
 enum MessageStatus { pending, sent, failed }
 
@@ -229,8 +229,39 @@ class PendingChange {
   final bool failed, canRetry;
 }
 
+class PollAnswer {
+  const PollAnswer({
+    required this.id,
+    required this.text,
+    required this.votes,
+    required this.selected,
+  });
+  final String id, text;
+  final int votes;
+  final bool selected;
+}
+
+class Poll {
+  const Poll({
+    required this.question,
+    required this.answers,
+    required this.maxSelections,
+    required this.totalVoters,
+    required this.closed,
+    required this.resultsVisible,
+    required this.canVote,
+    required this.canEnd,
+    this.edited = false,
+  });
+  final String question;
+  final List<PollAnswer> answers;
+  final int maxSelections, totalVoters;
+  final bool closed, resultsVisible, canVote, canEnd, edited;
+}
+
 class TimelineMessage {
   const TimelineMessage({
+    this.poll,
     this.authenticity = MessageAuthenticity.unknown,
     required this.id,
     this.eventId,
@@ -259,6 +290,7 @@ class TimelineMessage {
     this.threadRootId,
     this.threadReplyCount = 0,
   });
+  final Poll? poll;
   final MessageAuthenticity authenticity;
   final String id;
   final String? threadRootId;

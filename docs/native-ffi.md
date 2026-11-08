@@ -106,6 +106,17 @@ release audit and coverage limits.
 
 ## ABI ownership
 
+Poll commands create, vote on and close MSC3381 events through the SDK's durable
+queue. Timeline frames carry an optional typed poll with bounded answer lists,
+SDK totals, own selections and action availability. Open undisclosed polls mask
+totals before crossing the bridge. Poll actions are available on timeline views;
+targets remain opaque row handles scoped to their owning SDK timeline. Native
+reply ownership and stream flow control are unchanged.
+
+The [poll validation record](benchmarks/matrix-polls-macos-arm64-20261108.json)
+covers ABI 19, encrypted room and thread operations, queue cancellation, stream
+teardown and reproducible native builds.
+
 The native library is `bloat_core`, the package is `bloat_matrix`, and the
 exported C symbols use the prefix `bloat_`. The linked codecs and dispatch above
 define the current wire version; the [checkpoint archive](history/native-ffi-checkpoints-20261106.md)

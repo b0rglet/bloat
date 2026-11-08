@@ -150,7 +150,10 @@ impl ChatSession {
     pub async fn redact_message(&self, room_id: String, row_id: String) -> Result<(), CoreError> {
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
-        if !item.is_own() || item.event_id().is_none() || item.content().as_message().is_none() {
+        if !item.is_own()
+            || item.event_id().is_none()
+            || (item.content().as_message().is_none() && !item.content().is_poll())
+        {
             return Err(CoreError::invalid(
                 "Only your own sent messages can be removed here.",
             ));
@@ -232,7 +235,7 @@ impl ChatSession {
     }
 }
 
-/// Expose handles for hidden edit/reaction/redaction queue entries, so a failed
+/// Expose handles for hidden message changes and poll queue entries, so a failed
 /// mutation can be cancelled instead of permanently blocking the room's queue.
 pub(super) async fn attach_pending_changes(
     room: &Room,
@@ -265,6 +268,18 @@ pub(super) async fn attach_pending_changes(
                     send_error.is_some(),
                     true,
                 ),
+                Ok(AnyMessageLikeEventContent::UnstablePollResponse(content)) => (
+                    content.relates_to.event_id,
+                    "vote",
+                    send_error.is_some(),
+                    true,
+                ),
+                Ok(AnyMessageLikeEventContent::UnstablePollEnd(content)) => (
+                    content.relates_to.event_id,
+                    "poll closure",
+                    send_error.is_some(),
+                    true,
+                ),
                 _ => continue,
             },
             LocalEchoContent::Redaction {
@@ -280,10 +295,11 @@ pub(super) async fn attach_pending_changes(
                 || match kind {
                     "edit" => row.edit_status == Some(MessageStatus::Failed),
                     "removal" => row.redaction_status == Some(MessageStatus::Failed),
-                    _ => row
+                    "reaction" => row
                         .reactions
                         .iter()
                         .any(|reaction| reaction.failed && reaction.selected),
+                    _ => false,
                 };
             row.pending_changes.push(PendingChange {
                 transaction_id: echo.transaction_id.to_string(),

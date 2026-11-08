@@ -1,3 +1,4 @@
+// Bloat modification: validate poll closures and keep queued closures cancellable.
 // Copyright 2023 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -271,6 +272,7 @@ type ExtraContent = serde_json::Map<String, serde_json::Value>;
 struct TestRoomDataProvider {
     /// The room ID.
     room_id: Option<OwnedRoomId>,
+    poll_moderators: Vec<OwnedUserId>,
 
     /// The ID of our own user.
     own_user_id: Option<OwnedUserId>,
@@ -340,6 +342,10 @@ impl PaginableThread for TestRoomDataProvider {
 }
 
 impl RoomDataProvider for TestRoomDataProvider {
+    async fn can_end_others_polls(&self, user: &UserId) -> bool {
+        self.poll_moderators.iter().any(|u| u == user)
+    }
+
     fn room_id(&self) -> &RoomId {
         self.room_id.as_deref().unwrap_or(room_id!("!r0"))
     }

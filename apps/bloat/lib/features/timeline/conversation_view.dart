@@ -19,6 +19,7 @@ import '../../core/read_state.dart';
 import '../composer/message_composer.dart';
 import '../rooms/room_dialogs.dart';
 import 'irc_message_row.dart';
+import 'poll_card.dart';
 import 'timeline_layout.dart';
 import 'timeline_position.dart';
 import 'timeline_selection.dart';
@@ -551,6 +552,16 @@ class _ConversationViewState extends State<ConversationView> {
                                           firstUnread != null &&
                                           firstUnread == message.eventId,
                                       message: message,
+                                      pollView: message.poll == null
+                                          ? null
+                                          : PollCard(
+                                              key: ValueKey(
+                                                'poll-card-${message.id}',
+                                              ),
+                                              controller: widget.controller,
+                                              roomId: room.id,
+                                              message: message,
+                                            ),
                                       attachmentView: attachmentViewFor(
                                         widget.controller.backendForMessage(
                                           message,

@@ -455,6 +455,41 @@ transport and disposable local accounts. `MaintenanceTests` in the process
 suite checks offline cache search, edits/redactions, cleanup with queued media
 and authenticated removal of another device.
 
+## Room polls
+
+The composer's **Create poll** action sends an
+[MSC3381](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/3381-polls.md)
+poll with 2–20 distinct
+answers. It supports one or multiple selections and results hidden until closing.
+Polls appear on solid timeline cards within the IRC columns. Members can change
+or withdraw votes; creators can close or remove their polls. Existing text drafts
+are preserved while the poll form is open. Creating polls inside a thread uses
+that thread's SDK timeline owner.
+
+The Rust SDK owns encryption, aggregation, local echoes and the persistent send
+queue. Dart receives typed poll snapshots, option counts and the current user's
+selection. Open undisclosed polls omit other voters' totals from the bridge.
+Votes remain attributable to Matrix accounts; hidden results are a presentation
+choice. Queued votes and closures expose retry/cancel controls, and cancelling a
+queued closure leaves the poll open. Incoming closures require the creator or
+SDK redaction permission and use the earliest valid server timestamp.
+The SDK may finish an in-flight cancellation with a server-side redaction;
+removing that closure restores the next valid closure or reopens the poll.
+
+The public ABI probe uses disposable loopback accounts and private credential
+pipes:
+
+```sh
+dart tool/test_matrix_polls.dart
+```
+
+The [poll validation record](benchmarks/matrix-polls-macos-arm64-20261108.json)
+records test results, native build hashes and runtime coverage limits.
+
+Poll editing and automated closing are not exposed. Interoperability uses the
+`org.matrix.msc3381.*` event schema. Totals reflect the responses known to the SDK;
+Bloat does not add a separate vote store or a server polling service.
+
 ## Toolchains and running
 
 Use the Flutter release in [`.fvmrc`](../.fvmrc), including its bundled Dart SDK,

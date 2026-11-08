@@ -1,3 +1,4 @@
+// Bloat modification: validate poll closures and keep queued closures cancellable.
 // Copyright 2023 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -168,6 +169,7 @@ impl<P: RoomDataProvider> TimelineState<P> {
         };
 
         let ctx = TimelineEventContext {
+            sender_can_end_polls: false,
             sender: own_user_id,
             sender_profile: own_profile,
             forwarder: None,
