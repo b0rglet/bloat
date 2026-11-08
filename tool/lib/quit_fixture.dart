@@ -29,22 +29,35 @@ class QuitProbeHost {
     await process.stdin.flush();
   }
 
-  Future<Map<String, dynamic>> next(String kind) async {
+  Future<Map<String, dynamic>> next(
+    String kind, {
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     Future<Map<String, dynamic>> receive() async {
       while (await lines.moveNext()) {
         final record = jsonDecode(lines.current) as Map<String, dynamic>;
+        final stage = record['stage'];
+        final multiAccountStage =
+            stage is String &&
+            RegExp(
+              r'^multi-account-(login|rooms|recovery|timeline|restore|shutdown)-[1-4]$',
+            ).hasMatch(stage);
         if (record['kind'] == 'stage' &&
-            {
-              'login',
-              'restore',
-              'rooms',
-              'timeline',
-              'workspace',
-            }.contains(record['stage'])) {
+            ({
+                  'login',
+                  'restore',
+                  'rooms',
+                  'timeline',
+                  'workspace',
+                }.contains(stage) ||
+                multiAccountStage)) {
           stdout.writeln('Fixture stage: ${record['stage']}');
           continue;
         }
         if (record['kind'] != kind) {
+          if (record['kind'] == 'failure' && multiAccountStage) {
+            throw ToolFailure('Multi-account host failed during $stage.');
+          }
           // Do not include raw records: ready contains synthetic credentials.
           throw ToolFailure('Quit host did not reach $kind.');
         }
@@ -54,7 +67,7 @@ class QuitProbeHost {
     }
 
     try {
-      return await receive().timeout(const Duration(seconds: 60));
+      return await receive().timeout(timeout);
     } on TimeoutException {
       throw ToolFailure('Quit host timed out before $kind.');
     }

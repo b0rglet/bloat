@@ -29,6 +29,8 @@ class ChatAccountState {
 
   final WorkspaceBackend? _persistence;
   late final ComposerState composer;
+  // Ephemeral user intent across both panes, never restored from the workspace.
+  int composerEditRevision = 0;
   final rooms = ValueNotifier<List<ChatRoom>>(const []);
   final connection = ValueNotifier(ConnectionStatus.connecting);
   final roomActions = ValueNotifier<Map<String, RoomActionState>>(const {});

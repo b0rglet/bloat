@@ -1,0 +1,240 @@
+import 'dart:async';
+
+import 'package:bloat/app/bloat_app.dart';
+import 'package:bloat/app/desktop_shell.dart';
+import 'package:bloat/app/glass_widgets.dart';
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/event_navigation_backend.dart';
+import 'package:bloat/core/room_directory_backend.dart';
+import 'package:bloat/core/room_management_backend.dart';
+import 'package:bloat/features/about/licenses_panel.dart';
+import 'package:bloat/features/rooms/room_dialogs.dart';
+import 'package:bloat/features/rooms/room_directory_dialog.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'room_directory_widget_test.dart' show DirectoryFake;
+import 'support/multi_account_backend.dart';
+import 'support/room_backend.dart' show directRoom;
+import 'support/glass_finders.dart';
+
+class _Backend extends MultiAccountBackend implements RoomDirectoryBackend {
+  _Backend(super.accountUser);
+  final directory = DirectoryFake();
+  Completer<MessageLocation>? linkGate;
+  final links = <String>[];
+
+  @override
+  Future<MessageLocation> resolveMessageLink(String link) async {
+    links.add(link);
+    return linkGate?.future ??
+        MessageLocation(roomId: sharedRoom.id, eventId: r'$destination');
+  }
+
+  @override
+  Future<RoomChange> createPrivateRoom(String name, String topic) async {
+    actions.add('create:$name');
+    await actionGate?.future;
+    joined = [...joined, directRoom];
+    revision++;
+    publish();
+    return RoomChange(revision: revision, room: directRoom);
+  }
+
+  @override
+  Future<RoomDirectory> roomDirectory(String roomId, {String query = ''}) =>
+      directory.roomDirectory(roomId, query: query);
+  @override
+  Future<void> inviteRoomMember(String roomId, String user) =>
+      directory.inviteRoomMember(roomId, user);
+  @override
+  Future<void> setRoomName(String roomId, String name) =>
+      directory.setRoomName(roomId, name);
+  @override
+  Future<void> setRoomTopic(String roomId, String topic) =>
+      directory.setRoomTopic(roomId, topic);
+}
+
+DesktopShell _shell(WidgetTester tester) =>
+    tester.widget<DesktopShell>(find.byType(DesktopShell, skipOffstage: false));
+
+void main() {
+  for (final action in ['create', 'join', 'dm']) {
+    testWidgets('$action completion closes its own route beneath About', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1180, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final first = _Backend('@a:test'), second = _Backend('@b:test');
+      final gate = Completer<void>();
+      second.actionGate = gate;
+      addTearDown(() async {
+        if (!gate.isCompleted) gate.complete();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      });
+      await tester.pumpWidget(BloatApp(initialBackends: [first, second]));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          ValueKey((
+            'space',
+            (accountId: second.userId, spaceId: sharedSpace.id),
+          )),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.backend, same(first));
+      await tester.tap(find.byKey(const ValueKey('new-conversation')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(switch (action) {
+          'create' => 'Create encrypted room…',
+          'join' => 'Join a room…',
+          _ => 'New direct message…',
+        }),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(
+          ValueKey(action == 'create' ? 'create-room-name' : 'room-target'),
+        ),
+        switch (action) {
+          'create' => 'A new room',
+          'join' => '#room:test',
+          _ => '@peer:test',
+        },
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(
+          ValueKey(action == 'create' ? 'create-room-submit' : 'room-submit'),
+        ),
+      );
+      await tester.pump();
+      expect(second.actions, hasLength(1));
+      expect(first.actions, isEmpty);
+      // The native About menu uses this same app callback even above a modal.
+      _shell(tester).onAbout!();
+      await tester.pump();
+      expect(find.byType(LicensesPanel), findsOneWidget);
+      gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(LicensesPanel), findsOneWidget);
+      expect(find.byType(CreateRoomDialog, skipOffstage: false), findsNothing);
+      expect(find.byType(RoomEntryDialog, skipOffstage: false), findsNothing);
+      expect(_shell(tester).controller.backend, same(second));
+      expect(_shell(tester).controller.selection.value?.id, directRoom.id);
+      expect(_shell(tester).controller.conversationObscured.value, isTrue);
+      Navigator.of(tester.element(find.byType(LicensesPanel))).pop();
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.conversationObscured.value, isFalse);
+      expect(second.actions, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('leave completion closes room details beneath About', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1180, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backend = _Backend('@a:test');
+    final gate = Completer<void>();
+    backend.actionGate = gate;
+    addTearDown(() async {
+      if (!gate.isCompleted) gate.complete();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    });
+    await tester.pumpWidget(BloatApp(initialBackend: backend));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('room-${sharedRoom.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(findGlassTooltip('Room details'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RoomDetailsDialog), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('leave-room')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(BloatButton, 'Leave room').last);
+    await tester.pump();
+    expect(backend.actions, ['leave:${sharedRoom.id}']);
+    _shell(tester).onAbout!();
+    await tester.pump();
+    expect(find.byType(LicensesPanel), findsOneWidget);
+    gate.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(LicensesPanel), findsOneWidget);
+    expect(find.byType(RoomDetailsDialog, skipOffstage: false), findsNothing);
+    expect(_shell(tester).controller.selection.value, isNull);
+    expect(_shell(tester).controller.conversationObscured.value, isTrue);
+    Navigator.of(tester.element(find.byType(LicensesPanel))).pop();
+    await tester.pumpAndSettle();
+    expect(_shell(tester).controller.conversationObscured.value, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('message link covered during resolution becomes retryable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1180, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backend = _Backend('@a:test');
+    final gate = Completer<MessageLocation>();
+    backend.linkGate = gate;
+    addTearDown(() async {
+      if (!gate.isCompleted) {
+        gate.complete(
+          MessageLocation(roomId: sharedRoom.id, eventId: r'$destination'),
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    });
+    await tester.pumpWidget(BloatApp(initialBackend: backend));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('room-${sharedRoom.id}')));
+    await tester.pumpAndSettle();
+    final selection = _shell(tester).controller.selection.value;
+    await tester.tap(find.byKey(const ValueKey('new-conversation')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Open message link…'));
+    await tester.pumpAndSettle();
+    final input = find.widgetWithText(BloatTextField, 'Message link');
+    await tester.enterText(
+      input,
+      'https://matrix.to/#/!shared:test/\$destination',
+    );
+    await tester.tap(find.text('Open message'));
+    await tester.pump();
+    expect(backend.links, hasLength(1));
+    _shell(tester).onAbout!();
+    await tester.pump();
+    expect(find.byType(LicensesPanel), findsOneWidget);
+    gate.complete(
+      MessageLocation(roomId: sharedRoom.id, eventId: r'$destination'),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(LicensesPanel), findsOneWidget);
+    expect(backend.focused, isEmpty);
+    expect(_shell(tester).controller.selection.value, same(selection));
+    Navigator.of(tester.element(find.byType(LicensesPanel))).pop();
+    await tester.pumpAndSettle();
+    expect(tester.widget<BloatTextField>(input).enabled, isTrue);
+    await tester.tap(find.text('Open message'));
+    await tester.pumpAndSettle();
+    expect(backend.links, hasLength(2));
+    expect(backend.focused, [(sharedRoom.id, r'$destination')]);
+    expect(find.text('Open a Matrix message link'), findsNothing);
+    expect(_shell(tester).controller.conversationObscured.value, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+}

@@ -17,6 +17,11 @@ xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_se
   packages/desktop_services/test/native_drop_gate.swift -o .tools/desktop-services/test-drop-gate
 .tools/desktop-services/test-drop-gate
 
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopCredentialsView.swift \
+  packages/desktop_services/test/native_credentials.swift -o .tools/desktop-services/test-credentials
+# Prohibited activation and hidden synthetic controls; no AutoFill/vault access.
+.tools/desktop-services/test-credentials
+
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopContentHost.swift \
   packages/desktop_services/test/native_content_host.swift -o .tools/desktop-services/test-content-host
 if [[ "$bloat_native_headless" == --headless ]]; then

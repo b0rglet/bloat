@@ -31,6 +31,8 @@ class _IdleDesktop extends DesktopServices {
   @override
   Stream<DesktopEvent> get events => const Stream.empty();
   @override
+  Future<bool> windowFocused() async => true;
+  @override
   Future<DesktopStatus> status() async => const DesktopStatus(focused: true);
   @override
   Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async =>

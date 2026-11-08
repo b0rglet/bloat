@@ -1,0 +1,594 @@
+import 'dart:async';
+
+import 'package:bloat/app/bloat_app.dart';
+import 'package:bloat/app/connected_account.dart';
+import 'package:bloat/app/desktop_shell.dart';
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/account_backend.dart';
+import 'package:bloat/core/chat_backend.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/workspace.dart';
+import 'package:bloat/platform/app_preferences.dart';
+import 'package:bloat/platform/quit_presentation.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'chat_controller_test.dart' show firstRoom, secondRoom;
+import 'support/multi_account_backend.dart';
+import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+
+class _Backend extends WorkspaceTestBackend {
+  _Backend(this.userId, {String draft = ''})
+    : super(
+        WorkspaceSnapshot(
+          selectedRoomId: firstRoom.id,
+          drafts: draft.isEmpty ? const {} : {firstRoom.id: draft},
+        ),
+      );
+  @override
+  final String userId;
+  @override
+  Stream<TimelineBatch> watchTimeline(String roomId, int subscriptionId) =>
+      Stream.value(
+        TimelineBatch(
+          subscriptionId: subscriptionId,
+          sequence: 0,
+          messages: const [],
+        ),
+      );
+}
+
+class _Preferences extends AppPreferencesStore {
+  _Preferences(this.saved);
+  AppPreferences saved;
+  @override
+  Future<AppPreferences?> read() async => saved;
+  @override
+  Future<void> write(AppPreferences value) async {
+    saved = value;
+  }
+}
+
+const _filteredSpace = ChatRoom(
+  id: '!filtered-space:test',
+  name: 'Filtered Space',
+  isSpace: true,
+  spaceChildren: ['!second:test'],
+);
+
+class _SpaceBackend extends _Backend {
+  _SpaceBackend(super.userId);
+  @override
+  Stream<RoomListUpdate> watchRooms() => Stream.value(
+    RoomListUpdate(
+      rooms: [firstRoom, secondRoom, _filteredSpace],
+      status: ConnectionStatus.online,
+    ),
+  );
+}
+
+DesktopShell _shell(WidgetTester tester) =>
+    tester.widget<DesktopShell>(find.byType(DesktopShell));
+void _prepare(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1180, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+}
+
+class _QuitBackend extends _Backend implements CheckedShutdownBackend {
+  _QuitBackend(super.userId);
+  final commitGate = Completer<void>(), cleanupGate = Completer<void>();
+  bool failCleanup = true;
+  int commits = 0;
+  @override
+  Future<void> prepareShutdownChecked() async {}
+  @override
+  Future<void> commitShutdown() async {
+    commits++;
+    await commitGate.future;
+  }
+
+  @override
+  Future<void> cancelShutdown() async {}
+  @override
+  Future<void> shutdown() async {
+    await cleanupGate.future;
+    if (failCleanup) {
+      throw const ChatFailure('Synthetic account cleanup failure');
+    }
+    await super.shutdown();
+  }
+}
+
+class _Presentation extends QuitPresentation {
+  VoidCallback? reopen;
+  @override
+  void attach(VoidCallback onReopen) => reopen = onReopen;
+  @override
+  void dispose() {}
+  @override
+  Future<void> begin() async {}
+  @override
+  Future<bool> isUserInitiated() async => false;
+  @override
+  Future<void> finish() async {}
+}
+
+Future<void> _advance(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  }
+}
+
+void main() {
+  for (final sameAccount in [false, true]) {
+    testWidgets(
+      'automatic room restore preserves a saved Space filter (same account: $sameAccount)',
+      (tester) async {
+        _prepare(tester);
+        final first = _SpaceBackend('@a:test'),
+            second = _SpaceBackend('@b:test');
+        final spaceOwner = sameAccount ? first : second;
+        final filter = (
+          accountId: spaceOwner.userId,
+          spaceId: _filteredSpace.id,
+        );
+        await tester.pumpWidget(
+          BloatApp(
+            preferencesStore: _Preferences(
+              AppPreferences(
+                selectedAccountId: first.userId,
+                selectedSpaceAccountId: spaceOwner.userId,
+                selectedSpaceId: _filteredSpace.id,
+              ),
+            ),
+            loadAccounts: () async => [
+              for (final backend in [first, if (!sameAccount) second])
+                AccountRestoreRequest(
+                  id: backend.userId,
+                  userId: backend.userId,
+                  restore: () async => backend,
+                ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final shell = _shell(tester), navigation = _shell(tester).navigation!;
+        expect(shell.controller.backend, same(first));
+        expect(shell.controller.selection.value?.id, firstRoom.id);
+        expect(shell.controller.navigationIntent, 0);
+        expect(navigation.selectedSpace, filter);
+        expect(navigation.visibleRooms.single.ref, (
+          accountId: spaceOwner.userId,
+          roomId: secondRoom.id,
+        ));
+
+        // Explicitly opening the already selected room through the switcher
+        // must still reveal it outside the restored sidebar filter.
+        await navigation.openRoom((
+          accountId: first.userId,
+          roomId: firstRoom.id,
+        ));
+        await tester.pumpAndSettle();
+        expect(navigation.selectedSpace, isNull);
+      },
+    );
+  }
+
+  for (final failRemoval in [false, true]) {
+    testWidgets(
+      'saved sign-in removal blocks concurrent restore and releases failed removal (failure: $failRemoval)',
+      (tester) async {
+        _prepare(tester);
+        final first = _Backend('@a:test'), unavailable = _Backend('@b:test');
+        final removal = Completer<void>();
+        var attempts = 0;
+        addTearDown(() {
+          if (!removal.isCompleted) removal.complete();
+        });
+        await tester.pumpWidget(
+          BloatApp(
+            loadAccounts: () async => [
+              AccountRestoreRequest(
+                id: first.userId,
+                userId: first.userId,
+                restore: () async => first,
+              ),
+              AccountRestoreRequest(
+                id: unavailable.userId,
+                userId: unavailable.userId,
+                restore: () async {
+                  if (++attempts == 1) {
+                    throw const ChatFailure('Session expired');
+                  }
+                  return unavailable;
+                },
+                removeSavedSignIn: () async {
+                  await removal.future;
+                  if (failRemoval) {
+                    throw const ChatFailure('Secure storage unavailable');
+                  }
+                },
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final owner = _shell(tester).controller;
+        await tester.tap(
+          find.byKey(ValueKey(('account-menu', unavailable.userId))),
+        );
+        await tester.pump();
+        await tester.tap(find.text('Remove saved sign-in'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove saved sign-in'));
+        await tester.pump();
+
+        // A retry callback already queued by the old view must be rejected by
+        // the owner even after its removal controls have become busy.
+        _shell(tester).onRetryAccount!(unavailable.userId);
+        await tester.pump();
+        expect(attempts, 1);
+        expect(_shell(tester).controller, same(owner));
+        expect(find.text('Removing saved sign-in…'), findsOneWidget);
+        expect(find.text('Retry'), findsNothing);
+        removal.complete();
+        await tester.pumpAndSettle();
+
+        if (failRemoval) {
+          expect(find.text('Secure storage unavailable'), findsOneWidget);
+          expect(find.text('Retry'), findsOneWidget);
+          await tester.tap(find.text('Retry'));
+          await tester.pumpAndSettle();
+          expect(attempts, 2);
+          expect(
+            _shell(tester).navigation!
+                .account(unavailable.userId)
+                ?.controller
+                ?.backend,
+            same(unavailable),
+          );
+        } else {
+          expect(
+            _shell(tester).navigation!.account(unavailable.userId),
+            isNull,
+          );
+          _shell(tester).onRetryAccount!(unavailable.userId);
+          await tester.pumpAndSettle();
+          expect(attempts, 1);
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'late preferred restore cannot override room navigation in first ready account',
+    (tester) async {
+      _prepare(tester);
+      final first = _Backend('@a:test'), later = _Backend('@b:test');
+      final gate = Completer<ChatBackend?>();
+      await tester.pumpWidget(
+        BloatApp(
+          preferencesStore: _Preferences(
+            AppPreferences(selectedAccountId: later.userId),
+          ),
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => first,
+            ),
+            AccountRestoreRequest(
+              id: later.userId,
+              userId: later.userId,
+              restore: () => gate.future,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.backend, same(first));
+      await tester.tap(
+        find.byKey(ValueKey((accountId: first.userId, roomId: secondRoom.id))),
+      );
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.selection.value?.id, secondRoom.id);
+      gate.complete(later);
+      await tester.pumpAndSettle();
+      expect(
+        _shell(tester).controller.backend,
+        same(first),
+        reason: 'User deliberately opened a room in this account while restoration was still pending',
+      );
+    },
+  );
+
+  testWidgets('background Space creation dialog obscures active conversation', (
+    tester,
+  ) async {
+    _prepare(tester);
+    final first = MultiAccountBackend('@a:test'),
+        second = MultiAccountBackend('@b:test'),
+        third = MultiAccountBackend('@c:test');
+    await tester.pumpWidget(BloatApp(initialBackends: [first, second, third]));
+    await tester.pumpAndSettle();
+    final owner = _shell(tester).controller;
+    await _shell(tester).navigation!
+        .openRoom((accountId: first.userId, roomId: sharedRoom.id));
+    _shell(tester).navigation!
+        .selectSpace((accountId: second.userId, spaceId: sharedSpace.id));
+    await tester.pumpAndSettle();
+    expect(owner.conversationObscured.value, isFalse);
+    await tester.tap(find.byKey(const ValueKey('new-conversation')));
+    await tester.pump();
+    await tester.tap(find.text('New direct message…'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('room-target')), findsOneWidget);
+    expect(
+      owner.conversationObscured.value,
+      isTrue,
+      reason: 'Dialog covers the active account even though its operation targets another account',
+    );
+    final navigation = _shell(tester).navigation!;
+    navigation.selectAccount(third.userId, userInitiated: false);
+    await tester.pumpAndSettle();
+    expect(_shell(tester).controller.backend, same(third));
+    expect(
+      _shell(tester).controller.conversationObscured.value,
+      isTrue,
+      reason: 'A late account activation must remain covered by the existing dialog',
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(_shell(tester).controller.conversationObscured.value, isFalse);
+    expect(
+      owner.conversationObscured.value,
+      isTrue,
+      reason: 'The original account remains hidden after the dialog closes',
+    );
+  });
+  testWidgets('restored Space survives first online room publication', (
+    tester,
+  ) async {
+    _prepare(tester);
+    final first = MultiAccountBackend('@a:test');
+    await tester.pumpWidget(
+      BloatApp(
+        preferencesStore: _Preferences(
+          AppPreferences(
+            selectedAccountId: first.userId,
+            selectedSpaceAccountId: first.userId,
+            selectedSpaceId: sharedSpace.id,
+          ),
+        ),
+        loadAccounts: () async => [
+          AccountRestoreRequest(
+            id: first.userId,
+            userId: first.userId,
+            restore: () async => first,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      _shell(tester).controller.rooms.value
+          .where((r) => r.id == sharedSpace.id),
+      isNotEmpty,
+    );
+    expect(_shell(tester).navigation!.selectedSpace, (
+      accountId: first.userId,
+      spaceId: sharedSpace.id,
+    ));
+    first.publish(rooms: [sharedRoom]);
+    await tester.pumpAndSettle();
+    expect(
+      _shell(tester).navigation!.selectedSpace,
+      isNull,
+      reason: 'An online room snapshot still clears a Space that was removed',
+    );
+  });
+
+  testWidgets(
+    'cleanup retry attaches a late backend retained during committed reopen',
+    (tester) async {
+      _prepare(tester);
+      final first = _QuitBackend('@a:test'),
+          replacement = _Backend('@a:test'),
+          later = _Backend('@b:test');
+      final gate = Completer<ChatBackend?>();
+      final presentation = _Presentation();
+      var restores = 0;
+      await tester.pumpWidget(
+        BloatApp(
+          quitPresentation: presentation,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => restores++ == 0 ? first : replacement,
+            ),
+            AccountRestoreRequest(
+              id: later.userId,
+              userId: later.userId,
+              restore: () => gate.future,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final exiting = tester.binding.handleRequestAppExit();
+      await tester.pump();
+      expect(first.commits, 1);
+      presentation.reopen!();
+      gate.complete(later);
+      await tester.pump();
+      first.commitGate.complete();
+      await _advance(tester);
+      await exiting;
+      first.cleanupGate.complete();
+      await _advance(tester);
+      expect(find.text('Synthetic account cleanup failure'), findsOneWidget);
+      first.failCleanup = false;
+      await tester.tap(find.text('Retry'));
+      await _advance(tester);
+      expect(_shell(tester).controller.backend, same(replacement));
+      expect(
+        _shell(tester).navigation!.account(later.userId)!.controller?.backend,
+        same(later),
+      );
+    },
+  );
+
+  testWidgets(
+    'preferred restore selects the saved account before user navigation',
+    (tester) async {
+      _prepare(tester);
+      final first = _Backend('@a:test', draft: 'Restored draft'),
+          later = _Backend('@b:test');
+      final gate = Completer<ChatBackend?>();
+      await tester.pumpWidget(
+        BloatApp(
+          preferencesStore: _Preferences(
+            AppPreferences(selectedAccountId: later.userId),
+          ),
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => first,
+            ),
+            AccountRestoreRequest(
+              id: later.userId,
+              userId: later.userId,
+              restore: () => gate.future,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.backend, same(first));
+      expect(_shell(tester).controller.composerEditRevision, 0);
+      expect(
+        tester
+            .widget<BloatTextField>(find.byKey(const ValueKey('message-input')))
+            .controller!
+            .text,
+        'Restored draft',
+      );
+      gate.complete(later);
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.backend, same(later));
+    },
+  );
+
+  testWidgets(
+    'committed reopen restores the selected account despite earlier navigation',
+    (tester) async {
+      _prepare(tester);
+      final first = _Backend('@a:test');
+      final selected = _QuitBackend('@b:test')..failCleanup = false;
+      selected.cleanupGate.complete();
+      final restoredFirst = _Backend(first.userId);
+      final restoredSelected = _Backend(selected.userId);
+      final gate = Completer<ChatBackend?>();
+      final preferences = _Preferences(const AppPreferences());
+      final presentation = _Presentation();
+      var selectedRestoreStarted = false;
+      await tester.pumpWidget(
+        BloatApp(
+          initialBackends: [first, selected],
+          preferencesStore: preferences,
+          quitPresentation: presentation,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => restoredFirst,
+            ),
+            AccountRestoreRequest(
+              id: selected.userId,
+              userId: selected.userId,
+              restore: () {
+                selectedRestoreStarted = true;
+                return gate.future;
+              },
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      _shell(tester).navigation!.selectAccount(selected.userId);
+      await tester.pumpAndSettle();
+      final exiting = tester.binding.handleRequestAppExit();
+      await tester.pump();
+      expect(selected.commits, 1);
+      expect(preferences.saved.selectedAccountId, selected.userId);
+      presentation.reopen!();
+      selected.commitGate.complete();
+      await _advance(tester);
+      await exiting;
+      expect(selectedRestoreStarted, isTrue);
+      gate.complete(restoredSelected);
+      await _advance(tester);
+      expect(
+        _shell(tester).controller.backend,
+        same(restoredSelected),
+        reason: 'Navigation in the closed UI must not block its saved account from being restored',
+      );
+    },
+  );
+
+  testWidgets(
+    'late preferred restore cannot replace an account while its composer is edited',
+    (tester) async {
+      _prepare(tester);
+      final first = _Backend('@a:test'), later = _Backend('@b:test');
+      final gate = Completer<ChatBackend?>();
+      await tester.pumpWidget(
+        BloatApp(
+          preferencesStore: _Preferences(
+            AppPreferences(selectedAccountId: later.userId),
+          ),
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => first,
+            ),
+            AccountRestoreRequest(
+              id: later.userId,
+              userId: later.userId,
+              restore: () => gate.future,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final owner = _shell(tester).controller;
+      expect(owner.selection.value?.id, firstRoom.id);
+      expect(owner.navigationIntent, 0);
+      final input = find.byKey(const ValueKey('message-input'));
+      await tester.enterText(input, 'Keep typing in A');
+      expect(owner.draftFor(firstRoom.id), 'Keep typing in A');
+      expect(owner.navigationIntent, 0);
+      gate.complete(later);
+      await tester.pumpAndSettle();
+      expect(
+        _shell(tester).controller,
+        same(owner),
+        reason:
+            'A late restore must not replace the composer the user is editing',
+      );
+      expect(
+        tester.widget<BloatTextField>(input).controller!.text,
+        'Keep typing in A',
+      );
+    },
+  );
+}

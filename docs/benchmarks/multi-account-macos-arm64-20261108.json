@@ -1,0 +1,474 @@
+{
+  "date_utc": "2026-11-08",
+  "source_parent": "730c1fdae5808161249706a98d59542eca4badf5",
+  "feature": "Concurrent accounts with grouped or combined navigation and account-qualified Spaces",
+  "source_state": "Local working-tree implementation; no commit or push",
+  "behavior": [
+    "Every signed-in account keeps its own native backend, controller, encrypted store, drafts and read state.",
+    "One account retains the existing room-list and chat-loading path without extra account labels or grouping controls.",
+    "Appearance, timestamp format and layout are shared; notification preferences and Matrix mutes remain per account.",
+    "Spaces remain grouped by account in a stable rail; selecting a Space filters the room list without changing the owner of an already open chat.",
+    "Native notifications have registered opaque account scopes, one activation consumer and an aggregate badge.",
+    "Quit preparation runs concurrently for all accounts under the existing 200 ms native process deadline."
+  ],
+  "checks": {
+    "full_headless_command": "bash tool/check.sh --headless",
+    "full_headless": "pass",
+    "flutter_analyze": "pass",
+    "app_tests": 639,
+    "matrix_package_tests": 45,
+    "desktop_plugin_tests": 11,
+    "glass_tests": 82,
+    "glass_showcase_tests": 10,
+    "rust_format": "pass",
+    "rust_clippy_warnings_denied": "pass",
+    "rust_tests": {
+      "passed": 112,
+      "ignored_fixture_dependent": 3
+    },
+    "sdk_regressions": "pass",
+    "sdk_patch_reconstruction": "pass",
+    "native_license_inventory": "pass",
+    "portable_native_tests": "pass; Swift state tests and portable Windows notification/startup gates",
+    "tooling_tests": 185,
+    "final_duplicate_username_space_label_tests": 3,
+    "note": "The final Space username/server label adjustment was followed by its focused widget tests, analyzer and rendered layout inspection; the broader headless suite preceded this presentation-only adjustment.",
+    "normal_macos_release": "pass; restored to lib/main.dart, finalized and audited",
+    "normal_macos_debug": "pass; restored and native source audited"
+  },
+  "visual_review": {
+    "passed": true,
+    "scope": "Actual BloatApp with four synthetic accounts: grouped, combined and compact-window layouts. Rendered images inspected for clipping and account identity; duplicate usernames include server labels."
+  },
+  "coverage_limits": [
+    "Real Matrix acceptance injects an in-memory test credential provider and does not exercise OS Keychain prompts.",
+    "Automated notification routing and native gate tests do not claim physical OS notification-click or banner acceptance with multiple real accounts.",
+    "Portable Windows native code tests passed on macOS; the Win32 runner and OS integrations were not exercised on Windows.",
+    "The generated-data UI profile measures Dart-main-to-first-room-list and cached switching, not process startup or live Matrix account restoration.",
+    "Concurrent unrelated builds make this short before/after UI timing comparison provisional.",
+    "Native process-deadline tests use the production AppKit quit class without a Flutter engine or account. Four-account concurrent preparation is covered separately by app tests."
+  ],
+  "commands": [
+    "bash tool/check.sh --headless",
+    "dart tool/test_multi_account.dart",
+    "dart tool/test_quit_deadline.dart",
+    "BLOAT_SCALE_SECONDS=10 dart tool/profile_ui_scale.dart"
+  ],
+  "native_accounts": {
+    "passed": true,
+    "samples": [
+      {
+        "passed": true,
+        "send_max_ms": 36.136,
+        "same_device_restore": true,
+        "accounts": 1,
+        "startup_ms": 242.497,
+        "send_p50_ms": 24.606,
+        "duplicate_rejected": true,
+        "restore_ms": 121.227,
+        "logout_isolated": false,
+        "rss_bytes": 126550016
+      },
+      {
+        "passed": true,
+        "send_max_ms": 70.421,
+        "same_device_restore": true,
+        "accounts": 2,
+        "startup_ms": 449.516,
+        "send_p50_ms": 42.907,
+        "duplicate_rejected": true,
+        "restore_ms": 25139.697,
+        "logout_isolated": true,
+        "rss_bytes": 130039808
+      },
+      {
+        "passed": true,
+        "send_max_ms": 82.01,
+        "same_device_restore": true,
+        "accounts": 3,
+        "startup_ms": 641.354,
+        "send_p50_ms": 65.957,
+        "duplicate_rejected": true,
+        "restore_ms": 25140.136,
+        "logout_isolated": true,
+        "rss_bytes": 133808128
+      },
+      {
+        "passed": true,
+        "send_max_ms": 75.943,
+        "same_device_restore": true,
+        "accounts": 4,
+        "startup_ms": 854.092,
+        "send_p50_ms": 42.744,
+        "duplicate_rejected": true,
+        "restore_ms": 25151.993,
+        "logout_isolated": true,
+        "rss_bytes": 137756672
+      }
+    ],
+    "scope": "One through four concurrent production native backends, real encrypted loopback Matrix, RAM-only injected credential vault, scoped drafts, duplicate rejection, same-device restore and logout isolation. RSS and timings are descriptive, not performance limits.",
+    "timing_limits": "startup_ms includes sequential fixture acquisition/recovery/history; restore_ms includes online state and all restored histories becoming available. Neither is UI load time."
+  },
+  "quit_deadline": {
+    "passed": true,
+    "native_deadline_ms": 200,
+    "observed_exit_budget_ms": 250,
+    "samples": [
+      {
+        "scenario": "stalled",
+        "route": "keyboard",
+        "exit_ms": 217.113,
+        "exit_code": 0
+      },
+      {
+        "scenario": "stalled",
+        "route": "menu",
+        "exit_ms": 216.123,
+        "exit_code": 0
+      },
+      {
+        "scenario": "blocked",
+        "route": "keyboard",
+        "exit_ms": 221.092,
+        "exit_code": 0
+      },
+      {
+        "scenario": "blocked",
+        "route": "menu",
+        "exit_ms": 203.834,
+        "exit_code": 0
+      },
+      {
+        "scenario": "repeated",
+        "route": "keyboard",
+        "exit_ms": 219.911,
+        "exit_code": 0
+      },
+      {
+        "scenario": "repeated",
+        "route": "menu",
+        "exit_ms": 217.648,
+        "exit_code": 0
+      },
+      {
+        "scenario": "reopen",
+        "route": "keyboard",
+        "exit_ms": 488.027,
+        "exit_code": 0
+      },
+      {
+        "scenario": "reopen",
+        "route": "menu",
+        "exit_ms": 485.404,
+        "exit_code": 0
+      },
+      {
+        "scenario": "restore",
+        "route": "keyboard",
+        "exit_ms": 218.109,
+        "exit_code": 0
+      },
+      {
+        "scenario": "restore",
+        "route": "menu",
+        "exit_ms": 216.797,
+        "exit_code": 0
+      },
+      {
+        "scenario": "finish",
+        "route": "keyboard",
+        "exit_ms": 217.568,
+        "exit_code": 0
+      },
+      {
+        "scenario": "finish",
+        "route": "menu",
+        "exit_ms": 218.978,
+        "exit_code": 0
+      },
+      {
+        "scenario": "approved",
+        "route": "keyboard",
+        "exit_ms": 37.566,
+        "exit_code": 0
+      },
+      {
+        "scenario": "approved",
+        "route": "menu",
+        "exit_ms": 39.226,
+        "exit_code": 0
+      },
+      {
+        "scenario": "pending-system",
+        "route": "keyboard",
+        "exit_ms": 210.462,
+        "exit_code": 0
+      },
+      {
+        "scenario": "pending-system",
+        "route": "menu",
+        "exit_ms": 205.697,
+        "exit_code": 0
+      },
+      {
+        "scenario": "system",
+        "route": "system",
+        "exit_ms": 471.367,
+        "exit_code": 0
+      }
+    ],
+    "scope": "Production AppQuitPresentation, AppKit Cmd+Q key equivalent/menu, delayed termination reply and blocked main thread; independent parent measures actual child-process death.",
+    "limitations": [
+      "No Flutter engine, account, OS Keychain, visible window or physical input.",
+      "Finite scheduling samples do not establish an OS hard real-time guarantee."
+    ]
+  },
+  "source_sha256": {
+    "apps/bloat/integration_test/multi_account_probe.dart": "53a0d31113d2be6592f4a05e6426a86a84f8d811454e5577698cbe8c5095091d",
+    "apps/bloat/lib/app/appearance_panel.dart": "4683a19348e86acfd520c06d2128c60ac4e294ced3d16079d25739761119acef",
+    "apps/bloat/lib/app/bloat_app.dart": "d74fa90ee3b1d7a136bda0fc69b1d6d297609e57fcedf28b3b09df2bb8a58176",
+    "apps/bloat/lib/app/connected_account.dart": "4379cce4159ae66f9747a0555636feac46edbfdab0c134760c97845245957944",
+    "apps/bloat/lib/app/desktop_shell.dart": "3cf3095b1b90555af1e7e17052115f395bbf542a687f36be9cc7c9d79d1d8d79",
+    "apps/bloat/lib/app/quit_coordinator.dart": "3bbe9721240316da9c95bd5e9b60d01e754a6cee1b367c26f0bb77b3b3ec285e",
+    "apps/bloat/lib/core/account_navigation.dart": "e304a16ed27796f9d6594d3cc6e83663adb603f3787624b87ce67f984d120f15",
+    "apps/bloat/lib/core/native_account_opening.dart": "f0137ab2b1557879a582b3c18eac8d3b0f46a5316d3dcf63d7a737d9a515b96e",
+    "apps/bloat/lib/core/native_backend.dart": "b56af76876b4c0c4ec6d5edeb2df5368619cfc0f16f901614aa819544831c725",
+    "apps/bloat/lib/core/notification_coordinator.dart": "5c0f22b792424047185a5cda5873baf81d51591bb758c7717daeda64482e56e0",
+    "apps/bloat/lib/core/notification_router.dart": "043ecb6249f9eb9e53d3f52144764233561ca9fb8267f9b98a89eca76b662e0a",
+    "apps/bloat/lib/dev/scale_probe.dart": "a6bb298b731569031cac30da0c0658abb09b5caf4e318e81d3b3da4b4fe876e2",
+    "apps/bloat/lib/features/auth/login_screen.dart": "a7f8cedadcca5c6d6169504d0c5d8bdf4402d732279493560aa4a3e478eeed71",
+    "apps/bloat/lib/features/rooms/message_link_dialog.dart": "3853ac2b4b7875c29fdccec6a640d95300eb4c45a30918f5791f9976d81d1510",
+    "apps/bloat/lib/features/rooms/room_dialogs.dart": "17a67c83990b1fcf712c1f0eda74d04fbb4a3fb5716c343f0cee6115a626de37",
+    "apps/bloat/lib/features/rooms/room_directory_dialog.dart": "2fcb6258d5105e970a7ac05952a13ae8a1db2aba768fc690c5f1a1bc3bfda55b",
+    "apps/bloat/lib/features/rooms/room_sidebar.dart": "6094c6d46e3a85c92d93bd4bcdebc8a0659538f36240e840f94009651043a78e",
+    "apps/bloat/lib/features/rooms/spaces_rail.dart": "bb3a7a7906db08b92a63bd18599c9cdc5ea65021b544a87ff1d8c180f46a2a96",
+    "apps/bloat/lib/features/search/cached_search_dialog.dart": "b5ea8a3a551af472162f7b0bba76e59c6860e57646baea982c822b0a2240fce3",
+    "apps/bloat/lib/platform/account_registry.dart": "3e4ec76061820278af11ba5b4f1c25001e0b2c1d2eece7b5a86b54247371038e",
+    "apps/bloat/lib/platform/app_preferences.dart": "1a36171c1a797142a00844de5c1aa2a45f918df7abf1807e4724c2057a07b645",
+    "apps/bloat/lib/platform/desktop_services.dart": "b228092b889e2fad6cd2053bede459ee01fc8a1e138f50d80d9bc55896339ecd",
+    "apps/bloat/lib/platform/secure_app_storage.dart": "5d64afda724e074e0aa85a39b40d725321a166dab36822d736b1b8d3086850eb",
+    "apps/bloat/lib/platform/session_vault.dart": "d442d07cea4a9fb494bdbdd42ad1bae0153de85df80761cb5f4a5534f75894d4",
+    "apps/bloat/test/account_navigation_test.dart": "9880fd244639c13ca7b775de362627e06152b96090eaaac54e1eebe1b48672b1",
+    "apps/bloat/test/account_registry_test.dart": "89bb5d50a02579d7eb474b1fc695816a0ae14b2dcefbbb90e3202c7690760fb2",
+    "apps/bloat/test/app_preferences_store_test.dart": "45058285a756cd39de265dd747396f2ebd9d9859eda95762590ce279c9a86004",
+    "apps/bloat/test/desktop_services_test.dart": "df6e26877f999a32c74302f0eaaeece62c20bfe5ff6f4441bb9fedc8726ee854",
+    "apps/bloat/test/multi_account_add_test.dart": "f6cc271cad5398fbfc6fdd7c1cb3bc60f923f80915dfeb6170d03ff2dbf14121",
+    "apps/bloat/test/multi_account_lifecycle_test.dart": "60e01e8a8442c2fdf4c94a038feb88c0a592d6c6b9858ae7b5514ce631fbbc73",
+    "apps/bloat/test/multi_account_navigation_widget_test.dart": "548394df62f5e037fd42c99ef34688607a79673711fbba27d471865efbe457c4",
+    "apps/bloat/test/multi_account_search_test.dart": "9247b34155778c617bc66286e126d7774cbe9b7d5b6926ab6dda05998cca7199",
+    "apps/bloat/test/notification_router_test.dart": "4b0f0611d8ea8a095cefe484ef943d7cb914dbf1beb3aa9d9f0eef453db34f96",
+    "apps/bloat/test/remove_saved_signin_test.dart": "4667b21c4abd82d96d0e19d786427cac978bc146d179d25f2f867fbc340dbc2b",
+    "apps/bloat/test/support/multi_account_backend.dart": "29d7d8fbd093704a01585f8c4cc5de07b14ac66bfb8e1942f75c679482ee7f89",
+    "docs/development.md": "7b70ed2ac9e7de905641e19380970c24a40f56dda988c94c7d3f15ee9ab8c65d",
+    "packages/bloat_matrix/dnix.lock": "baa7e6efe34e848b52e48cc4ec790278ebb0110054336aef2ee3603bf3354e72",
+    "packages/desktop_services/README.md": "5de144039947dd5c5c3e099baeec47d4ea44916e3c2bcaf696628aee43ee6176",
+    "packages/desktop_services/lib/src/services.dart": "7765fce05f1ada10b941a03fb3bd776bd249c4490b520dffdbe4abd33aa4d51b",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift": "2e86beb04fb67742229b054b5c7728b7501620c76d48c592a95095e74b42482b",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/NotificationGate.swift": "bf7451419b3e0d4d8f0be3057311a2d788aaf43614fef13ae571b301e689f5d0",
+    "packages/desktop_services/test/desktop_services_test.dart": "17cf8332e03d70a255277ef8779153814130b7b4f453109ef407607e991f2cf7",
+    "packages/desktop_services/test/native_gate.swift": "2eb21161ebb37439bd6284f58b7643df7c5a2511e3fc8c7466b3b75f4b600e3e",
+    "packages/desktop_services/windows/desktop_services_windows.cpp": "a8fc2b777623d3e1e1b3115a0fcd62cefe17378d8755f0be82a6004cbe1b09b4",
+    "packages/desktop_services/windows/notification_gate.cpp": "0bb24a18dd972437b60256bcb872b05afc78b3ed2efc5b12970ff0c735560e3f",
+    "packages/desktop_services/windows/notification_gate.h": "b61d3428827f6356ad7566106b1b3907916492e2235b26017cab548bd13020c4",
+    "packages/desktop_services/windows/startup_router.cpp": "e44d4ce6885b767d4777c16248113a825f3605859e56053cf784f55085828ae0",
+    "packages/desktop_services/windows/startup_router.h": "31c7f30d51fcfc1c6c5b36eefd38c308a2ba9bfc3f4700406995d5a49ad26e8a",
+    "packages/desktop_services/windows/test/notification_gate_test.cpp": "b9e2a44c3c53c2d6178867e121090a646f20f326be006722ccda6721a8c99a2b",
+    "packages/desktop_services/windows/test/startup_router_test.cpp": "1c8a3d619d335b00eb56662dddb557a03e4e663c7991a4019f820e43f6d6a25a",
+    "tool/lib/quit_fixture.dart": "9f2f3ceedc32982e3ca3b25cf392ba016502b11c2bdb153dedc6d1976f579af9",
+    "tool/test_multi_account.dart": "412618aad0203b39af1946625e1ecf19fd5686e94741ae865d89a4a6133b7c69",
+    "README.md": "ceb930db55411a21fbe464d45f1025fc65d1052ae197d4fc0ab53955d3752b9f"
+  },
+  "single_account_ui": {
+    "status": "completed; provisional comparison under competing build load",
+    "identical_harness": true,
+    "baseline": {
+      "completed": true,
+      "mode": "release",
+      "workload": "1000 fixture rooms, 100000 virtual history, 500 displayed in each of ten active rooms; no Matrix account/network",
+      "binding": "WidgetsFlutterBinding",
+      "prepared": {
+        "pid": 26198,
+        "startup_to_room_list_micros": 193360,
+        "startup_rss_bytes": 98942976
+      },
+      "start": {
+        "pid": 26198,
+        "start": "2026-11-08T01:53:30.909715Z",
+        "binding": "WidgetsFlutterBinding",
+        "rooms": 1000,
+        "virtual_history": 100000,
+        "displayed_messages_per_room": 500,
+        "seconds": 10
+      },
+      "end": {
+        "pid": 26198,
+        "end": "2026-11-08T01:53:41.100400Z",
+        "cycles": 24,
+        "builds": {
+          "count": 416,
+          "bucket_width_micros": 100,
+          "max_micros": 11171,
+          "p95_upper_micros": 5500,
+          "p99_upper_micros": 9200,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 416,
+          "bucket_width_micros": 100,
+          "max_micros": 4824,
+          "p95_upper_micros": 1700,
+          "p99_upper_micros": 2000,
+          "over_16667_micros": 0
+        },
+        "switch_to_frame": {
+          "count": 24,
+          "bucket_width_micros": 1000,
+          "max_micros": 24162,
+          "p95_upper_micros": 25000,
+          "p99_upper_micros": 25000,
+          "over_16667_micros": 13
+        },
+        "rss_bytes": 152928256,
+        "max_rss_bytes": 169164800
+      },
+      "native_lock": {
+        "release": "ced06a31da46",
+        "date": "2026-11-07",
+        "files": {
+          "aarch64-apple-darwin/libbloat_core.dylib": "4ca1f4e97384f1a6371d5ae741f7fdb3ae6bb0d51f258d4a9a138d909c1d7542",
+          "x86_64-pc-windows-msvc/bloat_core.dll": "ae44e8e4a7a7b4ee093b6d1c32a8663899377b478c65232400d83ece516af844",
+          "aarch64-pc-windows-msvc/bloat_core.dll": "f255e54a8819f7b6ef6357182484d7a38a0e009819f8debba9eb73a86db998b4"
+        }
+      },
+      "frame_budget": {
+        "builds": 1,
+        "rasters": 1
+      }
+    },
+    "current": {
+      "completed": true,
+      "mode": "release",
+      "workload": "1000 fixture rooms, 100000 virtual history, 500 displayed in each of ten active rooms; no Matrix account/network",
+      "binding": "WidgetsFlutterBinding",
+      "prepared": {
+        "pid": 29624,
+        "startup_to_room_list_micros": 59015,
+        "startup_rss_bytes": 97124352
+      },
+      "start": {
+        "pid": 29624,
+        "start": "2026-11-08T01:55:53.627704Z",
+        "binding": "WidgetsFlutterBinding",
+        "rooms": 1000,
+        "virtual_history": 100000,
+        "displayed_messages_per_room": 500,
+        "seconds": 10
+      },
+      "end": {
+        "pid": 29624,
+        "end": "2026-11-08T01:56:03.882250Z",
+        "cycles": 24,
+        "builds": {
+          "count": 418,
+          "bucket_width_micros": 100,
+          "max_micros": 9885,
+          "p95_upper_micros": 5500,
+          "p99_upper_micros": 8800,
+          "over_16667_micros": 0
+        },
+        "rasters": {
+          "count": 418,
+          "bucket_width_micros": 100,
+          "max_micros": 5203,
+          "p95_upper_micros": 1600,
+          "p99_upper_micros": 2000,
+          "over_16667_micros": 0
+        },
+        "switch_to_frame": {
+          "count": 24,
+          "bucket_width_micros": 1000,
+          "max_micros": 38743,
+          "p95_upper_micros": 26000,
+          "p99_upper_micros": 39000,
+          "over_16667_micros": 17
+        },
+        "rss_bytes": 157876224,
+        "max_rss_bytes": 172720128
+      },
+      "native_lock": {
+        "release": "ced06a31da46",
+        "date": "2026-11-07",
+        "files": {
+          "aarch64-apple-darwin/libbloat_core.dylib": "4ca1f4e97384f1a6371d5ae741f7fdb3ae6bb0d51f258d4a9a138d909c1d7542",
+          "x86_64-pc-windows-msvc/bloat_core.dll": "ae44e8e4a7a7b4ee093b6d1c32a8663899377b478c65232400d83ece516af844",
+          "aarch64-pc-windows-msvc/bloat_core.dll": "f255e54a8819f7b6ef6357182484d7a38a0e009819f8debba9eb73a86db998b4"
+        }
+      },
+      "frame_budget": {
+        "builds": 1,
+        "rasters": 1
+      }
+    },
+    "focus": {
+      "baseline": {
+        "pid": 26198,
+        "attempts": [
+          {
+            "desktop_available": true,
+            "frontmost_pid": 26198
+          }
+        ]
+      },
+      "current": {
+        "pid": 29624,
+        "attempts": [
+          {
+            "desktop_available": true,
+            "frontmost_pid": 29624
+          }
+        ]
+      }
+    },
+    "interpretation": "Both short samples kept all build/raster frames within 16.667 ms. Switch-to-frame p95 upper bound changed from 25 to 26 ms and final RSS grew by 4.72 MiB. The slowest switch changed from 24.162 to 38.743 ms; 24 switches and uncontrolled competing builds do not establish statistical equivalence or a startup speedup."
+  },
+  "normal_release_audit": {
+    "bundle_identifier": "dev.slopbot.bloat",
+    "version": "0.1.0",
+    "build": "1",
+    "minimum_macos": "12.0",
+    "native_abi": 18,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "a07f38ce79b42fd9f9b16910fb120b16779f032fe97f05ba113421c39117586f"
+    },
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "ffc19e8b0cb28d9db985d74e0a08b6cdaddb969744bbcec2ae9ba30bd37307cc"
+    },
+    "native_external_build_paths_absent": true,
+    "main_sha256": "fadfc1d4b338b586001107f6c2f5b32aa1746322a44a78f2295b3343475517ae",
+    "native_bundled_sha256": "e099fd079c78a5333dd02bfd81c9a823c6ed15f88366839d500a947673091430",
+    "hardened_runtime_verified": true,
+    "debugger_access_absent": true,
+    "library_validation_enabled": false,
+    "local_adhoc_library_validation_exception": true,
+    "signature_verified": true,
+    "fixture_entrypoints_absent": true
+  },
+  "normal_debug_audit": {
+    "abi": 18,
+    "external_build_paths_absent": true,
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "ffc19e8b0cb28d9db985d74e0a08b6cdaddb969744bbcec2ae9ba30bd37307cc"
+    },
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "a07f38ce79b42fd9f9b16910fb120b16779f032fe97f05ba113421c39117586f"
+    }
+  },
+  "completed": true,
+  "temporary_baseline_checkout_removed": true
+}

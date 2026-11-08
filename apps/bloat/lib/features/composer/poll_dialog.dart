@@ -11,6 +11,7 @@ Future<void> showPollDialog(
   String roomId, {
   String? threadRootId,
 }) async {
+  controller.recordComposerInteraction();
   final reveal = controller.obscureConversation();
   try {
     await showBloatDialog<void>(

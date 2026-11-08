@@ -74,8 +74,68 @@ verification described in [native-ffi.md](native-ffi.md#source-only-dnix).
 Public source distribution retains these notices and original licenses. Binary
 distribution includes the notices and covered-source ZIP as ordinary Flutter
 assets. Preparing either does not change repository visibility or publish it.
-The current native inventory covers Apple Silicon macOS; review dependency
-coverage when adding another supported platform.
+The native inventory covers the union of every target in `dnix.lock`: currently
+Apple Silicon macOS and Windows x64/ARM64. Per-target normal/build dependencies
+and proc macros are included; development-only dependencies are excluded. Both
+bundled notices and the source ZIP identify the covered targets and Cargo lock
+digest. Regenerate these assets when changing locked targets as well as dependencies.
+The macOS and Windows packagers also check the current vendored source trees and
+attribution inputs against the inventory, without invoking Cargo. This catches
+source-only patches, feature selection and notice changes even when `Cargo.lock`
+stays the same.
+
+## Multiple accounts
+
+Click **Add account** (the person-plus button at the bottom of the sidebar) to
+sign in to another account. Each signed-in account retains its own
+backend/controller, encrypted Matrix store, drafts and read state while the
+application is open. A restoring or failed account does not hold up another
+account's chat. Account labels identify separate entries when two accounts join
+the same room. With one account, the ordinary sidebar and conversation controls
+remain unchanged.
+
+**Appearance → Conversation list** offers grouped or combined conversation lists
+when multiple accounts are present. The Spaces rail stays stable across
+conversation changes: its global entry shows all conversations, and each Space
+filters rooms through its own account. Appearance, timestamp format and column
+widths are shared app preferences; notification preferences and Matrix room mutes
+are account-specific.
+The quick switcher spans accounts, and cached message search offers explicit
+account scopes, including all accounts.
+
+The app's [account registry](../apps/bloat/lib/platform/account_registry.dart)
+migrates the original single-account credential record into separately protected
+account records without replacing the Matrix device or encrypted store. Its
+protected journal recovers interrupted catalog changes. Credentials and store
+secrets remain in OS credential storage. Explicit fixture injection uses isolated
+test storage; production has no plaintext fallback.
+
+Live-account sign-out uses the existing server logout path. A failed account's
+**Remove saved sign-in** action removes its local credentials while retaining its
+encrypted history and archived store key; it does not claim server revocation.
+A durable intent prevents a restart from reopening the account if local removal
+was interrupted. Other accounts remain connected.
+
+One app notification router owns OS activation and the combined badge; native
+services receive opaque scopes and clear only the intended account. Only the
+visible conversation under the active account can suppress its notification or
+advance its read exposure. All accounts prepare local quit saves concurrently
+under the existing process deadline described below.
+
+The real headless acceptance uses disposable loopback accounts and an explicitly
+injected memory credential store:
+
+```sh
+dart tool/test_multi_account.dart
+```
+
+It exercises one through four production native backends, encrypted delivery,
+duplicate rejection, independent drafts, restoration of original device identities,
+and sign-out isolation. Each workload owns a fresh homeserver so repeated login
+tests cannot consume another workload's rate limit. Its timings include fixture
+sync/history waits and are descriptive; they are not measurements of UI loading.
+OS credential prompts, physical notification clicks, and Windows native runtime
+acceptance remain separate from this headless check.
 
 ## Quit latency (2026-11-05)
 
@@ -395,8 +455,8 @@ compact toolbar and composer reserve Glass for controls. Timeline rows remain on
 The root uses CupertinoApp, Cupertino editing/selection, native popovers,
 Glass controls and Cupertino icons. Bloat and Glass do not import material.dart.
 Forms retain validation, IME handling and native scroll input. The five palettes and Reduce Transparency/Motion preferences are
-available from the sidebar's Appearance control and persist with each account's
-encrypted workspace. System Increase Contrast and disabled animations are also
+available from the sidebar's Appearance control and persist as shared app
+preferences in OS credential storage. System Increase Contrast and disabled animations are also
 honored. The Glass package has no Matrix/app-policy dependency; its independent
 showcase still builds as `Glass.app`. See its [guide](../packages/glass/README.md).
 

@@ -33,7 +33,7 @@ bool FlutterWindow::OnCreate() {
         flutter_controller_->view()->GetNativeWindow(), startup_->store(),
         startup_->notifications(), startup_->router(), startup_->shell());
     startup_->on_poll = [this] { desktop_->Poll(); };
-    startup_->on_actions = [this] { desktop_->ActionsAvailable(); };
+    startup_->on_actions = [this](bool new_action) { desktop_->ActionsAvailable(new_action); };
     startup_->on_quit = [this] { desktop_->BeginQuit(); };
     desktop_channel_ =
         std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(

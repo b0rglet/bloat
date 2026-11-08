@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:desktop_services/desktop_services.dart';
@@ -28,6 +29,145 @@ void main() {
   });
   Matcher error(DesktopErrorCode code) =>
       isA<DesktopException>().having((e) => e.code, 'code', code);
+
+  test(
+    'an implicit scope cannot change between batches of one viewed clear',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final markers = List.generate(1500, (index) => 'event-$index');
+      final firstReply = Completer<void>();
+      final cleared = <(String?, String)>{};
+      String? bound;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = call.arguments as Map;
+        if (call.method == 'notifications.scope') {
+          bound = args['scope'] as String?;
+        } else if (call.method == 'notifications.markViewed') {
+          final batch = (args['markers'] as List).cast<String>();
+          if (batch.length > 1000) throw PlatformException(code: 'limit');
+          cleared.addAll(batch.map((marker) => (bound, marker)));
+          if (batch.contains(markers.first)) await firstReply.future;
+        }
+        return null;
+      });
+      await desktop.notifications.setScope('a');
+      final clearing = desktop.notifications.markViewed('room', markers);
+      await desktop.notifications.setScope('b');
+      firstReply.complete();
+      await clearing;
+      expect(cleared, unorderedEquals(markers.map((marker) => ('a', marker))));
+      expect(bound, 'b');
+    },
+  );
+
+  test(
+    'large viewed clears finish every native batch before succeeding',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final markers = List.generate(1500, (index) => 'event-$index');
+      final cleared = <String>{};
+      final lastBatch = Completer<void>();
+      final reachedLastBatch = Completer<void>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'notifications.markViewed');
+        final values = call.arguments as Map;
+        expect(values['scope'], 'account');
+        expect(values['target'], 'room');
+        final batch = (values['markers'] as List).cast<String>();
+        if (batch.length > 1000) {
+          throw PlatformException(code: 'limit');
+        }
+        if (batch.contains(markers.last)) {
+          reachedLastBatch.complete();
+          await lastBatch.future;
+        }
+        cleared.addAll(batch);
+        return null;
+      });
+      var completed = false;
+      final clearing = desktop.notifications
+          .markViewed('room', markers, scope: 'account')
+          .then((_) => completed = true);
+      await Future.any([reachedLastBatch.future, clearing]);
+      expect(completed, isFalse);
+      expect(cleared, isNot(contains(markers.last)));
+      lastBatch.complete();
+      await clearing;
+      expect(cleared, unorderedEquals(markers));
+      expect(completed, isTrue);
+    },
+  );
+
+  test(
+    'multiple opaque scopes preserve independent revisions and scoped cleanup',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'notifications.configure') return 1;
+        if (call.method == 'notifications.configureScope') {
+          return (call.arguments as Map)['scope'] == 'a' ? 21 : 34;
+        }
+        if (call.method == 'notifications.post') return true;
+        return null;
+      });
+      await desktop.notifications.configure(
+        const NotificationConfiguration(enabled: true),
+      );
+      await desktop.notifications.setScopes({'a', 'b'});
+      await desktop.notifications.configureScope(
+        'a',
+        const NotificationConfiguration(enabled: true, sound: false),
+      );
+      await desktop.notifications.configureScope(
+        'b',
+        const NotificationConfiguration(enabled: true),
+      );
+      for (final scope in ['a', 'b']) {
+        await desktop.notifications.post(
+          DesktopNotification(
+            identifier: '$scope-card',
+            scope: scope,
+            target: 'same-room',
+            marker: 'same-event',
+            title: 'Message',
+            body: 'Private',
+          ),
+        );
+      }
+      final posts = calls
+          .where((call) => call.method == 'notifications.post')
+          .toList();
+      expect((posts[0].arguments as Map)['configuration'], 21);
+      expect((posts[1].arguments as Map)['configuration'], 34);
+      await desktop.notifications.updateView(
+        suppressedTargets: {'main'},
+        scope: 'a',
+      );
+      await desktop.notifications.markViewed('same-room', [
+        'same-event',
+      ], scope: 'a');
+      await desktop.notifications.clearTarget('same-room', scope: 'a');
+      await desktop.notifications.clearScope('a');
+      expect(
+        calls
+            .skip(calls.length - 4)
+            .map((call) => (call.arguments as Map)['scope']),
+        everyElement('a'),
+      );
+      await desktop.notifications.setScope('b');
+      await desktop.notifications.post(
+        const DesktopNotification(
+          identifier: 'legacy',
+          scope: 'b',
+          target: 'room',
+          marker: 'next',
+          title: 'Message',
+          body: 'Private',
+        ),
+      );
+      expect((calls.last.arguments as Map)['configuration'], 1);
+    },
+  );
 
   test(
     'Windows reaches implemented services through ordinary platform selection',
@@ -343,12 +483,18 @@ void main() {
       emit({'type': 'futureEvent'});
       emit({'type': 'focus', 'focused': false});
       emit({'type': 'actionsAvailable'});
+      emit({'type': 'actionsAvailable', 'newAction': false});
       await Future<void>.delayed(Duration.zero);
       expect(first.map((e) => e.runtimeType), [
         DesktopFocusChanged,
         NotificationActionsAvailable,
+        NotificationActionsAvailable,
       ]);
-      expect(second.length, 2);
+      expect(
+        first.whereType<NotificationActionsAvailable>().map((e) => e.newAction),
+        [true, false],
+      );
+      expect(second.length, 3);
       await a.cancel();
       expect(subscriptions, ['listen']);
       await b.cancel();

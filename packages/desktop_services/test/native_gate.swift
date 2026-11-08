@@ -1,7 +1,152 @@
 import Foundation
 
 @main struct GateTests {
+  static func historyTests() {
+    let suite = "desktop-services-gate-tests-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let history = NotificationSeenHistory(defaults: defaults, namespace: "notifications")
+    defaults.set(["a|b", "所有者|記号🙂", "a|b|c", "no separator"], forKey: "notifications.seen")
+    precondition(history.load() == [["a", "b"], ["所有者", "記号🙂"]], "Migration preserves precisely the unambiguous legacy pairs")
+    precondition(defaults.object(forKey: "notifications.seen") == nil)
+
+    let pairs = [["a|b", "c"], ["a", "b|c"], ["所有者|🙂", "記号|é|👩🏽‍💻"], ["[a,b]", "[c,d]"]]
+    history.save(pairs)
+    let restored = NotificationSeenHistory(defaults: UserDefaults(suiteName: suite)!, namespace: "notifications")
+    precondition(restored.load() == pairs, "Versioned property-list pairs round-trip delimiters and Unicode unchanged")
+    defaults.set(["legacy|resurrected"], forKey: "notifications.seen")
+    precondition(restored.load() == pairs, "Versioned history takes precedence over remaining legacy data")
+    history.save([])
+    precondition(restored.load().isEmpty, "An empty versioned history must not import old records again")
+
+    let oversized = (0..<514).map { ["scope|🙂", "marker|\($0)"] }
+    history.save(oversized)
+    precondition(restored.load() == Array(oversized.suffix(512)), "Persisted seen history retains only its newest 512 pairs")
+    let gate = NotificationGate(seen: restored.load())
+    gate.bind("scope|🙂"); gate.configure(enabled: true, sound: true, badge: true)
+    precondition(gate.begin(scope: "scope|🙂", target: "room", marker: "marker|513", configuration: gate.configuration, focused: false) == nil, "Restored structured markers remain deduplicated")
+    precondition(gate.begin(scope: "scope|🙂", target: "room", marker: "marker|514", configuration: gate.configuration, focused: false) != nil)
+    precondition(gate.seen.count == 512 && gate.seen.last == ["scope|🙂", "marker|514"])
+    precondition(NotificationGate(seen: oversized).seen == Array(oversized.suffix(512)), "Gate admission also bounds restored history")
+
+    gate.bindScopes(["scope|🙂", "other"])
+    gate.markViewed((0..<1001).map { "viewed|\($0)" }, scope: "scope|🙂")
+    precondition(gate.permitted(scope: "scope|🙂", target: "room", marker: "viewed|0", focused: false), "Viewed history evicts its oldest pair after 1,000 markers")
+    precondition(!gate.permitted(scope: "scope|🙂", target: "room", marker: "viewed|1", focused: false))
+    precondition(!gate.permitted(scope: "scope|🙂", target: "room", marker: "viewed|1000", focused: false))
+    precondition(gate.permitted(scope: "other", target: "room", marker: "viewed|1000", focused: false), "Viewed history stays isolated by scope")
+
+    defaults.removeObject(forKey: "notifications.seen.v2")
+    defaults.set((0..<514).map { "owner|\($0)" }, forKey: "notifications.seen")
+    precondition(history.load() == (2..<514).map { ["owner", "\($0)"] }, "Legacy migration retains the newest 512 unambiguous pairs")
+  }
+
   static func main() {
+    historyTests()
+    let distinctMarkers = NotificationGate()
+    distinctMarkers.bindScopes(["a|b", "a"])
+    distinctMarkers.configure(enabled: true, sound: true, badge: true)
+    precondition(distinctMarkers.begin(scope: "a|b", target: "room", marker: "c", identifier: "first", configuration: distinctMarkers.configuration, focused: false) != nil)
+    precondition(distinctMarkers.begin(scope: "a", target: "room", marker: "b|c", identifier: "second", configuration: distinctMarkers.configuration, focused: false) != nil, "Opaque scope/marker pairs cannot collide on a delimiter")
+
+    let distinctViewed = NotificationGate()
+    distinctViewed.bindScopes(["a|b", "a"])
+    distinctViewed.configure(enabled: true, sound: true, badge: true)
+    distinctViewed.markViewed(["c"], scope: "a|b")
+    precondition(distinctViewed.begin(scope: "a", target: "room", marker: "b|c", configuration: distinctViewed.configuration, focused: false) != nil, "Viewed markers cannot suppress a different opaque pair")
+
+    let accounts = NotificationGate()
+    precondition(accounts.enqueue(DesktopAction(scope: "a", target: "same-room", marker: "cold-a")))
+    precondition(accounts.enqueue(DesktopAction(scope: "b", target: "same-room", marker: "cold-b")))
+    accounts.bindScopes(["a", "b"])
+    accounts.configure(enabled: true, sound: true, badge: true)
+    let aConfiguration = accounts.configureScope("a", enabled: true, sound: false)
+    let bConfiguration = accounts.configureScope("b", enabled: true, sound: true)
+    precondition(accounts.takeActions().count == 2, "Every registered cold account survives restoration")
+    accounts.updateView(targets: ["same-room"], focused: true, scope: "a")
+    precondition(accounts.begin(scope: "a", target: "same-room", marker: "shared-event", identifier: "a-card", configuration: aConfiguration, focused: true) == nil)
+    let bTicket = accounts.begin(scope: "b", target: "same-room", marker: "shared-event", identifier: "b-card", configuration: bConfiguration, focused: true)!
+    precondition(accounts.current(epoch: bTicket, scope: "b", target: "same-room", marker: "shared-event", identifier: "b-card", focused: true), "Viewing the same room in another scope cannot suppress this owner")
+    accounts.markViewed(["shared-event"], scope: "a")
+    accounts.clearScope("a")
+    _ = accounts.configureScope("a", enabled: false, sound: false)
+    accounts.bindScopes(["b"])
+    precondition(accounts.current(epoch: bTicket, scope: "b", target: "same-room", marker: "shared-event", identifier: "b-card", focused: true), "Read, privacy and logout changes cannot invalidate another scope")
+    precondition(!accounts.enqueue(DesktopAction(scope: "a", target: "same-room", marker: "after-logout")))
+    precondition(accounts.enqueue(DesktopAction(scope: "b", target: "same-room", marker: "still-active")))
+    precondition(accounts.allowsSound("b"))
+
+    for read in [true, false] {
+      let cleanup = NotificationGate()
+      cleanup.bindScopes(["a", "b"])
+      cleanup.configure(enabled: true, sound: true, badge: true)
+      let configuration = cleanup.configureScope("a", enabled: true, sound: true)
+      _ = cleanup.begin(scope: "a", target: "room", marker: "read", identifier: "card", requestIdentifier: "old-card", configuration: configuration, focused: false)!
+      if read { cleanup.markViewed(["read"], scope: "a") }
+      else { cleanup.forget(target: "room", scope: "a") }
+      let remove = cleanup.removalFilter(scope: "a", target: "room", markers: read ? ["read"] : nil)
+      let old = DesktopAction(scope: "a", target: "room", marker: "read")
+      // Hold the actual plugin cleanup predicate while quit suspends delivery.
+      cleanup.configure(enabled: false, sound: false, badge: false)
+      precondition(remove(old, "card", "old-card"), "Suspending delivery cannot abandon an acknowledged read/target clear")
+      cleanup.configure(enabled: true, sound: true, badge: true)
+      _ = cleanup.begin(scope: "a", target: "room", marker: "new", identifier: "card", requestIdentifier: "new-card", configuration: configuration, focused: false)!
+      let snapshot = [
+        (old, "card", "old-card"),
+        (DesktopAction(scope: "a", target: "room", marker: "new"), "card", "new-card"),
+        (DesktopAction(scope: "b", target: "room", marker: "read"), "other-account", "other-account-card"),
+        (DesktopAction(scope: "a", target: "other-room", marker: "read"), "other-room", "other-room-card"),
+      ]
+      let removals = snapshot.filter { remove($0.0, $0.1, $0.2) }.map { $0.2 }
+      precondition(removals == ["old-card"], "Delayed cleanup after cancelled quit removes its old physical card and preserves replacements and unrelated owners/targets")
+      var delivered = Set(snapshot.map { $0.2 }), pending = delivered
+      delivered.subtract(removals); pending.subtract(removals)
+      precondition(delivered == ["new-card", "other-account-card", "other-room-card"] && pending == delivered)
+    }
+
+    for removalBeforeAdd in [true, false] {
+      let replacements = NotificationGate()
+      replacements.bindScopes(["a"])
+      replacements.configure(enabled: true, sound: true, badge: true)
+      let initial = replacements.configureScope("a", enabled: true, sound: true)
+      let old = replacements.begin(scope: "a", target: "room", marker: "old", identifier: "logical-card", requestIdentifier: "old-physical", configuration: initial, focused: false)!
+      let snapshot = ["old-physical"]
+      var delivered: Set<String> = Set(snapshot)
+      var pending: Set<String> = Set(snapshot)
+      let privacy = replacements.configureScope("a", enabled: true, sound: true)
+      replacements.clearScope("a")
+      let new = replacements.begin(scope: "a", target: "room", marker: "new", identifier: "logical-card", requestIdentifier: "new-physical", configuration: privacy, focused: false)!
+      // The OS may enumerate the old private card before a generic replacement
+      // is submitted, then process its removal before or after the new add.
+      let removals = snapshot.filter { !replacements.retains(identifier: "logical-card", requestIdentifier: $0) }
+      precondition(removals == snapshot, "A pending/failed replacement must never preserve an old private preview")
+      if removalBeforeAdd { delivered.subtract(removals); pending.subtract(removals) }
+      delivered.insert("new-physical"); pending.insert("new-physical")
+      if !removalBeforeAdd { delivered.subtract(removals); pending.subtract(removals) }
+      precondition(delivered == ["new-physical"] && pending == ["new-physical"], "A stale clear removes only its captured physical cards, regardless of OS ordering")
+      precondition(replacements.current(epoch: new, scope: "a", target: "room", marker: "new", identifier: "logical-card", requestIdentifier: "new-physical", focused: false))
+      // An older add completion also owns only its physical request. A newer
+      // enumeration may contain both cards and must retain the current one.
+      precondition(!replacements.current(epoch: old, scope: "a", target: "room", marker: "old", identifier: "logical-card", requestIdentifier: "old-physical", focused: false))
+      delivered.insert("old-physical"); pending.insert("old-physical")
+      delivered.remove("old-physical"); pending.remove("old-physical")
+      let coalesced = ["logical-card", "old-physical", "new-physical"].filter {
+        !replacements.retains(identifier: "logical-card", requestIdentifier: $0)
+      }
+      precondition(coalesced == ["logical-card", "old-physical"], "Coalescing removes legacy cards and old posts while preserving the latest physical request")
+      precondition(delivered == ["new-physical"] && pending == ["new-physical"])
+      replacements.markViewed(["new"], scope: "a")
+      precondition(!replacements.retains(identifier: "logical-card", requestIdentifier: "new-physical"), "Read and scope clears still remove the latest card")
+    }
+    let reusedMarker = NotificationGate()
+    reusedMarker.bind("a"); reusedMarker.configure(enabled: true, sound: true, badge: true)
+    let original = reusedMarker.begin(scope: "a", target: "room", marker: "same", identifier: "logical-card", requestIdentifier: "original-physical", configuration: reusedMarker.configuration, focused: false)!
+    for index in 0..<512 {
+      _ = reusedMarker.begin(scope: "a", target: "room", marker: "other-\(index)", identifier: "logical-card", requestIdentifier: "physical-\(index)", configuration: reusedMarker.configuration, focused: false)
+    }
+    _ = reusedMarker.begin(scope: "a", target: "room", marker: "same", identifier: "logical-card", requestIdentifier: "reused-physical", configuration: reusedMarker.configuration, focused: false)!
+    precondition(!reusedMarker.current(epoch: original, scope: "a", target: "room", marker: "same", identifier: "logical-card", requestIdentifier: "original-physical", focused: false), "Marker-cache eviction cannot make an old physical request current again")
+
     let action = DesktopAction(scope: "a", target: "room", marker: "one")
     let gate = NotificationGate()
     precondition(gate.enqueue(action))

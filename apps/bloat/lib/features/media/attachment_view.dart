@@ -1,4 +1,5 @@
 import '../../app/glass_widgets.dart';
+import '../../app/message_warning_icon.dart';
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -360,11 +361,22 @@ class _AttachmentViewState extends State<AttachmentView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    widget.attribution!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.text.small.copyWith(fontSize: 11),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          widget.attribution!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.text.small.copyWith(fontSize: 11),
+                        ),
+                      ),
+                      if (widget.warning case final warning?) ...[
+                        const SizedBox(width: 4),
+                        MessageWarningIcon(message: warning),
+                      ],
+                    ],
                   ),
                   if (widget.timestampLabel case final timestamp?) ...[
                     const SizedBox(height: 2),
@@ -409,14 +421,6 @@ class _AttachmentViewState extends State<AttachmentView> {
                 ? (file.transferred / file.total).clamp(0, 1)
                 : null,
             semanticsLabel: 'Uploading attachment',
-          ),
-        if (widget.warning case final warning?)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              warning,
-              style: theme.text.small.copyWith(color: theme.colors.error),
-            ),
           ),
         if (_error case final error?)
           Padding(

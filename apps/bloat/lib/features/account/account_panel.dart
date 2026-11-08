@@ -487,7 +487,7 @@ class _AccountPanelState extends State<AccountPanel> {
                           ),
                           BloatSwitchTile(
                             contentPadding: EdgeInsets.zero,
-                            title: const Text('Unread count on Dock icon'),
+                            title: const Text('Unread count on app icon'),
                             value: prefs.badge,
                             onChanged: _busy
                                 ? null
@@ -511,7 +511,7 @@ class _AccountPanelState extends State<AccountPanel> {
                           ),
                           const SizedBox(height: 10),
                           const Text(
-                            'Bloat keeps syncing when you close its window. Notifications stop when you quit the app.',
+                            'Minimize Bloat to keep syncing in the background. Notifications stop when you quit the app.',
                             style: TextStyle(fontSize: 12),
                           ),
                         ],
@@ -598,13 +598,21 @@ class _VerificationDialogState extends State<VerificationDialog> {
     Future<void> Function() action, {
     bool close = false,
   }) async {
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await action();
-      if (mounted && close) Navigator.pop(context);
+      if (mounted && close && route != null && route.isActive) {
+        if (route.isCurrent) {
+          navigator.pop();
+        } else {
+          navigator.removeRoute(route);
+        }
+      }
     } catch (error) {
       if (mounted) {
         setState(

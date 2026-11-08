@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:desktop_services/desktop_services.dart' as os;
 
 import '../core/models.dart';
+import 'account_registry.dart';
+import 'secure_app_storage.dart';
 
 class StoredAccount {
   const StoredAccount({
@@ -66,27 +66,30 @@ String secureRandomHex(int bytes) {
 }
 
 class SessionVault {
-  const SessionVault({this.namespace = 'bloat'});
+  const SessionVault({
+    this.namespace = 'bloat',
+    this.storage = const SecureAppStorage(),
+  });
+  factory SessionVault.forAccount(
+    String storeId, {
+    String namespace = 'bloat',
+  }) {
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(storeId)) {
+      throw const FormatException('Invalid account ID');
+    }
+    return AccountRegistry(namespace: namespace).vaultForAccount(storeId);
+  }
   final String namespace;
 
   // Bloat does not share credentials with another app. The macOS login
   // keychain avoids requiring a provisioning profile for private local builds.
-  static const _storage = FlutterSecureStorage(
-    mOptions: MacOsOptions(usesDataProtectionKeychain: false),
-  );
+  final SecureAppStorage storage;
   String get _accountKey => '$namespace.account.v1';
-  String get _probeKey => '$namespace.storage-check.v1';
-
-  static const _desktop = os.DesktopServices();
   bool get _windows =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
-  Future<String?> _read(String key) =>
-      _windows ? _desktop.storage.read(key) : _storage.read(key: key);
-  Future<void> _write(String key, String value) => _windows
-      ? _desktop.storage.write(key, value)
-      : _storage.write(key: key, value: value);
-  Future<void> _delete(String key) =>
-      _windows ? _desktop.storage.delete(key) : _storage.delete(key: key);
+  Future<String?> _read(String key) => storage.read(key);
+  Future<void> _write(String key, String value) => storage.write(key, value);
+  Future<void> _delete(String key) => storage.delete(key);
   String _storageMessage(String macMessage, String windowsMessage) =>
       _windows ? windowsMessage : macMessage;
 
@@ -109,13 +112,14 @@ class SessionVault {
   Future<void> checkAvailable() async {
     try {
       final probe = secureRandomHex(16);
-      await _write(_probeKey, probe);
-      if (await _read(_probeKey) != probe) {
+      final probeKey = '$namespace.storage-check.$probe';
+      await _write(probeKey, probe);
+      if (await _read(probeKey) != probe) {
         throw const ChatFailure(
           'Secure storage did not retain the account key.',
         );
       }
-      await _delete(_probeKey);
+      await _delete(probeKey);
     } catch (_) {
       throw ChatFailure(
         _storageMessage(

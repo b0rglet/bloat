@@ -7,6 +7,7 @@ import 'package:glass/glass.dart';
 import '../../app/glass_widgets.dart';
 import '../../app/symbols.dart';
 import '../../core/chat_controller.dart';
+import '../../core/account_navigation.dart';
 import '../../core/models.dart';
 import '../../platform/desktop_shortcuts.dart';
 
@@ -24,8 +25,16 @@ class RoomSidebar extends StatefulWidget {
     this.onCreateRoom,
     this.onOpenMessageLink,
     this.onAbout,
+    this.navigation,
+    this.onAddAccount,
+    this.onAccountAction,
+    this.onNewConversation,
   });
   final ChatController controller;
+  final AccountNavigation? navigation;
+  final VoidCallback? onAddAccount;
+  final void Function(String accountId, String action)? onAccountAction;
+  final void Function(String accountId, String action)? onNewConversation;
   final VoidCallback onSwitchRoom, onToggleTheme, onSignOut;
   final VoidCallback? onAccountSettings,
       onAppearanceSettings,
@@ -42,8 +51,11 @@ class _RoomSidebarState extends State<RoomSidebar> {
   final _search = TextEditingController();
   bool _menuOpen = false;
 
-  Future<void> _roomMenu(String roomId, Offset position) async {
-    final controller = widget.controller;
+  Future<void> _roomMenu(
+    ChatController controller,
+    String roomId,
+    Offset position,
+  ) async {
     if (_menuOpen || !controller.canConfigureRoomNotifications) return;
     final room = controller.rooms.value
         .where((r) => r.id == roomId)
@@ -52,7 +64,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
     final action = controller.roomActions.value[roomId];
     final muted = room.notificationMode == RoomNotificationMode.muted;
     _menuOpen = true;
-    final reveal = controller.obscureConversation();
+    final reveal = widget.controller.obscureConversation();
     try {
       bool? desired;
       try {
@@ -175,30 +187,46 @@ class _RoomSidebarState extends State<RoomSidebar> {
     );
   }
 
-  Widget _room(ChatRoom room) {
-    final selected = widget.controller.selection.value?.id == room.id;
+  Widget _room(ChatRoom room, {AccountView? account}) {
+    final owner = account?.controller ?? widget.controller;
+    final navigation = widget.navigation;
+    final qualified = account != null && navigation?.multiple == true;
+    final ref = account == null
+        ? null
+        : (accountId: account.id, roomId: room.id);
+    final showAccount = qualified && navigation?.grouped == false;
+    final selected =
+        owner.selection.value?.id == room.id &&
+        (!qualified || navigation?.activeAccountId == account.id);
     final colors = BloatTheme.of(context).colors;
     return Padding(
       padding: const EdgeInsets.only(bottom: 1),
       child: Semantics(
         selected: selected,
         child: SizedBox(
-          height: (MediaQuery.textScalerOf(context).scale(13) * 1.2 + 8).clamp(
-            33,
-            double.infinity,
-          ),
+          height:
+              (MediaQuery.textScalerOf(context).scale(13) * 1.2 +
+                      (showAccount ? 24 : 8))
+                  .clamp(showAccount ? 47 : 33, double.infinity),
           child: GestureDetector(
             onSecondaryTapDown: (details) =>
-                unawaited(_roomMenu(room.id, details.globalPosition)),
+                unawaited(_roomMenu(owner, room.id, details.globalPosition)),
             child: GlassButton(
-              key: ValueKey('room-${room.id}'),
+              key: qualified ? ValueKey(ref!) : ValueKey('room-${room.id}'),
               size: GlassControlSize.small,
               borderRadius: BorderRadius.circular(6),
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               style: selected
                   ? GlassButtonStyle.tinted
                   : GlassButtonStyle.plain,
-              onPressed: () => unawaited(widget.controller.selectRoom(room)),
+              onPressed: () => _navigate(
+                account == null || navigation == null
+                    ? owner.selectRoom(room)
+                    : navigation.openRoom((
+                        accountId: account.id,
+                        roomId: room.id,
+                      )),
+              ),
               child: Row(
                 children: [
                   BloatSymbolIcon(
@@ -208,27 +236,44 @@ class _RoomSidebarState extends State<RoomSidebar> {
                   ),
                   const SizedBox(width: 9),
                   Expanded(
-                    child: Text(
-                      room.name,
-                      textAlign: TextAlign.left,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight:
-                            selected ||
-                                room.unreadCount > 0 ||
-                                room.markedUnread
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          room.name,
+                          textAlign: TextAlign.left,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight:
+                                selected ||
+                                    room.unreadCount > 0 ||
+                                    room.markedUnread
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                        if (showAccount)
+                          Text(
+                            account.userId,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: colors.secondaryText,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  if (widget.controller.roomActions.value[room.id]?.busy ==
-                      true) ...[
+                  if (owner.roomActions.value[room.id]?.busy == true) ...[
                     const SizedBox(width: 6),
                     CupertinoActivityIndicator(
-                      key: ValueKey('room-busy-${room.id}'),
+                      key: qualified
+                          ? ValueKey(('busy', ref!))
+                          : ValueKey('room-busy-${room.id}'),
                       radius: 5,
                     ),
                   ],
@@ -238,7 +283,9 @@ class _RoomSidebarState extends State<RoomSidebar> {
                       message: 'Notifications muted',
                       child: Icon(
                         CupertinoIcons.bell_slash,
-                        key: ValueKey('room-muted-${room.id}'),
+                        key: qualified
+                            ? ValueKey(('muted', ref!))
+                            : ValueKey('room-muted-${room.id}'),
                         size: 13,
                         color: colors.secondaryText,
                       ),
@@ -257,8 +304,211 @@ class _RoomSidebarState extends State<RoomSidebar> {
     );
   }
 
+  void _navigate(Future<void> operation) {
+    unawaited(
+      operation.catchError((Object error) {
+        if (mounted) {
+          showBloatNotice(
+            context,
+            error is ChatFailure
+                ? error.message
+                : 'Could not open this conversation. Try again.',
+          );
+        }
+      }),
+    );
+  }
+
+  Widget _accountSection(AccountView account, int count) => Row(
+    children: [
+      Expanded(child: _section(account.userId, count)),
+      BloatMenuButton<String>(
+        key: ValueKey(('account-menu', account.id)),
+        tooltip: 'Manage ${account.userId}',
+        icon: const Icon(CupertinoIcons.ellipsis, size: 16),
+        onSelected: (action) =>
+            widget.onAccountAction?.call(account.id, action),
+        itemBuilder: (_) => [
+          BloatMenuItem(
+            value: 'select',
+            enabled: account.controller != null,
+            child: const Text('Open account'),
+          ),
+          if (account.controller != null)
+            const BloatMenuItem(
+              value: 'settings',
+              child: Text('Account settings'),
+            ),
+          if (account.error != null && !account.restoring && !account.removing)
+            const BloatMenuItem(
+              value: 'retry',
+              child: Text('Retry connection'),
+            ),
+          if (account.controller != null)
+            const BloatMenuItem(
+              value: 'signout',
+              child: Text('Sign out of this account'),
+            )
+          else if (account.error != null &&
+              !account.restoring &&
+              !account.removing)
+            const BloatMenuItem(
+              value: 'remove',
+              child: Text('Remove saved sign-in'),
+            ),
+        ],
+      ),
+    ],
+  );
+
+  Widget _multiAccountList() {
+    final navigation = widget.navigation!;
+    final query = _search.text.trim().toLowerCase();
+    final rooms = navigation.visibleRooms
+        .where(
+          (entry) =>
+              entry.room.name.toLowerCase().contains(query) ||
+              entry.account.userId.toLowerCase().contains(query),
+        )
+        .toList();
+    final invitations = navigation.invitations
+        .where(
+          (entry) =>
+              entry.invitation.name.toLowerCase().contains(query) ||
+              entry.invitation.inviterId.toLowerCase().contains(query) ||
+              entry.account.userId.toLowerCase().contains(query),
+        )
+        .toList();
+    final rows = <Object>[];
+    if (navigation.grouped) {
+      for (final account in navigation.accounts) {
+        if (navigation.selectedSpace != null &&
+            navigation.selectedSpace!.accountId != account.id) {
+          continue;
+        }
+        final ownRooms = rooms
+            .where((entry) => entry.account.id == account.id)
+            .toList();
+        final ownInvites = invitations
+            .where((entry) => entry.account.id == account.id)
+            .toList();
+        if (query.isNotEmpty && ownRooms.isEmpty && ownInvites.isEmpty) {
+          continue;
+        }
+        rows.add((
+          account: account,
+          count: ownRooms.length + ownInvites.length,
+        ));
+        if (account.controller == null) rows.add(account);
+        rows.addAll(ownInvites);
+        rows.addAll(ownRooms);
+      }
+    } else {
+      rows.addAll(
+        navigation.accounts.where((account) => account.controller == null),
+      );
+      if (invitations.isNotEmpty) {
+        rows.add((title: 'Invitations', count: invitations.length));
+        rows.addAll(invitations);
+      }
+      rooms.sort((a, b) {
+        final byName = a.room.name.toLowerCase().compareTo(
+          b.room.name.toLowerCase(),
+        );
+        return byName != 0
+            ? byName
+            : a.account.userId.compareTo(b.account.userId);
+      });
+      rows.addAll(rooms);
+    }
+    if (rows.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(20),
+        child: Text('No conversations found.'),
+      );
+    }
+    return ListView.builder(
+      key: const ValueKey('account-conversation-list'),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      itemCount: rows.length,
+      itemBuilder: (context, index) => switch (rows[index]) {
+        AccountRoomEntry entry => _room(entry.room, account: entry.account),
+        AccountInvitationEntry entry => BloatListRow(
+          key: ValueKey(('invitation', entry.ref)),
+          title: Text(entry.invitation.name),
+          subtitle: Text(
+            '${entry.account.userId} · From ${entry.invitation.inviterName}',
+          ),
+          leading: const Icon(CupertinoIcons.envelope, size: 16),
+          onTap: () => _navigate(navigation.openInvitation(entry.ref)),
+        ),
+        ({AccountView account, int count}) section => _accountSection(
+          section.account,
+          section.count,
+        ),
+        ({String title, int count}) section => _section(
+          section.title,
+          section.count,
+        ),
+        AccountView account => Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!navigation.grouped) Text(account.userId),
+              Text(
+                account.removing
+                    ? 'Removing saved sign-in…'
+                    : account.restoring
+                    ? 'Connecting…'
+                    : account.error ?? 'Account unavailable',
+                style: const TextStyle(fontSize: 12),
+              ),
+              if (account.error != null &&
+                  !account.restoring &&
+                  !account.removing)
+                BloatTextButton(
+                  onPressed: () =>
+                      widget.onAccountAction?.call(account.id, 'retry'),
+                  child: const Text('Retry'),
+                ),
+            ],
+          ),
+        ),
+        _ => const SizedBox.shrink(),
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => widget.navigation == null
+      ? _build(context)
+      : ListenableBuilder(
+          listenable: widget.navigation!,
+          builder: (context, _) => _build(context),
+        );
+
+  String? get _spaceTitle {
+    final navigation = widget.navigation;
+    final space = navigation?.selectedSpace;
+    if (space == null) return null;
+    final account = navigation!.account(space.accountId);
+    final name = account?.controller?.rooms.value
+        .where((room) => room.id == space.spaceId)
+        .firstOrNull
+        ?.name;
+    return name == null
+        ? 'Space'
+        : navigation.multiple
+        ? '${account!.userId} · $name'
+        : name;
+  }
+
+  String? get _newAccountId =>
+      widget.navigation?.selectedSpace?.accountId ??
+      widget.navigation?.activeAccountId;
+
+  Widget _build(BuildContext context) {
     final colors = BloatTheme.of(context).colors;
     final user = widget.controller.backend.userId
         .split(':')
@@ -292,15 +542,21 @@ class _RoomSidebarState extends State<RoomSidebar> {
                             widget.controller.rooms,
                           ]),
                           builder: (context, _) => Text(
-                            widget.controller.rooms.value
-                                    .where(
-                                      (r) =>
-                                          r.id ==
-                                          widget.controller.selectedSpace.value,
-                                    )
-                                    .firstOrNull
-                                    ?.name ??
-                                'Conversations',
+                            _spaceTitle ??
+                                (widget.navigation != null
+                                    ? 'Conversations'
+                                    : widget.controller.rooms.value
+                                              .where(
+                                                (r) =>
+                                                    r.id ==
+                                                    widget
+                                                        .controller
+                                                        .selectedSpace
+                                                        .value,
+                                              )
+                                              .firstOrNull
+                                              ?.name ??
+                                          'Conversations'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -318,7 +574,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                         builder: (context, _) => Padding(
                           padding: const EdgeInsets.only(right: 7),
                           child: Text(
-                            '${widget.controller.visibleRooms.length}',
+                            '${widget.navigation?.visibleRooms.length ?? widget.controller.visibleRooms.length}',
                             style: TextStyle(
                               fontSize: 10,
                               color: colors.secondaryText,
@@ -335,7 +591,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                           size: 16,
                         ),
                       ),
-                      BloatMenuButton<String>(
+                      BloatMenuButton<({String? accountId, String action})>(
                         key: const ValueKey('new-conversation'),
                         tooltip: 'New conversation',
                         enabled: widget.onNewDirectMessage != null,
@@ -343,28 +599,58 @@ class _RoomSidebarState extends State<RoomSidebar> {
                           BloatSymbol.compose,
                           size: 17,
                         ),
-                        onSelected: (value) => switch (value) {
-                          'dm' => widget.onNewDirectMessage?.call(),
-                          'create' => widget.onCreateRoom?.call(),
-                          'link' => widget.onOpenMessageLink?.call(),
-                          _ => widget.onJoinRoom?.call(),
+                        onSelected: (value) {
+                          if (value.accountId != null &&
+                              widget.onNewConversation != null) {
+                            widget.onNewConversation!(
+                              value.accountId!,
+                              value.action,
+                            );
+                            return;
+                          }
+                          switch (value.action) {
+                            case 'dm':
+                              widget.onNewDirectMessage?.call();
+                            case 'create':
+                              widget.onCreateRoom?.call();
+                            case 'link':
+                              widget.onOpenMessageLink?.call();
+                            default:
+                              widget.onJoinRoom?.call();
+                          }
                         },
                         itemBuilder: (_) => [
+                          if (widget.navigation?.multiple == true) ...[
+                            BloatMenuItem(
+                              value: (
+                                accountId: _newAccountId,
+                                action: 'account',
+                              ),
+                              enabled: false,
+                              child: Text(
+                                'New conversation as ${widget.navigation!.account(_newAccountId)?.userId ?? 'unavailable account'}',
+                              ),
+                            ),
+                            const BloatMenuDivider(),
+                          ],
                           BloatMenuItem(
-                            value: 'dm',
+                            value: (accountId: _newAccountId, action: 'dm'),
                             child: Text('New direct message…'),
                           ),
                           if (widget.onCreateRoom != null)
-                            const BloatMenuItem(
-                              value: 'create',
-                              child: Text('Create encrypted room…'),
+                            BloatMenuItem(
+                              value: (
+                                accountId: _newAccountId,
+                                action: 'create',
+                              ),
+                              child: const Text('Create encrypted room…'),
                             ),
-                          const BloatMenuItem(
-                            value: 'join',
-                            child: Text('Join a room…'),
+                          BloatMenuItem(
+                            value: (accountId: _newAccountId, action: 'join'),
+                            child: const Text('Join a room…'),
                           ),
                           BloatMenuItem(
-                            value: 'link',
+                            value: (accountId: _newAccountId, action: 'link'),
                             child: Text(
                               'Open message link… (${desktopShortcutLabel('L')})',
                             ),
@@ -410,99 +696,111 @@ class _RoomSidebarState extends State<RoomSidebar> {
                     ),
             ),
             Expanded(
-              child: ListenableBuilder(
-                listenable: Listenable.merge([
-                  widget.controller.rooms,
-                  widget.controller.selectedSpace,
-                  widget.controller.selection,
-                  widget.controller.invitations,
-                  widget.controller.invitation,
-                  widget.controller.roomActions,
-                ]),
-                builder: (context, _) {
-                  final query = _search.text.toLowerCase();
-                  final rooms = widget.controller.visibleRooms
-                      .where((r) => r.name.toLowerCase().contains(query))
-                      .toList();
-                  final invites = widget.controller.invitations.value
-                      .where(
-                        (i) =>
-                            i.name.toLowerCase().contains(query) ||
-                            i.inviterId.toLowerCase().contains(query),
-                      )
-                      .toList();
-                  if (rooms.isEmpty && invites.isEmpty) {
-                    return Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(
-                        query.isEmpty
-                            ? 'Start a conversation, join a room, or accept an invitation.'
-                            : 'No conversations found.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.5,
-                          color: colors.secondaryText,
-                        ),
-                      ),
-                    );
-                  }
-                  return ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    itemCount:
-                        invites.length +
-                        rooms.length +
-                        (invites.isEmpty ? 1 : 2),
-                    itemBuilder: (context, index) {
-                      if (invites.isNotEmpty) {
-                        if (index == 0) {
-                          return _section('Invitations', invites.length);
-                        }
-                        if (index <= invites.length) {
-                          final invite = invites[index - 1];
-                          return Semantics(
-                            selected:
-                                widget.controller.invitation.value?.id ==
-                                invite.id,
-                            child: BloatListRow(
-                              key: ValueKey('invitation-${invite.id}'),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                              ),
-                              leading: Icon(
-                                CupertinoIcons.envelope,
-                                size: 16,
-                                color: colors.accent,
-                              ),
-                              title: Text(
-                                invite.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                              subtitle: Text(
-                                'From ${invite.inviterName}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              onTap: () => unawaited(
-                                widget.controller.selectInvitation(invite),
+              child: widget.navigation?.multiple == true
+                  ? _multiAccountList()
+                  : ListenableBuilder(
+                      listenable: Listenable.merge([
+                        widget.controller.rooms,
+                        widget.controller.selectedSpace,
+                        widget.controller.selection,
+                        widget.controller.invitations,
+                        widget.controller.invitation,
+                        widget.controller.roomActions,
+                      ]),
+                      builder: (context, _) {
+                        final query = _search.text.toLowerCase();
+                        final rooms =
+                            (widget.navigation?.visibleRooms.map(
+                                      (entry) => entry.room,
+                                    ) ??
+                                    widget.controller.visibleRooms)
+                                .where(
+                                  (r) => r.name.toLowerCase().contains(query),
+                                )
+                                .toList();
+                        final invites = widget.controller.invitations.value
+                            .where(
+                              (i) =>
+                                  i.name.toLowerCase().contains(query) ||
+                                  i.inviterId.toLowerCase().contains(query),
+                            )
+                            .toList();
+                        if (rooms.isEmpty && invites.isEmpty) {
+                          return Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Text(
+                              query.isEmpty
+                                  ? 'Start a conversation, join a room, or accept an invitation.'
+                                  : 'No conversations found.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.5,
+                                color: colors.secondaryText,
                               ),
                             ),
                           );
                         }
-                      }
-                      final offset = invites.isEmpty ? 0 : invites.length + 1;
-                      if (index == offset) {
-                        return invites.isEmpty
-                            ? const SizedBox(height: 10)
-                            : _section('Conversations', rooms.length);
-                      }
-                      return _room(rooms[index - offset - 1]);
-                    },
-                  );
-                },
-              ),
+                        return ListView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          itemCount:
+                              invites.length +
+                              rooms.length +
+                              (invites.isEmpty ? 1 : 2),
+                          itemBuilder: (context, index) {
+                            if (invites.isNotEmpty) {
+                              if (index == 0) {
+                                return _section('Invitations', invites.length);
+                              }
+                              if (index <= invites.length) {
+                                final invite = invites[index - 1];
+                                return Semantics(
+                                  selected:
+                                      widget.controller.invitation.value?.id ==
+                                      invite.id,
+                                  child: BloatListRow(
+                                    key: ValueKey('invitation-${invite.id}'),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                    ),
+                                    leading: Icon(
+                                      CupertinoIcons.envelope,
+                                      size: 16,
+                                      color: colors.accent,
+                                    ),
+                                    title: Text(
+                                      invite.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                    subtitle: Text(
+                                      'From ${invite.inviterName}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                    onTap: () => unawaited(
+                                      widget.controller.selectInvitation(
+                                        invite,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
+                            final offset = invites.isEmpty
+                                ? 0
+                                : invites.length + 1;
+                            if (index == offset) {
+                              return invites.isEmpty
+                                  ? const SizedBox(height: 10)
+                                  : _section('Conversations', rooms.length);
+                            }
+                            return _room(rooms[index - offset - 1]);
+                          },
+                        );
+                      },
+                    ),
             ),
             ValueListenableBuilder<ConnectionStatus>(
               valueListenable: widget.controller.connection,
@@ -560,19 +858,74 @@ class _RoomSidebarState extends State<RoomSidebar> {
                   ),
                   const SizedBox(width: 7),
                   Expanded(
-                    child: GlassTooltip(
-                      message: widget.controller.backend.userId,
-                      child: Text(
-                        user,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.secondaryText,
-                        ),
-                      ),
-                    ),
+                    child: widget.navigation?.multiple == true
+                        ? BloatMenuButton<({String accountId, String action})>(
+                            key: const ValueKey('account-selector'),
+                            tooltip: 'Choose account',
+                            icon: Text(
+                              user,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onSelected: (value) => widget.onAccountAction?.call(
+                              value.accountId,
+                              value.action,
+                            ),
+                            itemBuilder: (_) => [
+                              for (final account
+                                  in widget.navigation!.accounts) ...[
+                                BloatMenuItem(
+                                  value: (
+                                    accountId: account.id,
+                                    action: 'select',
+                                  ),
+                                  enabled: account.controller != null,
+                                  child: Text(account.userId),
+                                ),
+                                if (account.controller == null &&
+                                    account.error != null &&
+                                    !account.restoring &&
+                                    !account.removing) ...[
+                                  BloatMenuItem(
+                                    value: (
+                                      accountId: account.id,
+                                      action: 'retry',
+                                    ),
+                                    child: Text('Retry ${account.userId}'),
+                                  ),
+                                  BloatMenuItem(
+                                    value: (
+                                      accountId: account.id,
+                                      action: 'remove',
+                                    ),
+                                    child: Text(
+                                      'Remove saved sign-in for ${account.userId}',
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ],
+                          )
+                        : GlassTooltip(
+                            message: widget.controller.backend.userId,
+                            child: Text(
+                              user,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.secondaryText,
+                              ),
+                            ),
+                          ),
                   ),
+                  if (widget.onAddAccount != null)
+                    BloatIconButton(
+                      key: const ValueKey('add-account'),
+                      tooltip: 'Add account',
+                      onPressed: widget.onAddAccount,
+                      icon: const Icon(CupertinoIcons.person_add, size: 16),
+                    ),
                   BloatIconButton(
                     tooltip: 'Account settings',
                     onPressed: widget.onAccountSettings,

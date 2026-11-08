@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show firstRoom;
 import 'thread_panes_test.dart' show settleController;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/glass_finders.dart';
 
 final png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZGL+DwABFAEG1rmmRQAAAABJRU5ErkJggg==',
@@ -301,6 +302,10 @@ void main() {
       await publish(2, 'b', MessageAuthenticity.sentInClear);
       expect(
         find.text('Unencrypted message in an encrypted conversation'),
+        findsNothing,
+      );
+      expect(
+        findGlassTooltip('Unencrypted message in an encrypted conversation'),
         findsOneWidget,
       );
       expect(currentRoot().authenticity, MessageAuthenticity.sentInClear);

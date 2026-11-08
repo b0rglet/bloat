@@ -92,6 +92,7 @@ class DesktopServices {
       const NotificationPreferences();
   static bool _notificationsSuspended = false;
   static bool _bound = false;
+  static bool _multipleAccounts = false;
   static Future<void> _preferenceTail = Future.value();
   static Future<T> _serial<T>(Future<T> Function() operation) {
     final result = _preferenceTail.then((_) => operation());
@@ -139,6 +140,11 @@ class DesktopServices {
 
   Stream<os.DesktopEvent> get events =>
       available ? _platform.events : const Stream.empty();
+
+  /// Read exposure needs window focus even when notifications are unavailable.
+  Future<bool> windowFocused() async =>
+      available && (await _platform.window.state()).focused;
+
   static Future<Map<String, dynamic>> _status({
     NotificationPreferences? saved,
   }) async {
@@ -149,7 +155,7 @@ class DesktopServices {
                   as Map? ??
               {},
         );
-    if (_bound) await _configure(value);
+    if (_bound && !_multipleAccounts) await _configure(value);
     final settings = await _platform.notifications.settings();
     final window = await _platform.window.state();
     return {
@@ -209,7 +215,13 @@ class DesktopServices {
             _notificationsSuspended = a['suspended'] == true;
             // Native configuration invalidates posts already awaiting macOS.
             // This is runtime state; the user's preferences stay persisted.
-            await _configure(_notificationPreferences);
+            if (_multipleAccounts) {
+              await _platform.notifications.configure(
+                os.NotificationConfiguration(enabled: !_notificationsSuspended),
+              );
+            } else {
+              await _configure(_notificationPreferences);
+            }
           });
         case 'status':
           value = await _serial(() => _status());
@@ -226,15 +238,45 @@ class DesktopServices {
         case 'notificationSettings':
           await _platform.notifications.openSettings();
         case 'account':
+          if (_multipleAccounts) _configured = null;
+          _multipleAccounts = false;
           await _platform.notifications.setScope(a['id'] as String?);
           _bound = a['id'] != null;
+        case 'accounts':
+          await _serial(() async {
+            if (!_multipleAccounts) {
+              await _platform.notifications.configure(
+                os.NotificationConfiguration(enabled: !_notificationsSuspended),
+              );
+            }
+            _multipleAccounts = true;
+            final scopes = (a['ids'] as List).cast<String>().toSet();
+            await _platform.notifications.setScopes(scopes);
+            _bound = scopes.isNotEmpty;
+          });
+        case 'accountPreferences':
+          final preferences = NotificationPreferences.fromMap(
+            a['preferences'] as Map,
+          );
+          await _platform.notifications.configureScope(
+            a['account'] as String,
+            os.NotificationConfiguration(
+              enabled: preferences.enabled,
+              sound: preferences.sound,
+              badge: preferences.badge,
+              clearDelivered: a['clearDelivered'] == true,
+            ),
+          );
         case 'view':
           await _platform.notifications.updateView(
             suppressedTargets: (a['targets'] as List).cast<String>().toSet(),
+            scope: a['account'] as String?,
           );
         case 'deliver':
           if (_notificationsSuspended) return false as T;
-          final preferences = _configured ?? const NotificationPreferences();
+          final preferences = a['preferences'] is Map
+              ? NotificationPreferences.fromMap(a['preferences'] as Map)
+              : _configured ?? const NotificationPreferences();
           final replacementKey = const DartSha256().hashSync(
             utf8.encode(
               jsonEncode([a['account'], a['visibilityTarget'] ?? a['room']]),
@@ -256,9 +298,15 @@ class DesktopServices {
           await _platform.notifications.markViewed(
             a['room'] as String,
             (a['events'] as List).cast<String>(),
+            scope: a['account'] as String?,
           );
         case 'clearRoom':
-          await _platform.notifications.clearTarget(a['room'] as String);
+          await _platform.notifications.clearTarget(
+            a['room'] as String,
+            scope: a['account'] as String?,
+          );
+        case 'clearAccount':
+          await _platform.notifications.clearScope(a['account'] as String);
         case 'clearAll':
           await _platform.notifications.clearAll();
         case 'badge':
@@ -315,6 +363,7 @@ class DesktopServices {
           _notificationsSuspended = false;
           _notificationPreferences = const NotificationPreferences();
           _bound = false;
+          _multipleAccounts = false;
         default:
           throw PlatformException(
             code: 'unimplemented',

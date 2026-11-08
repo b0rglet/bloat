@@ -16,8 +16,10 @@ class BloatApplication extends StatelessWidget {
     this.scrollBehavior = const BloatScrollBehavior(),
     this.builder,
     this.navigatorKey,
+    this.navigatorObservers = const [],
   });
   final GlobalKey<NavigatorState>? navigatorKey;
+  final List<NavigatorObserver> navigatorObservers;
   final String title;
   final BloatThemeData? theme;
   final Widget? home;
@@ -28,6 +30,7 @@ class BloatApplication extends StatelessWidget {
     final data = theme ?? bloatTheme(Brightness.dark);
     return CupertinoApp(
       navigatorKey: navigatorKey,
+      navigatorObservers: navigatorObservers,
       title: title,
       debugShowCheckedModeBanner: false,
       theme: data.cupertino,

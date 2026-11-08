@@ -22,14 +22,17 @@ class NotificationCoordinator {
   final _seen = <String>{};
   final _pending = <String, IncomingMessageNotification>{};
   final _timers = <String, Timer>{};
-  final _opens = <({Map<dynamic, dynamic> action, int navigation})>[];
+  final _opens =
+      <({Map<dynamic, dynamic> action, int navigation, int edits})>[];
   StreamSubscription<IncomingMessageNotification>? _messages;
   StreamSubscription<DesktopEvent>? _events;
   bool _focused = false, _disposed = false, _ready = false;
+  int _focusRevision = 0;
   bool _quitting = false;
   ChatController? _pane;
   Set<String>? _nativeTargets;
   int? _startupOpenNavigation;
+  int? _startupOpenEdits;
   Set<String> _knownRooms = {};
   final _departedRooms = <String>{};
   Set<String> _mutedRooms = {};
@@ -66,8 +69,9 @@ class NotificationCoordinator {
   }
 
   Future<void> start() async {
-    if (source == null) return;
+    if (_disposed || source == null) return;
     final navigation = controller.navigationIntent;
+    final edits = controller.composerEditRevision;
     controller.rooms.addListener(_roomsChanged);
     for (final signal in [..._viewSignals(controller), ..._sidebarSignals]) {
       signal.addListener(_viewChanged);
@@ -87,15 +91,17 @@ class NotificationCoordinator {
     );
     _events = desktop.events.listen((event) {
       if (event is DesktopFocusChanged) {
+        _focusRevision++;
         _focused = event.focused;
         _viewChanged();
         if (_focused) unawaited(refresh().catchError(_nativeError));
       } else if (event is NotificationActionsAvailable) {
-        if (!_ready) {
+        if (!_ready && event.newAction) {
           // A new click while native startup is pending is newer than the
           // launch-time queue, and owns its own navigation fence.
           _startupOpenNavigation = controller.navigationIntent;
-        } else {
+          _startupOpenEdits = controller.composerEditRevision;
+        } else if (_ready) {
           unawaited(_takeOpens().catchError(_nativeError));
         }
       }
@@ -108,17 +114,22 @@ class NotificationCoordinator {
       await refresh();
       _ready = true;
       _viewChanged();
-      await _takeOpens(navigation: _startupOpenNavigation ?? navigation);
+      await _takeOpens(
+        navigation: _startupOpenNavigation ?? navigation,
+        edits: _startupOpenEdits ?? edits,
+      );
     } catch (_) {
       if (!_disposed) notice.value = 'Could not connect to macOS notifications. Check notification settings.';
     }
   }
 
   Future<void> refresh() async {
+    final focusRevision = _focusRevision;
     final next = await desktop.status();
     if (_disposed) return;
     _applyStatus(next);
-    _focused = next.focused;
+    // A queued status reply cannot undo a newer native focus transition.
+    if (focusRevision == _focusRevision) _focused = next.focused;
     _viewChanged();
     _readsChanged();
     _roomsChanged();
@@ -419,16 +430,24 @@ class NotificationCoordinator {
     _routeOpens();
   }
 
-  Future<void> _takeOpens({int? navigation}) async {
+  Future<void> _takeOpens({int? navigation, int? edits}) async {
     if (_disposed || !_ready) return;
     final intent = navigation ?? controller.navigationIntent;
+    final editRevision = edits ?? controller.composerEditRevision;
     final actions = await desktop.invoke<List>('takeOpens') ?? [];
-    if (_disposed || intent != controller.navigationIntent) return;
+    if (_disposed ||
+        intent != controller.navigationIntent ||
+        editRevision != controller.composerEditRevision) {
+      return;
+    }
     _opens.addAll(
       actions
           .whereType<Map>()
           .where((action) => action['account'] == source!.notificationAccountId)
-          .map((action) => (action: action, navigation: intent)),
+          .map(
+            (action) =>
+                (action: action, navigation: intent, edits: editRevision),
+          ),
     );
     if (_opens.length > 32) _opens.removeRange(0, _opens.length - 32);
     _routeOpens();
@@ -437,10 +456,25 @@ class NotificationCoordinator {
   /// Replay a click held during quit even if no new room snapshot arrives.
   void resumePendingOpens() => _routeOpens();
 
+  void cancelPendingOpens() => _opens.clear();
+
+  /// The application router has selected this account and owns the OS queue.
+  void openNotification(Map<dynamic, dynamic> action) {
+    if (_disposed || action['account'] != source?.notificationAccountId) return;
+    _opens.add((
+      action: action,
+      navigation: controller.navigationIntent,
+      edits: controller.composerEditRevision,
+    ));
+    if (_opens.length > 32) _opens.removeRange(0, _opens.length - 32);
+    _routeOpens();
+  }
+
   void _routeOpens() {
     if (_opens.isEmpty || _disposed || controller.preparingShutdown) return;
     final pending = _opens.last;
-    if (pending.navigation != controller.navigationIntent) {
+    if (pending.navigation != controller.navigationIntent ||
+        pending.edits != controller.composerEditRevision) {
       _opens.clear();
       return;
     }

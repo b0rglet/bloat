@@ -9,6 +9,7 @@ Future<void> runEngines(
   bool release, {
   BuildTools? tools,
   String? flutterSdk,
+  bool credentials = false,
 }) async {
   tools ??= BuildTools();
   final context = tools;
@@ -70,6 +71,8 @@ Future<void> runEngines(
         'NotificationGate.swift',
         'DesktopDropGate.swift',
         'DesktopFiles.swift',
+        'DesktopCredentialsView.swift',
+        'DesktopCredentialsFactory.swift',
         'DesktopContentHost.swift',
         'DesktopServicesPlugin.swift',
       ])
@@ -93,13 +96,18 @@ Future<void> runEngines(
       app.path,
     ]);
     await context.run(['codesign', '--verify', '--deep', '--strict', app.path]);
-    final code = await context.launch(
-      ['${app.path}/Contents/MacOS/DesktopEngineTest'],
-      environment: environment,
-      timeout: const Duration(seconds: 30),
-    );
-    if (code != 0) {
-      throw ToolFailure('Desktop engine acceptance failed.', exitCode: code);
+    for (final arguments in [
+      <String>[],
+      if (credentials) ['--credentials'],
+    ]) {
+      final code = await context.launch(
+        ['${app.path}/Contents/MacOS/DesktopEngineTest', ...arguments],
+        environment: environment,
+        timeout: const Duration(seconds: 30),
+      );
+      if (code != 0) {
+        throw ToolFailure('Desktop engine acceptance failed.', exitCode: code);
+      }
     }
   } finally {
     try {
@@ -122,11 +130,15 @@ Future<void> desktopEngineTest(
   String? flutterSdk,
 }) async {
   if (arguments.length == 1 && {'--help', '-h'}.contains(arguments.single)) {
-    stdout.writeln('Usage: dart tool/desktop_engine_test.dart [--release]');
+    stdout.writeln(
+      'Usage: dart tool/desktop_engine_test.dart [--release] [--credentials]',
+    );
     return;
   }
-  if (arguments.any((arg) => arg != '--release')) {
-    throw ToolFailure('Usage: dart tool/desktop_engine_test.dart [--release]');
+  if (arguments.any((arg) => !{'--release', '--credentials'}.contains(arg))) {
+    throw ToolFailure(
+      'Usage: dart tool/desktop_engine_test.dart [--release] [--credentials]',
+    );
   }
   tools ??= BuildTools();
   final context = tools;
@@ -135,6 +147,7 @@ Future<void> desktopEngineTest(
       arguments.contains('--release'),
       tools: context,
       flutterSdk: flutterSdk,
+      credentials: arguments.contains('--credentials'),
     ),
   );
 }

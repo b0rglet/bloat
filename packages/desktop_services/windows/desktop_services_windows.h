@@ -14,7 +14,7 @@ class WindowsDesktopServices {
                          WindowsShell& shell);
   ~WindowsDesktopServices();
   void Poll();
-  void ActionsAvailable();
+  void ActionsAvailable(bool new_action = true);
   void BeginQuit();
   void CancelQuit();
   void WindowMessage(unsigned int message);

@@ -8,7 +8,11 @@ import '../matrix_fixture.dart';
 import 'tool_runtime.dart';
 
 class QuitAuthFixture {
-  QuitAuthFixture._(this.upstream, this.server) {
+  QuitAuthFixture._(
+    this.upstream,
+    this.server, {
+    this.strictRefreshTokens = false,
+  }) {
     _subscription = server.listen((request) {
       unawaited(
         _handle(request).catchError((Object _) async {
@@ -20,20 +24,26 @@ class QuitAuthFixture {
       );
     });
   }
-  static Future<QuitAuthFixture> create(String upstream) async =>
-      QuitAuthFixture._(
-        loopbackUri(upstream),
-        await HttpServer.bind(InternetAddress.loopbackIPv4, 0),
-      );
+  static Future<QuitAuthFixture> create(
+    String upstream, {
+    bool strictRefreshTokens = false,
+  }) async => QuitAuthFixture._(
+    loopbackUri(upstream),
+    await HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+    strictRefreshTokens: strictRefreshTokens,
+  );
   final Uri upstream;
   final HttpServer server;
+  // Acquisition cleanup must retain a completed rotation. The quit fixture
+  // deliberately keeps its existing permissive interrupted-refresh behavior.
+  final bool strictRefreshTokens;
   late final StreamSubscription<HttpRequest> _subscription;
   final _clients = <HttpClient>{};
   final tokenRequested = Completer<void>(), releaseToken = Completer<void>();
-  final rotatedAccess = secureHex(32), rotatedRefresh = secureHex(32);
-  String? _upstreamAccess;
+  String rotatedAccess = secureHex(32), rotatedRefresh = secureHex(32);
+  String? _upstreamAccess, _validRefresh;
   bool armed = false, holdToken = false;
-  int refreshCalls = 0;
+  int refreshCalls = 0, rejectedRefreshCalls = 0;
   String get url => 'http://127.0.0.1:${server.port}';
 
   // Convert only this fixture's saved account; the real encrypted SDK store
@@ -43,6 +53,7 @@ class QuitAuthFixture {
     final saved = jsonDecode(account['sessionJson'] as String) as Map;
     final session = (saved['session'] ?? saved) as Map;
     _upstreamAccess = session['access_token'] as String;
+    _validRefresh = secureHex(32);
     account['sessionJson'] = jsonEncode({
       'kind': 'OAuth',
       'session': {
@@ -51,7 +62,7 @@ class QuitAuthFixture {
           'user_id': account['userId'],
           'device_id': account['deviceId'],
           'access_token': _upstreamAccess,
-          'refresh_token': secureHex(32),
+          'refresh_token': _validRefresh,
         },
       },
     });
@@ -94,8 +105,27 @@ class QuitAuthFixture {
       return;
     }
     if (path == '/token') {
-      await readBounded(request, 16384);
+      final body = await readBounded(request, 16384);
       refreshCalls++;
+      if (strictRefreshTokens) {
+        Map<String, String>? fields;
+        try {
+          fields = Uri.splitQueryString(utf8.decode(body));
+        } on FormatException {
+          // Invalid inputs take the same rejection path as consumed tokens.
+        }
+        if (_validRefresh == null ||
+            fields?['grant_type'] != 'refresh_token' ||
+            fields?['refresh_token'] != _validRefresh) {
+          rejectedRefreshCalls++;
+          await _json(request, 400, {'error': 'invalid_grant'});
+          return;
+        }
+        // Consume before yielding so concurrent requests cannot reuse a token.
+        rotatedAccess = secureHex(32);
+        rotatedRefresh = secureHex(32);
+        _validRefresh = rotatedRefresh;
+      }
       if (!tokenRequested.isCompleted) tokenRequested.complete();
       if (holdToken) await releaseToken.future;
       await _json(request, 200, {

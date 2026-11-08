@@ -13,6 +13,14 @@
 #include <thread>
 using namespace desktop_services;
 
+namespace desktop_services {
+struct WindowsFilesTestAccess {
+  static bool Drop(WindowsFiles& files, IDataObject* object) {
+    return files.AcceptDrop(object);
+  }
+};
+}  // namespace desktop_services
+
 namespace {
 struct TransferResult {
   DWORD owner = GetCurrentThreadId();
@@ -335,6 +343,132 @@ void Transfers() {
       throw 1;
   }
 }
+void Drops(HWND window) {
+  // Exercises the real Windows worker and completion path. On non-Windows
+  // hosts these cases are cross-compiled only, not executed.
+  enum class Change {
+    kNone, kOwner, kEpoch, kDisabled, kSuspended, kDisposed, kDisposeInCallback
+  };
+  const auto descriptor = RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW);
+  const auto contents = RegisterClipboardFormatW(CFSTR_FILECONTENTS);
+  const StoreBytes payload{'d', 'r', 'o', 'p'};
+  for (const bool failure : {false, true}) {
+    for (const auto change :
+         {Change::kNone, Change::kOwner, Change::kEpoch, Change::kDisabled,
+          Change::kSuspended, Change::kDisposed, Change::kDisposeInCallback}) {
+      TransferResult state;
+      winrt::com_ptr<Producer> producer;
+      producer.attach(new Producer(state));
+      producer->get_data = [&](FORMATETC* request, STGMEDIUM* medium) {
+        *medium = {};
+        if (request->cfFormat == descriptor) {
+          medium->tymed = TYMED_HGLOBAL;
+          medium->hGlobal = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
+                                        sizeof(FILEGROUPDESCRIPTORW));
+          if (!medium->hGlobal) return E_OUTOFMEMORY;
+          auto* group =
+              static_cast<FILEGROUPDESCRIPTORW*>(GlobalLock(medium->hGlobal));
+          if (!group) return E_OUTOFMEMORY;
+          group->cItems = 1;
+          wcscpy_s(group->fgd[0].cFileName, L"drop.txt");
+          GlobalUnlock(medium->hGlobal);
+          return S_OK;
+        }
+        if (request->cfFormat != contents) return S_FALSE;
+        if (failure) return STG_E_READFAULT;
+        medium->tymed = TYMED_ISTREAM;
+        auto result = CreateStreamOnHGlobal(nullptr, TRUE, &medium->pstm);
+        if (FAILED(result)) return result;
+        ULONG written = 0;
+        result = medium->pstm->Write(
+            payload.data(), static_cast<ULONG>(payload.size()), &written);
+        return SUCCEEDED(result) && written != payload.size() ? STG_E_WRITEFAULT
+                                                             : result;
+      };
+      int deliveries = 0;
+      bool valid = true;
+      WindowsFiles* owner = nullptr;
+      WindowsFiles files(window, window,
+                         [&](FileResult result, DropContext context) {
+                           ++deliveries;
+                           valid &= context.context == "original" &&
+                                    context.epoch == 1 && !result.cancelled;
+                           valid &= failure
+                                        ? !result.error.empty()
+                                        : result.error.empty() &&
+                                              result.files.size() == 1 &&
+                                              result.files[0].bytes == payload;
+                           if (change == Change::kDisposeInCallback)
+                             owner->Dispose();
+                         });
+      owner = &files;
+      files.SetDropContext(DropContext{"original", 1});
+      if (!WindowsFilesTestAccess::Drop(files, producer.get())) throw 1;
+      // Do not pump the owner apartment until the destination changes. The
+      // synthetic provider's background read and its completion are still held.
+      switch (change) {
+        case Change::kOwner:
+          files.SetDropContext(DropContext{"other", 1});
+          break;
+        case Change::kEpoch:
+          files.SetDropContext(DropContext{"original", 2});
+          break;
+        case Change::kDisabled:
+          files.SetDropContext(std::nullopt);
+          break;
+        case Change::kSuspended:
+          files.SetSuspended(true);
+          break;
+        case Change::kDisposed:
+          files.Dispose();
+          break;
+        default:
+          break;
+      }
+      const auto deadline = GetTickCount64() + 5000;
+      while (state.ends == 0 && GetTickCount64() < deadline) {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+          TranslateMessage(&message);
+          DispatchMessageW(&message);
+        }
+        files.Poll();
+        MsgWaitForMultipleObjectsEx(0, nullptr, 5, QS_ALLINPUT,
+                                    MWMO_INPUTAVAILABLE);
+      }
+      if (state.ends == 0) std::terminate();
+      files.Poll();
+      const auto expected =
+          change == Change::kNone || change == Change::kDisposeInCallback ? 1 : 0;
+      if (!valid || deliveries != expected || state.starts != 1 ||
+          state.ends != 1 || state.wrong_thread)
+        throw 1;
+      producer = nullptr;
+      if (!state.destroyed) throw 1;
+    }
+  }
+  // A synchronous provider can also change the destination before returning
+  // malformed data. The error path must use the same completion guard.
+  for (const bool rebind : {false, true}) {
+    TransferResult state;
+    winrt::com_ptr<Producer> producer;
+    producer.attach(new Producer(state));
+    int errors = 0;
+    WindowsFiles files(window, window, [&](FileResult result, DropContext) {
+      if (result.error.empty()) throw 1;
+      ++errors;
+    });
+    files.SetDropContext(DropContext{"original", 1});
+    producer->get_data = [&](FORMATETC*, STGMEDIUM* medium) {
+      if (rebind) files.SetDropContext(DropContext{"other", 2});
+      *medium = {};  // S_OK without a storage medium is a provider failure.
+      return S_OK;
+    };
+    if (WindowsFilesTestAccess::Drop(files, producer.get()) ||
+        errors != (rebind ? 0 : 1))
+      throw 1;
+  }
+}
 }  // namespace
 int main() {
   if (FAILED(OleInitialize(nullptr))) return 1;
@@ -348,6 +482,7 @@ int main() {
   try {
     Transfers();
     Selections();
+    Drops(window);
     if (Utf8(Wide("\xf0\x9f\x9a\x80")) != "\xf0\x9f\x9a\x80") throw 1;
     bool failed = false;
     try {
@@ -384,5 +519,5 @@ int main() {
     return 1;
   }
   std::cout << "Windows UTF, URL rejection, virtual-file decoding, OLE "
-               "attachment and asynchronous cleanup passed.\n";
+               "attachment, drop context fencing and asynchronous cleanup passed.\n";
 }

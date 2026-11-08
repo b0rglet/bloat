@@ -242,7 +242,19 @@ int wmain(int argc, wchar_t** argv) {
       Check(Child(executable, name + L"-host", L"host-notification", root).Wait(&host) == 0,
             "app host did not retain a notification activation");
       host.router().BindScope("account");
-      Check(host.router().TakeNotifications().size() == 1, "app host lost the routed notification");
+      host.BeginQuit();
+      Check(host.router().TakeNotifications().empty(), "app host dispatched while quitting");
+      int wakeups = 0;
+      std::vector<NotificationAction> resumed;
+      host.on_actions = [&](bool new_action) {
+        Check(!new_action, "cancelled quit changed an existing click's intent");
+        ++wakeups;
+        resumed = host.router().TakeNotifications();
+      };
+      host.CancelQuit();
+      Check(wakeups == 1 && resumed.size() == 1 && resumed[0].marker == "synthetic",
+            "cancelled quit did not wake the app's preserved notification queue");
+      host.on_actions = nullptr;
     }
     {
       // Real process death, not another backend object in this process.

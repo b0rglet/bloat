@@ -32,7 +32,8 @@ class StartupHost {
   std::string DataPath(const std::string& store_id);
   void ChangeRegistration(bool remove);
   void PrepareInstallation();
-  std::function<void()> on_poll, on_actions, on_quit;
+  std::function<void()> on_poll, on_quit;
+  std::function<void(bool new_action)> on_actions;
 
  private:
   desktop_services::ActivationResult Receive(

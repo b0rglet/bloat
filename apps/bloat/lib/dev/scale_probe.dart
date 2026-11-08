@@ -15,6 +15,7 @@ import '../platform/desktop_services.dart';
 import 'performance_histogram.dart';
 
 Future<void> main() async {
+  final startup = Stopwatch()..start();
   final binding = WidgetsFlutterBinding.ensureInitialized();
   if (Platform.environment['BLOAT_SCALE_PROBE'] != '1') {
     throw StateError('Use the isolated UI scale runner.');
@@ -57,6 +58,9 @@ Future<void> main() async {
       if (root != null) visit(root);
       return controller?.rooms.value.length == 1000;
     });
+    await binding.endOfFrame;
+    final startupMicros = startup.elapsedMicroseconds;
+    final startupRss = ProcessInfo.currentRss;
     final rooms = controller!.rooms.value.take(10).toList();
     for (final room in rooms) {
       await controller!.selectRoom(room);
@@ -69,7 +73,9 @@ Future<void> main() async {
         throw StateError('Deep UI fixture was not loaded.');
       }
     }
-    debugPrint('BLOAT_SCALE_PREPARED ${jsonEncode({'pid': pid})}');
+    debugPrint(
+      'BLOAT_SCALE_PREPARED ${jsonEncode({'pid': pid, 'startup_to_room_list_micros': startupMicros, 'startup_rss_bytes': startupRss})}',
+    );
     final focusDeadline = DateTime.now().add(const Duration(seconds: 20));
     while (!(await const DesktopServices().status()).focused) {
       if (DateTime.now().isAfter(focusDeadline)) {
@@ -127,7 +133,7 @@ Future<void> main() async {
     }
     binding.removeTimingsCallback(timing);
     debugPrint(
-      'BLOAT_SCALE_END ${jsonEncode({'pid': pid, 'end': DateTime.now().toUtc().toIso8601String(), 'cycles': cycles, 'builds': builds.report(), 'rasters': rasters.report(), 'switch_to_frame': switches.report()})}',
+      'BLOAT_SCALE_END ${jsonEncode({'pid': pid, 'end': DateTime.now().toUtc().toIso8601String(), 'cycles': cycles, 'builds': builds.report(), 'rasters': rasters.report(), 'switch_to_frame': switches.report(), 'rss_bytes': ProcessInfo.currentRss, 'max_rss_bytes': ProcessInfo.maxRss})}',
     );
   } catch (error) {
     failed = true;

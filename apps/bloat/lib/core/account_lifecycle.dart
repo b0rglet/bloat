@@ -48,11 +48,11 @@ class SignInCancellation {
   }
 }
 
-/// A revoked session must leave the chat UI even when local cleanup fails.
+/// Interrupted sign-out stays outside chat while revocation or cleanup retries.
 class LogoutCleanupFailure extends ChatFailure {
   const LogoutCleanupFailure({this.retryCleanup})
     : super(
-        'You are signed out. Local account cleanup could not finish. Unlock secure storage and retry.',
+        'Sign-out cleanup could not finish. Check your connection and unlock secure storage, then retry.',
         kind: ChatFailureKind.storage,
         retryable: true,
       );

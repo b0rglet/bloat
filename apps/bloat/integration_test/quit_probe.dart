@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'support/native_account_acquisition.dart';
+import 'support/native_account_rotation.dart';
 
 const _relay = MethodChannel('dev.slopbot.bloat/quit_probe');
 AppLifecycleListener? _lifecycle;
@@ -91,6 +92,15 @@ void main() async {
     final config = Map<String, dynamic>.from(
       (await _relay.invokeMethod<Map>('config'))!,
     );
+    if (config['acquisitionRotation'] case final bool historicalCleanup) {
+      final result = await verifyNativeAccountRotation(
+        encodedAccount: config['account'] as String,
+        path: config['path'] as String,
+        historicalCleanup: historicalCleanup,
+      );
+      await _relay.invokeMethod<void>('finished', result);
+      return;
+    }
     if (config['acquisitionFailure'] case final String scenario) {
       final result = await verifyNativeAccountAcquisition(
         scenario: scenario,

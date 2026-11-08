@@ -1,0 +1,708 @@
+import 'dart:async';
+
+import 'package:bloat/core/account_backend.dart';
+import 'package:bloat/core/chat_controller.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/notification_router.dart';
+import 'package:bloat/platform/desktop_services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'chat_controller_test.dart' show firstRoom, secondRoom;
+import 'message_actions_controller_test.dart' show ActionBackend, actionMessage;
+import 'notification_coordinator_test.dart'
+    show NotificationTestBackend, TestDesktop;
+
+class AccountNotificationsBackend extends NotificationTestBackend {
+  AccountNotificationsBackend(this.id);
+  final String id;
+  @override
+  String get notificationAccountId => id;
+  @override
+  String get userId => '@$id:test';
+}
+
+class RouterDesktop extends TestDesktop {
+  Future<void>? accountsGate;
+  Future<void>? configurationGate;
+  Future<void>? suspensionGate;
+  bool failSuspension = false;
+  @override
+  Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
+    if (method == 'accounts') await accountsGate;
+    if (method == 'accountPreferences') await configurationGate;
+    if (method == 'suspendNotifications' && args?['suspended'] == true) {
+      await suspensionGate;
+    }
+    if (method == 'suspendNotifications' && failSuspension) {
+      throw StateError('Native suspension failed');
+    }
+    return super.invoke<T>(method, args);
+  }
+}
+
+class ActionNotificationsBackend extends ActionBackend
+    implements NotificationBackend {
+  @override
+  String get notificationAccountId => 'action';
+  @override
+  Stream<IncomingMessageNotification> watchNotifications() =>
+      const Stream.empty();
+  @override
+  Future<void> markRoomRead(String roomId, String eventId) async {}
+}
+
+class SlowCancellationBackend extends AccountNotificationsBackend {
+  SlowCancellationBackend() : super('slow') {
+    notifications = StreamController<IncomingMessageNotification>(
+      onCancel: () => cancellation.future,
+    );
+  }
+  final cancellation = Completer<void>();
+  late final StreamController<IncomingMessageNotification> notifications;
+  @override
+  Stream<IncomingMessageNotification> watchNotifications() =>
+      notifications.stream;
+}
+
+void main() {
+  late RouterDesktop desktop;
+  late NotificationRouter router;
+  late AccountNotificationsBackend aBackend, bBackend;
+  late ChatController a, b;
+  final activated = <String>[];
+  final saved = <String, NotificationPreferences>{};
+  const enabled = NotificationPreferences(enabled: true);
+
+  void setUpFixture() {
+    desktop = RouterDesktop();
+    aBackend = AccountNotificationsBackend('a');
+    bBackend = AccountNotificationsBackend('b');
+    a = ChatController(aBackend);
+    b = ChatController(bBackend);
+    activated.clear();
+    saved.clear();
+    router = NotificationRouter(
+      desktop: desktop,
+      activateAccount: (id) async {
+        activated.add(id);
+        router.setActive(id, userInitiated: false);
+        return true;
+      },
+      savePreferences: (id, value) async => saved[id] = value,
+    );
+  }
+
+  tearDown(() async {
+    await router.dispose();
+    await a.dispose();
+    await b.dispose();
+    await aBackend.incoming.close();
+    await bBackend.incoming.close();
+    await desktop.eventStream.close();
+  });
+  Future<void> attachBoth() async {
+    await router.registerAccounts({'a', 'b'});
+    await router.attach('a', a, preferences: enabled);
+    await router.attach('b', b, preferences: enabled);
+  }
+
+  void incoming(
+    AccountNotificationsBackend backend,
+    String event, {
+    String? root,
+  }) {
+    backend.incoming.add(
+      IncomingMessageNotification(
+        roomId: firstRoom.id,
+        eventId: event,
+        roomName: 'Shared room',
+        senderId: '@peer:test',
+        senderName: 'Peer',
+        timestamp: DateTime.now(),
+        body: 'A private message',
+        threadRootId: root,
+      ),
+    );
+  }
+
+  void counts(ChatController controller, int count, {bool muted = false}) {
+    controller.rooms.value = [
+      ChatRoom(
+        id: firstRoom.id,
+        name: firstRoom.name,
+        notificationCount: count,
+        notificationMode: muted
+            ? RoomNotificationMode.muted
+            : RoomNotificationMode.allMessages,
+      ),
+    ];
+  }
+
+  test(
+    'same-room accounts isolate focus, seen markers and native visibility',
+    () async {
+      setUpFixture();
+      desktop.current = const DesktopStatus(
+        permission: 'authorized',
+        focused: true,
+      );
+      router.setActive('a', userInitiated: false);
+      a.selection.value = firstRoom;
+      b.selection.value = firstRoom;
+      a.viewAtLiveEnd.value = b.viewAtLiveEnd.value = true;
+      await attachBoth();
+      incoming(aBackend, 'same-event');
+      incoming(bBackend, 'same-event');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(desktop.delivered.map((v) => v['account']), ['b']);
+      final views = desktop.calls
+          .where((call) => call.$1 == 'view')
+          .map((call) => call.$2!);
+      expect(
+        views.any(
+          (value) =>
+              value['account'] == 'a' && (value['targets'] as List).isNotEmpty,
+        ),
+        isTrue,
+      );
+      expect(
+        views
+            .where((value) => value['account'] == 'b')
+            .every((value) => (value['targets'] as List).isEmpty),
+        isTrue,
+      );
+      incoming(bBackend, 'pending');
+      router.setActive('b');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      router.setActive('a');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(
+        desktop.delivered.length,
+        1,
+        reason: 'Viewing B discards its pending notification permanently',
+      );
+    },
+  );
+
+  test('mute, badges, privacy and logout affect only their account', () async {
+    setUpFixture();
+    await attachBoth();
+    counts(a, 3);
+    counts(b, 5);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(desktop.calls.where((c) => c.$1 == 'badge').last.$2!['count'], 8);
+    counts(a, 3, muted: true);
+    incoming(aBackend, 'muted', root: 'thread');
+    incoming(bBackend, 'muted', root: 'thread');
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(desktop.delivered.map((v) => v['account']), ['b']);
+    expect(
+      desktop.calls.where((c) => c.$1 == 'clearRoom').last.$2!['account'],
+      'a',
+    );
+    await router
+        .forAccount('a')!
+        .preferences(
+          const NotificationPreferences(enabled: true, previews: true),
+        );
+    await router.forAccount('a')!.preferences(enabled);
+    expect(saved['a']!.previews, isFalse);
+    expect(saved.containsKey('b'), isFalse);
+    expect(
+      desktop.calls
+          .where((c) => c.$1 == 'accountPreferences')
+          .last
+          .$2!['clearDelivered'],
+      isTrue,
+    );
+    await router.remove('a', logout: true);
+    incoming(bBackend, 'still-connected');
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(desktop.delivered.last['account'], 'b');
+    expect(desktop.calls.where((c) => c.$1 == 'clearAccount').last.$2, {
+      'account': 'a',
+    });
+    expect(desktop.calls.any((c) => c.$1 == 'clearAll'), isFalse);
+    expect(desktop.calls.where((c) => c.$1 == 'accounts').last.$2!['ids'], [
+      'b',
+    ]);
+    expect(desktop.calls.where((c) => c.$1 == 'badge').last.$2!['count'], 5);
+  });
+
+  test(
+    'cold click waits for the target account then routes its event',
+    () async {
+      setUpFixture();
+      desktop.opens.add({
+        'account': 'b',
+        'room': firstRoom.id,
+        'event': 'cold-event',
+      });
+      router.setActive('a', userInitiated: false);
+      await router.registerAccounts({'a', 'b'});
+      await router.attach('a', a, preferences: enabled);
+      expect(activated, isEmpty);
+      await router.attach('b', b, preferences: enabled);
+      expect(activated, ['b']);
+      expect(b.selection.value, isNull);
+      b.rooms.value = [firstRoom];
+      await Future<void>.delayed(Duration.zero);
+      expect(b.selection.value?.id, firstRoom.id);
+      expect(b.notificationEvent.value, 'cold-event');
+      expect(a.selection.value, isNull);
+      desktop.opens.add({'account': 'unknown', 'room': secondRoom.id});
+      desktop.eventStream.add(const NotificationActionsAvailable());
+      await Future<void>.delayed(Duration.zero);
+      expect(activated, ['b']);
+    },
+  );
+
+  test('manual navigation fences delayed clicks and account switches cancel queued room opens', () async {
+    setUpFixture();
+    await attachBoth();
+    router.setActive('a', userInitiated: false);
+    a.rooms.value = [firstRoom, secondRoom];
+    final held = Completer<List<dynamic>>();
+    desktop.delayedOpens = held.future;
+    desktop.eventStream.add(const NotificationActionsAvailable());
+    await a.selectRoom(firstRoom);
+    held.complete([
+      {'account': 'b', 'room': secondRoom.id},
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(activated, isEmpty);
+    desktop.delayedOpens = null;
+    desktop.opens.add({'account': 'b', 'room': secondRoom.id});
+    desktop.eventStream.add(const NotificationActionsAvailable());
+    await Future<void>.delayed(Duration.zero);
+    expect(activated, ['b']);
+    router.setActive('a');
+    b.rooms.value = [secondRoom];
+    await Future<void>.delayed(Duration.zero);
+    expect(b.selection.value, isNull);
+  });
+
+  for (final editDraft in [false, true]) {
+    for (final routine in ['none', 'register', 'attach', 'native wakeup']) {
+      test(
+        'coalesced click keeps its original ${editDraft ? 'composer' : 'navigation'} fence after $routine polling',
+        () async {
+          setUpFixture();
+          await router.registerAccounts({'a', 'b'});
+          await router.attach('a', a, preferences: enabled);
+          router.setActive('a', userInitiated: false);
+          a.rooms.value = [firstRoom, secondRoom];
+          await a.selectRoom(firstRoom, userInitiated: false);
+          final held = Completer<List<dynamic>>();
+          desktop.delayedOpens = held.future;
+          desktop.eventStream.add(const NotificationActionsAvailable());
+          desktop.opens.add({'account': 'a', 'room': secondRoom.id});
+          desktop.eventStream.add(const NotificationActionsAvailable());
+          if (editDraft) {
+            a.saveComposerText(firstRoom.id, 'Keep writing here');
+          } else {
+            await a.selectRoom(firstRoom);
+          }
+          if (routine == 'register') {
+            await router.registerAccounts({'a', 'b'});
+          } else if (routine == 'attach') {
+            await router.attach('b', b, preferences: enabled);
+          } else if (routine == 'native wakeup') {
+            desktop.eventStream.add(
+              const NotificationActionsAvailable(newAction: false),
+            );
+          }
+          desktop.delayedOpens = null;
+          held.complete([]);
+          await Future<void>.delayed(Duration.zero);
+          expect(activated, isEmpty);
+          expect(a.selection.value?.id, firstRoom.id);
+        },
+      );
+    }
+    test(
+      'a genuinely newer coalesced click follows ${editDraft ? 'typing' : 'navigation'}',
+      () async {
+        setUpFixture();
+        await attachBoth();
+        a.rooms.value = [firstRoom, secondRoom];
+        await a.selectRoom(firstRoom, userInitiated: false);
+        final held = Completer<List<dynamic>>();
+        desktop.delayedOpens = held.future;
+        desktop.eventStream.add(const NotificationActionsAvailable());
+        if (editDraft) {
+          a.saveComposerText(firstRoom.id, 'Before the latest click');
+        } else {
+          await a.selectRoom(firstRoom);
+        }
+        desktop.opens.add({'account': 'a', 'room': secondRoom.id});
+        desktop.eventStream.add(const NotificationActionsAvailable());
+        desktop.delayedOpens = null;
+        held.complete([]);
+        await Future<void>.delayed(Duration.zero);
+        expect(activated, ['a']);
+        expect(a.selection.value?.id, secondRoom.id);
+      },
+    );
+  }
+
+  for (final mode in ['cold wakeup', 'new click', 'old click']) {
+    test('early $mode retains its intent through scope publication', () async {
+      setUpFixture();
+      final gate = Completer<void>();
+      desktop.accountsGate = gate.future;
+      a.rooms.value = [firstRoom, secondRoom];
+      final attaching = router.attach('a', a, preferences: enabled);
+      await Future<void>.delayed(Duration.zero);
+      if (mode == 'new click') await a.selectRoom(firstRoom);
+      desktop.opens.add({'account': 'a', 'room': secondRoom.id});
+      desktop.eventStream.add(
+        NotificationActionsAvailable(newAction: mode != 'cold wakeup'),
+      );
+      if (mode == 'old click') await a.selectRoom(firstRoom);
+      gate.complete();
+      await attaching;
+      expect(activated, mode == 'old click' ? isEmpty : ['a']);
+      expect(
+        a.selection.value?.id,
+        mode == 'old click' ? firstRoom.id : secondRoom.id,
+      );
+    });
+  }
+
+  test(
+    'new click included in an in-flight drain owns that batch fence',
+    () async {
+      setUpFixture();
+      await attachBoth();
+      a.rooms.value = [firstRoom, secondRoom];
+      await a.selectRoom(firstRoom, userInitiated: false);
+      final held = Completer<List<dynamic>>();
+      desktop.delayedOpens = held.future;
+      desktop.eventStream.add(const NotificationActionsAvailable());
+      a.saveComposerText(firstRoom.id, 'Before the newest click');
+      // The native click can be enqueued before it services the first channel
+      // request. Its event then reaches Dart before that drain's reply.
+      desktop.eventStream.add(const NotificationActionsAvailable());
+      desktop.delayedOpens = null;
+      held.complete([
+        {'account': 'a', 'room': secondRoom.id},
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      expect(activated, ['a']);
+      expect(a.selection.value?.id, secondRoom.id);
+    },
+  );
+
+  for (final edit in [false, true]) {
+    for (final handedOff in [false, true]) {
+      test(
+        '${edit ? 'edit' : 'reply'} selection fences ${handedOff ? 'a handed-off' : 'a delayed'} notification without typing',
+        () async {
+          setUpFixture();
+          final backend = ActionNotificationsBackend();
+          final controller = ChatController(backend);
+          try {
+            await router.attach('action', controller, preferences: enabled);
+            controller.rooms.value = [firstRoom];
+            await controller.selectRoom(firstRoom, userInitiated: false);
+            final held = Completer<List<dynamic>>();
+            final action = {'account': 'action', 'room': secondRoom.id};
+            if (handedOff) {
+              desktop.opens.add(action);
+            } else {
+              desktop.delayedOpens = held.future;
+            }
+            desktop.eventStream.add(const NotificationActionsAvailable());
+            await Future<void>.delayed(Duration.zero);
+            if (edit) {
+              controller.beginEdit(firstRoom.id, actionMessage('target'));
+            } else {
+              controller.beginReply(
+                firstRoom.id,
+                actionMessage('target', own: false),
+              );
+            }
+            expect(controller.compositionFor(firstRoom.id), isNotNull);
+            if (!handedOff) {
+              desktop.delayedOpens = null;
+              held.complete([action]);
+            }
+            controller.rooms.value = [firstRoom, secondRoom];
+            await Future<void>.delayed(Duration.zero);
+            expect(controller.selection.value?.id, firstRoom.id);
+          } finally {
+            await router.remove('action');
+            await controller.dispose();
+          }
+        },
+      );
+    }
+  }
+
+  test(
+    'room navigation after cold capture cancels a slow account open',
+    () async {
+      setUpFixture();
+      desktop.opens.add({'account': 'b', 'room': secondRoom.id});
+      await router.registerAccounts({'a', 'b'});
+      await router.attach('a', a, preferences: enabled);
+      router.setActive('a', userInitiated: false);
+      a.rooms.value = [firstRoom];
+      await a.selectRoom(firstRoom);
+      b.rooms.value = [secondRoom];
+      await router.attach('b', b, preferences: enabled);
+      expect(activated, isEmpty);
+      expect(a.selection.value?.id, firstRoom.id);
+      expect(b.selection.value, isNull);
+    },
+  );
+
+  test('newer OS click cancels another account deferred room open', () async {
+    setUpFixture();
+    await attachBoth();
+    desktop.opens.add({'account': 'b', 'room': secondRoom.id});
+    desktop.eventStream.add(const NotificationActionsAvailable());
+    await Future<void>.delayed(Duration.zero);
+    desktop.opens.add({'account': 'a', 'room': firstRoom.id});
+    desktop.eventStream.add(const NotificationActionsAvailable());
+    await Future<void>.delayed(Duration.zero);
+    b.rooms.value = [secondRoom];
+    a.rooms.value = [firstRoom];
+    await Future<void>.delayed(Duration.zero);
+    expect(activated, ['b', 'a']);
+    expect(b.selection.value, isNull);
+    expect(a.selection.value?.id, firstRoom.id);
+  });
+
+  test('typing after cold capture cancels a slow account open', () async {
+    setUpFixture();
+    desktop.opens.add({'account': 'b', 'room': secondRoom.id});
+    await router.registerAccounts({'a', 'b'});
+    await router.attach('a', a, preferences: enabled);
+    router.setActive('a', userInitiated: false);
+    a.rooms.value = [firstRoom];
+    await a.selectRoom(firstRoom, userInitiated: false);
+    expect(a.saveComposerText(firstRoom.id, 'A draft in progress'), isTrue);
+    b.rooms.value = [secondRoom];
+    await router.attach('b', b, preferences: enabled);
+    expect(activated, isEmpty);
+    expect(b.selection.value, isNull);
+  });
+
+  test('typing cancels an account open already waiting for its room', () async {
+    setUpFixture();
+    await attachBoth();
+    router.setActive('a', userInitiated: false);
+    a.rooms.value = [firstRoom];
+    await a.selectRoom(firstRoom, userInitiated: false);
+    desktop.opens.add({'account': 'a', 'room': secondRoom.id});
+    desktop.eventStream.add(const NotificationActionsAvailable());
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      a.saveComposerText(firstRoom.id, 'Typing in the visible room'),
+      isTrue,
+    );
+    a.rooms.value = [firstRoom, secondRoom];
+    await Future<void>.delayed(Duration.zero);
+    expect(a.selection.value?.id, firstRoom.id);
+  });
+
+  for (final editAfterClick in [false, true]) {
+    test(
+      'delayed click uses the draft edit baseline: later edit=$editAfterClick',
+      () async {
+        setUpFixture();
+        await attachBoth();
+        router.setActive('a', userInitiated: false);
+        a.rooms.value = [firstRoom];
+        await a.selectRoom(firstRoom, userInitiated: false);
+        expect(a.saveComposerText(firstRoom.id, 'Before click'), isTrue);
+        final held = Completer<List<dynamic>>();
+        desktop.delayedOpens = held.future;
+        desktop.eventStream.add(const NotificationActionsAvailable());
+        if (editAfterClick) {
+          expect(a.saveComposerText(firstRoom.id, 'After click'), isTrue);
+        }
+        held.complete([
+          {'account': 'b', 'room': secondRoom.id},
+        ]);
+        await Future<void>.delayed(Duration.zero);
+        expect(activated, editAfterClick ? isEmpty : ['b']);
+        expect(b.selection.value, isNull);
+      },
+    );
+  }
+
+  test('logout during attach never resurrects the account scope', () async {
+    setUpFixture();
+    final held = Completer<void>();
+    desktop.configurationGate = held.future;
+    await router.registerAccounts({'a', 'b'});
+    final attaching = router.attach('a', a, preferences: enabled);
+    await Future<void>.delayed(Duration.zero);
+    await router.remove('a', logout: true);
+    held.complete();
+    await attaching;
+    expect(router.forAccount('a'), isNull);
+    expect(desktop.calls.where((c) => c.$1 == 'accounts').last.$2!['ids'], [
+      'b',
+    ]);
+    incoming(aBackend, 'late');
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(desktop.delivered, isEmpty);
+  });
+
+  test('only preview-enabled notifications identify their account', () async {
+    setUpFixture();
+    await router.registerAccounts({'a', 'b'});
+    await router.attach(
+      'a',
+      a,
+      preferences: const NotificationPreferences(enabled: true, previews: true),
+    );
+    await router.attach('b', b, preferences: enabled);
+    incoming(aBackend, 'preview');
+    incoming(bBackend, 'private');
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    final preview = desktop.delivered.singleWhere((v) => v['account'] == 'a');
+    final private = desktop.delivered.singleWhere((v) => v['account'] == 'b');
+    expect(preview['title'], contains('@a:test'));
+    expect(private['title'], isNot(contains('@b:test')));
+    expect((private['preferences'] as Map)['previews'], isFalse);
+  });
+
+  test(
+    'privacy downgrade covers posts waiting on native configuration',
+    () async {
+      setUpFixture();
+      await router.registerAccounts({'a'});
+      await router.attach(
+        'a',
+        a,
+        preferences: const NotificationPreferences(
+          enabled: true,
+          previews: true,
+        ),
+      );
+      final held = Completer<void>();
+      desktop.configurationGate = held.future;
+      final saving = router.forAccount('a')!.preferences(enabled);
+      incoming(aBackend, 'during-privacy-change');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(
+        (desktop.delivered.single['preferences'] as Map)['previews'],
+        isFalse,
+      );
+      held.complete();
+      await saving;
+    },
+  );
+
+  test(
+    'logout revokes native scope before a stalled stream finishes cancelling',
+    () async {
+      setUpFixture();
+      final backend = SlowCancellationBackend();
+      final controller = ChatController(backend);
+      try {
+        await router.registerAccounts({'slow', 'b'});
+        await router.attach('slow', controller, preferences: enabled);
+        await router.attach('b', b, preferences: enabled);
+        final removing = router.remove('slow', logout: true);
+        await Future<void>.delayed(Duration.zero);
+        expect(desktop.calls.where((c) => c.$1 == 'accounts').last.$2!['ids'], [
+          'b',
+        ]);
+        expect(
+          desktop.calls
+              .where((c) => c.$1 == 'clearAccount')
+              .last
+              .$2!['account'],
+          'slow',
+        );
+        backend.cancellation.complete();
+        await removing;
+      } finally {
+        if (!backend.cancellation.isCompleted) backend.cancellation.complete();
+        await controller.dispose();
+        await backend.notifications.close();
+        await backend.incoming.close();
+      }
+    },
+  );
+
+  test(
+    'OS suspension failures never prevent local quit quieting or cancellation',
+    () async {
+      setUpFixture();
+      await attachBoth();
+      desktop.failSuspension = true;
+      incoming(aBackend, 'pending-a');
+      incoming(bBackend, 'pending-b');
+      await router.pauseForQuit();
+      incoming(aBackend, 'during-quit');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(desktop.delivered, isEmpty);
+      expect(router.forAccount('a')!.notice.value, isNotNull);
+      await router.resumeAfterQuit();
+      incoming(bBackend, 'after-cancel');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(desktop.delivered.single['event'], 'after-cancel');
+    },
+  );
+
+  test(
+    'one process suspension cancels all accounts and resumes both',
+    () async {
+      setUpFixture();
+      await attachBoth();
+      incoming(aBackend, 'before-a');
+      incoming(bBackend, 'before-b');
+      await router.pauseForQuit();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(desktop.delivered, isEmpty);
+      expect(
+        desktop.calls.where((c) => c.$1 == 'suspendNotifications').length,
+        1,
+      );
+      await router.resumeAfterQuit();
+      incoming(aBackend, 'after-a');
+      incoming(bBackend, 'after-b');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(desktop.delivered.map((v) => v['account']), ['a', 'b']);
+      expect(
+        desktop.calls.where((c) => c.$1 == 'suspendNotifications').length,
+        2,
+      );
+    },
+  );
+
+  testWidgets(
+    'a delayed native suspension immediately quiets every account until cancelled quit resumes',
+    (tester) async {
+      setUpFixture();
+      await attachBoth();
+      final held = Completer<void>();
+      desktop.suspensionGate = held.future;
+      incoming(aBackend, 'queued-before-quit');
+      final pausing = router.pauseForQuit();
+      try {
+        incoming(bBackend, 'arrived-during-suspension');
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(desktop.delivered, isEmpty);
+      } finally {
+        held.complete();
+        await pausing;
+      }
+      await router.resumeAfterQuit();
+      incoming(aBackend, 'after-cancel-a');
+      incoming(bBackend, 'after-cancel-b');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(desktop.delivered.map((value) => value['event']), [
+        'after-cancel-a',
+        'after-cancel-b',
+      ]);
+    },
+  );
+}

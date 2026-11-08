@@ -7,13 +7,14 @@ import '../../core/models.dart';
 
 Future<void> showMessageLinkDialog(
   BuildContext context,
-  ChatController controller,
-) async {
+  ChatController controller, {
+  VoidCallback? onOpened,
+}) async {
   final reveal = controller.obscureConversation();
   try {
     await showBloatDialog<void>(
       context: context,
-      builder: (_) => _MessageLinkDialog(controller),
+      builder: (_) => _MessageLinkDialog(controller, onOpened),
     );
   } finally {
     reveal();
@@ -21,8 +22,9 @@ Future<void> showMessageLinkDialog(
 }
 
 class _MessageLinkDialog extends StatefulWidget {
-  const _MessageLinkDialog(this.controller);
+  const _MessageLinkDialog(this.controller, this.onOpened);
   final ChatController controller;
+  final VoidCallback? onOpened;
   @override
   State<_MessageLinkDialog> createState() => _MessageLinkDialogState();
 }
@@ -43,16 +45,21 @@ class _MessageLinkDialogState extends State<_MessageLinkDialog> {
         _input.text,
         isCurrent: () => mounted && route?.isCurrent == true,
       );
-      if (mounted && route?.isCurrent == true) Navigator.pop(context);
+      if (mounted && route?.isCurrent == true) {
+        widget.onOpened?.call();
+        Navigator.pop(context);
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
-          _busy = false;
           _error = error is ChatFailure
               ? error.message
               : 'Could not open this message.';
         });
       }
+    } finally {
+      // Covering this route can cancel navigation without throwing an error.
+      if (mounted) setState(() => _busy = false);
     }
   }
 

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import '../../app/native_widgets.dart';
 import '../../app/glass_widgets.dart';
+import '../../app/message_warning_icon.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/read_state.dart';
@@ -357,15 +358,26 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              entry.root.senderName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: colors.text,
-                              ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    entry.root.senderName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.text,
+                                    ),
+                                  ),
+                                ),
+                                if (entry.root.authenticity.warning
+                                    case final warning?) ...[
+                                  const SizedBox(width: 4),
+                                  MessageWarningIcon(message: warning),
+                                ],
+                              ],
                             ),
                             const SizedBox(height: 3),
                             Text(
@@ -392,15 +404,6 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                                 ),
                               ),
                             const SizedBox(height: 5),
-                            if (entry.root.authenticity.warning
-                                case final warning?)
-                              Text(
-                                warning,
-                                style: TextStyle(
-                                  color: colors.error,
-                                  fontSize: 11,
-                                ),
-                              ),
                             Text(
                               entry.root.body,
                               maxLines: 3,
@@ -413,14 +416,6 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                             ),
                             if (last != null) ...[
                               const SizedBox(height: 8),
-                              if (last.authenticity.warning case final warning?)
-                                Text(
-                                  warning,
-                                  style: TextStyle(
-                                    color: colors.error,
-                                    fontSize: 11,
-                                  ),
-                                ),
                               if (last.senderName.endsWith(
                                 ' (${last.senderId})',
                               ))
@@ -431,15 +426,27 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                                     color: colors.secondaryText,
                                   ),
                                 ),
-                              Text(
-                                '${last.senderName}: ${last.body}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.3,
-                                  color: colors.secondaryText,
-                                ),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (last.authenticity.warning
+                                      case final warning?) ...[
+                                    MessageWarningIcon(message: warning),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      '${last.senderName}: ${last.body}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        height: 1.3,
+                                        color: colors.secondaryText,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                             const SizedBox(height: 8),
@@ -657,12 +664,24 @@ class _ThreadOriginState extends State<_ThreadOrigin> {
                   ),
                 ],
               ),
-              Text(
-                widget.message.senderName,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(
+                    child: Text(
+                      widget.message.senderName,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (widget.message.authenticity.warning
+                      case final warning?) ...[
+                    const SizedBox(width: 4),
+                    MessageWarningIcon(message: warning),
+                  ],
+                ],
               ),
               const SizedBox(height: 3),
               Text(
@@ -678,11 +697,6 @@ class _ThreadOriginState extends State<_ThreadOrigin> {
                 Text(
                   widget.message.senderId,
                   style: TextStyle(fontSize: 11, color: colors.secondaryText),
-                ),
-              if (widget.message.authenticity.warning case final warning?)
-                Text(
-                  warning,
-                  style: TextStyle(color: colors.error, fontSize: 11),
                 ),
               BloatSelectionArea(
                 child: Text(

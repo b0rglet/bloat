@@ -19,6 +19,89 @@ void main() {
   });
 
   test(
+    'read focus does not depend on notification preferences or settings',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(preferences, (call) async {
+        throw PlatformException(code: 'failed');
+      });
+      messenger.setMockMethodCallHandler(platform, (call) async {
+        calls.add(call.method);
+        if (call.method == 'window.state') {
+          return {'focused': true, 'visible': true};
+        }
+        throw PlatformException(code: 'failed');
+      });
+      expect(await desktop.windowFocused(), isTrue);
+      expect(calls, ['window.state']);
+    },
+  );
+
+  test(
+    'account-scoped privacy and revisions survive the platform adapter',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(platform, (call) async {
+        calls.add(call);
+        if (call.method == 'notifications.configure') return 1;
+        if (call.method == 'notifications.configureScope') {
+          return (call.arguments as Map)['scope'] == 'a' ? 2 : 3;
+        }
+        if (call.method == 'notifications.post') return true;
+        return null;
+      });
+      try {
+        await desktop.invoke<void>('accounts', {
+          'ids': ['a', 'b'],
+        });
+        for (final id in ['a', 'b']) {
+          final prefs = NotificationPreferences(
+            enabled: true,
+            previews: id == 'a',
+          );
+          await desktop.invoke<void>('accountPreferences', {
+            'account': id,
+            'preferences': prefs.toMap(),
+            'clearDelivered': false,
+          });
+          await desktop.invoke<bool>('deliver', {
+            'account': id,
+            'room': 'shared-room',
+            'event': 'shared-event',
+            'title': 'Room — @$id:test',
+            'body': 'Private text',
+            'noisy': true,
+            'preferences': prefs.toMap(),
+          });
+        }
+        final posts = calls
+            .where((c) => c.method == 'notifications.post')
+            .map((c) => c.arguments as Map)
+            .toList();
+        expect(posts[0]['title'], 'Room — @a:test');
+        expect(posts[0]['configuration'], 2);
+        expect(posts[1]['title'], 'Bloat');
+        expect(posts[1]['body'], 'New message');
+        expect(posts[1]['configuration'], 3);
+        expect(posts[0]['identifier'], isNot(posts[1]['identifier']));
+        await desktop.invoke<void>('clearEvents', {
+          'account': 'a',
+          'room': 'shared-room',
+          'events': ['shared-event'],
+        });
+        expect((calls.last.arguments as Map)['scope'], 'a');
+        await desktop.invoke<void>('clearAccount', {'account': 'a'});
+        expect(calls.last.method, 'notifications.clearScope');
+        expect(calls.last.arguments, {'scope': 'a'});
+      } finally {
+        await desktop.invoke<void>('disposeNative');
+      }
+    },
+  );
+
+  test(
     'visible conversations reach native together and can be cleared',
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;

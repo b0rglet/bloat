@@ -336,8 +336,9 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
 }
 
 class CreateRoomDialog extends StatefulWidget {
-  const CreateRoomDialog({super.key, required this.controller});
+  const CreateRoomDialog({super.key, required this.controller, this.onOpened});
   final ChatController controller;
+  final VoidCallback? onOpened;
   @override
   State<CreateRoomDialog> createState() => _CreateRoomDialogState();
 }
@@ -355,13 +356,23 @@ class _CreateRoomDialogState extends State<CreateRoomDialog> {
 
   Future<void> _create() async {
     if (_busy || _name.text.trim().isEmpty) return;
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await widget.controller.createPrivateRoom(_name.text, _topic.text);
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        widget.onOpened?.call();
+        // Close this successful form without dismissing a newer About route.
+        if (route?.isCurrent == true) {
+          navigator.pop();
+        } else if (route?.isActive == true) {
+          navigator.removeRoute(route!);
+        }
+      }
     } catch (error) {
       if (mounted) {
         setState(

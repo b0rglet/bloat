@@ -34,6 +34,8 @@ class WindowsFiles {
   void Dispose();
 
  private:
+  friend struct WindowsFilesTestAccess;
+  bool AcceptDrop(void* object);
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };

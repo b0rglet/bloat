@@ -18,6 +18,7 @@ exec dart test --reporter expanded \
   tool/test_native_browser_policy.dart \
   tool/test_oauth_tls_proxy.dart \
   tool/test_oauth_fixture.dart \
+  tool/test_quit_auth_fixture.dart \
   tool/test_security_probe.dart \
   tool/test_worker_deadlines.dart \
   tool/test_security_proxy.dart \

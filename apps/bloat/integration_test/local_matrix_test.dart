@@ -36,6 +36,8 @@ class RecordingDesktop extends DesktopServices {
   @override
   Stream<DesktopEvent> get events => changes.stream;
   @override
+  Future<bool> windowFocused() async => focused;
+  @override
   Future<DesktopStatus> status() async => DesktopStatus(
     permission: 'authorized',
     focused: focused,

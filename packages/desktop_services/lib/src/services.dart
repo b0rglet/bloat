@@ -9,6 +9,7 @@ import 'models.dart';
 const _channel = MethodChannel('dev.slopbot.desktop_services/methods');
 const _eventChannel = EventChannel('dev.slopbot.desktop_services/events');
 int _configuration = 0;
+final _scopeConfigurations = <String, int>{};
 bool get _supported =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.macOS ||
@@ -19,7 +20,9 @@ final _events = _eventChannel.receiveBroadcastStream().expand<DesktopEvent>((
   final event = raw as Map;
   return switch (event['type']) {
     'focus' => [DesktopFocusChanged(event['focused'] as bool)],
-    'actionsAvailable' => [const NotificationActionsAvailable()],
+    'actionsAvailable' => [
+      NotificationActionsAvailable(newAction: event['newAction'] != false),
+    ],
     'files' => [
       DesktopFilesDropped(
         DesktopFile.decodeSelection(event['files'] as List),
@@ -87,7 +90,10 @@ class DesktopServices {
   }
 
   /// Terminal for this engine. Cancel subscriptions before disposing.
-  Future<void> dispose() => _invoke<void>('dispose');
+  Future<void> dispose() async {
+    await _invoke<void>('dispose');
+    _scopeConfigurations.clear();
+  }
 }
 
 /// Opaque OS-protected records. Account formats and retention belong to the app.
@@ -121,15 +127,42 @@ class DesktopNotifications {
   }
 
   /// Null explicitly unbinds the account/scope; cold-start actions are buffered before the first binding.
-  Future<void> setScope(String? scope) =>
-      _invoke<void>('notifications.scope', {'scope': scope});
+  Future<void> setScope(String? scope) async {
+    await _invoke<void>('notifications.scope', {'scope': scope});
+    _scopeConfigurations.clear();
+  }
+
+  /// Registered opaque owners. Unregistered actions cannot navigate the host.
+  Future<void> setScopes(Set<String> scopes) async {
+    await _invoke<void>('notifications.scopes', {'scopes': scopes.toList()});
+    _scopeConfigurations.removeWhere((scope, _) => !scopes.contains(scope));
+  }
+
+  Future<void> configureScope(
+    String scope,
+    NotificationConfiguration value,
+  ) async {
+    _scopeConfigurations[scope] = (await _invoke<int>(
+      'notifications.configureScope',
+      {
+        'scope': scope,
+        'enabled': value.enabled,
+        'sound': value.sound,
+        'badge': value.badge,
+        'clearDelivered': value.clearDelivered,
+      },
+    ))!;
+  }
 
   /// Replace the opaque content targets suppressed while the window is focused.
   /// An empty set clears suppression without marking any content as read.
-  Future<void> updateView({required Set<String> suppressedTargets}) =>
-      _invoke<void>('notifications.view', {
-        'targets': suppressedTargets.toList(),
-      });
+  Future<void> updateView({
+    required Set<String> suppressedTargets,
+    String? scope,
+  }) => _invoke<void>('notifications.view', {
+    'targets': suppressedTargets.toList(),
+    'scope': ?scope,
+  });
 
   /// True means accepted by the OS; it does not promise a visible banner or sound.
   Future<bool> post(DesktopNotification value) async =>
@@ -142,15 +175,37 @@ class DesktopNotifications {
         'title': value.title,
         'body': value.body,
         'sound': value.sound,
-        'configuration': _configuration,
+        'configuration': _scopeConfigurations[value.scope] ?? _configuration,
       }))!;
-  Future<void> markViewed(String target, Iterable<String> markers) =>
-      _invoke<void>('notifications.markViewed', {
-        'target': target,
-        'markers': markers.toList(growable: false),
-      });
-  Future<void> clearTarget(String target) =>
-      _invoke<void>('notifications.clearTarget', {'target': target});
+  Future<void> markViewed(
+    String target,
+    Iterable<String> markers, {
+    String? scope,
+  }) async {
+    final values = markers.toList(growable: false);
+    // Windows accepts at most 1,000 markers per request. Submit every batch
+    // before yielding so channel FIFO keeps an implicit scope consistent if a
+    // caller subsequently rebinds it. Await all replies; failures let callers
+    // retry the whole idempotent clear without acknowledging partial success.
+    await Future.wait<void>([
+      for (var offset = 0; offset < values.length; offset += 1000)
+        _invoke<void>('notifications.markViewed', {
+          'target': target,
+          'markers': values.sublist(
+            offset,
+            (offset + 1000).clamp(0, values.length),
+          ),
+          'scope': ?scope,
+        }),
+    ]);
+  }
+
+  Future<void> clearTarget(String target, {String? scope}) => _invoke<void>(
+    'notifications.clearTarget',
+    {'target': target, 'scope': ?scope},
+  );
+  Future<void> clearScope(String scope) =>
+      _invoke<void>('notifications.clearScope', {'scope': scope});
   Future<void> clearAll() => _invoke<void>('notifications.clearAll');
   Future<void> setBadge(int count) =>
       _invoke<void>('notifications.badge', {'count': count});

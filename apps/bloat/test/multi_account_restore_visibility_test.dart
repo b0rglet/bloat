@@ -1,0 +1,143 @@
+import 'dart:async';
+
+import 'package:bloat/app/bloat_app.dart';
+import 'package:bloat/app/connected_account.dart';
+import 'package:bloat/app/desktop_shell.dart';
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/chat_backend.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/workspace.dart';
+import 'package:bloat/features/about/licenses_panel.dart';
+import 'package:bloat/features/auth/login_screen.dart';
+import 'package:bloat/platform/desktop_services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'notification_coordinator_test.dart' show TestDesktop;
+import 'read_coordinator_test.dart' show ReadTestBackend;
+import 'read_state_test.dart' show ids, message, room;
+import 'support/glass_finders.dart';
+
+class _Backend extends ReadTestBackend {
+  _Backend(this.userId)
+    : super(initialWorkspace: WorkspaceSnapshot(selectedRoomId: room().id));
+  @override
+  final String userId;
+  @override
+  Stream<RoomListUpdate> watchRooms() => Stream.value(
+    RoomListUpdate(rooms: [current], status: ConnectionStatus.online),
+  );
+  @override
+  Stream<TimelineBatch> watchTimeline(String roomId, int subscriptionId) =>
+      Stream.value(
+        TimelineBatch(
+          subscriptionId: subscriptionId,
+          sequence: 0,
+          messages: ids.map(message).toList(),
+          readEventId: r'$z',
+          fullyReadEventId: r'$z',
+          readStartKnown: true,
+        ),
+      );
+}
+
+class _Desktop extends TestDesktop {
+  final drops = <({String? context, int epoch})>[];
+  @override
+  Future<void> setAttachmentDropContext({
+    required String? context,
+    required int epoch,
+  }) async {
+    drops.add((context: context, epoch: epoch));
+  }
+}
+
+DesktopShell _shell(WidgetTester tester) =>
+    tester.widget<DesktopShell>(find.byType(DesktopShell, skipOffstage: false));
+
+void main() {
+  void prepare(WidgetTester tester) {
+    tester.view.physicalSize = const Size(1180, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    });
+  }
+
+  testWidgets('first catalog restore enables reads and attachment drops', (
+    tester,
+  ) async {
+    prepare(tester);
+    final backend = _Backend('@a:test');
+    final desktop = _Desktop()
+      ..current = const DesktopStatus(permission: 'denied', focused: true);
+    await tester.pumpWidget(
+      BloatApp(
+        desktopServices: desktop,
+        loadAccounts: () async => [
+          AccountRestoreRequest(
+            id: backend.userId,
+            userId: backend.userId,
+            restore: () async => backend,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final owner = _shell(tester).controller;
+    expect(owner.conversationObscured.value, isFalse);
+    expect(owner.attachmentDrops.current, isNotNull);
+    expect(desktop.drops.last.context, owner.attachmentDrops.current!.context);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(backend.calls, isNotEmpty);
+    expect(backend.calls.last.$1, room().id);
+  });
+
+  testWidgets('add account completion removes its route beneath About', (
+    tester,
+  ) async {
+    prepare(tester);
+    final first = _Backend('@a:test'), second = _Backend('@b:test');
+    final signingIn = Completer<ChatBackend>();
+    await tester.pumpWidget(
+      BloatApp(
+        initialBackends: [first],
+        signIn: ({required homeserver, required username, required password}) =>
+            signingIn.future,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-account')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(BloatTextFormField).at(1), '@b:test');
+    await tester.enterText(
+      find.byType(BloatTextFormField).at(2),
+      'fixture-only',
+    );
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.tap(find.text('Sign in'));
+    await tester.pump();
+    await tester.ensureVisible(findGlassTooltip('About Bloat'));
+    await tester.tap(findGlassTooltip('About Bloat'));
+    await tester.pump();
+    expect(find.byType(LicensesPanel), findsOneWidget);
+    signingIn.complete(second);
+    // About may still be loading its asset bundle; finish route animations
+    // without requiring its unrelated progress indicator to settle.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(LicensesPanel), findsOneWidget);
+    expect(find.byType(LoginScreen, skipOffstage: false), findsNothing);
+    expect(_shell(tester).controller.backend, same(second));
+    expect(_shell(tester).controller.conversationObscured.value, isTrue);
+    Navigator.of(tester.element(find.byType(LicensesPanel))).pop();
+    await tester.pumpAndSettle();
+    expect(_shell(tester).controller.conversationObscured.value, isFalse);
+    await tester.tap(find.byKey(const ValueKey('add-account')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+  });
+}

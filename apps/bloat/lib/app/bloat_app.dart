@@ -2,23 +2,30 @@ import '../core/appearance.dart';
 import 'glass_widgets.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' show AppExitResponse;
 
 import 'native_widgets.dart';
 import 'quit_coordinator.dart';
+import 'connected_account.dart';
+import 'conversation_route_observer.dart';
 
 import '../core/chat_backend.dart';
 import '../core/account_backend.dart';
 import '../core/account_lifecycle.dart';
+import '../core/account_navigation.dart';
 import '../core/chat_controller.dart';
 import '../core/models.dart';
 import '../core/native_backend.dart';
 import '../core/preview_backend.dart';
 import '../core/notification_coordinator.dart';
-import '../core/read_coordinator.dart';
+import '../core/notification_router.dart';
 import '../features/auth/login_screen.dart';
 import '../features/about/licenses_panel.dart';
 import '../platform/about_menu.dart';
+import '../platform/account_registry.dart';
+import '../platform/app_preferences.dart';
+import '../platform/session_vault.dart';
 import '../platform/desktop_services.dart';
 import '../platform/quit_presentation.dart';
 import 'desktop_shell.dart';
@@ -27,14 +34,20 @@ class BloatApp extends StatefulWidget {
   const BloatApp({
     super.key,
     this.initialBackend,
+    this.initialBackends = const [],
     this.restoreSession,
+    this.loadAccounts,
+    this.preferencesStore,
     this.signIn,
     this.browserAttempt,
     this.desktopServices = const DesktopServices(),
     this.quitPresentation = const QuitPresentation(),
   });
   final ChatBackend? initialBackend;
+  final List<ChatBackend> initialBackends;
   final Future<ChatBackend?> Function()? restoreSession;
+  final Future<List<AccountRestoreRequest>> Function()? loadAccounts;
+  final AppPreferencesStore? preferencesStore;
   final SignIn? signIn;
   final BrowserLoginAttempt Function()? browserAttempt;
   final DesktopServices desktopServices;
@@ -45,9 +58,56 @@ class BloatApp extends StatefulWidget {
 }
 
 class _BloatAppState extends State<BloatApp> {
-  ChatController? _controller;
-  NotificationCoordinator? _notifications;
-  ReadCoordinator? _reads;
+  final _accounts = <String, ConnectedAccount>{};
+  final _savedAccounts = <String, AccountRestoreRequest>{};
+  final _accountErrors = <String, String>{};
+  final _accountCleanups = <String, Future<void> Function()>{};
+  final _openingAccounts = <String>{};
+  final _notificationRouterAccountIds = <String>{};
+  final _notificationStarts = <ConnectedAccount, Future<void>>{};
+  final _signingOut = <String>{};
+  final _navigation = AccountNavigation();
+  late final NotificationRouter _notificationRouter;
+  String? _activeId;
+  ConnectedAccount? _activeOwner;
+  ConnectedAccount? get _active => _accounts[_activeId];
+  ChatController? get _controller => _active?.controller;
+  NotificationCoordinator? get _notifications => _active?.notifications;
+  bool _updatingAccounts = false, _userNavigated = false;
+  int _restoreNavigationBaseline = 0;
+  bool get _hasInteracted =>
+      _userNavigated ||
+      _navigation.navigationIntent > _restoreNavigationBaseline ||
+      _accounts.values.any(
+        (account) =>
+            account.controller.navigationIntent > 0 ||
+            account.controller.composerEditRevision > 0,
+      );
+  bool _notificationNavigation = false;
+  String? _preferredRestoreAccount;
+  ({String? account, bool grouped, ScopedSpace? space})? _lastNavigation;
+  ({String? account, bool grouped, ScopedSpace? space}) get _navigationState =>
+      (
+        account: _navigation.activeAccountId,
+        grouped: _navigation.grouped,
+        space: _navigation.selectedSpace,
+      );
+  String? _preferenceSignature;
+  bool _addingAccount = false;
+  AppPreferences? _preferences;
+  AppPreferences? _pendingPreferences;
+  Future<void>? _savingPreferences;
+  Timer? _preferenceTimer;
+  String? _preferenceWarning;
+  bool get _persistPreferences =>
+      widget.preferencesStore != null ||
+      widget.initialBackend == null &&
+          widget.initialBackends.isEmpty &&
+          widget.restoreSession == null &&
+          widget.loadAccounts == null &&
+          !const bool.fromEnvironment('BLOAT_PREVIEW');
+  late final _preferenceStore =
+      widget.preferencesStore ?? AppPreferencesStore();
   ChatController? _dropOwner;
   bool _restoring = true;
   String? _restoreError;
@@ -56,6 +116,9 @@ class _BloatAppState extends State<BloatApp> {
   AppearancePreferences _appearance = const AppearancePreferences();
   late final AppLifecycleListener _lifecycle;
   final _navigator = GlobalKey<NavigatorState>();
+  late final _routes = ConversationRouteObserver(_syncRouteVisibility);
+  ChatController? _coveredController;
+  VoidCallback? _revealRoute;
   Future<AppExitResponse>? _exiting;
   bool _exitPending = false;
   QuitIntent? _quitIntent;
@@ -64,7 +127,7 @@ class _BloatAppState extends State<BloatApp> {
   bool _quitFailureVisible = false;
   Future<void> Function()? _quitCleanup;
   Future<void>? _restoration;
-  ChatBackend? _pendingBackend;
+  final _pendingBackends = <({String? id, ChatBackend backend, bool select})>[];
   bool _exitApproved = false;
   bool _aboutOpen = false;
   VoidCallback? _revealAbout;
@@ -114,6 +177,13 @@ class _BloatAppState extends State<BloatApp> {
               _reopening = false;
               _attachPendingBackend();
             });
+            // Native cancellation may wake an action before finish() replies.
+            // Activation declined while _exitPending was true; retry only
+            // after this same quit has released the application's owner fence.
+            _notificationRouter.resumePendingOpens();
+            for (final account in _accounts.values) {
+              unawaited(_resumeNotificationStartup(account));
+            }
           }
         });
   }
@@ -134,8 +204,17 @@ class _BloatAppState extends State<BloatApp> {
     final quit = QuitCoordinator(
       waitForSends: !userInitiated,
       controller: _controller,
-      reads: _reads,
+      reads: _active?.reads,
       notifications: _notifications,
+      additionalAccounts: [
+        for (final account in _accounts.values)
+          if (account != _active)
+            QuitAccount(
+              controller: account.controller,
+              reads: account.reads,
+              notifications: account.notifications,
+            ),
+      ],
       desktop: widget.desktopServices,
       onCommitted: _unbindAttachmentDrops,
       onSaveFailure: (failure) async {
@@ -145,7 +224,11 @@ class _BloatAppState extends State<BloatApp> {
         if (userInitiated) return QuitDecision.discard;
         return _quitFailure(failure);
       },
-      onPreparing: widget.quitPresentation.begin,
+      onPreparing: () async {
+        await widget.quitPresentation.begin();
+        await _notificationRouter.pauseForQuit();
+      },
+      saveAppState: _flushPreferences,
       intent: intent,
       // A reopen arriving during commit may restore in this process. The OS
       // plugin's dispose is permanent; AppKit tears it down on actual exit.
@@ -153,6 +236,10 @@ class _BloatAppState extends State<BloatApp> {
     );
     final committed = await quit.run();
     if (committed && !intent.reopenRequested) return AppExitResponse.exit;
+    if (!committed) {
+      await _notificationRouter.resumeAfterQuit();
+      _notificationRouter.resumePendingOpens();
+    }
     await widget.quitPresentation.finish();
     if (committed) {
       // Commit cannot be undone. Close the old account before a cold restore.
@@ -168,10 +255,22 @@ class _BloatAppState extends State<BloatApp> {
   Future<void> _restoreAfterQuit() async {
     if (!mounted) return;
     setState(() {
-      _controller = null;
-      _reads = null;
-      _notifications = null;
+      _updatingAccounts = true;
+      _navigation.updateAccounts(const []);
+      _updatingAccounts = false;
+      _accounts.clear();
+      _savedAccounts.clear();
+      _activeId = null;
+      _activeOwner = null;
+      // This is a new restored UI. Earlier navigation chose its saved account;
+      // only navigation after this boundary may override that selection.
+      _userNavigated = false;
+      _restoreNavigationBaseline = _navigation.navigationIntent;
     });
+    // An acquisition already in flight still owns its result. Let it publish
+    // into the pending set, then reload the catalog without opening that store
+    // a second time during a committed-quit reopen.
+    await _restoration;
     await _restore();
     if (!mounted || _exitApproved) return;
     setState(() {
@@ -239,8 +338,31 @@ class _BloatAppState extends State<BloatApp> {
     _lifecycle = AppLifecycleListener(onExitRequested: _requestExit);
     widget.quitPresentation.attach(_reopenDuringQuit);
     _aboutMenu.attach(_requestAbout);
+    _notificationRouter = NotificationRouter(
+      desktop: widget.desktopServices,
+      activateAccount: (id) async {
+        if (_exitPending || !_accounts.containsKey(id)) return false;
+        _notificationNavigation = true;
+        try {
+          _navigation.selectAccount(id, userInitiated: false);
+        } finally {
+          _notificationNavigation = false;
+        }
+        return true;
+      },
+      savePreferences: (id, preferences) async {
+        if (_persistPreferences) {
+          await AccountRegistry().writeNotificationPreferences(id, preferences);
+        }
+      },
+    );
+    _navigation.addListener(_navigationChanged);
     if (widget.initialBackend != null) {
       _attach(widget.initialBackend!);
+    } else if (widget.initialBackends.isNotEmpty) {
+      for (final backend in widget.initialBackends) {
+        _attach(backend, select: _accounts.isEmpty);
+      }
     } else if (const bool.fromEnvironment('BLOAT_PREVIEW')) {
       _attach(PreviewBackend());
     } else {
@@ -248,60 +370,223 @@ class _BloatAppState extends State<BloatApp> {
     }
   }
 
-  void _attach(ChatBackend backend) {
+  void _attach(ChatBackend backend, {String? id, bool select = true}) {
     if (_exitPending) {
       // A login/restore may complete after quit captured its account owner.
       // Retain it for cancellation, or close it if exit was already approved.
       if (_exitApproved) {
         unawaited(backend.shutdown().catchError((Object _) {}));
       } else {
-        _pendingBackend = backend;
+        _pendingBackends.add((id: id, backend: backend, select: select));
+      }
+      return;
+    }
+    id ??= backend is NotificationBackend
+        ? (backend as NotificationBackend).notificationAccountId
+        : backend.userId;
+    if (_accounts.containsKey(id)) {
+      if (!identical(_accounts[id]!.controller.backend, backend)) {
+        unawaited(backend.shutdown().catchError((Object _) {}));
       }
       return;
     }
     final controller = ChatController(backend);
-    _controller = controller;
-    if (_aboutOpen) {
-      // A restore or sign-in may finish while About is covering the window.
-      // Transfer its visibility hold before starting reads and notifications.
-      _revealAbout?.call();
-      _revealAbout = controller.obscureConversation();
+    final account = ConnectedAccount(id, controller, widget.desktopServices);
+    _accounts[id] = account;
+    if (backend is NotificationBackend) _notificationRouterAccountIds.add(id);
+    _openingAccounts.remove(id);
+    _accountErrors.remove(id);
+    final migratingPreferences = _preferences == null;
+    _preferences ??= AppPreferences.fromWorkspace(controller.workspace);
+    _appearance = _preferences!.appearance;
+    _syncViews(select: select || _activeId == null ? id : null);
+    if (migratingPreferences && controller.workspace.selectedSpaceId != null) {
+      _updatingAccounts = true;
+      _navigation.selectSpace((
+        accountId: id,
+        spaceId: controller.workspace.selectedSpaceId!,
+      ), userInitiated: false);
+      _lastNavigation = _navigationState;
+      _updatingAccounts = false;
     }
-    _bindAttachmentDrops(controller);
-    _appearance = controller.workspace.appearance;
-    _syncWindowAppearance();
-    _notifications = NotificationCoordinator(
-      controller,
-      desktop: widget.desktopServices,
-    );
-    unawaited(_notifications!.start());
-    _reads = ReadCoordinator(controller, desktop: widget.desktopServices);
-    unawaited(_reads!.start());
+    unawaited(_startNotifications(account));
+    unawaited(account.reads.start());
     controller.start();
     _restoring = false;
     _restoreError = null;
+    _queuePreferences();
   }
 
   void _attachPendingBackend() {
-    final backend = _pendingBackend;
-    _pendingBackend = null;
-    if (backend != null) _attach(backend);
+    final pending = _pendingBackends.toList();
+    _pendingBackends.clear();
+    for (final entry in pending) {
+      _attach(entry.backend, id: entry.id, select: entry.select);
+    }
   }
 
   void _closePendingBackend() {
-    final backend = _pendingBackend;
-    _pendingBackend = null;
-    unawaited(backend?.shutdown().catchError((Object _) {}));
+    final pending = _pendingBackends.toList();
+    _pendingBackends.clear();
+    for (final entry in pending) {
+      unawaited(entry.backend.shutdown().catchError((Object _) {}));
+    }
+  }
+
+  Future<void> _startNotifications(ConnectedAccount account) {
+    if (account.notifications != null) return Future.value();
+    // Cancellation can retry a startup that yielded while quit owned the app.
+    // Reuse any surviving attempt so only one coordinator attaches per owner.
+    return _notificationStarts[account] ??= _startNotificationsOnce(account)
+        .whenComplete(() {
+          _notificationStarts.remove(account);
+        });
+  }
+
+  Future<void> _resumeNotificationStartup(ConnectedAccount account) async {
+    // A pre-quit attempt may still be returning from its exit-pending guard.
+    // Wait for its ownership to settle before deciding whether to retry it.
+    await _notificationStarts[account];
+    if (!mounted || _exitPending || _accounts[account.id] != account) return;
+    await _startNotifications(account);
+  }
+
+  Future<void> _startNotificationsOnce(ConnectedAccount account) async {
+    if (account.controller.backend is! NotificationBackend) return;
+    try {
+      await _notificationRouter.registerAccounts(
+        {
+          ..._savedAccounts.keys,
+          ..._accounts.keys,
+        }.difference(_accountCleanups.keys.toSet()),
+      );
+      final legacy = (await widget.desktopServices.status()).preferences;
+      final preferences = _persistPreferences
+          ? await AccountRegistry().readNotificationPreferences(
+              account.id,
+              legacyPreferences: legacy,
+            )
+          : legacy;
+      if (!mounted || _exitPending || _accounts[account.id] != account) return;
+      final notifications = await _notificationRouter.attach(
+        account.id,
+        account.controller,
+        preferences: preferences,
+      );
+      if (!mounted || _accounts[account.id] != account) {
+        if (identical(
+          _notificationRouter.forAccount(account.id),
+          notifications,
+        )) {
+          await _notificationRouter.remove(account.id);
+        }
+        return;
+      }
+      setState(() => account.notifications = notifications);
+      _notificationRouter.setActive(_activeId, userInitiated: false);
+    } catch (_) {
+      // Chat remains available if the OS notification service is unavailable.
+    }
+  }
+
+  void _syncViews({String? select}) {
+    _updatingAccounts = true;
+    final ids = {..._savedAccounts.keys, ..._accounts.keys};
+    _navigation.updateAccounts([
+      for (final id in ids)
+        AccountView(
+          id: id,
+          userId:
+              _accounts[id]?.controller.backend.userId ??
+              _savedAccounts[id]!.userId,
+          controller: _accounts[id]?.controller,
+          restoring: _openingAccounts.contains(id),
+          removing: _signingOut.contains(id),
+          error: _accountErrors[id],
+        ),
+    ]);
+    if (select != null) {
+      _navigation.selectAccount(select, userInitiated: false);
+    }
+    if (_navigation.active?.controller == null && _accounts.isNotEmpty) {
+      _navigation.selectAccount(_accounts.keys.first, userInitiated: false);
+    }
+    _lastNavigation = _navigationState;
+    _updatingAccounts = false;
+    _activate(_navigation.activeAccountId);
+    if (_notificationRouterAccountIds.isNotEmpty && !_exitPending) {
+      unawaited(
+        _notificationRouter
+            .registerAccounts(
+              {
+                ..._savedAccounts.keys,
+                ..._accounts.keys,
+              }.difference(_accountCleanups.keys.toSet()),
+            )
+            .catchError((Object _) {}),
+      );
+    }
+  }
+
+  void _activate(String? id, {bool userInitiated = false}) {
+    final owner = _accounts[id];
+    // The catalog can select this ID before its live owner has restored.
+    if (id == _activeId && identical(owner, _activeOwner)) return;
+    _activeOwner?.hide();
+    _activeId = id;
+    _activeOwner = owner;
+    _syncRouteVisibility();
+    _active?.show();
+    _revealAbout?.call();
+    _revealAbout = _aboutOpen ? _controller?.obscureConversation() : null;
+    if (_controller case final controller?) {
+      _bindAttachmentDrops(controller);
+    } else {
+      _unbindAttachmentDrops();
+    }
+    _notificationRouter.setActive(id, userInitiated: userInitiated);
+    _syncWindowAppearance();
+  }
+
+  void _syncRouteVisibility() {
+    if (!mounted) return;
+    final owner = _routes.covered ? _controller : null;
+    if (identical(owner, _coveredController)) return;
+    _revealRoute?.call();
+    _coveredController = owner;
+    _revealRoute = owner?.obscureConversation();
+  }
+
+  void _navigationChanged() {
+    if (_updatingAccounts || !mounted || _exitPending) return;
+    final next = _navigationState;
+    if (next == _lastNavigation) return;
+    final previous = _lastNavigation;
+    _lastNavigation = next;
+    if (_navigation.activeAccountId != _activeId) {
+      if (!_notificationNavigation) _userNavigated = true;
+      setState(
+        () => _activate(
+          _navigation.activeAccountId,
+          userInitiated: !_notificationNavigation,
+        ),
+      );
+    } else if (previous?.space != next.space && !_notificationNavigation) {
+      _notificationRouter.setActive(_activeId);
+    }
+    _queuePreferences();
   }
 
   Future<void> _finishQuitCleanup() async {
     if (_quitCleanup == null) return;
     await _quitCleanup!();
     _quitCleanup = null;
+    for (final id in _notificationRouterAccountIds.toList()) {
+      await _notificationRouter.remove(id);
+    }
+    _notificationRouterAccountIds.clear();
     try {
-      await widget.desktopServices.invoke<void>('suspendNotifications', {
-        'suspended': false,
-      });
+      await _notificationRouter.resumeAfterQuit();
     } catch (_) {
       // Notification status reports its own platform failures after restore.
     }
@@ -318,17 +603,87 @@ class _BloatAppState extends State<BloatApp> {
     try {
       await _finishQuitCleanup();
       if (_exitApproved) return;
-      final backend =
-          _pendingBackend ??
-          await (widget.restoreSession ?? NativeBackend.restore)();
-      if (!mounted) {
-        await backend?.shutdown();
+      if (widget.restoreSession != null) {
+        final backend = _pendingBackends.isEmpty
+            ? await widget.restoreSession!()
+            : null;
+        if (!mounted) {
+          await backend?.shutdown();
+          return;
+        }
+        setState(() {
+          if (backend != null) _attach(backend);
+          _attachPendingBackend();
+          _restoring = false;
+        });
         return;
       }
+      if (_persistPreferences) {
+        _preferences = await _preferenceStore.read();
+        if (_preferences case final preferences?) {
+          _preferredRestoreAccount = preferences.selectedAccountId;
+          _appearance = preferences.appearance;
+          _updatingAccounts = true;
+          _navigation.setGrouped(preferences.grouped);
+          _updatingAccounts = false;
+          _syncWindowAppearance();
+        }
+      }
+      final requests = widget.loadAccounts != null
+          ? await widget.loadAccounts!()
+          : [
+              for (final info in await AccountRegistry().list())
+                AccountRestoreRequest(
+                  id: info.storeId,
+                  userId: info.userId,
+                  restore: () => NativeBackend.restore(
+                    vault: SessionVault.forAccount(info.storeId),
+                  ),
+                  removeSavedSignIn: () => NativeBackend.removeSavedSignIn(
+                    vault: SessionVault.forAccount(info.storeId),
+                  ),
+                ),
+            ];
+      if (!mounted || _exitApproved) return;
+      for (final request in requests) {
+        _savedAccounts[request.id] = request;
+      }
       setState(() {
-        if (backend != null) _attach(backend);
         _restoring = false;
+        _syncViews();
       });
+      final preferences = _preferences;
+      if (preferences?.selectedSpaceAccountId != null &&
+          preferences?.selectedSpaceId != null) {
+        _updatingAccounts = true;
+        _navigation.selectSpace((
+          accountId: preferences!.selectedSpaceAccountId!,
+          spaceId: preferences.selectedSpaceId!,
+        ), userInitiated: false);
+        _lastNavigation = _navigationState;
+        _updatingAccounts = false;
+      }
+      final pendingIds = {
+        for (final pending in _pendingBackends)
+          pending.id ??
+              (pending.backend is NotificationBackend
+                  ? (pending.backend as NotificationBackend)
+                        .notificationAccountId
+                  : pending.backend.userId),
+      };
+      await Future.wait(
+        requests
+            .where((request) => !pendingIds.contains(request.id))
+            .map(_restoreAccount),
+      );
+      if (mounted) {
+        setState(() {
+          _restoring = false;
+          // A committed reopen may have retained acquisitions while cleanup
+          // failed. A later successful retry must publish those exact owners.
+          if (!_exitPending) _attachPendingBackend();
+        });
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -342,56 +697,121 @@ class _BloatAppState extends State<BloatApp> {
     }
   }
 
-  Future<void> _logout() async {
-    final controller = _controller!;
-    if (controller.backend is SignOutIntentBackend) {
-      await controller.finishBeforeShutdown(
-        (controller.backend as SignOutIntentBackend).markSignOutIntent,
-      );
+  Future<void> _restoreAccount(AccountRestoreRequest request) async {
+    if (_openingAccounts.contains(request.id) ||
+        _signingOut.contains(request.id) ||
+        _accounts.containsKey(request.id)) {
+      return;
     }
-    await controller.flushLocalStateChecked();
-    if (controller.backend is SessionPersistenceBackend) {
-      await (controller.backend as SessionPersistenceBackend)
-          .flushSessionChecked();
-    }
-    LogoutCleanupFailure? cleanupFailure;
+    _openingAccounts.add(request.id);
+    _accountErrors.remove(request.id);
+    if (mounted) setState(_syncViews);
     try {
-      await controller.backend.logout();
-    } on LogoutCleanupFailure catch (error) {
-      // Revocation succeeded. Detach this owner before retrying local work.
-      cleanupFailure = error;
-    }
-    _unbindAttachmentDrops();
-    controller.attachmentDrops.invalidate();
-    // Logout has invalidated the account. Complete every local cleanup and
-    // leave the authenticated UI even if a native owner rejects disposal.
-    final reads = _reads;
-    final notifications = _notifications;
-    _reads = null;
-    _notifications = null;
-    for (final cleanup in <Future<void> Function()>[
-      () async {
-        await reads?.dispose();
-      },
-      () async {
-        await notifications?.dispose(logout: true);
-      },
-      controller.dispose,
-    ]) {
-      try {
+      final cleanup = _accountCleanups[request.id];
+      if (cleanup != null) {
         await cleanup();
-      } catch (_) {
-        // Logout succeeded; no live account can remain attached to the UI.
+        _accountCleanups.remove(request.id);
+        _savedAccounts.remove(request.id);
+        return;
       }
+      final backend = await request.restore();
+      if (!mounted) {
+        await backend?.shutdown();
+        return;
+      }
+      if (backend != null) {
+        setState(
+          () => _attach(
+            backend,
+            id: request.id,
+            select:
+                !_hasInteracted &&
+                !_routes.covered &&
+                _preferredRestoreAccount == request.id,
+          ),
+        );
+      } else {
+        _savedAccounts.remove(request.id);
+      }
+    } catch (error) {
+      if (error is LogoutCleanupFailure && error.retryCleanup != null) {
+        _accountCleanups[request.id] = error.retryCleanup!;
+      }
+      _accountErrors[request.id] = error is ChatFailure
+          ? error.message
+          : 'Could not open this account. Its local data has been preserved.';
+    } finally {
+      _openingAccounts.remove(request.id);
+      if (mounted && !_exitApproved) setState(_syncViews);
     }
-    if (mounted) {
-      setState(() {
-        _controller = null;
-        if (cleanupFailure != null) {
-          _logoutCleanup = controller.backend.logout;
-          _restoreError = cleanupFailure.message;
+  }
+
+  Future<void> _logout() async {
+    if (_activeId case final id?) await _logoutAccount(id);
+  }
+
+  Future<void> _logoutAccount(String id) async {
+    final account = _accounts[id];
+    if (account == null || !_signingOut.add(id)) return;
+    try {
+      final controller = account.controller;
+      if (controller.backend is SignOutIntentBackend) {
+        await controller.finishBeforeShutdown(
+          (controller.backend as SignOutIntentBackend).markSignOutIntent,
+        );
+      }
+      await controller.flushLocalStateChecked();
+      if (controller.backend is SessionPersistenceBackend) {
+        await (controller.backend as SessionPersistenceBackend)
+            .flushSessionChecked();
+      }
+      LogoutCleanupFailure? cleanupFailure;
+      try {
+        await controller.backend.logout();
+      } on LogoutCleanupFailure catch (error) {
+        // Revocation succeeded. Detach this owner before retrying local work.
+        cleanupFailure = error;
+      }
+      if (_activeId == id) _unbindAttachmentDrops();
+      controller.attachmentDrops.invalidate();
+      // Logout has invalidated the account. Complete every local cleanup and
+      // leave the authenticated UI even if a native owner rejects disposal.
+      // Detach the widgets and navigation listeners before disposing their owner.
+      if (mounted) {
+        setState(() {
+          _accounts.remove(id);
+          _savedAccounts.remove(id);
+          _accountErrors.remove(id);
+          if (cleanupFailure != null) {
+            _savedAccounts[id] = AccountRestoreRequest(
+              id: id,
+              userId: controller.backend.userId,
+              restore: () async => null,
+            );
+            _accountCleanups[id] = controller.backend.logout;
+            _accountErrors[id] = cleanupFailure.message;
+          }
+          if (_activeId == id) _activeId = null;
+          _syncViews();
+        });
+      }
+      for (final cleanup in <Future<void> Function()>[
+        account.reads.dispose,
+        if (controller.backend is NotificationBackend)
+          () => _notificationRouter.remove(id, logout: true),
+        controller.dispose,
+      ]) {
+        try {
+          await cleanup();
+        } catch (_) {
+          // Logout succeeded; no live account can remain attached to the UI.
         }
-      });
+      }
+      _notificationRouterAccountIds.remove(id);
+      _queuePreferences();
+    } finally {
+      _signingOut.remove(id);
+      if (mounted) setState(_syncViews);
     }
   }
 
@@ -421,11 +841,15 @@ class _BloatAppState extends State<BloatApp> {
     _aboutMenu.dispose();
     _unbindAttachmentDrops();
     _lifecycle.dispose();
-    unawaited(_reads?.dispose().catchError((Object _, StackTrace _) {}));
-    unawaited(
-      _notifications?.dispose().catchError((Object _, StackTrace _) {}),
-    );
-    unawaited(_controller?.dispose().catchError((Object _, StackTrace _) {}));
+    _preferenceTimer?.cancel();
+    _revealRoute?.call();
+    _navigation.removeListener(_navigationChanged);
+    _navigation.dispose();
+    unawaited(_notificationRouter.dispose().catchError((Object _) {}));
+    for (final account in _accounts.values) {
+      unawaited(account.reads.dispose().catchError((Object _) {}));
+      unawaited(account.controller.dispose().catchError((Object _) {}));
+    }
     super.dispose();
   }
 
@@ -456,8 +880,122 @@ class _BloatAppState extends State<BloatApp> {
 
   void _setAppearance(AppearancePreferences value) {
     setState(() => _appearance = value);
+    _preferences = (_preferences ?? const AppPreferences()).copyWith(
+      appearance: value,
+    );
     _controller?.saveAppearance(value);
+    _queuePreferences();
     _syncWindowAppearance();
+  }
+
+  void _setLayout({
+    required double sidebarWidth,
+    required double usernameWidth,
+  }) {
+    _preferences = (_preferences ?? const AppPreferences()).copyWith(
+      sidebarWidth: sidebarWidth,
+      usernameWidth: usernameWidth,
+    );
+    _controller?.saveLayout(
+      sidebarWidth: sidebarWidth,
+      usernameWidth: usernameWidth,
+    );
+    _queuePreferences();
+  }
+
+  void _queuePreferences() {
+    if (_preferences == null || _exitPending) return;
+    final next = _preferences!.copyWith(
+      grouped: _navigation.grouped,
+      selectedAccountId: _activeId,
+      selectedSpaceAccountId: _navigation.selectedSpace?.accountId,
+      selectedSpaceId: _navigation.selectedSpace?.spaceId,
+    );
+    final signature = jsonEncode(next.toJson());
+    if (signature == _preferenceSignature) return;
+    _preferenceSignature = signature;
+    _preferences = next;
+    if (!_persistPreferences) return;
+    _pendingPreferences = next;
+    _preferenceTimer ??= Timer(const Duration(milliseconds: 200), () {
+      _preferenceTimer = null;
+      unawaited(_flushPreferences().catchError((Object _) {}));
+    });
+  }
+
+  Future<void> _flushPreferences() async {
+    if (!_persistPreferences) return;
+    _preferenceTimer?.cancel();
+    _preferenceTimer = null;
+    if (_savingPreferences != null) return _savingPreferences;
+    return _savingPreferences = _savePreferences().whenComplete(
+      () => _savingPreferences = null,
+    );
+  }
+
+  Future<void> _savePreferences() async {
+    while (_pendingPreferences != null) {
+      final next = _pendingPreferences!;
+      try {
+        await _preferenceStore.write(next);
+        if (identical(_pendingPreferences, next)) _pendingPreferences = null;
+        if (mounted && _preferenceWarning != null) {
+          setState(() => _preferenceWarning = null);
+        }
+      } catch (error) {
+        if (mounted) {
+          setState(
+            () => _preferenceWarning = 'App settings could not be saved. Check secure storage and retry.',
+          );
+        }
+        rethrow;
+      }
+    }
+  }
+
+  Future<void> _addAccount() async {
+    final context = _navigator.currentContext;
+    if (context == null || _addingAccount || _exitPending) return;
+    final navigator = Navigator.of(context);
+    _addingAccount = true;
+    final reveal = _controller?.obscureConversation();
+    late final CupertinoPageRoute<void> route;
+    void closeRoute() {
+      if (!route.isActive) return;
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        // About may have opened while sign-in was in flight. Close only the
+        // login route and let the dialog keep covering the new conversation.
+        navigator.removeRoute(route);
+      }
+    }
+
+    route = CupertinoPageRoute<void>(
+      builder: (context) => LoginScreen(
+        signIn: widget.signIn ?? NativeBackend.login,
+        browserAttempt: widget.browserAttempt,
+        onAbout: _requestAbout,
+        onCancel: closeRoute,
+        onSignedIn: (backend) {
+          if (!mounted) {
+            unawaited(backend.shutdown().catchError((Object _) {}));
+            return;
+          }
+          setState(() {
+            _userNavigated = true;
+            _attach(backend);
+          });
+          closeRoute();
+        },
+      ),
+    );
+    try {
+      await navigator.push<void>(route);
+    } finally {
+      _addingAccount = false;
+      reveal?.call();
+    }
   }
 
   void _syncWindowAppearance() {
@@ -470,12 +1008,131 @@ class _BloatAppState extends State<BloatApp> {
     );
   }
 
+  void _retryAccount(String id) {
+    final request = _savedAccounts[id];
+    if (request != null && !_exitPending) unawaited(_restoreAccount(request));
+  }
+
+  Future<void> _removeAccount(String id) async {
+    if (_accounts.containsKey(id) ||
+        _openingAccounts.contains(id) ||
+        !_signingOut.add(id)) {
+      return;
+    }
+    if (mounted) setState(_syncViews);
+    try {
+      final remove =
+          _accountCleanups[id] ?? _savedAccounts[id]?.removeSavedSignIn;
+      if (remove == null) {
+        throw const ChatFailure(
+          'This saved sign-in could not be removed. Retry opening the account.',
+        );
+      }
+      await remove();
+      _savedAccounts.remove(id);
+      _accountCleanups.remove(id);
+      _accountErrors.remove(id);
+      _notificationRouterAccountIds.remove(id);
+      await _notificationRouter.remove(id, logout: true);
+    } finally {
+      _signingOut.remove(id);
+      if (mounted) setState(_syncViews);
+      _queuePreferences();
+    }
+  }
+
+  Future<void> _confirmRemoveAccount(AccountRestoreRequest account) async {
+    final context = _navigator.currentContext;
+    if (context == null) return;
+    final remove = await showBloatDialog<bool>(
+      context: context,
+      builder: (context) => BloatDialog(
+        title: const Text('Remove saved sign-in?'),
+        content: Text(
+          'Remove ${account.userId} from Bloat on this computer? Encrypted local history is retained. This does not revoke the session on the server.',
+        ),
+        actions: [
+          BloatTextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          BloatButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove saved sign-in'),
+          ),
+        ],
+      ),
+    );
+    if (remove != true || !mounted) return;
+    try {
+      await _removeAccount(account.id);
+    } catch (error) {
+      if (context.mounted) {
+        showBloatNotice(
+          context,
+          error is ChatFailure
+              ? error.message
+              : 'Could not remove the saved sign-in. Please retry.',
+        );
+      }
+    }
+  }
+
+  Widget _unavailableAccounts() => CupertinoPageScaffold(
+    child: Center(
+      child: SizedBox(
+        width: 480,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(24),
+          children: [
+            const BloatMark(size: 48),
+            for (final entry in _savedAccounts.values) ...[
+              const SizedBox(height: 24),
+              Text(entry.userId),
+              const SizedBox(height: 8),
+              Text(
+                _signingOut.contains(entry.id)
+                    ? 'Removing saved sign-in…'
+                    : _accountErrors[entry.id] ?? 'Opening account…',
+              ),
+              const SizedBox(height: 8),
+              if (_openingAccounts.contains(entry.id) ||
+                  _signingOut.contains(entry.id))
+                const BloatActivityIndicator()
+              else
+                Row(
+                  children: [
+                    BloatButton(
+                      onPressed: () => _retryAccount(entry.id),
+                      child: const Text('Retry'),
+                    ),
+                    const SizedBox(width: 12),
+                    BloatTextButton(
+                      onPressed: () => _confirmRemoveAccount(entry),
+                      child: const Text('Remove saved sign-in'),
+                    ),
+                  ],
+                ),
+            ],
+            const SizedBox(height: 24),
+            BloatTextButton(
+              onPressed: _addAccount,
+              child: const Text('Add another account'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final glass = bloatGlassTheme(_appearance);
     return BloatApplication(
       title: 'Bloat',
       navigatorKey: _navigator,
+      navigatorObservers: [_routes],
       theme: bloatTheme(
         glass.brightness,
         preferences: _appearance,
@@ -491,6 +1148,18 @@ class _BloatAppState extends State<BloatApp> {
           fit: StackFit.expand,
           children: [
             child!,
+            if (_preferenceWarning != null && !_exitPending)
+              Align(
+                alignment: Alignment.topCenter,
+                child: SafeArea(
+                  child: BloatTextButton(
+                    onPressed: () => unawaited(
+                      _flushPreferences().catchError((Object _) {}),
+                    ),
+                    child: Text('$_preferenceWarning Tap to retry.'),
+                  ),
+                ),
+              ),
             if (_reopening)
               const CupertinoPageScaffold(
                 child: Center(
@@ -543,6 +1212,15 @@ class _BloatAppState extends State<BloatApp> {
               : _controller != null
               ? DesktopShell(
                   controller: _controller!,
+                  navigation: _navigation,
+                  onAddAccount: _addAccount,
+                  onLogoutAccount: _logoutAccount,
+                  onRemoveAccount: _removeAccount,
+                  onRetryAccount: _retryAccount,
+                  notificationsForAccount: (id) => _accounts[id]?.notifications,
+                  sidebarWidth: _preferences?.sidebarWidth,
+                  usernameWidth: _preferences?.usernameWidth,
+                  onLayoutChanged: _setLayout,
                   onAbout: _requestAbout,
                   notifications: _notifications,
                   onLogout: _logout,
@@ -556,6 +1234,8 @@ class _BloatAppState extends State<BloatApp> {
                     ),
                   ),
                 )
+              : _savedAccounts.isNotEmpty
+              ? _unavailableAccounts()
               : LoginScreen(
                   onAbout: _requestAbout,
                   browserAttempt: widget.browserAttempt,

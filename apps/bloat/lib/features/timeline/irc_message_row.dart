@@ -1,4 +1,5 @@
 import '../../app/glass_widgets.dart';
+import '../../app/message_warning_icon.dart';
 
 import '../../app/native_widgets.dart';
 
@@ -134,20 +135,38 @@ class MessageRow extends StatelessWidget {
                   width: usernameColumnWidth,
                   child: Padding(
                     padding: const EdgeInsets.only(right: 10),
-                    child: GlassTooltip(
-                      message: '${message.senderName}\n${message.senderId}',
-                      child: Text(
-                        message.senderName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontSize: (chat.fontSize - 1).clamp(11, 21),
-                          height: 1.5,
-                          fontWeight: FontWeight.w500,
-                          color: _nameColor(colors, theme.chat.senderColor),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (message.authenticity.warning
+                            case final warning?) ...[
+                          IgnoreBaseline(
+                            child: MessageWarningIcon(message: warning),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Flexible(
+                          child: GlassTooltip(
+                            message:
+                                '${message.senderName}\n${message.senderId}',
+                            child: Text(
+                              message.senderName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: (chat.fontSize - 1).clamp(11, 21),
+                                height: 1.5,
+                                fontWeight: FontWeight.w500,
+                                color: _nameColor(
+                                  colors,
+                                  theme.chat.senderColor,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
@@ -206,21 +225,48 @@ class MessageRow extends StatelessWidget {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                if (reply.senderName.isNotEmpty)
-                                                  Text(
-                                                    reply.senderName,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize:
-                                                          (chat.fontSize - 3)
-                                                              .clamp(10, 19),
-                                                      color:
-                                                          colors.secondaryText,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
+                                                if (reply
+                                                        .senderName
+                                                        .isNotEmpty ||
+                                                    reply
+                                                            .authenticity
+                                                            .warning !=
+                                                        null)
+                                                  Row(
+                                                    children: [
+                                                      Flexible(
+                                                        child: Text(
+                                                          reply.senderName,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize:
+                                                                (chat.fontSize -
+                                                                        3)
+                                                                    .clamp(
+                                                                      10,
+                                                                      19,
+                                                                    ),
+                                                            color: colors
+                                                                .secondaryText,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      if (reply
+                                                              .authenticity
+                                                              .warning
+                                                          case final warning?) ...[
+                                                        const SizedBox(
+                                                          width: 4,
+                                                        ),
+                                                        MessageWarningIcon(
+                                                          message: warning,
+                                                        ),
+                                                      ],
+                                                    ],
                                                   ),
                                                 if (reply.senderName.endsWith(
                                                   ' (${reply.senderId})',
@@ -231,15 +277,6 @@ class MessageRow extends StatelessWidget {
                                                       fontSize: 11,
                                                       color:
                                                           colors.secondaryText,
-                                                    ),
-                                                  ),
-                                                if (reply.authenticity.warning
-                                                    case final warning?)
-                                                  Text(
-                                                    warning,
-                                                    style: TextStyle(
-                                                      color: colors.error,
-                                                      fontSize: 11,
                                                     ),
                                                   ),
                                                 Text(
@@ -271,18 +308,6 @@ class MessageRow extends StatelessWidget {
                                 style: TextStyle(
                                   color: colors.secondaryText,
                                   fontSize: 11,
-                                ),
-                              ),
-                            if (message.authenticity.warning
-                                case final warning?)
-                              Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  warning,
-                                  style: TextStyle(
-                                    color: colors.error,
-                                    fontSize: 11,
-                                  ),
                                 ),
                               ),
                             if (pollView != null)

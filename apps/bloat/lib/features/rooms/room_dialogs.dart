@@ -30,10 +30,15 @@ Future<void> showRoomEntry(
   BuildContext context,
   ChatController controller, {
   bool joining = false,
+  VoidCallback? onOpened,
 }) => _roomDialog<void>(
   context,
   controller,
-  (_) => RoomEntryDialog(controller: controller, joining: joining),
+  (_) => RoomEntryDialog(
+    controller: controller,
+    joining: joining,
+    onOpened: onOpened,
+  ),
 );
 
 Future<void> showRoomDetails(
@@ -53,21 +58,26 @@ Future<void> showRoomDetails(
   );
 }
 
-Future<void> showCreateRoom(BuildContext context, ChatController controller) =>
-    _roomDialog<void>(
-      context,
-      controller,
-      (_) => CreateRoomDialog(controller: controller),
-    );
+Future<void> showCreateRoom(
+  BuildContext context,
+  ChatController controller, {
+  VoidCallback? onOpened,
+}) => _roomDialog<void>(
+  context,
+  controller,
+  (_) => CreateRoomDialog(controller: controller, onOpened: onOpened),
+);
 
 class RoomEntryDialog extends StatefulWidget {
   const RoomEntryDialog({
     super.key,
     required this.controller,
     this.joining = false,
+    this.onOpened,
   });
   final ChatController controller;
   final bool joining;
+  final VoidCallback? onOpened;
   @override
   State<RoomEntryDialog> createState() => _RoomEntryDialogState();
 }
@@ -85,6 +95,8 @@ class _RoomEntryDialogState extends State<RoomEntryDialog> {
 
   Future<void> _submit() async {
     if (_busy || !_form.currentState!.validate()) return;
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -95,7 +107,15 @@ class _RoomEntryDialogState extends State<RoomEntryDialog> {
       } else {
         await widget.controller.startDirectMessage(_input.text);
       }
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        widget.onOpened?.call();
+        // About can cover this operation while the server is responding.
+        if (route?.isCurrent == true) {
+          navigator.pop();
+        } else if (route?.isActive == true) {
+          navigator.removeRoute(route!);
+        }
+      }
     } catch (error) {
       if (mounted) {
         setState(
@@ -210,6 +230,8 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
   bool _busy = false;
   String? _error;
   Future<void> _leave() async {
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
     final confirmed = await _roomDialog<bool>(
       context,
       widget.controller,
@@ -238,7 +260,13 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
     });
     try {
       await widget.controller.leaveRoom(widget.room);
-      if (mounted && !widget.embedded) Navigator.pop(context);
+      if (mounted && !widget.embedded) {
+        if (route?.isCurrent == true) {
+          navigator.pop();
+        } else if (route?.isActive == true) {
+          navigator.removeRoute(route!);
+        }
+      }
     } catch (error) {
       if (mounted) {
         setState(

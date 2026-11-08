@@ -17,6 +17,18 @@ const std::string callback = "dev.slopbot.bloat:/auth/callback";
 }  // namespace
 
 int main() {
+  {
+    NotificationGate notifications;
+    StartupRouter router(notifications, true);
+    Check(router.Receive(Notification("cold-a", "a")) == ActivationResult::kAccepted, "first cold activation accepted");
+    Check(router.Receive(Notification("cold-b", "b")) == ActivationResult::kAccepted, "second cold activation accepted");
+    router.EngineReady();
+    router.BindScopes({"a", "b"});
+    Check(router.TakeNotifications().size() == 2, "both restored owners receive cold activations");
+    router.BindScopes({"b"});
+    Check(router.Receive(Notification("late-a", "a")) == ActivationResult::kRejected, "signed-out scope cannot reactivate");
+    Check(router.Receive(Notification("live-b", "b")) == ActivationResult::kAccepted, "remaining owner activates normally");
+  }
   for (const auto result : {ActivationResult::kAccepted, ActivationResult::kRejected,
                             ActivationResult::kUnavailable, ActivationResult::kNotPrimary}) {
     const auto reply = EncodeHandoffReply(result);

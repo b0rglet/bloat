@@ -44,6 +44,7 @@ class ReadCoordinator {
   StreamSubscription<DesktopEvent>? _events;
   Timer? _sendTimer;
   bool _focused = false, _disposed = false, _sending = false;
+  int _focusRevision = 0;
   bool _paused = false;
   bool get _inactive => _disposed || _paused;
 
@@ -87,19 +88,23 @@ class ReadCoordinator {
     _events = desktop.events.listen(
       (event) {
         if (event is DesktopFocusChanged) {
+          _focusRevision++;
           _focused = event.focused;
           _viewChanged();
         }
       },
       onError: (Object _) {
+        _focusRevision++;
         _focused = false;
         _viewChanged();
       },
     );
+    final focusRevision = _focusRevision;
     try {
-      _focused = (await desktop.status()).focused;
+      final focused = await desktop.windowFocused();
+      if (focusRevision == _focusRevision) _focused = focused;
     } catch (_) {
-      _focused = false;
+      if (focusRevision == _focusRevision) _focused = false;
     }
     if (_disposed) return;
     _viewChanged();

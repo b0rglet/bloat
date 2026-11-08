@@ -84,7 +84,7 @@ have separate roles:
 
 | Field | Meaning |
 | --- | --- |
-| `scope` | Active owner selected by `setScope`; isolates notification actions and cleanup. |
+| `scope` | Opaque owner registered by `setScope` or `setScopes`; isolates notification actions and cleanup. |
 | `identifier` | Stable OS replacement key. Reusing it replaces that card's retained alert. Use distinct identifiers for independently replaceable cards, including across scopes; the plugin does not add a scope prefix. |
 | `target` | Routing and cleanup group returned in activation actions and passed to `clearTarget` or `markViewed`. Multiple independent cards can share this group. |
 | `visibilityTarget` | Content key matched against `updateView(suppressedTargets: ...)` for focus suppression. Defaults to `target`; routing and cleanup still use `target`. |
@@ -104,6 +104,15 @@ preference updates, changes outgoing content before configuring the native
 service, and persists the preference only after the native privacy change.
 Each badge count update also invalidates previous settings lookups, including
 when the new count clears the badge.
+
+For concurrent owners, register the complete eligible set with `setScopes` and
+configure each owner with `configureScope`. Scoped configuration invalidates
+only that owner's pending posts; use the optional `scope` on `updateView`,
+`markViewed` and `clearTarget`, and `clearScope` for an owner's delivered cards.
+Remove a signed-out owner from `setScopes` so stale activations cannot reopen
+it. A cleanup-only account is not an eligible owner. Keep one application-level
+consumer of `takeActions()` and one publisher of the aggregate badge; the plugin
+does not decide which account or conversation is selected.
 
 Pass viewed opaque markers to `markViewed`; an older marker cannot clear a newer
 unseen replacement. It invalidates matching posts already in progress, even if
@@ -126,6 +135,14 @@ Subscribe to typed `DesktopEvent`s. `NotificationActionsAvailable` signals that
 ready before draining them. Native cold-start buffering is bounded to 32 actions;
 action replay tracking is bounded to 64, event deduplication to 512, and viewed
 marker suppression to 1,000.
+
+`NotificationActionsAvailable.newAction` is true for a newly received OS click
+and false when startup, scope binding or cancelled quit reannounces an existing
+queue. Capture the host's navigation/composer intent when a new click arrives;
+retain that baseline across delayed drains and routine wakeups. An initial cold
+queue uses the host's startup baseline. On cancelled quit, Windows reannounces
+preserved actions after native dispatch resumes; the host must retry navigation
+after its own quit transition also unblocks account activation.
 
 UserNotifications has one process delegate. The first plugin engine owns it;
 secondary engines report notification capability false and reject notification
@@ -167,6 +184,10 @@ Bloat uses these to preserve its earlier seen-event storage and notification
 metadata, including actions received before Dart runs. Without configuration,
 the namespace is `desktop_services.notifications` and metadata keys are
 `scope`, `target`, `marker`.
+macOS stores seen markers as `[scope, marker]` pairs under `.seen.v2`. Migration
+preserves legacy `.seen` entries with exactly one `|`; entries with multiple
+separators are ambiguous and are discarded. Delimiters in new opaque values are
+preserved without collisions.
 
 ## Files and authentication
 
@@ -192,6 +213,23 @@ host and path. The SDK/application still owns OAuth state, nonce, PKCE and token
 exchange. One browser session is allowed per engine; cancellation and disposal
 complete its pending result once.
 
+On macOS, `DesktopCredentialFields` embeds a native username field and secure
+password field directly in the Flutter layout using `AppKitView`. The fields
+use AppKit's `.username` and `.password` content types so macOS owns Passwords
+AutoFill and any authentication prompt. There is no separate credential sheet.
+The application keeps its sign-in action and reads a current pair through
+`DesktopCredentialFieldsController.read()` before submitting. Each native view
+has its own channel, edit revision, focus traversal and cleanup. Theme/disabled
+updates never replace text; stale edits cannot overwrite programmatic changes.
+Widget disposal clears its fields and editing buffers. Temporary compositor
+detachment while scrolling preserves values. This widget is macOS-only;
+applications retain their normal controls on other platforms. Synthetic tests
+cover editing, paired reads and lifecycle; real Passwords and Touch ID selection
+still require a local user check.
+
+Paint decorative card borders before these fields. Flutter overlays painted
+above a platform view exclude their bounds from native mouse hit testing.
+
 ## Validation
 
 Run `flutter test` in this package and `bash tool/test_desktop_native.sh` from the
@@ -213,6 +251,11 @@ avoids the integration runner's wrapped entry library. Real notification and enc
 acceptance use `tool/test_notifications.sh`, `tool/test_notification_lifecycle.sh`
 and `tool/test_matrix.sh desktop`. These require the relevant native desktop
 session; a successful mocked channel test does not establish OS behavior.
+
+`dart tool/desktop_engine_test.dart --credentials` adds a brief, non-activating
+window with synthetic credentials to test the rendered native fields, focus,
+paired reads and disposal. Add `--release` to check the release engine. It does
+not access Passwords or test biometric authentication.
 
 `lib/testing.dart` exposes native inspection only in debug builds with
 `DESKTOP_SERVICES_ACCEPTANCE=1` or the fixture-only `DesktopServicesTesting`

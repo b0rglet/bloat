@@ -5,9 +5,159 @@ import 'package:bloat_matrix/bloat_matrix.dart';
 import 'package:bloat/core/native_backend.dart';
 import 'package:bloat/platform/session_vault.dart';
 import 'package:bloat/platform/desktop_services.dart';
+import 'package:bloat/app/native_app.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/features/auth/login_screen.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:desktop_services/testing.dart' as os_test;
-import 'package:flutter/widgets.dart';
+import 'package:flutter/cupertino.dart';
+
+@pragma('vm:entry-point')
+Future<void> desktopCredentialsProbe() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  debugPrint('Inline fixture Dart: started');
+  const relay = MethodChannel('dev.slopbot.bloat/credentials_probe');
+  final username = TextEditingController(), password = TextEditingController();
+  final outside = FocusNode();
+  final controller = os.DesktopCredentialFieldsController();
+  var passed = false;
+  var stage = 'create';
+  try {
+    runApp(
+      CupertinoApp(
+        home: CupertinoPageScaffold(
+          child: Center(
+            child: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CupertinoTextField(focusNode: outside),
+                  os.DesktopCredentialFields(
+                    controller: controller,
+                    usernameController: username,
+                    passwordController: password,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    var ready = false;
+    for (var attempt = 0; attempt < 100 && !ready; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      try {
+        await controller.read();
+        ready = true;
+      } on os.DesktopException {
+        // Creation is asynchronous; never touches Passwords or a real account.
+      }
+    }
+    if (!ready) throw StateError('Native credentials view did not initialize.');
+    debugPrint('Inline fixture Dart: created');
+    stage = 'attach';
+    var attached = false;
+    for (var attempt = 0; attempt < 100 && !attached; attempt++) {
+      attached = await relay.invokeMethod<bool>('isAttached') == true;
+      if (!attached) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+    if (!attached) {
+      debugDumpLayerTree();
+      throw StateError('Native credential controls did not attach.');
+    }
+    debugPrint('Inline fixture Dart: attached');
+    await relay.invokeMethod<bool>('lifecycle', {'state': 'resumed'});
+    stage = 'focus-flutter';
+    outside.requestFocus();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final seeded = await relay.invokeMethod<bool>('seedAndFocus');
+    stage = 'focus-native';
+    if (seeded != true) {
+      throw StateError('Native credential controls were absent.');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final focused = await relay.invokeMethod<bool>('checkFocus');
+    stage = 'authentication-inactive';
+    await relay.invokeMethod<bool>('lifecycle', {'state': 'inactive'});
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (FocusManager.instance.primaryFocus != FocusManager.instance.rootScope) {
+      throw StateError('The fixture did not suspend Flutter focus.');
+    }
+    if (await relay.invokeMethod<bool>('checkFocus') != true) {
+      throw StateError('Inactive authentication interrupted native editing.');
+    }
+    stage = 'authentication-resumed';
+    await relay.invokeMethod<bool>('lifecycle', {'state': 'resumed'});
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (await relay.invokeMethod<bool>('checkFocus') != true) {
+      throw StateError('Authentication return lost native editing.');
+    }
+    debugPrint(
+      'Inline fixture Dart: authentication lifecycle preserved editing',
+    );
+    // The native fixture changed both fields without sending any change event.
+    final snapshot = await controller.read();
+    stage = 'read';
+    final valuesMatch =
+        focused == true &&
+        snapshot.username == 'native-fixture-user' &&
+        snapshot.password == 'native-fixture-password' &&
+        username.text == snapshot.username &&
+        password.text == snapshot.password;
+    if (!valuesMatch) throw StateError('Native credential snapshot differed.');
+    runApp(const SizedBox());
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final disposed = await relay.invokeMethod<bool>('checkDisposed');
+    if (disposed != true) {
+      throw StateError('Native credentials were not cleared.');
+    }
+    stage = 'disposed';
+    await relay.invokeMethod<void>('resizeLogin');
+    for (final contrast in [false, true]) {
+      stage = contrast ? 'login-high-contrast-hits' : 'login-hits';
+      runApp(
+        BloatApplication(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(highContrast: contrast),
+              child: LoginScreen(
+                signIn: ({
+                  required homeserver,
+                  required username,
+                  required password,
+                }) async => throw const ChatFailure('Fixture sign-in stopped.'),
+                onSignedIn: (_) =>
+                    throw StateError('No real sign-in is allowed.'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      var hits = false;
+      for (var attempt = 0; attempt < 50 && !hits; attempt++) {
+        hits = await relay.invokeMethod<bool>('checkLoginHits') == true;
+        if (!hits) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      }
+      if (!hits) throw StateError('Native login fields cannot receive clicks.');
+      debugPrint('Inline fixture Dart: $stage passed');
+    }
+    stage = 'complete';
+    passed = true;
+  } finally {
+    controller.dispose();
+    outside.dispose();
+    username.dispose();
+    password.dispose();
+    await relay.invokeMethod<void>('done', {'passed': passed, 'stage': stage});
+  }
+}
 
 @pragma('vm:entry-point')
 Future<void> desktopEngineIdle() async {

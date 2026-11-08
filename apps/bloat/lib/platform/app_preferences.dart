@@ -1,0 +1,138 @@
+import 'dart:convert';
+
+import '../core/appearance.dart';
+import '../core/models.dart';
+import '../core/workspace.dart';
+import 'secure_app_storage.dart';
+
+const _unchanged = Object();
+
+class AppPreferences {
+  const AppPreferences({
+    this.appearance = const AppearancePreferences(),
+    this.usernameWidth = 144,
+    this.sidebarWidth = 280,
+    this.grouped = true,
+    this.selectedAccountId,
+    this.selectedSpaceAccountId,
+    this.selectedSpaceId,
+  });
+
+  final AppearancePreferences appearance;
+  final double usernameWidth, sidebarWidth;
+  final bool grouped;
+  final String? selectedAccountId, selectedSpaceAccountId, selectedSpaceId;
+
+  factory AppPreferences.fromWorkspace(WorkspaceSnapshot value) =>
+      AppPreferences(
+        appearance: value.appearance,
+        usernameWidth: value.usernameWidth,
+        sidebarWidth: value.sidebarWidth,
+      );
+
+  AppPreferences copyWith({
+    AppearancePreferences? appearance,
+    double? usernameWidth,
+    double? sidebarWidth,
+    bool? grouped,
+    Object? selectedAccountId = _unchanged,
+    Object? selectedSpaceAccountId = _unchanged,
+    Object? selectedSpaceId = _unchanged,
+  }) => AppPreferences(
+    appearance: appearance ?? this.appearance,
+    usernameWidth: usernameWidth ?? this.usernameWidth,
+    sidebarWidth: sidebarWidth ?? this.sidebarWidth,
+    grouped: grouped ?? this.grouped,
+    selectedAccountId: identical(selectedAccountId, _unchanged)
+        ? this.selectedAccountId
+        : selectedAccountId as String?,
+    selectedSpaceAccountId: identical(selectedSpaceAccountId, _unchanged)
+        ? this.selectedSpaceAccountId
+        : selectedSpaceAccountId as String?,
+    selectedSpaceId: identical(selectedSpaceId, _unchanged)
+        ? this.selectedSpaceId
+        : selectedSpaceId as String?,
+  );
+
+  Map<String, Object?> toJson() => {
+    'version': 1,
+    'appearance': appearance.toJson(),
+    'usernameWidth': usernameWidth,
+    'sidebarWidth': sidebarWidth,
+    'grouped': grouped,
+    'selectedAccountId': selectedAccountId,
+    'selectedSpaceAccountId': selectedSpaceAccountId,
+    'selectedSpaceId': selectedSpaceId,
+  };
+
+  factory AppPreferences.fromJson(Map<String, dynamic> value) {
+    if (value['version'] != 1) throw const FormatException();
+    final usernameWidth = (value['usernameWidth'] as num).toDouble();
+    final sidebarWidth = (value['sidebarWidth'] as num).toDouble();
+    final account = value['selectedAccountId'] as String?;
+    final spaceAccount = value['selectedSpaceAccountId'] as String?;
+    final space = value['selectedSpaceId'] as String?;
+    if (!usernameWidth.isFinite ||
+        usernameWidth < 72 ||
+        usernameWidth > 320 ||
+        !sidebarWidth.isFinite ||
+        sidebarWidth < 220 ||
+        sidebarWidth > 380 ||
+        (spaceAccount == null) != (space == null) ||
+        [account, spaceAccount].whereType<String>().any(
+          (id) => !RegExp(r'^[a-f0-9]{32}$').hasMatch(id),
+        ) ||
+        space != null && (space.isEmpty || space.length > 4096)) {
+      throw const FormatException();
+    }
+    return AppPreferences(
+      appearance: AppearancePreferences.fromJson(
+        Map<String, dynamic>.from(value['appearance'] as Map),
+      ),
+      usernameWidth: usernameWidth,
+      sidebarWidth: sidebarWidth,
+      grouped: value['grouped'] as bool,
+      selectedAccountId: account,
+      selectedSpaceAccountId: spaceAccount,
+      selectedSpaceId: space,
+    );
+  }
+}
+
+class AppPreferencesStore {
+  const AppPreferencesStore({this.namespace = 'bloat'});
+  final String namespace;
+  static const _storage = SecureAppStorage();
+  String get _key => '$namespace.preferences.v1';
+
+  /// Null means the app should migrate appearance/layout from its old workspace.
+  /// Corrupt or inaccessible saved preferences must not be replaced with defaults.
+  Future<AppPreferences?> read() async {
+    try {
+      final encoded = await _storage.read(_key);
+      if (encoded == null) return null;
+      return AppPreferences.fromJson(
+        jsonDecode(encoded) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      throw const ChatFailure(
+        'Could not read saved app preferences. Existing preferences have been preserved; check secure storage and retry.',
+        kind: ChatFailureKind.storage,
+        retryable: true,
+      );
+    }
+  }
+
+  Future<void> write(AppPreferences value) async {
+    try {
+      AppPreferences.fromJson(value.toJson());
+      await _storage.write(_key, jsonEncode(value.toJson()));
+    } catch (_) {
+      throw const ChatFailure(
+        'Could not save app preferences securely. Check secure storage and retry.',
+        kind: ChatFailureKind.storage,
+        retryable: true,
+      );
+    }
+  }
+}

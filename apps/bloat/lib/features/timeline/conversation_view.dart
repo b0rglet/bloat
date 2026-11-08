@@ -38,13 +38,14 @@ class ConversationView extends StatefulWidget {
     required this.state,
     required this.layout,
     this.onCloseThread,
+    this.onSearch,
     this.visible = true,
     this.showHeader = true,
   });
   final ChatController controller;
   final TimelineState state;
   final TimelineLayout layout;
-  final VoidCallback? onCloseThread;
+  final VoidCallback? onCloseThread, onSearch;
   final bool visible, showHeader;
 
   @override
@@ -894,8 +895,10 @@ class _ConversationViewState extends State<ConversationView> {
                         BloatIconButton(
                           tooltip:
                               'Search messages (${desktopShortcutLabel('F')})',
-                          onPressed: () =>
-                              showCachedSearch(context, widget.controller),
+                          onPressed:
+                              widget.onSearch ??
+                              () =>
+                                  showCachedSearch(context, widget.controller),
                           icon: const BloatSymbolIcon(
                             BloatSymbol.search,
                             size: 16,

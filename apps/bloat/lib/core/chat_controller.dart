@@ -194,30 +194,51 @@ class ChatController {
   MessageComposition? compositionFor(String room) =>
       _composer.compositionFor(room);
   String composerTextFor(String room) => _composer.textFor(room);
+  int get composerEditRevision => _account.composerEditRevision;
+
+  /// Explicit composer work wins over older restoration and notification opens.
+  /// SDK publications and restored drafts never call this interaction hook.
+  void recordComposerInteraction() {
+    if (!_disposed && _account.acceptingChanges) {
+      _account.composerEditRevision++;
+    }
+  }
 
   void beginReply(String room, ChatMessage message) {
-    if (_disposed || !canActOnMessages || !message.canReply) return;
+    if (!acceptingSends || !canActOnMessages || !message.canReply) return;
     _composer.beginReply(room, message);
+    recordComposerInteraction();
     _saveWorkspace();
   }
 
   void beginEdit(String room, ChatMessage message) {
-    if (_disposed || !canActOnMessages || !message.canEdit) return;
-    if (_composer.beginEdit(room, message)) _saveWorkspace();
+    if (!acceptingSends || !canActOnMessages || !message.canEdit) return;
+    if (_composer.beginEdit(room, message)) {
+      recordComposerInteraction();
+      _saveWorkspace();
+    }
   }
 
   void cancelComposition(String room) {
     if (_disposed || _account.workspaceFrozen) return;
-    if (_composer.cancel(room)) _saveWorkspace();
+    if (_composer.cancel(room)) {
+      recordComposerInteraction();
+      _saveWorkspace();
+    }
   }
 
   bool saveComposerText(String room, String body) {
     if (_account.workspaceFrozen) return false;
+    final changed = body != _composer.textFor(room);
     if (compositionFor(room)?.kind != CompositionKind.edit) {
-      return saveDraft(room, body);
+      if (!saveDraft(room, body)) return false;
+    } else {
+      if (!_composer.saveText(room, body)) return false;
+      _saveWorkspace();
     }
-    if (!_composer.saveText(room, body)) return false;
-    _saveWorkspace();
+    // Restored text and caret changes do not claim user activity. Both panes
+    // share the same account interaction boundary.
+    if (changed) recordComposerInteraction();
     return true;
   }
 

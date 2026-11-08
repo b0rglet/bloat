@@ -168,7 +168,11 @@ class DesktopFocusChanged extends DesktopEvent {
 }
 
 class NotificationActionsAvailable extends DesktopEvent {
-  const NotificationActionsAvailable();
+  const NotificationActionsAvailable({this.newAction = true});
+
+  /// False when startup, rebinding or cancelled quit exposes an existing queue.
+  /// Only a new OS action may supersede the host's newer navigation intent.
+  final bool newAction;
 }
 
 /// Opaque caller-owned destination and revision captured when a drop is accepted.

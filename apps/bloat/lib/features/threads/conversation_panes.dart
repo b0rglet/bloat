@@ -15,18 +15,32 @@ class ConversationPanes extends StatefulWidget {
     super.key,
     required this.controller,
     required this.layout,
+    this.onSearch,
   });
   final ChatController controller;
   final TimelineLayout layout;
+  final VoidCallback? onSearch;
   @override
   State<ConversationPanes> createState() => _ConversationPanesState();
 }
 
 class _ConversationPanesState extends State<ConversationPanes> {
+  // Geometry belongs to the shell across account switches. The content leaves
+  // below are keyed by their controller so account-owned input is recreated.
   final _threadLayout = TimelineLayout()..resizeUsernameColumn(84);
   double _threadWidth = 400;
+
+  @override
+  void didUpdateWidget(ConversationPanes oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.inspectorCoversMain = false;
+    }
+  }
+
   @override
   void dispose() {
+    widget.controller.inspectorCoversMain = false;
     _threadLayout.dispose();
     super.dispose();
   }
@@ -64,15 +78,20 @@ class _ConversationPanesState extends State<ConversationPanes> {
                         final state = widget.controller.timeline.value;
                         return invite != null
                             ? InvitationView(
+                                key: ValueKey((widget.controller, invite.id)),
                                 controller: widget.controller,
                                 invitation: invite,
                               )
                             : ConversationView(
-                                key: ValueKey(state.room?.id),
+                                key: ValueKey((
+                                  widget.controller,
+                                  state.room?.id,
+                                )),
                                 controller: widget.controller,
                                 state: state,
                                 layout: widget.layout,
                                 visible: !open || !compact,
+                                onSearch: widget.onSearch,
                               );
                       },
                     ),
@@ -90,7 +109,10 @@ class _ConversationPanesState extends State<ConversationPanes> {
                   key: const ValueKey('thread-panel'),
                   color: BloatTheme.of(context).colors.surface,
                   child: ConversationInspector(
-                    key: ValueKey(widget.controller.selection.value?.id),
+                    key: ValueKey((
+                      widget.controller,
+                      widget.controller.selection.value?.id,
+                    )),
                     controller: widget.controller,
                     layout: _threadLayout,
                   ),

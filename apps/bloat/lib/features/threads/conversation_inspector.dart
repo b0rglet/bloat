@@ -235,7 +235,11 @@ class _SharedMedia extends StatelessWidget {
                         'Files and images from this conversation appear here.',
                   )
                 : ListView.builder(
-                    key: PageStorageKey('shared-media-${room.id}'),
+                    key: PageStorageKey((
+                      'shared-media',
+                      controller.backend.userId,
+                      room.id,
+                    )),
                     itemCount: items.length,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     itemBuilder: (context, index) {

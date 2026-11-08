@@ -4,6 +4,7 @@ import 'dart:io';
 import '../packages/bloat_matrix/tool/audit_bundle.dart' as native;
 import 'alpha_install.dart';
 import 'lib/build_tools.dart';
+import 'lib/native_license_artifacts.dart';
 import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';
 
@@ -135,6 +136,21 @@ Future<Map<String, dynamic>> auditApplication(
             app,
             package: Directory('${tools.root.path}/packages/bloat_matrix'),
           ));
+  final targets = (audited['native_sections_sha256'] as Map).keys
+      .cast<String>()
+      .toSet();
+  final Map<String, Object> licenses;
+  try {
+    licenses = await auditNativeLicenseArtifacts(
+      repositoryRoot: tools.root,
+      bundledAssets: Directory(
+        '${app.path}/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/licenses',
+      ),
+      targets: targets,
+    );
+  } on NativeLicenseArtifactsFailure catch (error) {
+    throw ToolFailure(error.message);
+  }
   final library = File(
     '${app.path}/Contents/Frameworks/bloat_core.framework/Versions/A/bloat_core',
   );
@@ -144,6 +160,7 @@ Future<Map<String, dynamic>> auditApplication(
     'build': metadata['CFBundleVersion'],
     'minimum_macos': metadata['LSMinimumSystemVersion'],
     'native_abi': audited['abi'],
+    'native_license_assets': licenses,
     'native_loader_matches_locked_source':
         audited['native_loader_matches_locked_source'],
     'native_code_matches_locked_source':

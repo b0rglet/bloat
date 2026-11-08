@@ -10,7 +10,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private static weak var notificationOwner: DesktopServicesPlugin?
   private let center = UNUserNotificationCenter.current()
   private let gate: NotificationGate
-  private let seenKey: String
+  private let seenHistory: NotificationSeenHistory
   private let keys: [String: String]
   private let windowBinding: DesktopWindowBinding
   private var window: NSWindow? { windowBinding.window }
@@ -18,6 +18,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private var sink: FlutterEventSink?
   private var observers: [NSObjectProtocol] = []
   private var files: DesktopFilesNative
+  private var credentialsFactory: DesktopCredentialsFactory?
   private let dropGate = DesktopDropGate()
   private var container: AttachmentDropView?
   private weak var contentHost: DesktopContentHost?
@@ -38,6 +39,9 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = DesktopServicesPlugin(view: registrar.viewController?.view ?? registrar.view)
+    let credentialsFactory = DesktopCredentialsFactory(messenger: registrar.messenger, flutterView: instance.windowBinding.view)
+    instance.credentialsFactory = credentialsFactory
+    registrar.register(credentialsFactory, withId: DesktopCredentialsFactory.viewType)
     let channel = FlutterMethodChannel(name: "dev.slopbot.desktop_services/methods", binaryMessenger: registrar.messenger)
     channel.setMethodCallHandler { [weak instance] call, result in
       guard let instance = instance else { result(FlutterError(code: "notReady", message: "Desktop engine detached.", details: nil)); return }
@@ -54,8 +58,8 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     windowBinding = DesktopWindowBinding(view: view)
     files = DesktopFilesNative(window: view?.window)
     let namespace = Bundle.main.object(forInfoDictionaryKey: "DesktopServicesNotificationNamespace") as? String ?? "desktop_services.notifications"
-    seenKey = namespace + ".seen"
-    gate = NotificationGate(seen: UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
+    seenHistory = NotificationSeenHistory(defaults: .standard, namespace: namespace)
+    gate = NotificationGate(seen: seenHistory.load())
     keys = Bundle.main.object(forInfoDictionaryKey: "DesktopServicesNotificationRoutingKeys") as? [String: String] ?? ["scope":"scope", "target":"target", "marker":"marker"]
     super.init()
     _ = ownNotifications()
@@ -120,10 +124,17 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     [keys["scope"] ?? "scope":action.scope, keys["target"] ?? "target":action.target,
      keys["marker"] ?? "marker":action.marker, "desktopServicesEpoch":NSNumber(value: epoch)]
   }
+  private func logicalIdentifier(_ request: UNNotificationRequest) -> String {
+    // Older versions already used threadIdentifier for the logical group.
+    request.content.threadIdentifier.isEmpty ? request.identifier : request.content.threadIdentifier
+  }
+  private func retained(_ request: UNNotificationRequest) -> Bool {
+    gate.retains(identifier: logicalIdentifier(request), requestIdentifier: request.identifier)
+  }
   public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
     guard !disposed else { return FlutterError(code: "notReady", message: "Desktop engine detached.", details: nil) }
     sink = events; events(["type":"focus", "focused":focused])
-    if !gate.actions.isEmpty { events(["type":"actionsAvailable"]) }
+    if !gate.actions.isEmpty { events(["type":"actionsAvailable", "newAction":false]) }
     return nil
   }
   public func onCancel(withArguments arguments: Any?) -> FlutterError? { sink = nil; return nil }
@@ -189,26 +200,30 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       reply(NSNumber(value: gate.configuration))
     case "notifications.scope":
       gate.bind(args["scope"] as? String)
-      let scope = gate.scope
-      center.getDeliveredNotifications { [weak self] values in DispatchQueue.main.async {
-        guard let self = self, !self.disposed, self.gate.scope == scope else { return }
-        self.center.removeDeliveredNotifications(withIdentifiers: values.filter { self.action($0.request.content.userInfo)?.scope != scope }.map { $0.request.identifier })
-      }}
-      center.getPendingNotificationRequests { [weak self] values in DispatchQueue.main.async {
-        guard let self = self, !self.disposed, self.gate.scope == scope else { return }
-        self.center.removePendingNotificationRequests(withIdentifiers: values.filter { self.action($0.content.userInfo)?.scope != scope }.map(\.identifier))
-      }}
-      if scope == nil { NSApp.dockTile.badgeLabel = nil }
+      removeUnregisteredScopes()
       reply(nil)
-    case "notifications.view": gate.updateView(targets: args["targets"] as? [String] ?? [], focused: focused); reply(nil)
+    case "notifications.scopes":
+      guard let scopes = args["scopes"] as? [String], scopes.allSatisfy({ !$0.isEmpty }) else { reply(error("invalidInput", "Notification scopes are required.")); return }
+      gate.bindScopes(Set(scopes)); removeUnregisteredScopes(); reply(nil)
+    case "notifications.configureScope":
+      guard let scope = args["scope"] as? String, gate.scopes.contains(scope) else { reply(error("invalidInput", "A registered notification scope is required.")); return }
+      let enabled = args["enabled"] as? Bool ?? false
+      let revision = gate.configureScope(scope, enabled: enabled, sound: args["sound"] as? Bool ?? true)
+      if args["clearDelivered"] as? Bool == true { clearScope(scope) }
+      else if !enabled { clearScope(scope, delivered: false) }
+      reply(NSNumber(value: revision))
+    case "notifications.view": gate.updateView(targets: args["targets"] as? [String] ?? [], focused: focused, scope: args["scope"] as? String); reply(nil)
     case "notifications.post": post(args, reply)
     case "notifications.markViewed": remove(args, read: true); reply(nil)
     case "notifications.clearTarget": remove(args, read: false); reply(nil)
     case "notifications.clearAll": clearAll(); reply(nil)
+    case "notifications.clearScope":
+      guard let scope = args["scope"] as? String else { reply(error("invalidInput", "A notification scope is required.")); return }
+      clearScope(scope); reply(nil)
     case "notifications.takeActions": reply(gate.takeActions())
     case "notifications.badge":
       let count = args["count"] as? Int ?? 0, request = gate.beginBadgeUpdate()
-      if gate.scope != nil && gate.enabled && gate.badge && count > 0 {
+      if !gate.scopes.isEmpty && gate.enabled && gate.badge && count > 0 {
         center.getNotificationSettings { [weak self] value in DispatchQueue.main.async {
           guard let self = self, !self.disposed, self.gate.currentBadgeUpdate(request) else { return }
           NSApp.dockTile.badgeLabel = value.authorizationStatus == .authorized && value.badgeSetting == .enabled ? (count > 999 ? "999+" : String(count)) : nil
@@ -243,7 +258,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       return
     case "testState":
       guard acceptsTesting,
-        let scope = args["scope"] as? String, gate.scope == nil || gate.scope == scope else { reply(FlutterMethodNotImplemented); return }
+        let scope = args["scope"] as? String, gate.scopes.isEmpty || gate.scopes.contains(scope) else { reply(FlutterMethodNotImplemented); return }
       center.getDeliveredNotifications { [weak self] values in
         guard let self = self else { return }
         self.center.getPendingNotificationRequests { [weak self] pending in DispatchQueue.main.async {
@@ -285,25 +300,70 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     gate.clear(); center.removeAllDeliveredNotifications(); center.removeAllPendingNotificationRequests()
     NSApp.dockTile.badgeLabel = nil
   }
-  private func remove(_ args: [String: Any], read: Bool) {
-    guard let scope = gate.scope, let target = args["target"] as? String else { return }
-    let markers = Set(args["markers"] as? [String] ?? [])
-    if read { gate.markViewed(Array(markers)) } else { gate.forget(target: target) }
-    let epoch = gate.epoch
-    func matches(_ content: UNNotificationContent) -> Bool {
-      guard let value = action(content.userInfo) else { return false }
-      return value.scope == scope && value.target == target && (!read || markers.contains(value.marker))
-    }
+  private func removeUnregisteredScopes() {
+    if gate.scopes.isEmpty { NSApp.dockTile.badgeLabel = nil }
     center.getDeliveredNotifications { [weak self] values in DispatchQueue.main.async {
-      guard let self = self, !self.disposed, self.gate.epoch == epoch else { return }
-      self.center.removeDeliveredNotifications(withIdentifiers: values.filter {
-        matches($0.request.content) && (!read || self.gate.canRemove(identifier: $0.request.identifier, markers: markers))
+      guard let self = self, !self.disposed else { return }
+      self.center.removeDeliveredNotifications(withIdentifiers: values.filter { item in
+        guard let value = self.action(item.request.content.userInfo) else { return false }
+        return !self.gate.scopes.contains(value.scope) && !self.retained(item.request)
       }.map { $0.request.identifier })
     }}
     center.getPendingNotificationRequests { [weak self] values in DispatchQueue.main.async {
-      guard let self = self, !self.disposed, self.gate.epoch == epoch else { return }
+      guard let self = self, !self.disposed else { return }
+      self.center.removePendingNotificationRequests(withIdentifiers: values.filter { item in
+        guard let value = self.action(item.content.userInfo) else { return false }
+        return !self.gate.scopes.contains(value.scope) && !self.retained(item)
+      }.map(\.identifier))
+    }}
+  }
+  private func clearScope(_ scope: String, delivered: Bool = true) {
+    gate.clearScope(scope)
+    func matches(_ request: UNNotificationRequest) -> Bool {
+      guard let value = action(request.content.userInfo), value.scope == scope else { return false }
+      // A newer admitted post must survive an older asynchronous clear.
+      return !retained(request)
+    }
+    if delivered {
+      center.getDeliveredNotifications { [weak self] values in DispatchQueue.main.async {
+        guard let self = self, !self.disposed else { return }
+        self.center.removeDeliveredNotifications(withIdentifiers: values.filter { matches($0.request) }.map { $0.request.identifier })
+      }}
+    }
+    center.getPendingNotificationRequests { [weak self] values in DispatchQueue.main.async {
+      guard let self = self, !self.disposed else { return }
+      self.center.removePendingNotificationRequests(withIdentifiers: values.filter(matches).map(\.identifier))
+    }}
+  }
+  private func remove(_ args: [String: Any], read: Bool) {
+    guard let scope = args["scope"] as? String ?? gate.scope, gate.scopes.contains(scope), let target = args["target"] as? String else { return }
+    let markers = Set(args["markers"] as? [String] ?? [])
+    if read { gate.markViewed(Array(markers), scope: scope) } else { gate.forget(target: target, scope: scope) }
+    let shouldRemove = gate.removalFilter(scope: scope, target: target, markers: read ? markers : nil)
+    func matches(_ request: UNNotificationRequest) -> Bool {
+      guard let value = action(request.content.userInfo) else { return false }
+      return shouldRemove(value, logicalIdentifier(request), request.identifier)
+    }
+    center.getDeliveredNotifications { [weak self] values in DispatchQueue.main.async {
+      guard let self = self, !self.disposed else { return }
+      self.center.removeDeliveredNotifications(withIdentifiers: values.filter { matches($0.request) }.map { $0.request.identifier })
+    }}
+    center.getPendingNotificationRequests { [weak self] values in DispatchQueue.main.async {
+      guard let self = self, !self.disposed else { return }
+      self.center.removePendingNotificationRequests(withIdentifiers: values.filter(matches).map(\.identifier))
+    }}
+  }
+  private func removeReplaced(identifier: String) {
+    center.getDeliveredNotifications { [weak self] values in DispatchQueue.main.async {
+      guard let self = self, !self.disposed else { return }
+      self.center.removeDeliveredNotifications(withIdentifiers: values.filter {
+        self.logicalIdentifier($0.request) == identifier && !self.retained($0.request)
+      }.map { $0.request.identifier })
+    }}
+    center.getPendingNotificationRequests { [weak self] values in DispatchQueue.main.async {
+      guard let self = self, !self.disposed else { return }
       self.center.removePendingNotificationRequests(withIdentifiers: values.filter {
-        matches($0.content) && (!read || self.gate.canRemove(identifier: $0.identifier, markers: markers))
+        self.logicalIdentifier($0) == identifier && !self.retained($0)
       }.map(\.identifier))
     }}
   }
@@ -314,27 +374,28 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     guard let revision = args["configuration"] as? NSNumber else { reply(error("invalidInput", "A notification configuration revision is required.")); return }
     let visibilityTarget = args["visibilityTarget"] as? String ?? target
     guard !visibilityTarget.isEmpty else { reply(error("invalidInput", "A notification visibility target must not be empty.")); return }
-    let epoch = gate.begin(scope: scope, target: target, marker: marker, identifier: identifier, visibilityTarget: visibilityTarget, configuration: revision.uint64Value, focused: focused)
-    UserDefaults.standard.set(gate.seen, forKey: seenKey)
+    let requestIdentifier = UUID().uuidString
+    let epoch = gate.begin(scope: scope, target: target, marker: marker, identifier: identifier, requestIdentifier: requestIdentifier, visibilityTarget: visibilityTarget, configuration: revision.uint64Value, focused: focused)
+    seenHistory.save(gate.seen)
     guard let epoch = epoch else { reply(false); return }
     center.getNotificationSettings { [weak self] settings in DispatchQueue.main.async {
       guard let self = self, !self.disposed else { return }
-      guard self.gate.current(epoch: epoch, scope: scope, target: target, marker: marker, identifier: identifier, focused: self.focused),
+      guard self.gate.current(epoch: epoch, scope: scope, target: target, marker: marker, identifier: identifier, requestIdentifier: requestIdentifier, focused: self.focused),
         settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { reply(false); return }
       let content = UNMutableNotificationContent()
       content.title = args["title"] as? String ?? ""
       content.body = args["body"] as? String ?? ""
       content.threadIdentifier = identifier
       content.userInfo = self.metadata(DesktopAction(scope: scope, target: target, marker: marker), epoch: epoch)
-      if self.gate.sound && settings.soundSetting == .enabled && args["sound"] as? Bool == true { content.sound = .default }
-      self.center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { [weak self] failure in DispatchQueue.main.async {
+      if self.gate.allowsSound(scope) && settings.soundSetting == .enabled && args["sound"] as? Bool == true { content.sound = .default }
+      self.center.add(UNNotificationRequest(identifier: requestIdentifier, content: content, trigger: nil)) { [weak self] failure in DispatchQueue.main.async {
         guard let self = self, !self.disposed else { return }
-        if !self.gate.current(epoch: epoch, scope: scope, target: target, marker: marker, identifier: identifier, focused: self.focused) {
-          if self.gate.scope != scope || self.gate.canRemove(identifier: identifier, markers: [marker]) {
-            self.center.removeDeliveredNotifications(withIdentifiers: [identifier])
-          }
+        if !self.gate.current(epoch: epoch, scope: scope, target: target, marker: marker, identifier: identifier, requestIdentifier: requestIdentifier, focused: self.focused) {
+          self.center.removeDeliveredNotifications(withIdentifiers: [requestIdentifier])
+          self.center.removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
           reply(false); return
         }
+        if failure == nil { self.removeReplaced(identifier: identifier) }
         reply(failure == nil ? true : self.error("failed", "The OS could not accept the notification."))
       }}
     }}
@@ -344,7 +405,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     DispatchQueue.main.async { [weak self] in
       guard let self = self, !self.disposed, let action = self.action(notification.request.content.userInfo),
         let epoch = notification.request.content.userInfo["desktopServicesEpoch"] as? NSNumber,
-        self.gate.current(epoch: epoch.uint64Value, scope: action.scope, target: action.target, marker: action.marker, identifier: notification.request.identifier, focused: self.focused) else { completion([]); return }
+        self.gate.current(epoch: epoch.uint64Value, scope: action.scope, target: action.target, marker: action.marker, identifier: self.logicalIdentifier(notification.request), requestIdentifier: notification.request.identifier, focused: self.focused) else { completion([]); return }
       var options: UNNotificationPresentationOptions = [.banner, .list]
       if notification.request.content.sound != nil { options.insert(.sound) }
       completion(options)
@@ -368,7 +429,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   }
   @discardableResult private func routeResponse(_ action: DesktopAction) -> Bool {
     guard gate.enqueue(action) else { return false }
-    sink?(["type":"actionsAvailable"]); showWindow(); return true
+    sink?(["type":"actionsAvailable", "newAction":true]); showWindow(); return true
   }
   private func showWindow() { window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
   public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window ?? NSWindow() }
@@ -409,7 +470,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     heldResponse = nil; holdNextResponse = false
     #endif
     for observer in observers { NotificationCenter.default.removeObserver(observer) }; observers.removeAll()
-    cancelBrowser(); dropGate.bind(nil); files.dispose(); container?.receiveFiles = nil; container?.acceptsFiles = nil
+    cancelBrowser(); credentialsFactory?.dispose(); dropGate.bind(nil); files.dispose(); container?.receiveFiles = nil; container?.acceptsFiles = nil
     if let window = window { contentHost?.restore(in: window) }
     contentHost = nil
     container = nil
@@ -421,5 +482,6 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   deinit {
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     browser?.cancel()
+    credentialsFactory?.dispose()
   }
 }

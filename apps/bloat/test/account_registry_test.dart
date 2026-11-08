@@ -1,0 +1,286 @@
+import 'dart:convert';
+
+import 'package:bloat/core/models.dart';
+import 'package:bloat/platform/account_registry.dart';
+import 'package:bloat/platform/desktop_services.dart';
+import 'package:bloat/platform/session_vault.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+StoredAccount account(String id, String user, {String token = 'initial'}) =>
+    StoredAccount(
+      storeId: id * 32,
+      storeSecret: id * 64,
+      homeserver: 'https://matrix.invalid/',
+      userId: '@$user:matrix.invalid',
+      deviceId: 'device-$user',
+      sessionJson: jsonEncode({
+        'access_token': token,
+        'user_id': '@$user:matrix.invalid',
+      }),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const namespace = 'registry-test';
+  const registry = AccountRegistry(namespace: namespace);
+  const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+  const windows = MethodChannel('dev.slopbot.desktop_services/methods');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final alice = account('a', 'alice'), bob = account('b', 'bob');
+  late Map<String, String> values;
+  var mutation = 0, failAt = 0;
+  var failAfterCommit = false;
+
+  Future<Object?> handler(MethodCall call) async {
+    final args = call.arguments as Map;
+    final key = args['key'] as String;
+    final method = call.method.replaceFirst('storage.', '');
+    if (method == 'read') return values[key];
+    mutation++;
+    final fail = mutation == failAt;
+    if (fail && !failAfterCommit) throw PlatformException(code: 'fixture');
+    switch (method) {
+      case 'write':
+        values[key] = args['value'] as String;
+      case 'delete':
+        values.remove(key);
+      default:
+        throw StateError('Unexpected secure-storage operation');
+    }
+    if (fail) throw PlatformException(code: 'fixture');
+    return null;
+  }
+
+  SessionVault vault(StoredAccount value) =>
+      SessionVault.forAccount(value.storeId, namespace: namespace);
+  String credential(StoredAccount value) =>
+      '$namespace.account.${value.storeId}.v1';
+
+  setUp(() {
+    values = {};
+    mutation = failAt = 0;
+    failAfterCommit = false;
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    messenger.setMockMethodCallHandler(channel, handler);
+    messenger.setMockMethodCallHandler(windows, handler);
+  });
+  tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockMethodCallHandler(windows, null);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  for (final after in [false, true]) {
+    for (var step = 1; step <= 5; step++) {
+      test(
+        'legacy migration recovers mutation $step, committed=$after',
+        () async {
+          values['$namespace.account.v1'] = alice.encode();
+          failAt = step;
+          failAfterCommit = after;
+          await expectLater(registry.list(), throwsA(isA<ChatFailure>()));
+          failAt = 0;
+          final restored = await registry.list();
+          expect(restored.single.storeId, alice.storeId);
+          expect((await vault(alice).read())?.encode(), alice.encode());
+          expect(values.containsKey('$namespace.account.v1'), isFalse);
+          expect(values.containsKey('$namespace.accounts.pending.v1'), isFalse);
+          expect((await registry.list()).single.userId, alice.userId);
+        },
+      );
+    }
+  }
+
+  test(
+    'migration keeps newer scoped refresh when old legacy deletion failed',
+    () async {
+      values['$namespace.account.v1'] = alice.encode();
+      await registry.list();
+      final refreshed = account('a', 'alice', token: 'newer');
+      await vault(alice).write(refreshed);
+      values['$namespace.account.v1'] = alice.encode();
+      await registry.list();
+      expect((await vault(alice).read())?.sessionJson, refreshed.sessionJson);
+    },
+  );
+
+  test(
+    'concurrent registrations and refreshes keep independent credentials',
+    () async {
+      await Future.wait([registry.register(alice), registry.register(bob)]);
+      for (var index = 0; index < 6; index++) {
+        await Future.wait([
+          vault(alice).write(account('a', 'alice', token: 'alice-$index')),
+          vault(bob).write(account('b', 'bob', token: 'bob-$index')),
+        ]);
+      }
+      expect((await vault(alice).read())?.sessionJson, contains('alice-5'));
+      expect((await vault(bob).read())?.sessionJson, contains('bob-5'));
+      expect((await registry.list()).map((e) => e.storeId), [
+        alice.storeId,
+        bob.storeId,
+      ]);
+      expect(values['$namespace.accounts.v1'], isNot(contains('access_token')));
+      expect(values['$namespace.accounts.v1'], isNot(contains('storeSecret')));
+    },
+  );
+
+  test(
+    'duplicate authenticated user never mutates existing account or store',
+    () async {
+      await registry.register(alice);
+      final before = Map.of(values);
+      var persisting = false;
+      await expectLater(
+        registry.register(
+          account('b', 'alice'),
+          onPersisting: () => persisting = true,
+        ),
+        throwsA(isA<DuplicateAccountFailure>()),
+      );
+      expect(persisting, isFalse);
+      expect(values, before);
+      await expectLater(vault(alice).write(bob), throwsA(isA<ChatFailure>()));
+      expect(values, before);
+    },
+  );
+
+  for (final after in [false, true]) {
+    for (var step = 1; step <= 4; step++) {
+      test('registration recovers mutation $step, committed=$after', () async {
+        await registry.register(alice);
+        final original = values[credential(alice)];
+        mutation = 0;
+        failAt = step;
+        failAfterCommit = after;
+        var persisting = false;
+        await expectLater(
+          registry.register(bob, onPersisting: () => persisting = true),
+          throwsA(isA<ChatFailure>()),
+        );
+        expect(
+          persisting,
+          isTrue,
+          reason: 'A failing secure write may have committed',
+        );
+        failAt = 0;
+        final entries = await registry.list();
+        expect(values[credential(alice)], original);
+        if (step == 1 && !after) {
+          expect(entries, hasLength(1));
+        } else {
+          expect(entries, hasLength(2));
+          expect((await vault(bob).read())?.encode(), bob.encode());
+        }
+        expect(values.containsKey('$namespace.accounts.pending.v1'), isFalse);
+      });
+    }
+  }
+
+  for (final after in [false, true]) {
+    for (var step = 1; step <= 5; step++) {
+      test(
+        'logout recovers mutation $step, committed=$after without affecting other account',
+        () async {
+          await registry.register(alice);
+          await registry.register(bob);
+          await vault(alice).preserveStoreKey(alice);
+          await registry.writeNotificationPreferences(
+            alice.storeId,
+            const NotificationPreferences(enabled: true),
+          );
+          final bobBefore = values[credential(bob)];
+          mutation = 0;
+          failAt = step;
+          failAfterCommit = after;
+          await expectLater(vault(alice).delete(), throwsA(isA<ChatFailure>()));
+          failAt = 0;
+          await vault(alice).delete();
+          expect((await registry.list()).single.storeId, bob.storeId);
+          expect(values[credential(bob)], bobBefore);
+          expect(values.containsKey(credential(alice)), isFalse);
+          expect(
+            values['$namespace.archived-store.${alice.storeId}'],
+            contains(alice.storeSecret),
+          );
+          expect(
+            values['$namespace.archived-store.${alice.storeId}'],
+            isNot(contains('access_token')),
+          );
+          expect(await vault(alice).read(), isNull);
+          await expectLater(
+            vault(alice).write(alice),
+            throwsA(isA<ChatFailure>()),
+          );
+          expect(values.containsKey(credential(alice)), isFalse);
+        },
+      );
+    }
+  }
+
+  test('notification preferences migrate once and cannot be overwritten by refresh', () async {
+    await registry.register(alice);
+    await registry.register(bob);
+    const legacy = NotificationPreferences(
+      enabled: true,
+      previews: true,
+      mentionsOnly: true,
+    );
+    expect(
+      (await registry.readNotificationPreferences(
+        alice.storeId,
+        legacyPreferences: legacy,
+      )).toMap(),
+      legacy.toMap(),
+    );
+    const updated = NotificationPreferences(enabled: true, sound: false);
+    await registry.writeNotificationPreferences(alice.storeId, updated);
+    await vault(alice).write(account('a', 'alice', token: 'rotated'));
+    expect(
+      (await registry.readNotificationPreferences(
+        alice.storeId,
+        legacyPreferences: legacy,
+      )).toMap(),
+      updated.toMap(),
+    );
+    expect(
+      (await registry.readNotificationPreferences(bob.storeId)).enabled,
+      isFalse,
+    );
+    await vault(alice).delete();
+    await expectLater(
+      registry.writeNotificationPreferences(alice.storeId, legacy),
+      throwsA(isA<ChatFailure>()),
+    );
+  });
+
+  test('Windows registry uses only the private OS vault', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => throw StateError('Wrong provider'),
+    );
+    await registry.register(alice);
+    expect((await vault(alice).read())?.deviceId, alice.deviceId);
+    await vault(alice).delete();
+    expect(await registry.list(), isEmpty);
+  });
+
+  test(
+    'corrupt catalog and mismatched account binding preserve stored bytes',
+    () async {
+      await registry.register(alice);
+      values[credential(alice)] = bob.encode();
+      var before = Map.of(values);
+      await expectLater(vault(alice).read(), throwsA(isA<ChatFailure>()));
+      expect(values, before);
+      values['$namespace.accounts.v1'] = 'invalid';
+      before = Map.of(values);
+      await expectLater(registry.list(), throwsA(isA<ChatFailure>()));
+      expect(values, before);
+    },
+  );
+}

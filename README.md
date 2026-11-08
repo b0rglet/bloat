@@ -80,11 +80,18 @@ bash tool/run.sh -d macos --dart-define=BLOAT_PREVIEW=true
 
 The prototype supports password and browser login, classic sync, encrypted DMs,
 room invitations and joining/leaving, encrypted text messaging, queued-send retry, and secure session restoration.
+Use the sidebar's person-plus **Add account** button to sign in to another account.
+All accounts stay connected; **Appearance → Conversation list** switches between
+grouped and combined lists. Shared rooms keep separate account-labelled entries.
+Appearance and layout are shared, while notification preferences and room mutes
+belong to each account. See [multiple accounts](docs/development.md#multiple-accounts)
+for storage, recovery and validation details.
+
 Account settings (sidebar gear or ⌘,) provides device verification, existing-key
 recovery, recovery setup, media storage controls and a device list. Other devices
 can be signed out with confirmation and password authentication when the server
-offers it; this session is protected from that action. Drafts, the selected room, and column widths restore
-from encrypted local storage. Per-room message positions also restore, loading
+offers it; this session is protected from that action. Drafts, the selected room,
+and column widths restore on restart. Per-room message positions also restore, loading
 earlier pages when needed within the bounded recent-message window. Message links,
 reply quotes and notification clicks can open an older event directly. The local
 preview uses no network and keeps its drafts in memory.
@@ -96,7 +103,7 @@ with confirmation before discarding its draft. Queued messages must finish
 sending before leaving.
 
 Use the conversation's Search control or ⌘/Ctrl F to search cached text in the
-current room or all rooms. Coverage and limits are shown, results follow edits
+current room, the account's rooms or all accounts. Coverage and limits are shown, results follow edits
 and redactions, and search creates no separate plaintext index. Storage can
 remove downloaded media while keeping keys, cached messages, drafts and queued
 uploads.
@@ -159,8 +166,9 @@ sidebar/header/composer materials while keeping the IRC timeline solid. Open
 comfortable spacing, Enter or ⌘/Ctrl Enter to send, and reduced transparency/motion.
 Message timestamps show the local date and seconds in 24-hour time by default.
 Appearance also lets you hide dates or seconds and choose 12-hour or System time.
-Real-account preferences persist in the encrypted workspace. Unfinished replies
-and edits restore beside ordinary drafts; sending waits for the SDK to reload
+Shared appearance and layout preferences use OS-protected storage. Unfinished
+replies and edits restore beside ordinary drafts from each account's encrypted
+workspace; sending waits for the SDK to reload
 and validate the original message. To review the showcase:
 
 ```sh
@@ -191,7 +199,8 @@ explicit authorization. The sole remote is
 `ssh://git@git.cypherstack.com:222/slop9000/bloat.git`, and the default branch is
 `master`.
 
-Joined Spaces filter conversations from the sidebar, including joined subspaces.
+Joined Spaces stay grouped by account in the left rail and filter conversations,
+including joined subspaces. **All conversations** clears the Space filter.
 The message menu opens text threads; existing thread roots show a reply count.
 Room and thread drafts/scroll positions are independent, and viewing a thread
 preserves unread gaps in the main conversation. Incoming verification from your

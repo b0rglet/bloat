@@ -11,9 +11,13 @@ class AppearancePanel extends StatefulWidget {
     super.key,
     required this.preferences,
     required this.onChanged,
+    this.groupedConversations = true,
+    this.onGroupingChanged,
   });
   final AppearancePreferences preferences;
   final ValueChanged<AppearancePreferences> onChanged;
+  final bool groupedConversations;
+  final ValueChanged<bool>? onGroupingChanged;
 
   @override
   State<AppearancePanel> createState() => _AppearancePanelState();
@@ -21,6 +25,7 @@ class AppearancePanel extends StatefulWidget {
 
 class _AppearancePanelState extends State<AppearancePanel> {
   late var _preferences = widget.preferences;
+  late var _grouped = widget.groupedConversations;
   bool get _solidPalette =>
       bloatGlassTheme(_preferences).palette.opaqueSurfaces;
   void _change(AppearancePreferences next) {
@@ -39,6 +44,23 @@ class _AppearancePanelState extends State<AppearancePanel> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.onGroupingChanged != null) ...[
+            const Text('Conversation list'),
+            const SizedBox(height: 12),
+            GlassSegmentedControl<bool>(
+              semanticLabel: 'Conversation list layout',
+              segments: const {
+                true: Text('Grouped by account'),
+                false: Text('Combined list'),
+              },
+              selected: _grouped,
+              onChanged: (value) {
+                setState(() => _grouped = value);
+                widget.onGroupingChanged!(value);
+              },
+            ),
+            const SizedBox(height: 20),
+          ],
           const Text('Theme'),
           const SizedBox(height: 12),
           Wrap(

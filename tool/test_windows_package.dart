@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
+import 'lib/native_license_sources.dart';
 import 'package_windows.dart';
 
 Uint8List image({int machine = 0x8664, String? dependency}) {
@@ -129,11 +130,88 @@ void main() {
   });
   group('bundle audit', () {
     late Directory root;
+    late Directory repositoryRoot;
     late Map<String, dynamic> lock;
+    late Map<String, dynamic> inventory;
+    Future<void> publishLicenses({
+      Map<String, dynamic>? noticeChanges,
+      Map<String, dynamic>? sourceInventory,
+    }) async {
+      final inventoryText = jsonEncode(inventory);
+      final inventoryFile = File(
+        '${repositoryRoot.path}/licenses/native/inventory.json',
+      );
+      await inventoryFile.parent.create(recursive: true);
+      await inventoryFile.writeAsString(inventoryText);
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile.string(
+            'inventory.json',
+            jsonEncode(sourceInventory ?? inventory),
+          ),
+        )
+        ..addFile(
+          ArchiveFile.string('README.txt', 'Synthetic source fixture.'),
+        );
+      final artifacts = {
+        'notices.json': utf8.encode(
+          jsonEncode({
+            'schema': 2,
+            'targets': inventory['targets'],
+            'cargo_lock_sha256': inventory['cargo_lock_sha256'],
+            'licenses': [
+              {
+                'packages': ['synthetic 1.0'],
+                'text': 'Synthetic license.',
+              },
+            ],
+            ...?noticeChanges,
+          }),
+        ),
+        'mpl-sources.zip': ZipEncoder().encode(archive),
+      };
+      for (final entry in artifacts.entries) {
+        for (final base in [
+          '${repositoryRoot.path}/apps/bloat/assets/licenses',
+          '${root.path}/data/flutter_assets/assets/licenses',
+        ]) {
+          final file = File('$base/${entry.key}');
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(entry.value);
+        }
+      }
+    }
+
+    Future<Map<String, Object>> audit([String architecture = 'x86_64']) =>
+        auditWindowsBundle(
+          root,
+          architecture,
+          lock,
+          repositoryRoot: repositoryRoot,
+        );
     setUp(() async {
       root = await Directory.systemTemp.createTemp(
         'bloat-windows-package-test-',
       );
+      repositoryRoot = await Directory.systemTemp.createTemp(
+        'bloat-windows-package-repository-',
+      );
+      final cargoLock = File(
+        '${repositoryRoot.path}/packages/bloat_matrix/rust/Cargo.lock',
+      );
+      await cargoLock.parent.create(recursive: true);
+      await cargoLock.writeAsString('Synthetic Cargo.lock fixture.\n');
+      inventory = {
+        'schema': 2,
+        'checkout_inputs_sha256': {
+          for (final path in nativeLicenseCheckoutInputs) path: null,
+        },
+        'targets': ['aarch64-pc-windows-msvc', 'x86_64-pc-windows-msvc'],
+        'cargo_lock_sha256': sha256
+            .convert(await cargoLock.readAsBytes())
+            .toString(),
+        'packages': <Object>[],
+      };
       for (final name in [
         'bloat.exe',
         'flutter_windows.dll',
@@ -157,8 +235,12 @@ void main() {
               .toString(),
         },
       };
+      await publishLicenses();
     });
-    tearDown(() async => root.delete(recursive: true));
+    tearDown(() async {
+      await root.delete(recursive: true);
+      await repositoryRoot.delete(recursive: true);
+    });
     for (final arch in ['x86_64', 'arm64']) {
       test(
         '$arch archive contains a complete verifiable installation receipt',
@@ -189,6 +271,7 @@ void main() {
             bundle: root,
             architecture: arch,
             lock: lock,
+            repositoryRoot: repositoryRoot,
             installer: Directory('tool/windows'),
             output: output,
           );
@@ -235,6 +318,7 @@ void main() {
             bundle: root,
             architecture: 'x86_64',
             lock: lock,
+            repositoryRoot: repositoryRoot,
             installer: Directory('tool/windows'),
             output: output,
           ),
@@ -248,10 +332,7 @@ void main() {
       () async {
         for (final bytes in [image(), aot(machine: 183)]) {
           await File('${root.path}/data/app.so').writeAsBytes(bytes);
-          await expectLater(
-            auditWindowsBundle(root, 'x86_64', lock),
-            throwsA(isA<WindowsPackageFailure>()),
-          );
+          await expectLater(audit(), throwsA(isA<WindowsPackageFailure>()));
         }
       },
     );
@@ -269,18 +350,19 @@ void main() {
             .convert(image(machine: 0xaa64))
             .toString(),
       };
-      expect(
-        (await auditWindowsBundle(root, 'arm64', lock))['architecture'],
-        'arm64',
-      );
+      expect((await audit('arm64'))['architecture'], 'arm64');
     });
     test(
       'accepts a complete consistent bundle without claiming execution',
       () async {
-        final report = await auditWindowsBundle(root, 'x86_64', lock);
+        final report = await audit();
         expect(report['runtime_executed'], isFalse);
         expect(report['authenticode_verified'], isFalse);
-        expect((report['files'] as Map).length, 6);
+        expect((report['files'] as Map).length, 8);
+        expect(
+          (report['native_license_assets'] as Map)['cargo_lock_sha256'],
+          inventory['cargo_lock_sha256'],
+        );
       },
     );
     test(
@@ -288,12 +370,9 @@ void main() {
       () async {
         await File('${root.path}/bloat.exe')
             .writeAsBytes(image(dependency: 'VCRUNTIME140.dll'));
-        await expectLater(
-          auditWindowsBundle(root, 'x86_64', lock),
-          throwsA(isA<WindowsPackageFailure>()),
-        );
+        await expectLater(audit(), throwsA(isA<WindowsPackageFailure>()));
         await File('${root.path}/vcruntime140.dll').writeAsBytes(image());
-        expect(await auditWindowsBundle(root, 'x86_64', lock), isNotEmpty);
+        expect(await audit(), isNotEmpty);
       },
     );
     test(
@@ -302,10 +381,7 @@ void main() {
         final changed = image();
         changed[1500] = 1;
         await File('${root.path}/bloat_core.dll').writeAsBytes(changed);
-        await expectLater(
-          auditWindowsBundle(root, 'x86_64', lock),
-          throwsA(isA<WindowsPackageFailure>()),
-        );
+        await expectLater(audit(), throwsA(isA<WindowsPackageFailure>()));
       },
     );
     test(
@@ -313,23 +389,150 @@ void main() {
       () async {
         await File('${root.path}/flutter_windows.dll')
             .writeAsBytes(image(machine: 0xaa64));
-        await expectLater(
-          auditWindowsBundle(root, 'x86_64', lock),
-          throwsA(isA<WindowsPackageFailure>()),
-        );
+        await expectLater(audit(), throwsA(isA<WindowsPackageFailure>()));
         await File('${root.path}/flutter_windows.dll').writeAsBytes(image());
         await File('${root.path}/bloat.pdb').writeAsBytes([1]);
-        await expectLater(
-          auditWindowsBundle(root, 'x86_64', lock),
-          throwsA(isA<WindowsPackageFailure>()),
-        );
+        await expectLater(audit(), throwsA(isA<WindowsPackageFailure>()));
         await File('${root.path}/bloat.pdb').delete();
         await File('${root.path}/data/icudtl.dat').delete();
+        await expectLater(audit(), throwsA(isA<WindowsPackageFailure>()));
+      },
+    );
+    for (final name in ['notices.json', 'mpl-sources.zip']) {
+      test(
+        'rejects missing bundled $name despite other Flutter assets',
+        () async {
+          await File('${root.path}/data/flutter_assets/assets/licenses/$name')
+              .delete();
+          await expectLater(
+            audit(),
+            throwsA(
+              isA<WindowsPackageFailure>().having(
+                (error) => error.message,
+                'message',
+                contains('Bundled native license asset $name is missing'),
+              ),
+            ),
+          );
+        },
+      );
+      test('rejects stale bundled $name', () async {
+        await File('${root.path}/data/flutter_assets/assets/licenses/$name')
+            .writeAsString('stale');
         await expectLater(
-          auditWindowsBundle(root, 'x86_64', lock),
-          throwsA(isA<WindowsPackageFailure>()),
+          audit(),
+          throwsA(
+            isA<WindowsPackageFailure>().having(
+              (error) => error.message,
+              'message',
+              contains('$name differs from the generated checkout artifact'),
+            ),
+          ),
+        );
+      });
+      test('rejects missing generated $name', () async {
+        await File('${repositoryRoot.path}/apps/bloat/assets/licenses/$name')
+            .delete();
+        await expectLater(
+          audit(),
+          throwsA(
+            isA<WindowsPackageFailure>().having(
+              (error) => error.message,
+              'message',
+              contains('Generated native license asset $name is missing'),
+            ),
+          ),
+        );
+      });
+    }
+    test(
+      'rejects notices generated for another target even when bundle matches',
+      () async {
+        inventory['targets'] = ['aarch64-apple-darwin'];
+        await publishLicenses();
+        await expectLater(
+          audit(),
+          throwsA(
+            isA<WindowsPackageFailure>().having(
+              (error) => error.message,
+              'message',
+              contains('does not cover x86_64-pc-windows-msvc'),
+            ),
+          ),
         );
       },
     );
+    test('rejects legacy inventory with only the Apple target', () async {
+      inventory.remove('targets');
+      inventory['schema'] = 1;
+      inventory['target'] = 'aarch64-apple-darwin';
+      await publishLicenses();
+      await expectLater(
+        audit(),
+        throwsA(
+          isA<WindowsPackageFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('needs schema 2'),
+          ),
+        ),
+      );
+    });
+    test(
+      'rejects generated artifacts stale for the current Cargo.lock',
+      () async {
+        await File(
+          '${repositoryRoot.path}/packages/bloat_matrix/rust/Cargo.lock',
+        ).writeAsString('New locked dependencies.\n');
+        await expectLater(
+          audit(),
+          throwsA(
+            isA<WindowsPackageFailure>().having(
+              (error) => error.message,
+              'message',
+              contains('stale for Cargo.lock'),
+            ),
+          ),
+        );
+      },
+    );
+    test('rejects source ZIP inventory from another generation', () async {
+      await publishLicenses(
+        sourceInventory: {
+          ...inventory,
+          'targets': ['aarch64-apple-darwin'],
+        },
+      );
+      await expectLater(
+        audit(),
+        throwsA(
+          isA<WindowsPackageFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('MPL source archive does not match'),
+          ),
+        ),
+      );
+    });
+    for (final changes in [
+      {
+        'targets': ['aarch64-apple-darwin'],
+      },
+      {'cargo_lock_sha256': '0' * 64},
+    ]) {
+      test('rejects notices with mismatched ${changes.keys.single}', () async {
+        await publishLicenses(noticeChanges: changes);
+        await expectLater(
+          audit(),
+          throwsA(
+            isA<WindowsPackageFailure>().having(
+              (error) => error.message,
+              'message',
+              contains('notices do not match the native license inventory'),
+            ),
+          ),
+        );
+      });
+    }
   });
 }

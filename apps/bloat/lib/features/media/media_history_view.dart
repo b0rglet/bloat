@@ -111,11 +111,16 @@ class _MediaHistoryViewState extends State<MediaHistoryView> {
                   onEarlier: _history.canLoadOlder ? _history.older : null,
                   onNewer: _history.canLoadNewer ? _history.newer : null,
                   child: CustomScrollView(
-                    key: PageStorageKey((
-                      'media-page',
-                      widget.room.id,
-                      _history.pageNumber,
-                    )),
+                    // Empty loading geometry must not clamp and overwrite a
+                    // saved offset before this page's media has arrived.
+                    key: page == null
+                        ? null
+                        : PageStorageKey((
+                            'media-page',
+                            widget.controller.backend.userId,
+                            widget.room.id,
+                            _history.pageNumber,
+                          )),
                     scrollCacheExtent: const ScrollCacheExtent.pixels(0),
                     slivers: [
                       if (_history.error case final error?)

@@ -6,12 +6,15 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../platform/desktop_services.dart';
+import '../platform/account_registry.dart';
 import '../platform/logout_intent.dart';
 import '../platform/session_vault.dart';
 import '../platform/workspace_store.dart';
 import 'account_lifecycle.dart';
+import 'failed_account_opening.dart';
 import 'models.dart';
 import 'native_model_adapters.dart';
+import 'pending_logout_recovery.dart';
 import 'workspace.dart';
 
 /// Acquisition has finished; the caller now owns this session until adoption.
@@ -30,7 +33,90 @@ class OpenedNativeAccount {
   final WorkspaceStore workspaceStore;
   final WorkspaceSnapshot initialWorkspace;
 
-  Future<void> closeAfterFailedAdoption() => _closeFailedSession(session);
+  late final _failedOpening = FailedAccountOpening(
+    account: account,
+    session: _NativeFailedOpeningSession(session, account),
+    vault: vault,
+  );
+
+  Future<void> closeAfterFailedAdoption() async => _finishFailedOpening(
+    await _openingKey(vault, workspaceStore.file.parent.path),
+    _failedOpening,
+  );
+}
+
+final _failedOpenings = FailedAccountOpenings();
+
+// Production scoped vaults can be recreated for the same protected records.
+// Explicit fixture subclasses instead retain their own injected storage owner.
+Object _vaultScope(SessionVault vault) =>
+    vault is AccountSessionVault || vault.runtimeType == SessionVault
+    ? (vault.namespace, vault.storage)
+    : vault;
+
+Future<FailedOpeningKey> _openingKey(SessionVault vault, String path) async {
+  final directory = Directory(path);
+  String resolved;
+  try {
+    resolved = await directory.resolveSymbolicLinks();
+  } catch (_) {
+    resolved = directory.absolute.uri.normalizePath().toFilePath();
+  }
+  return (scope: _vaultScope(vault), path: resolved);
+}
+
+const _openingCleanupFailure = ChatFailure(
+  'The latest session could not be saved after opening failed. Keep Bloat open, check secure storage and retry opening or signing in.',
+  kind: ChatFailureKind.storage,
+  retryable: true,
+);
+
+Future<void> _retryFailedOpenings(Object scope) async {
+  try {
+    await _failedOpenings.retryScope(scope);
+  } catch (_) {
+    throw _openingCleanupFailure;
+  }
+}
+
+Future<bool> _retryFailedOpening(SessionVault vault, String path) async {
+  if (!_failedOpenings.hasScope(_vaultScope(vault))) return false;
+  try {
+    return await _failedOpenings.retry(await _openingKey(vault, path));
+  } catch (_) {
+    throw _openingCleanupFailure;
+  }
+}
+
+Future<StoredAccount?> _readOpeningAccount(
+  SessionVault vault, {
+  String? storageRoot,
+}) async {
+  var account = await vault.read();
+  if (account != null || !_failedOpenings.hasScope(_vaultScope(vault))) {
+    return account;
+  }
+  if (vault is AccountSessionVault) {
+    await _retryFailedOpening(
+      vault,
+      await _dataPath(vault.storeId, storageRoot: storageRoot),
+    );
+  } else {
+    await _retryFailedOpenings(_vaultScope(vault));
+  }
+  account = await vault.read();
+  return account;
+}
+
+Future<void> _finishFailedOpening(
+  FailedOpeningKey key,
+  FailedAccountOpening owner,
+) async {
+  try {
+    await _failedOpenings.retainAndFinish(key, owner);
+  } catch (_) {
+    throw _openingCleanupFailure;
+  }
 }
 
 class NativeAccountOpening {
@@ -46,48 +132,54 @@ class NativeAccountOpening {
   }
 
   static Future<OpenedNativeAccount?> restore({
-    SessionVault vault = const SessionVault(),
+    SessionVault? vault,
+    AccountRegistry registry = const AccountRegistry(),
     String? storageRoot,
   }) async {
-    final account = await vault.read();
+    if (vault == null) {
+      final accounts = await registry.list();
+      if (accounts.isEmpty) {
+        await _retryFailedOpenings((registry.namespace, registry.storage));
+        return null;
+      }
+      vault = registry.vaultForAccount(accounts.first.storeId);
+    }
+    final ownerVault = vault;
+    var account = await _readOpeningAccount(
+      ownerVault,
+      storageRoot: storageRoot,
+    );
     if (account == null) return null;
     final path = await _dataPath(account.storeId, storageRoot: storageRoot);
+    if (await _retryFailedOpening(ownerVault, path)) {
+      // Cleanup may have saved a rotated token. Never reuse the earlier read.
+      account = await ownerVault.read();
+      if (account == null) return null;
+    }
+    final savedAccount = account;
+    if (await File('$path/remove-sign-in.intent.v1').exists()) {
+      await _removeLocalSignIn(account, ownerVault, path);
+      return null;
+    }
     final intent = LogoutIntent(File('$path/logout.intent.v1'));
     if (await intent.exists) {
-      Future<void> finishLogout() async {
-        await intent.resume(
-          revoke: () async {
-            await initialize();
-            final session = await matrix.ChatSession.restore(
-              homeserver: account.homeserver,
-              sessionJson: account.sessionJson,
+      await PendingLogoutRecovery(
+        account: account,
+        vault: ownerVault,
+        intent: intent,
+        openSession: (current) async {
+          await initialize();
+          return _NativeLogoutRecoverySession(
+            await matrix.ChatSession.restore(
+              homeserver: current.homeserver,
+              sessionJson: current.sessionJson,
               dataPath: path,
-              storeSecret: account.storeSecret,
-            );
-            try {
-              await session.logout();
-            } finally {
-              try {
-                await session.shutdown();
-              } finally {
-                session.dispose();
-              }
-            }
-          },
-          deleteCredentials: () async {
-            // An interrupted sign-out must archive the store key before
-            // removing its last active copy. Failure leaves cleanup retryable.
-            await vault.preserveStoreKey(account);
-            await vault.delete();
-          },
-        );
-      }
-
-      try {
-        await finishLogout();
-      } catch (_) {
-        throw LogoutCleanupFailure(retryCleanup: finishLogout);
-      }
+              storeSecret: current.storeSecret,
+            ),
+            current,
+          );
+        },
+      ).run();
       return null;
     }
     await initialize();
@@ -95,29 +187,62 @@ class NativeAccountOpening {
       matrix.ChatSession? session;
       try {
         session = await matrix.ChatSession.restore(
-          homeserver: account.homeserver,
-          sessionJson: account.sessionJson,
+          homeserver: savedAccount.homeserver,
+          sessionJson: savedAccount.sessionJson,
           dataPath: path,
-          storeSecret: account.storeSecret,
+          storeSecret: savedAccount.storeSecret,
         );
-        return await _openWorkspace(session, account, vault, path);
+        return await _openWorkspace(session, savedAccount, ownerVault, path);
       } catch (_) {
-        await _closeFailedSession(session);
+        if (session != null) {
+          await _finishFailedOpening(
+            await _openingKey(ownerVault, path),
+            FailedAccountOpening(
+              account: savedAccount,
+              session: _NativeFailedOpeningSession(session, savedAccount),
+              vault: ownerVault,
+            ),
+          );
+        }
         rethrow;
       }
     });
+  }
+
+  /// Remove an inactive/failed account's local sign-in without claiming remote
+  /// revocation. A live backend must use its normal logout ownership path.
+  static Future<void> removeSavedSignIn({
+    required SessionVault vault,
+    String? storageRoot,
+  }) async {
+    final account = await _readOpeningAccount(vault, storageRoot: storageRoot);
+    if (account == null) return;
+    final path = await _dataPath(account.storeId, storageRoot: storageRoot);
+    final recovered = await _retryFailedOpening(vault, path);
+    final current = recovered ? await vault.read() : account;
+    if (current != null) await _removeLocalSignIn(current, vault, path);
   }
 
   static Future<OpenedNativeAccount> login({
     required String homeserver,
     required String username,
     required String password,
-    SessionVault vault = const SessionVault(),
+    SessionVault? vault,
+    AccountRegistry registry = const AccountRegistry(),
     String? storageRoot,
   }) async {
-    await vault.checkAvailable();
+    await _retryFailedOpenings(
+      vault == null
+          ? (registry.namespace, registry.storage)
+          : _vaultScope(vault),
+    );
+    await (vault?.checkAvailable() ?? registry.checkAvailable());
     await initialize();
-    final attempt = await _NewNativeAccount.create(vault, storageRoot);
+    final attempt = await _NewNativeAccount.create(
+      vault,
+      registry,
+      storageRoot,
+    );
     return coreCall(() async {
       try {
         return await attempt.complete(
@@ -138,16 +263,75 @@ class NativeAccountOpening {
   }
 }
 
+class _NativeLogoutRecoverySession implements LogoutRecoverySession {
+  _NativeLogoutRecoverySession(this.session, this.account);
+  final matrix.ChatSession session;
+  final StoredAccount account;
+
+  @override
+  Future<void> logout() => session.logout();
+  @override
+  Future<void> shutdown() => session.shutdown();
+  @override
+  void dispose() => session.dispose();
+  @override
+  Future<StoredAccount> sessionRecord() async {
+    final record = await session.sessionRecord();
+    return StoredAccount(
+      storeId: account.storeId,
+      storeSecret: account.storeSecret,
+      homeserver: record.homeserver,
+      userId: record.userId,
+      deviceId: record.deviceId,
+      sessionJson: record.sessionJson,
+    );
+  }
+}
+
+class _NativeFailedOpeningSession extends _NativeLogoutRecoverySession
+    implements FailedOpeningSession {
+  _NativeFailedOpeningSession(super.session, super.account);
+
+  @override
+  Future<void> logout() => session.logout().timeout(const Duration(seconds: 2));
+}
+
+Future<void> _removeLocalSignIn(
+  StoredAccount account,
+  SessionVault vault,
+  String path,
+) async {
+  try {
+    final intent = LogoutIntent(File('$path/remove-sign-in.intent.v1'));
+    // The dedicated local marker prevents restart from reopening chat and does
+    // not send the cached token to an unavailable or expired server.
+    if (!await intent.exists) await intent.begin();
+    await vault.preserveStoreKey(account);
+    await vault.delete();
+    await intent.clear();
+  } catch (_) {
+    throw const ChatFailure(
+      'The saved sign-in could not be removed. Check local disk access and unlock secure storage, then retry.',
+      kind: ChatFailureKind.storage,
+      retryable: true,
+    );
+  }
+}
+
 class NativeBrowserLoginAttempt {
   NativeBrowserLoginAttempt({
     this.desktop = const DesktopServices(),
     this.storageRoot,
-    this.vault = const SessionVault(),
-  });
+    SessionVault? vault,
+    this.registry = const AccountRegistry(),
+  }) : vault = vault ?? const SessionVault(),
+       _registerAccount = vault == null;
 
   final DesktopServices desktop;
   final String? storageRoot;
   final SessionVault vault;
+  final AccountRegistry registry;
+  final bool _registerAccount;
   matrix.BrowserSignIn? _auth;
   final _cancellation = SignInCancellation();
   ValueListenable<bool> get canCancel => _cancellation.canCancel;
@@ -172,10 +356,22 @@ class NativeBrowserLoginAttempt {
     String? clientId,
   }) async {
     _cancellation.check();
-    await vault.checkAvailable();
+    await _retryFailedOpenings(
+      _registerAccount
+          ? (registry.namespace, registry.storage)
+          : _vaultScope(vault),
+    );
+    _cancellation.check();
+    await (_registerAccount
+        ? registry.checkAvailable()
+        : vault.checkAvailable());
     _cancellation.check();
     await NativeAccountOpening.initialize();
-    final attempt = await _NewNativeAccount.create(vault, storageRoot);
+    final attempt = await _NewNativeAccount.create(
+      _registerAccount ? null : vault,
+      registry,
+      storageRoot,
+    );
     try {
       _cancellation.check();
       _auth = await matrix.BrowserSignIn.begin(
@@ -227,30 +423,41 @@ class NativeBrowserLoginAttempt {
 
 /// A fresh store stays disposable until a secure write may have persisted it.
 class _NewNativeAccount {
-  _NewNativeAccount(this.vault, this.storeId, this.secret, this.path);
+  _NewNativeAccount(
+    this.vault,
+    this.registry,
+    this.storeId,
+    this.secret,
+    this.path,
+  );
 
   static Future<_NewNativeAccount> create(
-    SessionVault vault,
+    SessionVault? vault,
+    AccountRegistry registry,
     String? storageRoot,
   ) async {
     final storeId = secureRandomHex(16), secret = secureRandomHex(32);
     return _NewNativeAccount(
       vault,
+      registry,
       storeId,
       secret,
       await _dataPath(storeId, storageRoot: storageRoot),
     );
   }
 
-  final SessionVault vault;
+  final SessionVault? vault;
+  final AccountRegistry registry;
   final String storeId, secret, path;
   matrix.ChatSession? _session;
+  StoredAccount? _account;
+  FailedAccountOpening? _failedOpening;
   bool _persistingAccount = false;
 
   Future<OpenedNativeAccount> complete(matrix.ChatSession session) async {
     _session = session;
     final record = await session.sessionRecord();
-    final account = StoredAccount(
+    final account = _account = StoredAccount(
       storeId: storeId,
       storeSecret: secret,
       homeserver: record.homeserver,
@@ -260,12 +467,43 @@ class _NewNativeAccount {
     );
     // A failing write can already have saved these credentials. Retain their
     // store even when the write or the subsequent workspace read reports failure.
-    _persistingAccount = true;
-    await vault.write(account);
-    return _openWorkspace(session, account, vault, path);
+    final SessionVault ownerVault;
+    if (vault case final explicitVault?) {
+      _persistingAccount = true;
+      await explicitVault.write(account);
+      ownerVault = explicitVault;
+    } else {
+      ownerVault = await registry.register(
+        account,
+        onPersisting: () => _persistingAccount = true,
+      );
+    }
+    return _openWorkspace(session, account, ownerVault, path);
   }
 
   Future<void> closeSessionAfterFailure() async {
+    final session = _session;
+    if (_persistingAccount && session != null) {
+      final ownerVault = vault ?? registry.vaultForAccount(storeId);
+      await _finishFailedOpening(
+        await _openingKey(ownerVault, path),
+        _failedOpening ??= FailedAccountOpening(
+          account: _account!,
+          session: _NativeFailedOpeningSession(session, _account!),
+          vault: ownerVault,
+        ),
+      );
+      _session = null;
+      return;
+    }
+    if (!_persistingAccount) {
+      // Authentication can create a device before registry reads or validation
+      // fail. Revoke that disposable session before discarding its store, while
+      // preserving the acquisition error if the server is unavailable.
+      try {
+        await _session?.logout().timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
     await _closeFailedSession(_session);
     _session = null;
   }

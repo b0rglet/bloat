@@ -51,6 +51,9 @@ class TestDesktop extends DesktopServices {
   }
 
   @override
+  Future<bool> windowFocused() async => current.focused;
+
+  @override
   Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
     calls.add((method, args));
     if (method == 'takeOpens') {

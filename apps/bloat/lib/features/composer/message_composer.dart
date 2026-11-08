@@ -149,6 +149,7 @@ class _MessageComposerState extends State<MessageComposer> {
   bool _queuingAttachments = false;
 
   Future<void> _pick({bool paste = false}) async {
+    widget.controller.recordComposerInteraction();
     try {
       _stage(await widget.desktop.pickAttachments(paste: paste));
     } catch (_) {
@@ -170,6 +171,7 @@ class _MessageComposerState extends State<MessageComposer> {
       _attachmentError('Choose up to four attachments at a time.');
       return;
     }
+    widget.controller.recordComposerInteraction();
     setState(() => _attachments.addAll(values));
   }
 
@@ -186,6 +188,7 @@ class _MessageComposerState extends State<MessageComposer> {
     if (!_canAttach || _queuingAttachments || _composition != null) {
       return;
     }
+    widget.controller.recordComposerInteraction();
     final generation = widget.controller.timelineGeneration;
     setState(() => _queuingAttachments = true);
     try {
@@ -374,6 +377,7 @@ class _MessageComposerState extends State<MessageComposer> {
       return;
     }
     final body = _text.text;
+    widget.controller.recordComposerInteraction();
     setState(() => _sending = true);
     try {
       await widget.controller.submitMessage(
@@ -419,7 +423,8 @@ class _MessageComposerState extends State<MessageComposer> {
   );
 
   Widget _buildComposer(BuildContext context, bool blocked) {
-    final colors = BloatTheme.of(context).colors;
+    final theme = BloatTheme.of(context);
+    final colors = theme.colors;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
@@ -507,8 +512,11 @@ class _MessageComposerState extends State<MessageComposer> {
                             ),
                             onDeleted: _queuingAttachments
                                 ? null
-                                : () =>
-                                      setState(() => _attachments.remove(file)),
+                                : () {
+                                    widget.controller
+                                        .recordComposerInteraction();
+                                    setState(() => _attachments.remove(file));
+                                  },
                           ),
                       ],
                     ),
@@ -665,8 +673,7 @@ class _MessageComposerState extends State<MessageComposer> {
                           !HardwareKeyboard.instance.isAltPressed &&
                           (usesCommandKey ||
                               !HardwareKeyboard.instance.isMetaPressed) &&
-                          (widget.controller.workspace.appearance.sendKey ==
-                                  SendKey.enter ||
+                          (theme.preferences.sendKey == SendKey.enter ||
                               HardwareKeyboard.instance.isMetaPressed ||
                               HardwareKeyboard.instance.isControlPressed) &&
                           !_isComposing) {
@@ -680,6 +687,8 @@ class _MessageComposerState extends State<MessageComposer> {
                         if (_canAttach)
                           PasteTextIntent: _AttachmentPasteAction(
                             desktop: widget.desktop,
+                            onInvoked:
+                                widget.controller.recordComposerInteraction,
                             stage: _stage,
                             alive: () => mounted,
                             onError: () => _attachmentError(
@@ -712,8 +721,7 @@ class _MessageComposerState extends State<MessageComposer> {
                     key: const ValueKey('send-message'),
                     tooltip: _composition?.kind == CompositionKind.edit
                         ? 'Save edit'
-                        : widget.controller.workspace.appearance.sendKey ==
-                              SendKey.enter
+                        : theme.preferences.sendKey == SendKey.enter
                         ? 'Send message (Enter)'
                         : 'Send message (${desktopShortcutLabel('Enter')})',
                     onPressed:
@@ -749,16 +757,19 @@ class _MessageComposerState extends State<MessageComposer> {
 class _AttachmentPasteAction extends Action<PasteTextIntent> {
   _AttachmentPasteAction({
     required this.desktop,
+    required this.onInvoked,
     required this.stage,
     required this.alive,
     required this.onError,
   });
   final DesktopServices desktop;
+  final VoidCallback onInvoked;
   final ValueChanged<List<DesktopFile>> stage;
   final bool Function() alive;
   final VoidCallback onError;
   @override
   Object? invoke(PasteTextIntent intent) {
+    onInvoked();
     final fallback = callingAction;
     unawaited(_paste(intent, fallback));
     return null;

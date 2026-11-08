@@ -24,6 +24,7 @@ import 'package:bloat/app/desktop_shell.dart';
 
 import 'concurrent_threads_test.dart' show PaneBackend;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/glass_finders.dart';
 
 class UnusedVault extends SessionVault {
   @override
@@ -312,6 +313,10 @@ void main() {
       expect(find.text('@other:test'), findsOneWidget);
       expect(
         find.text('Unencrypted message in an encrypted conversation'),
+        findsNothing,
+      );
+      expect(
+        findGlassTooltip('Unencrypted message in an encrypted conversation'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

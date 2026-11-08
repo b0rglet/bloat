@@ -25,6 +25,15 @@ class _QuitReopened implements Exception {
 /// checked preparation remains useful while that brief save window is open.
 const quitLatencyBudget = Duration(milliseconds: 300);
 
+/// All accounts share the process's native exit deadline. These owners prepare
+/// concurrently; adding an account never adds another quit timeout.
+class QuitAccount {
+  const QuitAccount({required this.controller, this.reads, this.notifications});
+  final ChatController controller;
+  final ReadCoordinator? reads;
+  final NotificationCoordinator? notifications;
+}
+
 class QuitCoordinator {
   QuitCoordinator({
     required this.controller,
@@ -34,9 +43,11 @@ class QuitCoordinator {
     this.desktop = const DesktopServices(),
     this.onCommitted,
     this.onPreparing,
+    this.saveAppState,
     this.intent,
     this.disposeDesktop = true,
     this.waitForSends = true,
+    this.additionalAccounts = const [],
   });
 
   final ChatController? controller;
@@ -46,9 +57,11 @@ class QuitCoordinator {
   final Future<QuitDecision> Function(Object failure) onSaveFailure;
   final void Function()? onCommitted;
   final Future<void> Function()? onPreparing;
+  final Future<void> Function()? saveAppState;
   final QuitIntent? intent;
   final bool disposeDesktop;
   final bool waitForSends;
+  final List<QuitAccount> additionalAccounts;
   Future<void>? cleanup;
   final _cleanupSteps = <Future<void> Function()>[];
   Future<void>? _cleaning;
@@ -76,72 +89,101 @@ class QuitCoordinator {
     if (firstError != null) Error.throwWithStackTrace(firstError!, firstStack!);
   }
 
+  Future<void> _prepare(QuitAccount account) async {
+    final owner = account.controller;
+    final backend = owner.backend;
+    account.reads?.pause();
+    await account.notifications?.pauseForQuit();
+    await owner.prepareWorkspaceShutdown(waitForSends: waitForSends);
+    intent?.check();
+    await owner.flushLocalStateChecked();
+    intent?.check();
+    if (backend is ProcessExitBackend) {
+      await (backend as ProcessExitBackend).prepareProcessExit();
+    } else if (backend is CheckedShutdownBackend) {
+      await (backend as CheckedShutdownBackend).prepareShutdownChecked();
+    } else if (backend is SessionPersistenceBackend) {
+      await (backend as SessionPersistenceBackend).flushSessionChecked();
+    }
+    intent?.check();
+    await owner.prepareWorkspaceShutdown(waitForSends: waitForSends);
+    owner.freezeWorkspaceForShutdown();
+    await owner.flushLocalStateChecked();
+    intent?.check();
+  }
+
+  Future<void> _cancel(QuitAccount account) async {
+    final backend = account.controller.backend;
+    try {
+      if (backend is ProcessExitBackend) {
+        await (backend as ProcessExitBackend).cancelProcessExit();
+      } else if (backend is CheckedShutdownBackend) {
+        await (backend as CheckedShutdownBackend).cancelShutdown();
+      }
+    } finally {
+      account.controller.cancelWorkspaceShutdown();
+      account.reads?.resume();
+    }
+  }
+
   Future<bool> run() async {
-    final owner = controller;
-    final reveal = owner?.obscureConversation();
+    final accounts = [
+      if (controller case final owner?)
+        QuitAccount(
+          controller: owner,
+          reads: reads,
+          notifications: notifications,
+        ),
+      ...additionalAccounts,
+    ];
+    final reveals = [
+      for (final account in accounts) account.controller.obscureConversation(),
+    ];
     var exiting = false;
     try {
       while (true) {
-        final backend = owner?.backend;
         try {
           intent?.check();
           await onPreparing?.call();
-          reads?.pause();
-          await notifications?.pauseForQuit();
-          await owner?.prepareWorkspaceShutdown(waitForSends: waitForSends);
+          await Future.wait([
+            ...accounts.map(_prepare),
+            if (saveAppState != null) saveAppState!(),
+          ]);
           intent?.check();
-          await owner?.flushLocalStateChecked();
-          intent?.check();
-          if (backend is ProcessExitBackend) {
-            await (backend as ProcessExitBackend).prepareProcessExit();
-            intent?.check();
-            await owner?.prepareWorkspaceShutdown(waitForSends: waitForSends);
-            owner?.freezeWorkspaceForShutdown();
-            await owner?.flushLocalStateChecked();
-            intent?.check();
-            (backend as ProcessExitBackend).commitProcessExit();
-          } else if (backend is CheckedShutdownBackend) {
-            await (backend as CheckedShutdownBackend).prepareShutdownChecked();
-            intent?.check();
-            await owner?.prepareWorkspaceShutdown(waitForSends: waitForSends);
-            owner?.freezeWorkspaceForShutdown();
-            await owner?.flushLocalStateChecked();
-            intent?.check();
-            await (backend as CheckedShutdownBackend).commitShutdown();
-          } else if (backend is SessionPersistenceBackend) {
-            await (backend as SessionPersistenceBackend).flushSessionChecked();
-            await owner?.prepareWorkspaceShutdown(waitForSends: waitForSends);
-            owner?.freezeWorkspaceForShutdown();
-            await owner?.flushLocalStateChecked();
-            intent?.check();
-          } else {
-            owner?.freezeWorkspaceForShutdown();
-            await owner?.flushLocalStateChecked();
-            intent?.check();
-          }
+          // No owner commits until every account's local preparation succeeds.
+          await Future.wait(
+            accounts.map((account) async {
+              final backend = account.controller.backend;
+              if (backend is ProcessExitBackend) {
+                (backend as ProcessExitBackend).commitProcessExit();
+              } else if (backend is CheckedShutdownBackend) {
+                await (backend as CheckedShutdownBackend).commitShutdown();
+              }
+            }),
+          );
           break;
         } catch (error) {
           var failure = error;
-          if (backend is ProcessExitBackend) {
-            try {
-              await (backend as ProcessExitBackend).cancelProcessExit();
-            } catch (cancelError) {
-              failure = cancelError;
-            }
-          } else if (backend is CheckedShutdownBackend) {
-            try {
-              await (backend as CheckedShutdownBackend).cancelShutdown();
-            } catch (cancelError) {
-              failure = cancelError;
-            }
+          await Future.wait(
+            accounts.map((account) async {
+              try {
+                await _cancel(account);
+              } catch (cancelError) {
+                failure = cancelError;
+              }
+            }),
+          );
+          if (error is _QuitReopened || intent?.reopenRequested == true) {
+            return false;
           }
-          owner?.cancelWorkspaceShutdown();
-          reads?.resume();
-          if (failure is _QuitReopened) return false;
           final action = await onSaveFailure(failure);
           if (action == QuitDecision.discard) {
-            owner?.freezeWorkspaceForShutdown();
-            await owner?.discardLocalState();
+            await Future.wait(
+              accounts.map((account) async {
+                account.controller.freezeWorkspaceForShutdown();
+                await account.controller.discardLocalState();
+              }),
+            );
             break;
           }
           if (action != QuitDecision.retry) return false;
@@ -152,15 +194,15 @@ class QuitCoordinator {
       // Local saves have completed. Process-exit backends deliberately do not
       // wait for token refresh; full owner teardown runs as cleanup below.
       _cleanupSteps.addAll(<Future<void> Function()>[
-        () async {
-          await reads?.dispose();
-        },
-        () async {
-          await notifications?.dispose();
-        },
-        () async {
-          await owner?.dispose();
-        },
+        for (final account in accounts) ...[
+          () async {
+            await account.reads?.dispose();
+          },
+          () async {
+            await account.notifications?.dispose();
+          },
+          account.controller.dispose,
+        ],
         if (disposeDesktop)
           () async {
             await desktop.invoke<void>('disposeNative');
@@ -174,12 +216,20 @@ class QuitCoordinator {
       return true;
     } finally {
       if (!exiting) {
-        owner?.cancelWorkspaceShutdown();
-        reads?.resume();
-        await notifications?.resumeAfterQuit();
-        notifications?.resumePendingOpens();
+        for (final account in accounts) {
+          account.controller.cancelWorkspaceShutdown();
+          account.reads?.resume();
+        }
+        await Future.wait(
+          accounts.map((account) async {
+            await account.notifications?.resumeAfterQuit();
+            account.notifications?.resumePendingOpens();
+          }),
+        );
       }
-      reveal?.call();
+      for (final reveal in reveals) {
+        reveal();
+      }
     }
   }
 }

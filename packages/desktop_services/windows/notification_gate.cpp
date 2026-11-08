@@ -40,23 +40,65 @@ void NotificationGate::Bind(std::optional<std::string> scope) {
   latest_.clear();
   viewed_.clear();
   suppressed_.clear();
+  scoped_.clear();
+  BindScopes(scope_ ? std::set<std::string>{*scope_} : std::set<std::string>{});
+}
+
+void NotificationGate::BindScopes(std::set<std::string> scopes) {
+  if (disposed_) return;
+  bound_ = true;
+  scopes_ = std::move(scopes);
+  scope_ = scopes_.size() == 1 ? std::optional<std::string>(*scopes_.begin()) : std::nullopt;
+  for (auto item = latest_.begin(); item != latest_.end();) {
+    if (!HasScope(item->second.scope)) item = latest_.erase(item);
+    else ++item;
+  }
+  for (auto item = scoped_.begin(); item != scoped_.end();) {
+    if (!HasScope(item->first)) item = scoped_.erase(item);
+    else ++item;
+  }
+  for (auto item = suppressed_.begin(); item != suppressed_.end();) {
+    if (!HasScope(item->first)) item = suppressed_.erase(item);
+    else ++item;
+  }
   actions_.erase(std::remove_if(actions_.begin(), actions_.end(),
                                [this](const NotificationAction& action) {
-                                 return !scope_ || action.scope != *scope_;
+                                 return !HasScope(action.scope);
                                }),
                  actions_.end());
+  ++badge_revision_;
+}
+
+std::uint64_t NotificationGate::ConfigureScope(const std::string& scope, bool enabled, bool sound) {
+  const auto revision = ++scope_revision_;
+  scoped_[scope] = {revision, enabled, sound};
+  for (auto item = latest_.begin(); item != latest_.end();) {
+    if (item->second.scope == scope) item = latest_.erase(item);
+    else ++item;
+  }
+  return revision;
+}
+
+bool NotificationGate::AllowsSound(const std::string& scope) const {
+  const auto item = scoped_.find(scope);
+  return item == scoped_.end() || item->second.sound;
 }
 
 void NotificationGate::UpdateView(std::set<std::string> targets, bool focused) {
   if (disposed_) return;
-  suppressed_ = std::move(targets);
+  if (scope_) UpdateView(*scope_, std::move(targets), focused);
+}
+
+void NotificationGate::UpdateView(const std::string& scope, std::set<std::string> targets, bool focused) {
+  if (disposed_ || !HasScope(scope)) return;
+  suppressed_[scope] = std::move(targets);
   UpdateFocus(focused);
 }
 
 void NotificationGate::UpdateFocus(bool focused) {
   if (!focused || disposed_) return;
   for (auto item = latest_.begin(); item != latest_.end();) {
-    if (suppressed_.count(item->second.visibility_target) != 0) {
+    if (suppressed_[item->second.scope].count(item->second.visibility_target) != 0) {
       item = latest_.erase(item);
     } else {
       ++item;
@@ -65,15 +107,20 @@ void NotificationGate::UpdateFocus(bool focused) {
 }
 
 bool NotificationGate::Permitted(const NotificationPost& post, bool focused) const {
-  return !disposed_ && enabled_ && scope_ && post.scope == *scope_ &&
+  const auto config = scoped_.find(post.scope);
+  const auto visible = suppressed_.find(post.scope);
+  return !disposed_ && enabled_ && HasScope(post.scope) &&
+         (config == scoped_.end() || config->second.enabled) &&
          !Contains(viewed_, SeenMarker{post.scope, post.marker}) &&
-         !(focused && suppressed_.count(post.visibility_target) != 0);
+         !(focused && visible != suppressed_.end() && visible->second.count(post.visibility_target) != 0);
 }
 
 std::optional<NotificationTicket> NotificationGate::Begin(
     NotificationPost post, std::uint64_t configuration, bool focused) {
-  if (disposed_ || configuration != configuration_ || !enabled_ || !scope_ ||
-      post.scope != *scope_ || post.identifier.empty() || post.target.empty() ||
+  const auto config = scoped_.find(post.scope);
+  const auto expected = config == scoped_.end() ? configuration_ : config->second.revision;
+  if (disposed_ || configuration != expected || !enabled_ || !HasScope(post.scope) ||
+      post.identifier.empty() || post.target.empty() ||
       post.marker.empty()) return std::nullopt;
   if (post.visibility_target.empty()) post.visibility_target = post.target;
   UpdateFocus(focused);
@@ -111,15 +158,20 @@ void NotificationGate::Finish(const NotificationTicket& ticket) {
 
 void NotificationGate::MarkViewed(const std::vector<std::string>& markers) {
   if (disposed_ || !scope_) return;
+  MarkViewed(*scope_, markers);
+}
+
+void NotificationGate::MarkViewed(const std::string& scope, const std::vector<std::string>& markers) {
+  if (disposed_ || !HasScope(scope)) return;
   const std::set<std::string> read(markers.begin(), markers.end());
   // Invalidate pending callbacks permanently, even after the bounded viewed
   // history eventually evicts this marker. Newer replacement cards survive.
   for (auto item = latest_.begin(); item != latest_.end();) {
-    if (read.count(item->second.marker) != 0) item = latest_.erase(item);
+    if (item->second.scope == scope && read.count(item->second.marker) != 0) item = latest_.erase(item);
     else ++item;
   }
   for (const auto& marker : markers) {
-    const SeenMarker key{*scope_, marker};
+    const SeenMarker key{scope, marker};
     if (!Contains(viewed_, key)) Append(viewed_, key, kViewedLimit);
   }
 }
@@ -132,10 +184,23 @@ bool NotificationGate::CanRemove(const std::string& identifier,
 }
 
 void NotificationGate::Forget(const std::string& target) {
+  if (scope_) Forget(*scope_, target);
+}
+
+void NotificationGate::Forget(const std::string& scope, const std::string& target) {
   for (auto item = latest_.begin(); item != latest_.end();) {
-    if (item->second.target == target) item = latest_.erase(item);
+    if (item->second.scope == scope && item->second.target == target) item = latest_.erase(item);
     else ++item;
   }
+}
+
+void NotificationGate::ClearScope(const std::string& scope) {
+  for (auto item = latest_.begin(); item != latest_.end();) {
+    if (item->second.scope == scope) item = latest_.erase(item);
+    else ++item;
+  }
+  actions_.erase(std::remove_if(actions_.begin(), actions_.end(),
+      [&scope](const NotificationAction& action) { return action.scope == scope; }), actions_.end());
 }
 
 void NotificationGate::Clear() {
@@ -146,7 +211,7 @@ void NotificationGate::Clear() {
 
 bool NotificationGate::Enqueue(NotificationAction action) {
   if (disposed_ || action.scope.empty() || action.target.empty() ||
-      (bound_ && (!scope_ || action.scope != *scope_)) || Contains(handled_, action)) {
+      (bound_ && !HasScope(action.scope)) || Contains(handled_, action)) {
     return false;
   }
   Append(handled_, action, kHandledLimit);
@@ -175,6 +240,8 @@ void NotificationGate::Dispose() {
   enabled_ = false;
   bound_ = true;
   scope_.reset();
+  scopes_.clear();
+  scoped_.clear();
   suppressed_.clear();
   viewed_.clear();
   handled_.clear();

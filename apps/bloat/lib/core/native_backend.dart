@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
 
 import '../platform/session_vault.dart';
+import '../platform/account_registry.dart';
 import '../platform/session_persistence.dart';
 import '../platform/logout_intent.dart';
 import '../platform/desktop_services.dart';
@@ -384,6 +385,14 @@ class NativeBackend
 
   static Future<void> initialize() => NativeAccountOpening.initialize();
 
+  static Future<void> removeSavedSignIn({
+    required SessionVault vault,
+    String? storageRoot,
+  }) => NativeAccountOpening.removeSavedSignIn(
+    vault: vault,
+    storageRoot: storageRoot,
+  );
+
   static Future<NativeBackend> _adopt(OpenedNativeAccount opened) =>
       coreCall(() async {
         try {
@@ -401,11 +410,13 @@ class NativeBackend
       });
 
   static Future<NativeBackend?> restore({
-    SessionVault vault = const SessionVault(),
+    SessionVault? vault,
+    AccountRegistry registry = const AccountRegistry(),
     String? storageRoot,
   }) async {
     final opened = await NativeAccountOpening.restore(
       vault: vault,
+      registry: registry,
       storageRoot: storageRoot,
     );
     return opened == null ? null : await _adopt(opened);
@@ -415,7 +426,8 @@ class NativeBackend
     required String homeserver,
     required String username,
     required String password,
-    SessionVault vault = const SessionVault(),
+    SessionVault? vault,
+    AccountRegistry registry = const AccountRegistry(),
     String? storageRoot,
   }) async => _adopt(
     await NativeAccountOpening.login(
@@ -423,6 +435,7 @@ class NativeBackend
       username: username,
       password: password,
       vault: vault,
+      registry: registry,
       storageRoot: storageRoot,
     ),
   );
@@ -781,11 +794,13 @@ class BrowserLoginAttempt {
   BrowserLoginAttempt({
     DesktopServices desktop = const DesktopServices(),
     String? storageRoot,
-    SessionVault vault = const SessionVault(),
+    SessionVault? vault,
+    AccountRegistry registry = const AccountRegistry(),
   }) : _attempt = NativeBrowserLoginAttempt(
          desktop: desktop,
          storageRoot: storageRoot,
          vault: vault,
+         registry: registry,
        );
 
   final NativeBrowserLoginAttempt _attempt;

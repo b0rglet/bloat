@@ -240,7 +240,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Sender identity has not been verified'), findsWidgets);
+      expect(find.text('Sender identity has not been verified'), findsNothing);
+      expect(
+        findGlassTooltip('Sender identity has not been verified'),
+        findsWidgets,
+      );
       final before = tester.getRect(findGlassTooltip('Earlier'));
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
       await tester.pumpAndSettle();

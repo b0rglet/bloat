@@ -9,6 +9,8 @@ import 'package:args/args.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'lib/native_license_artifacts.dart';
+
 class WindowsPackageFailure implements Exception {
   const WindowsPackageFailure(this.message);
   final String message;
@@ -247,8 +249,9 @@ int inspectWindowsAot(Uint8List bytes) {
 Future<Map<String, Object>> auditWindowsBundle(
   Directory bundle,
   String architecture,
-  Map<String, dynamic> lock,
-) async {
+  Map<String, dynamic> lock, {
+  required Directory repositoryRoot,
+}) async {
   final machine = switch (architecture) {
     'x86_64' => 0x8664,
     'arm64' => 0xaa64,
@@ -315,6 +318,18 @@ Future<Map<String, Object>> auditWindowsBundle(
   if (!files.keys.any((name) => name.startsWith('data/flutter_assets/'))) {
     _fail('Flutter assets are missing.');
   }
+  final Map<String, Object> licenses;
+  try {
+    licenses = await auditNativeLicenseArtifacts(
+      repositoryRoot: repositoryRoot,
+      bundledAssets: Directory(
+        p.join(bundle.path, 'data/flutter_assets/assets/licenses'),
+      ),
+      targets: {triple},
+    );
+  } on NativeLicenseArtifactsFailure catch (error) {
+    _fail(error.message);
+  }
   for (final imports in images.values) {
     for (final name in imports) {
       if (!libraries.contains(name) &&
@@ -330,6 +345,7 @@ Future<Map<String, Object>> auditWindowsBundle(
     'native_release': lock['release'] as String,
     'files': files,
     'imports': images,
+    'native_license_assets': licenses,
     'runtime_executed': false,
     'authenticode_verified': false,
   };
@@ -341,6 +357,7 @@ Future<Map<String, Object>> createWindowsPackage({
   required Directory bundle,
   required String architecture,
   required Map<String, dynamic> lock,
+  required Directory repositoryRoot,
   required Directory installer,
   required Directory output,
 }) async {
@@ -349,7 +366,12 @@ Future<Map<String, Object>> createWindowsPackage({
       p.equals(bundle.absolute.path, output.absolute.path)) {
     _fail('Choose a new output directory outside the bundle.');
   }
-  final report = await auditWindowsBundle(bundle, architecture, lock);
+  final report = await auditWindowsBundle(
+    bundle,
+    architecture,
+    lock,
+    repositoryRoot: repositoryRoot,
+  );
   final files = Map<String, Object>.from(report['files'] as Map);
   const scripts = ['install.ps1', 'uninstall.ps1', 'install_lib.ps1'];
   for (final name in files.keys) {
@@ -415,6 +437,7 @@ Future<void> main(List<String> arguments) async {
       bundle: bundle,
       architecture: args['arch'] as String,
       lock: lock,
+      repositoryRoot: root,
       installer: Directory('${root.path}/tool/windows'),
       output: output,
     );

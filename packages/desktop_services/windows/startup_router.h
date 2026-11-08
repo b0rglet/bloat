@@ -36,6 +36,7 @@ class StartupRouter {
   StartupRouter& operator=(const StartupRouter&) = delete;
   void EngineReady();
   void BindScope(std::optional<std::string> scope);
+  void BindScopes(std::set<std::string> scopes);
   ActivationResult Receive(const Activation& activation);
   bool TakeShow();
   std::vector<NotificationAction> TakeNotifications();

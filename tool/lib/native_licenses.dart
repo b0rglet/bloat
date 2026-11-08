@@ -7,9 +7,9 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../sdk_patches.dart' show sdkPackages;
+import 'native_license_sources.dart';
 import 'tool_runtime.dart';
 
-const nativeLicenseTarget = 'aarch64-apple-darwin';
 const _inventoryPath = 'licenses/native/inventory.json';
 const _noticesPath = 'apps/bloat/assets/licenses/notices.json';
 const _sourcesPath = 'apps/bloat/assets/licenses/mpl-sources.zip';
@@ -33,6 +33,29 @@ const _licenseNames = {
 String _hash(List<int> bytes) => sha256.convert(bytes).toString();
 String _json(Object value) =>
     '${const JsonEncoder.withIndent('  ').convert(value)}\n';
+
+/// Every locked native artifact needs coverage in the shared Flutter assets.
+List<String> nativeLicenseTargets(Map<String, dynamic> lock) {
+  final files = lock['files'];
+  _require(files is Map && files.isNotEmpty, 'Native lock has no targets.');
+  final targets = <String>{};
+  for (final key in (files as Map).keys) {
+    _require(key is String, 'Invalid native lock artifact path.');
+    final parts = (key as String).split('/');
+    _require(
+      parts.length == 2 &&
+          RegExp(r'^[a-z0-9_-]+$').hasMatch(parts.first) &&
+          {
+            'libbloat_core.dylib',
+            'libbloat_core.so',
+            'bloat_core.dll',
+          }.contains(parts.last),
+      'Invalid native lock artifact path.',
+    );
+    targets.add(parts.first);
+  }
+  return targets.toList()..sort();
+}
 
 void _require(bool condition, String message) {
   if (!condition) throw ToolFailure(message);
@@ -298,42 +321,11 @@ Future<Map<String, List<int>>> _sourceFiles(
     ignoredCode <= 1 && ignoredPaths.isEmpty,
     'Native vendor source contains ignored tracked files or could not be checked.',
   );
-  final result = <String, List<int>>{};
-  Future<void> visit(Directory current) async {
-    final entries = await current.list(followLinks: false).toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
-    for (final entity in entries) {
-      if ({'target', '.git'}.contains(p.basename(entity.path))) continue;
-      _require(
-        entity is! Link,
-        'Symlink in native source: ${p.basename(entity.path)}.',
-      );
-      if (entity is Directory) {
-        await visit(entity);
-      } else if (entity is File) {
-        final relative = p
-            .relative(entity.path, from: directory.path)
-            .replaceAll(p.separator, '/');
-        _require(
-          allowed.contains(relative),
-          'Untracked or ignored file in native source: $relative. Stage intended source or remove it before packaging.',
-        );
-        result[relative] = await entity.readAsBytes();
-      }
-    }
+  try {
+    return await nativeLicenseSourceFiles(directory, allowedFiles: allowed);
+  } on NativeLicenseSourcesFailure catch (error) {
+    throw ToolFailure(error.message);
   }
-
-  await visit(directory);
-  return result;
-}
-
-String _sourceHash(Map<String, List<int>> files) {
-  final names = files.keys.toList()..sort();
-  return _hash(
-    utf8.encode(
-      names.map((name) => '$name\u0000${_hash(files[name]!)}\n').join(),
-    ),
-  );
 }
 
 bool _isNotice(String name) {
@@ -390,7 +382,12 @@ class NativeLicenseSnapshot {
               '${b['packages']}\n${b['text']}',
             ),
           );
-    return _json({'licenses': entries});
+    return _json({
+      'schema': inventory['schema'],
+      'targets': inventory['targets'],
+      'cargo_lock_sha256': inventory['cargo_lock_sha256'],
+      'licenses': entries,
+    });
   }
 
   List<int> sourceArchive() {
@@ -415,13 +412,50 @@ class NativeLicenseSnapshot {
   };
 }
 
+class NativeLicenseTargetGraph {
+  const NativeLicenseTargetGraph(this.metadata, {this.packageKeys});
+  final Map<String, dynamic> metadata;
+  final Set<String>? packageKeys;
+}
+
 /// Public to support isolated fixtures without invoking Cargo or a build hook.
 Future<NativeLicenseSnapshot> buildNativeLicenseSnapshot({
   required Directory root,
-  required Map<String, dynamic> metadata,
+  required Map<String, NativeLicenseTargetGraph> targets,
   Directory? cargoHome,
-  Set<String>? targetPackageKeys,
 }) async {
+  _require(targets.isNotEmpty, 'Native license coverage has no targets.');
+  final checkoutInputs = <String>{...nativeLicenseCheckoutInputs};
+  final targetNames = targets.keys.toList()..sort();
+  final packages = <String, Map<String, dynamic>>{};
+  final packageTargets = <String, Set<String>>{};
+  String? rootId;
+  for (final target in targetNames) {
+    final graph = targets[target]!;
+    final id = (graph.metadata['resolve'] as Map)['root'] as String;
+    rootId ??= id;
+    _require(rootId == id, 'Native targets disagree on the root package.');
+    for (final package in nativeLicensePackages(
+      graph.metadata,
+      targetPackageKeys: graph.packageKeys,
+    )) {
+      final key = '${package['name']}@${package['version']}';
+      final previous = packages[key];
+      _require(
+        previous == null ||
+            [
+              'id',
+              'source',
+              'manifest_path',
+              'license',
+              'repository',
+            ].every((field) => previous[field] == package[field]),
+        'Native targets disagree on package identity or provenance: $key.',
+      );
+      packages[key] = package;
+      packageTargets.putIfAbsent(key, () => <String>{}).add(target);
+    }
+  }
   cargoHome ??= Directory(
     Platform.environment['CARGO_HOME'] ??
         '${Platform.environment['HOME']}/.cargo',
@@ -444,16 +478,13 @@ Future<NativeLicenseSnapshot> buildNativeLicenseSnapshot({
   final notices = <String, Set<String>>{};
   void addNotice(String package, String text) =>
       notices.putIfAbsent(text, () => <String>{}).add(package);
-  for (final package in nativeLicensePackages(
-    metadata,
-    targetPackageKeys: targetPackageKeys,
-  )) {
+  for (final key in packages.keys.toList()..sort()) {
+    final package = packages[key]!;
     final name = package['name'] as String,
         version = package['version'] as String;
-    final key = '$name@$version';
     final expression = package['license'] as String?;
     validateNativeLicenseExpression(expression);
-    final isRoot = package['id'] == (metadata['resolve'] as Map)['root'];
+    final isRoot = package['id'] == rootId;
     final label = isRoot ? 'Bloat' : '$name $version';
     final local = package['source'] == null;
     late Map<String, List<int>> files;
@@ -484,7 +515,7 @@ Future<NativeLicenseSnapshot> buildNativeLicenseSnapshot({
         'upstream_archive_sha256': archiveChecksum,
         'upstream_url':
             'https://static.crates.io/crates/$name/$name-$version.crate',
-        'source_tree_sha256': _sourceHash(files),
+        'source_tree_sha256': nativeLicenseSourceHash(files),
       };
     } else {
       _require(
@@ -533,6 +564,7 @@ Future<NativeLicenseSnapshot> buildNativeLicenseSnapshot({
             !path.contains('\\'),
         'Unsafe native notice supplement path.',
       );
+      checkoutInputs.add(path);
       final bytes = await File('${root.path}/$path').readAsBytes();
       _require(
         _hash(bytes) == extra['sha256'],
@@ -579,6 +611,7 @@ Future<NativeLicenseSnapshot> buildNativeLicenseSnapshot({
     records.add({
       'name': name,
       'version': version,
+      'targets': packageTargets[key]!.toList()..sort(),
       'license_expression': expression,
       'repository': package['repository'],
       'source': provenance,
@@ -589,23 +622,33 @@ Future<NativeLicenseSnapshot> buildNativeLicenseSnapshot({
             : 'upstream/$name-$version.crate',
     });
   }
+  await _addTemplateNotices(root, addNotice, checkoutInputs);
+  final inputHashes = <String, String?>{};
+  try {
+    for (final path in checkoutInputs.toList()..sort()) {
+      inputHashes[path] = await nativeLicenseInputHash(root, path);
+    }
+  } on NativeLicenseSourcesFailure catch (error) {
+    throw ToolFailure(error.message);
+  }
   final inventory = <String, dynamic>{
-    'schema': 1,
-    'target': nativeLicenseTarget,
-    'scope': 'target-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools',
+    'schema': 2,
+    'targets': targetNames,
+    'scope': 'target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools',
     'cargo_lock_sha256': _hash(lock),
+    'checkout_inputs_sha256': inputHashes,
     'supplement_provenance': ?supplementProvenance,
     'packages': records,
   };
   sourceFiles['inventory.json'] = utf8.encode(_json(inventory));
   sourceFiles['README.txt'] = utf8.encode(_mplSourceNotice(records));
-  await _addTemplateNotices(root, addNotice);
   return NativeLicenseSnapshot(inventory, notices, sourceFiles);
 }
 
 Future<void> _addTemplateNotices(
   Directory root,
   void Function(String, String) add,
+  Set<String> checkoutInputs,
 ) async {
   final manifest = jsonDecode(
     await File('${root.path}/licenses/source-assets/manifest.json')
@@ -619,6 +662,7 @@ Future<void> _addTemplateNotices(
           !p.posix.split(path).contains('..'),
       'Unsafe source asset license path.',
     );
+    checkoutInputs.add(path);
     final bytes = await File('${root.path}/$path').readAsBytes();
     _require(
       _hash(bytes) == expected,
@@ -662,40 +706,48 @@ String _mplSourceNotice(List<Map<String, dynamic>> packages) {
 }
 
 Future<NativeLicenseSnapshot> _currentSnapshot(Directory root) async {
-  final metadata = await capture([
-    'cargo',
-    'metadata',
-    '--manifest-path',
-    '${root.path}/packages/bloat_matrix/rust/Cargo.toml',
-    '--locked',
-    '--offline',
-    '--format-version',
-    '1',
-    '--filter-platform',
-    nativeLicenseTarget,
-  ], cwd: root);
-  final parsed = Map<String, dynamic>.from(jsonDecode(metadata) as Map);
-  final tree = await capture([
-    'cargo',
-    'tree',
-    '--manifest-path',
-    '${root.path}/packages/bloat_matrix/rust/Cargo.toml',
-    '--locked',
-    '--offline',
-    '--target',
-    nativeLicenseTarget,
-    '--edges',
-    'normal,build',
-    '--prefix',
-    'none',
-    '--format',
-    '{p}',
-  ], cwd: root);
-  return buildNativeLicenseSnapshot(
-    root: root,
-    metadata: parsed,
-    targetPackageKeys: nativeTreePackageKeys(tree, parsed),
+  final lock = Map<String, dynamic>.from(
+    jsonDecode(
+      await File('${root.path}/packages/bloat_matrix/dnix.lock').readAsString(),
+    ) as Map,
   );
+  final targets = <String, NativeLicenseTargetGraph>{};
+  for (final target in nativeLicenseTargets(lock)) {
+    final metadata = await capture([
+      'cargo',
+      'metadata',
+      '--manifest-path',
+      '${root.path}/packages/bloat_matrix/rust/Cargo.toml',
+      '--locked',
+      '--offline',
+      '--format-version',
+      '1',
+      '--filter-platform',
+      target,
+    ], cwd: root);
+    final parsed = Map<String, dynamic>.from(jsonDecode(metadata) as Map);
+    final tree = await capture([
+      'cargo',
+      'tree',
+      '--manifest-path',
+      '${root.path}/packages/bloat_matrix/rust/Cargo.toml',
+      '--locked',
+      '--offline',
+      '--target',
+      target,
+      '--edges',
+      'normal,build',
+      '--prefix',
+      'none',
+      '--format',
+      '{p}',
+    ], cwd: root);
+    targets[target] = NativeLicenseTargetGraph(
+      parsed,
+      packageKeys: nativeTreePackageKeys(tree, parsed),
+    );
+  }
+  return buildNativeLicenseSnapshot(root: root, targets: targets);
 }
 
 Future<void> _writeChanged(File file, List<int> bytes) async {

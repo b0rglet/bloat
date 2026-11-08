@@ -109,6 +109,20 @@ struct WindowsDesktopServices::Impl {
     PersistDelivered();
     gate.Clear();
   }
+  std::optional<std::string> Scope(const M& args) {
+    if (args.count(V("scope"))) return Text(args, "scope");
+    return scope;
+  }
+  void ClearScope(const std::string& owner) {
+    gate.ClearScope(owner);
+    for (auto item = delivered.begin(); item != delivered.end();) {
+      if (item->second.scope == owner) {
+        shell.Remove(item->first);
+        item = delivered.erase(item);
+      } else ++item;
+    }
+    PersistDelivered();
+  }
   void CancelAuthentication() {
     router.CancelBrowser();
     auto pending = std::move(authentication);
@@ -187,26 +201,37 @@ struct WindowsDesktopServices::Impl {
         if (!badge) shell.Badge(0);
         result->Success(V(static_cast<std::int64_t>(configuration)));
         return;
-      } else if (method == "notifications.scope") {
-        const auto& value = Field(a, "scope");
-        std::optional<std::string> next;
-        if (!value.IsNull()) next = Text(a, "scope");
-        router.BindScope(next);
-        scope = next;
+      } else if (method == "notifications.scope" || method == "notifications.scopes") {
+        if (method == "notifications.scope") {
+          const auto& value = Field(a, "scope");
+          scope = value.IsNull() ? std::nullopt : std::optional<std::string>(Text(a, "scope"));
+          router.BindScope(scope);
+        } else {
+          const auto values = Strings(a, "scopes", 4096);
+          scope = values.size() == 1 ? std::optional<std::string>(values.front()) : std::nullopt;
+          router.BindScopes(std::set<std::string>(values.begin(), values.end()));
+        }
         for (auto i = delivered.begin(); i != delivered.end();) {
-          if (!scope || i->second.scope != *scope) {
+          if (!gate.HasScope(i->second.scope)) {
             shell.Remove(i->first);
             i = delivered.erase(i);
           } else
             ++i;
         }
         PersistDelivered();
-        shell.Badge(0);
-        Emit(M{{V("type"), V("actionsAvailable")}});
+        if (method == "notifications.scope") shell.Badge(0);
+        Emit(M{{V("type"), V("actionsAvailable")}, {V("newAction"), V(false)}});
+      } else if (method == "notifications.configureScope") {
+        const auto owner = Text(a, "scope");
+        if (!gate.HasScope(owner)) throw StoreFailure(StoreError::kInvalid);
+        const auto revision = gate.ConfigureScope(owner, Bool(a, "enabled"), Bool(a, "sound"));
+        if (Bool(a, "clearDelivered")) ClearScope(owner);
+        result->Success(V(static_cast<std::int64_t>(revision)));
+        return;
       } else if (method == "notifications.view") {
         auto values = Strings(a, "targets", 1000);
-        gate.UpdateView(std::set<std::string>(values.begin(), values.end()),
-                        Focused());
+        if (const auto owner = Scope(a))
+          gate.UpdateView(*owner, std::set<std::string>(values.begin(), values.end()), Focused());
       } else if (method == "notifications.post") {
         NotificationPost post{Text(a, "identifier"), Text(a, "scope"),
                               Text(a, "target"), Text(a, "marker"),
@@ -229,7 +254,7 @@ struct WindowsDesktopServices::Impl {
         if (ticket && shell.NotificationsAllowed() &&
             gate.Current(*ticket, Focused())) {
           posted =
-              shell.Post(post, title, body, sound && Bool(a, "sound"), [&] {
+              shell.Post(post, title, body, sound && gate.AllowsSound(post.scope) && Bool(a, "sound"), [&] {
                 // Prepare XML/WinRT objects before changing delivery metadata.
                 // Remove a previous card before assigning this attempt's
                 // marker: if Show fails, an older card must not survive under a
@@ -257,10 +282,11 @@ struct WindowsDesktopServices::Impl {
       } else if (method == "notifications.markViewed") {
         auto target = Text(a, "target");
         auto markers = Strings(a, "markers", 1000);
-        gate.MarkViewed(markers);
+        const auto owner = Scope(a);
+        if (owner) gate.MarkViewed(*owner, markers);
         const std::set<std::string> read(markers.begin(), markers.end());
         for (auto i = delivered.begin(); i != delivered.end();) {
-          if (scope && i->second.scope == *scope &&
+          if (owner && i->second.scope == *owner &&
               i->second.target == target && read.count(i->second.marker) &&
               gate.CanRemove(i->first, read)) {
             shell.Remove(i->first);
@@ -271,9 +297,10 @@ struct WindowsDesktopServices::Impl {
         PersistDelivered();
       } else if (method == "notifications.clearTarget") {
         auto target = Text(a, "target");
-        gate.Forget(target);
+        const auto owner = Scope(a);
+        if (owner) gate.Forget(*owner, target);
         for (auto i = delivered.begin(); i != delivered.end();) {
-          if (scope && i->second.scope == *scope &&
+          if (owner && i->second.scope == *owner &&
               i->second.target == target) {
             shell.Remove(i->first);
             i = delivered.erase(i);
@@ -281,7 +308,9 @@ struct WindowsDesktopServices::Impl {
             ++i;
         }
         PersistDelivered();
-      } else if (method == "notifications.clearAll")
+      } else if (method == "notifications.clearScope")
+        ClearScope(Text(a, "scope"));
+      else if (method == "notifications.clearAll")
         Clear();
       else if (method == "notifications.badge") {
         const auto count = Number(a, "count");
@@ -440,7 +469,7 @@ WindowsDesktopServices::WindowsDesktopServices(
             impl_->sink = std::move(sink);
             impl_->Emit(M{{V("type"), V("focus")},
                           {V("focused"), V(impl_->Focused())}});
-            ActionsAvailable();
+            ActionsAvailable(false);
             return nullptr;
           },
           [this](const V*) -> std::unique_ptr<flutter::StreamHandlerError<V>> {
@@ -469,8 +498,9 @@ void WindowsDesktopServices::Poll() {
     }
   impl_->files->Poll();
 }
-void WindowsDesktopServices::ActionsAvailable() {
-  impl_->Emit(M{{V("type"), V("actionsAvailable")}});
+void WindowsDesktopServices::ActionsAvailable(bool new_action) {
+  impl_->Emit(M{{V("type"), V("actionsAvailable")},
+               {V("newAction"), V(new_action)}});
 }
 void WindowsDesktopServices::BeginQuit() {
   impl_->CancelAuthentication();

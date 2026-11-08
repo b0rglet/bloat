@@ -2,9 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import 'lib/build_tools.dart';
+import 'lib/native_license_sources.dart';
 import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';
 import 'package_alpha.dart';
@@ -214,6 +217,68 @@ void main() {
   group('alpha audit', () {
     late Directory root, app;
     late File framework;
+    const target = 'aarch64-apple-darwin';
+    Map<String, Object> nativeReport({
+      Set<String> targets = const {target},
+    }) => {
+      'abi': 17,
+      'native_loader_matches_locked_source': true,
+      'native_code_matches_locked_source': true,
+      'native_sections_match_locked_source': true,
+      'native_sections_sha256': {for (final target in targets) target: 'hash'},
+      'native_code_sha256': {for (final target in targets) target: 'hash'},
+      'external_build_paths_absent': true,
+    };
+    Directory bundledLicenses() => Directory(
+      '${app.path}/Contents/Frameworks/App.framework/Versions/A/Resources/flutter_assets/assets/licenses',
+    );
+    Future<void> writeLicenseAssets() async {
+      final lock = File('${root.path}/packages/bloat_matrix/rust/Cargo.lock');
+      await lock.create(recursive: true);
+      await lock.writeAsString('locked native dependency fixture');
+      final inventory = {
+        'schema': 2,
+        'checkout_inputs_sha256': {
+          for (final path in nativeLicenseCheckoutInputs) path: null,
+        },
+        'targets': [target],
+        'cargo_lock_sha256': sha256
+            .convert(await lock.readAsBytes())
+            .toString(),
+        'packages': <Object>[],
+      };
+      final inventoryBytes = utf8.encode(jsonEncode(inventory));
+      final inventoryFile = File('${root.path}/licenses/native/inventory.json');
+      await inventoryFile.create(recursive: true);
+      await inventoryFile.writeAsBytes(inventoryBytes);
+      final notices = utf8.encode(
+        jsonEncode({
+          'schema': inventory['schema'],
+          'targets': inventory['targets'],
+          'cargo_lock_sha256': inventory['cargo_lock_sha256'],
+          'licenses': [
+            {
+              'packages': ['Bloat'],
+              'text': 'Fixture MIT notice',
+            },
+          ],
+        }),
+      );
+      final archive = Archive()
+        ..addFile(
+          ArchiveFile('inventory.json', inventoryBytes.length, inventoryBytes),
+        );
+      final sources = ZipEncoder().encode(archive);
+      for (final directory in [
+        Directory('${root.path}/apps/bloat/assets/licenses'),
+        bundledLicenses(),
+      ]) {
+        await directory.create(recursive: true);
+        await File('${directory.path}/notices.json').writeAsBytes(notices);
+        await File('${directory.path}/mpl-sources.zip').writeAsBytes(sources);
+      }
+    }
+
     setUp(() async {
       root = await Directory.systemTemp.createTemp('bloat-alpha-audit-');
       app = Directory('${root.path}/Bloat.app');
@@ -230,6 +295,7 @@ void main() {
         'CFBundleIdentifier': identity,
         'CFBundleExecutable': 'Bloat',
       });
+      await writeLicenseAssets();
     });
     tearDown(() => root.delete(recursive: true));
     test(
@@ -287,20 +353,69 @@ void main() {
           tools: SigningTools(root),
           nativeAudit: (_) async {
             calls++;
-            return {
-              'abi': 17,
-              'native_loader_matches_locked_source': true,
-              'native_code_matches_locked_source': true,
-              'native_sections_match_locked_source': true,
-              'native_sections_sha256': <String, String>{},
-              'native_code_sha256': <String, String>{},
-              'external_build_paths_absent': true,
-            };
+            return nativeReport();
           },
         );
         expect(calls, 1);
         expect(receipt['fixture_entrypoints_absent'], isTrue);
         expect(receipt['native_abi'], 17);
+        expect((receipt['native_license_assets'] as Map)['targets'], [target]);
+      },
+    );
+    for (final name in ['notices.json', 'mpl-sources.zip']) {
+      for (final missing in [true, false]) {
+        test(
+          'rejects ${missing ? 'missing' : 'changed'} bundled $name',
+          () async {
+            final file = File('${bundledLicenses().path}/$name');
+            if (missing) {
+              await file.delete();
+            } else {
+              await file.writeAsBytes([...await file.readAsBytes(), 0]);
+            }
+            await expectLater(
+              auditApplication(
+                app,
+                tools: SigningTools(root),
+                nativeAudit: (_) async => nativeReport(),
+              ),
+              throwsA(isA<ToolFailure>()),
+            );
+          },
+        );
+      }
+    }
+    test(
+      'rejects license assets generated against an earlier native lock',
+      () async {
+        await File('${root.path}/packages/bloat_matrix/rust/Cargo.lock')
+            .writeAsString('updated native dependency fixture');
+        await expectLater(
+          auditApplication(
+            app,
+            tools: SigningTools(root),
+            nativeAudit: (_) async => nativeReport(),
+          ),
+          throwsA(isA<ToolFailure>()),
+        );
+      },
+    );
+    test(
+      'requires license coverage for every audited native architecture',
+      () async {
+        for (final targets in [
+          <String>{},
+          {target, 'x86_64-apple-darwin'},
+        ]) {
+          await expectLater(
+            auditApplication(
+              app,
+              tools: SigningTools(root),
+              nativeAudit: (_) async => nativeReport(targets: targets),
+            ),
+            throwsA(isA<ToolFailure>()),
+          );
+        }
       },
     );
   });

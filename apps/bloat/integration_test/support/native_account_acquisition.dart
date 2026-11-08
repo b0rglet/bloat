@@ -107,7 +107,7 @@ Future<Map<String, Object>> verifyNativeAccountAcquisition({
     }
     if (!restoreFailed ||
         reopened != null ||
-        !identical(vault.account, saved) ||
+        vault.account?.encode() != saved.encode() ||
         await vault.workspace.readAsString() != _malformedWorkspace) {
       throw StateError('Failed restore did not preserve the saved account.');
     }

@@ -19,6 +19,28 @@ NotificationPost Post(std::string marker, std::string identifier = "main-card",
 int main() {
   {
     NotificationGate gate;
+    Check(gate.Enqueue({"a", "same-room", "cold-a"}), "first cold account accepted");
+    Check(gate.Enqueue({"b", "same-room", "cold-b"}), "second cold account accepted");
+    gate.BindScopes({"a", "b"});
+    gate.Configure(true);
+    const auto a = gate.ConfigureScope("a", true, false);
+    const auto b = gate.ConfigureScope("b", true, true);
+    Check(gate.TakeActions().size() == 2, "both registered cold accounts survive");
+    gate.UpdateView("a", {"same-room"}, true);
+    Check(!gate.Begin({"a-card", "a", "same-room", "same-event", "same-room"}, a, true), "visible owner suppressed");
+    const auto ticket = gate.Begin({"b-card", "b", "same-room", "same-event", "same-room"}, b, true).value();
+    Check(gate.Current(ticket, true), "same room in another account remains eligible");
+    gate.MarkViewed("a", {"same-event"});
+    gate.ClearScope("a");
+    gate.ConfigureScope("a", false, false);
+    gate.BindScopes({"b"});
+    Check(gate.Current(ticket, true), "other account's privacy/read/logout cannot invalidate a post");
+    Check(!gate.Enqueue({"a", "same-room", "after-logout"}), "removed account cannot route");
+    Check(gate.Enqueue({"b", "same-room", "still-active"}), "remaining account can route");
+    Check(gate.AllowsSound("b"), "remaining account keeps its sound setting");
+  }
+  {
+    NotificationGate gate;
     const NotificationAction action{"scope", "group", "cold"};
     Check(gate.Enqueue(action), "cold action accepted before restoration");
     Check(!gate.Enqueue(action), "duplicate activation rejected");

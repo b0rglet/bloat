@@ -427,6 +427,15 @@ struct WindowsFiles::Impl {
   Completion completion;
   winrt::com_ptr<DropTarget> target;
   bool registered = false, disposed = false, suspended = false;
+  void CompleteDrop(FileResult result, const DropContext& captured) {
+    if (disposed || suspended || !context ||
+        context->context != captured.context ||
+        context->epoch != captured.epoch)
+      return;
+    // The consumer may dispose this owner while handling the event.
+    auto callback = drop;
+    if (callback) callback(std::move(result), captured);
+  }
   bool Start(std::function<FileResult(Worker&)> operation, Completion done) {
     if (disposed || suspended || worker) return false;
     auto state = std::make_shared<Worker>();
@@ -549,24 +558,26 @@ WindowsFiles::WindowsFiles(void* parent, void* view, Drop drop)
            impl_->context.has_value() && !impl_->worker;
   };
   impl_->target->accept = [this](IDataObject* object) {
-    if (!impl_->context) return false;
-    auto context = *impl_->context;
-    try {
-      return impl_->FromObject(object, [this, context](FileResult result) {
-        if (impl_->drop) impl_->drop(std::move(result), context);
-      });
-    } catch (...) {
-      if (impl_->drop)
-        impl_->drop(
-            FileResult{{}, false, "The dropped files could not be read."},
-            context);
-      return false;
-    }
+    return AcceptDrop(object);
   };
   Check(RegisterDragDrop(impl_->view, impl_->target.get()));
   impl_->registered = true;
 }
 WindowsFiles::~WindowsFiles() { Dispose(); }
+bool WindowsFiles::AcceptDrop(void* object) {
+  if (impl_->disposed || impl_->suspended || !impl_->context) return false;
+  const auto context = *impl_->context;
+  try {
+    return impl_->FromObject(
+        static_cast<IDataObject*>(object), [this, context](FileResult result) {
+          impl_->CompleteDrop(std::move(result), context);
+        });
+  } catch (...) {
+    impl_->CompleteDrop(
+        FileResult{{}, false, "The dropped files could not be read."}, context);
+    return false;
+  }
+}
 bool WindowsFiles::Pick(Completion done) {
   auto parent = impl_->parent;
   return impl_->Start(

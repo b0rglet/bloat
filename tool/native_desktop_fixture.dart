@@ -44,6 +44,8 @@ Future<NativeBuild> buildHost() async {
         'NotificationGate.swift',
         'DesktopDropGate.swift',
         'DesktopFiles.swift',
+        'DesktopCredentialsView.swift',
+        'DesktopCredentialsFactory.swift',
         'DesktopContentHost.swift',
         'DesktopServicesPlugin.swift',
       ])

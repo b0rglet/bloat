@@ -106,13 +106,13 @@ desktop_services::ActivationResult StartupHost::Receive(
   if (result == desktop_services::ActivationResult::kAccepted &&
       value.kind == desktop_services::ActivationKind::kNotification &&
       on_actions)
-    on_actions();
+    on_actions(true);
   return result;
 }
 void StartupHost::EngineReady(void* window) {
   window_ = window;
   if (router_) router_->EngineReady();
-  if (on_actions) on_actions();
+  if (on_actions) on_actions(false);
   Poll();
 }
 void StartupHost::Poll() {
@@ -131,6 +131,9 @@ void StartupHost::BeginQuit() {
 }
 void StartupHost::CancelQuit() {
   if (router_) router_->CancelQuit();
+  // A pre-quit click may have been announced while native dispatch was paused.
+  // Wake the preserved queue after reopening it without treating it as a new click.
+  if (on_actions) on_actions(false);
   Poll();
 }
 void StartupHost::Stop() {

@@ -148,6 +148,11 @@ void StartupRouter::BindScope(std::optional<std::string> scope) {
   scope_known_ = true;
   notifications_.Bind(std::move(scope));
 }
+void StartupRouter::BindScopes(std::set<std::string> scopes) {
+  if (!primary_ || disposed_) return;
+  scope_known_ = true;
+  notifications_.BindScopes(std::move(scopes));
+}
 ActivationResult StartupRouter::Receive(const Activation& value) {
   if (!primary_) return ActivationResult::kNotPrimary;
   if (disposed_ || quitting_) return ActivationResult::kUnavailable;
