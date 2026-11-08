@@ -1,0 +1,164 @@
+{
+  "recorded_at_utc": "2026-11-08T00:21:40Z",
+  "source_commit": "6ecd6012dd0eb03542b63d81487fcbfb3639dd04",
+  "scope": "Post-merge macOS ARM64 Release build/audit and headless real Matrix acceptance after the Windows support merge.",
+  "native_lock": {
+    "release": "ced06a31da46",
+    "date": "2026-11-07",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "4ca1f4e97384f1a6371d5ae741f7fdb3ae6bb0d51f258d4a9a138d909c1d7542",
+      "x86_64-pc-windows-msvc/bloat_core.dll": "ae44e8e4a7a7b4ee093b6d1c32a8663899377b478c65232400d83ece516af844",
+      "aarch64-pc-windows-msvc/bloat_core.dll": "f255e54a8819f7b6ef6357182484d7a38a0e009819f8debba9eb73a86db998b4"
+    }
+  },
+  "prior_full_headless_validation": "docs/benchmarks/windows-merge-macos-arm64-20261107.json",
+  "documentation_cleanup": "Windows support guide now accurately says implementation is merged into master and native Windows acceptance remains outstanding on both CPUs; historical review records preserved.",
+  "checks": {
+    "core_live": {
+      "command": "dart tool/local_matrix_probe.dart core",
+      "exit_code": 0,
+      "encrypted_roundtrip_and_restore": {
+        "passed": 1,
+        "seconds": 27.56
+      },
+      "process_tests": {
+        "passed": 19,
+        "elapsed": "4m45s"
+      },
+      "coverage": [
+        "encrypted round trip, key recovery and local store restoration",
+        "cached search/edit/redaction after offline restart",
+        "SDK observer and timeline lifetime",
+        "encrypted media, cancellation, retry and integrity guards",
+        "durable queue and transaction identity across forced termination",
+        "homeserver restart and suspended-client recovery",
+        "encrypted DM creation, invitation decisions and room leave constraints"
+      ],
+      "log": ".tools/postmerge-core-live.log"
+    },
+    "macos_release": {
+      "exit_code": 0,
+      "environment": {
+        "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer",
+        "FLUTTER_MACOS_ARM64_ONLY": "true"
+      },
+      "commands": [
+        "(cd apps/bloat && flutter build macos --release --no-pub --target=lib/main.dart)",
+        "bash tool/finalize_macos_app.sh apps/bloat/build/macos/Build/Products/Release/Bloat.app",
+        "dart tool/package_alpha.dart --audit-app apps/bloat/build/macos/Build/Products/Release/Bloat.app"
+      ],
+      "artifact": "apps/bloat/build/macos/Build/Products/Release/Bloat.app",
+      "build_log": ".tools/postmerge-release-build.log",
+      "audit_log": ".tools/postmerge-release-audit.log",
+      "audit": {
+        "bundle_identifier": "dev.slopbot.bloat",
+        "version": "0.1.0",
+        "build": "1",
+        "minimum_macos": "12.0",
+        "native_abi": 18,
+        "native_loader_matches_locked_source": true,
+        "native_code_matches_locked_source": true,
+        "native_sections_match_locked_source": true,
+        "native_sections_sha256": {
+          "aarch64-apple-darwin": "a07f38ce79b42fd9f9b16910fb120b16779f032fe97f05ba113421c39117586f"
+        },
+        "native_code_sha256": {
+          "aarch64-apple-darwin": "ffc19e8b0cb28d9db985d74e0a08b6cdaddb969744bbcec2ae9ba30bd37307cc"
+        },
+        "native_external_build_paths_absent": true,
+        "main_sha256": "2aecb630aa560ca0845c4e2038e0c6c178cc3082dcc4efc50f6a5896ab6d37a6",
+        "native_bundled_sha256": "e099fd079c78a5333dd02bfd81c9a823c6ed15f88366839d500a947673091430",
+        "hardened_runtime_verified": true,
+        "debugger_access_absent": true,
+        "library_validation_enabled": false,
+        "local_adhoc_library_validation_exception": true,
+        "signature_verified": true,
+        "fixture_entrypoints_absent": true
+      },
+      "native_source_rebuilt": true,
+      "native_release_compile_elapsed": "6m25s",
+      "native_rebuild_scope": "Release hook compiled the pinned Apple library from source and enforced dnix.lock before bundling; no reference lock was changed."
+    },
+    "public_abi": [
+      {
+        "name": "threads",
+        "command": "dart tool/test_matrix_threads.dart",
+        "coverage": "Encrypted room/thread streams, attachment bytes, history pagination, scoped edits/receipts, queue survival, paused cancellation and isolate teardown.",
+        "exit_code": 0,
+        "fixture_teardown_complete": true,
+        "log": ".tools/postmerge-threads.log"
+      },
+      {
+        "name": "room-notifications",
+        "command": "dart tool/test_room_notifications.dart",
+        "coverage": "Local and remote mute sync, same-store/device native session restore, muted encrypted delivery, no alert replay, offline retry and sending during a pending mute request.",
+        "exit_code": 0,
+        "fixture_teardown_complete": true,
+        "log": ".tools/postmerge-room-notifications.log"
+      },
+      {
+        "name": "notification-relations",
+        "command": "dart tool/test_notification_relations.dart",
+        "coverage": "Main-room and thread relationship metadata on real encrypted notifications before key recovery/decryption.",
+        "exit_code": 0,
+        "fixture_teardown_complete": true,
+        "log": ".tools/postmerge-notification-relations.log"
+      },
+      {
+        "name": "maintenance",
+        "command": "dart tool/test_matrix_maintenance.dart",
+        "coverage": "Private room creation/settings/invitations and member permissions; cached search/edit/redaction and scope errors; current-device guard; media cache controls; paused cancellation and isolate teardown.",
+        "exit_code": 0,
+        "fixture_teardown_complete": true,
+        "log": ".tools/postmerge-maintenance.log"
+      },
+      {
+        "name": "media-transport",
+        "command": "dart tool/test_media_transport.dart",
+        "coverage": "Untrusted CA and wrong hostname rejection; trusted account traffic, uncached encrypted download and peer-verified upload byte preservation.",
+        "exit_code": 0,
+        "fixture_teardown_complete": true,
+        "log": ".tools/postmerge-media-transport.log"
+      },
+      {
+        "name": "interop",
+        "command": "BLOAT_INTEROP_DART=1 dart tool/test_matrix_interop.dart",
+        "coverage": "Independent Matrix JS passphrase recovery and cross-signing, signed/unsigned device decryption policy, incoming SAS, Spaces, thread focus/context, durable send and private receipts through the public Dart ABI.",
+        "exit_code": 0,
+        "fixture_teardown_complete": true,
+        "log": ".tools/postmerge-interop.log"
+      }
+    ],
+    "review": "Focused independent review found no macOS regression in account/vault selection, desktop adapters/shortcuts, quit routing or native hook/hash verification.",
+    "documentation": "Current merged status corrected; historical review records preserved. Local links and whitespace checked."
+  },
+  "limits": [
+    "Runs on macOS ARM64 with disposable local accounts. No Windows executables or Windows Flutter engine were run.",
+    "Headless Matrix probes do not exercise actual OS Keychain prompts, notification banners/sounds, or foreground app interaction.",
+    "Release audit covers a local ad-hoc signed app, not notarization or distribution acceptance.",
+    "The full merged unit/headless suite is referenced from the immediately preceding merge validation; this run targets Release packaging and live Matrix behavior.",
+    "Mute restoration reopens a native session in the same Dart process. The separate core process cases exercise forced termination and cold restoration of durable queue/history."
+  ],
+  "completed": true,
+  "fixture_environment": {
+    "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer",
+    "CARGO_BUILD_JOBS": "2",
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0",
+    "CARGO_INCREMENTAL": "0"
+  },
+  "target": "aarch64-apple-darwin",
+  "source_tree": "03d61286c102bfc02e069cbd4b413b807ce627f7",
+  "production_source_changed": false,
+  "evidence_sha256": {
+    ".tools/postmerge-core-live.log": "4c34a81d8ed8117c7ae76c7e7cb58f4c5241394a78f650fd1d2cae154589d301",
+    ".tools/postmerge-release-build.log": "a275f7996de42002cbef1320eb277f90c510e9e88a433e78bdd2268c8fde9b18",
+    ".tools/postmerge-release-audit.log": "c12012521e9a0870ad5292c644145ae6a8b16d5f6a7ca80249be469454df4bd8",
+    ".tools/postmerge-threads.log": "870cba002281331014fd69c1c9878b2842a667d0e798903973cde22c48464261",
+    ".tools/postmerge-room-notifications.log": "89b6c8b630a6235b37951fe39a7fb2dee463ab9c8112068a3bc99b3d0c55fc1e",
+    ".tools/postmerge-notification-relations.log": "a44d18f2ee1329f727047e5d1fe7c912b430e1e4ca5a30589c64c33d1df0f14b",
+    ".tools/postmerge-maintenance.log": "5a3628a1645568d7d1134afb08ab6ee7542b8909cb1680efeeb1f6e2e9812e2e",
+    ".tools/postmerge-media-transport.log": "ba98db6e646b5e9d4651f7e3573441ade690fb15c529b7e468076236711387fa",
+    ".tools/postmerge-interop.log": "f2ee0dd7c68181d9336cf91af07ecc3cf0fc00c38a2a3258ff9499961b87772a"
+  }
+}

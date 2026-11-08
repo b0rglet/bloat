@@ -1,9 +1,8 @@
 # Windows support
 
-Work remains isolated in `work/windows-native-support` at
-`~/dev/fatrix-windows`. The original checkout is not changed.
-Both **Windows 11 x86_64 and ARM64** are native targets. There is no Windows
-installation or virtualization available on this development machine.
+Both **Windows 11 x86_64 and ARM64** are native targets. The implementation is
+merged into `master`; native runtime acceptance remains outstanding on both
+architectures.
 
 Windows services are selected normally by platform. There is no experimental
 build switch, sign-in refusal, or “not tested yet” capability flag. Missing
@@ -241,6 +240,9 @@ Earlier benchmark records retain their historical source state.
 The [main-branch merge validation](benchmarks/windows-merge-macos-arm64-20261107.json)
 records integration with the newer Matrix ABI and account-opening modules,
 including rebuilt native hashes and the checks run on the combined source.
+The [post-merge macOS acceptance](benchmarks/windows-merge-macos-integration-20261108.json)
+records the Release build/audit and real encrypted Matrix regressions. These
+checks do not execute Windows code or replace native Windows acceptance.
 
 ## Build and install on each Windows architecture
 
