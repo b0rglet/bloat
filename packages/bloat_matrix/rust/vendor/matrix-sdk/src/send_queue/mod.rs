@@ -1,4 +1,4 @@
-// Bloat modification: omit cancelled in-flight requests from local echo snapshots.
+// Bloat modification: omit cancelled echoes and expose synchronized pending work.
 // Copyright 2024 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -652,6 +652,16 @@ impl RoomSendQueue {
         let local_echoes = self.inner.queue.local_echoes(self).await?;
 
         Ok((local_echoes, self.inner.update_sender.subscribe()))
+    }
+
+    /// Whether this room still has queued or in-flight work, including dependent
+    /// requests such as the redaction of a cancelled send that has no local echo.
+    ///
+    /// The snapshot is synchronized with queue transitions. Callers using it
+    /// before leaving a room must separately prevent new requests being queued
+    /// between this check and the leave operation.
+    pub async fn has_pending_requests(&self) -> Result<bool, RoomSendQueueError> {
+        Ok(self.inner.queue.has_pending_requests().await?)
     }
 
     /// A task that must be spawned in the async runtime, running in the
@@ -1434,6 +1444,24 @@ impl QueueStorage {
             store: StoreLock { client, being_sent: Default::default() },
             thumbnail_file_sizes: Default::default(),
         }
+    }
+
+    async fn has_pending_requests(&self) -> Result<bool, RoomSendQueueStorageError> {
+        // A dependent request can become a regular request while the worker
+        // runs. Hold the same lock across both reads so that handoff cannot
+        // look empty to a caller deciding whether it can leave the room.
+        let guard = self.store.lock().await;
+        let client = guard.client()?;
+        let store = client.state_store();
+        Ok(guard.being_sent.is_some()
+            || !store
+                .load_send_queue_requests(&self.room_id)
+                .await?
+                .is_empty()
+            || !store
+                .load_dependent_queued_requests(&self.room_id)
+                .await?
+                .is_empty())
     }
 
     /// Push a new event to be sent in the queue, with a default priority of 0.
@@ -3278,6 +3306,7 @@ mod tests {
             .unwrap();
         let room = client.get_room(room_id).unwrap();
         let queue = room.send_queue();
+        assert!(!queue.has_pending_requests().await.unwrap());
         let cancelled =
             queue.send(RoomMessageEventContent::text_plain("cancel").into()).await.unwrap();
         let retained =
@@ -3291,6 +3320,92 @@ mod tests {
         let echoes = queue.subscribe().await.unwrap().0;
         assert_eq!(echoes.len(), 1);
         assert_eq!(echoes[0].transaction_id, retained.transaction_id);
+        assert!(queue.has_pending_requests().await.unwrap());
+    }
+
+    #[async_test]
+    async fn test_bloat_pending_work_survives_parent_and_dependent_transitions() {
+        use matrix_sdk_base::store::SentRequestKey;
+        use ruma::event_id;
+
+        let client = logged_in_client(None).await;
+        // Use isolated SDK queue storage so no background worker can consume
+        // the controlled durable states before the assertions inspect them.
+        let room_id = room_id!("!pending:b.c");
+        let queue = super::QueueStorage::new(WeakClient::from_client(&client), room_id.to_owned());
+        assert!(!queue.has_pending_requests().await.unwrap());
+        let content =
+            SerializableEventContent::new(&RoomMessageEventContent::text_plain("cancel").into())
+                .unwrap();
+        let transaction_id = queue
+            .push(content.clone().into(), MilliSecondsSinceUnixEpoch::now())
+            .await
+            .unwrap();
+        assert!(queue.has_pending_requests().await.unwrap());
+        queue.peek_next_to_send().await.unwrap().unwrap();
+        assert!(queue.cancel_event(&transaction_id, None).await.unwrap());
+        assert!(queue.has_pending_requests().await.unwrap());
+
+        let (event, event_type) = content.into_raw();
+        queue
+            .mark_as_sent(
+                &transaction_id,
+                SentRequestKey::Event {
+                    event_id: event_id!("$sent").to_owned(),
+                    event,
+                    event_type,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(
+            client
+                .state_store()
+                .load_send_queue_requests(room_id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(queue.has_pending_requests().await.unwrap());
+
+        let dependent = client
+            .state_store()
+            .load_dependent_queued_requests(room_id)
+            .await
+            .unwrap();
+        assert_eq!(dependent.len(), 1);
+        assert!(
+            queue
+                .remove_dependent_send_queue_request(&dependent[0].own_transaction_id)
+                .await
+                .unwrap()
+        );
+        assert!(!queue.has_pending_requests().await.unwrap());
+
+        // Pause an SDK store transition before publishing its final state. The
+        // pending snapshot must wait for that transition's lock, not return an
+        // intermediate empty result.
+        let guard = queue.store.lock().await;
+        let pending = queue.has_pending_requests();
+        tokio::pin!(pending);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), &mut pending)
+                .await
+                .is_err()
+        );
+        client
+            .state_store()
+            .save_dependent_queued_request(
+                room_id,
+                &transaction_id,
+                ChildTransactionId::new(),
+                MilliSecondsSinceUnixEpoch::now(),
+                DependentQueuedRequestKind::RedactEvent,
+            )
+            .await
+            .unwrap();
+        drop(guard);
+        assert!(pending.await.unwrap());
     }
 
     #[test]

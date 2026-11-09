@@ -7,6 +7,17 @@ must not resurrect that cancelled echo. A controlled queue regression keeps a
 request in flight and verifies that cancellation hides only that request,
 without deleting or replacing the SDK's durable work.
 
+`RoomSendQueue::has_pending_requests` exposes a synchronized snapshot of regular,
+in-flight and dependent SDK work. It holds the queue's existing store lock across
+both durable lists, so moving dependent work into the regular queue cannot look
+empty. Bloat uses it while holding its shared room mutation lock before leaving;
+new queue intake remains excluded until leave finishes. Hidden cancelled-send
+redactions therefore retain room membership until they settle. This API does not
+change queue processing or cancellation, and callers must still serialize their
+own new intake. Controlled queue tests cover parent completion, dependent-only
+cleanup and store-lock transitions; an adapter HTTP regression checks cancellation,
+failed redaction, retry and eventual leave.
+
 Snapshot: matrix-sdk 0.19.1 from the published Cargo registry package.
 Original package SHA-256:
 `2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e`.

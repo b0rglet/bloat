@@ -1,9 +1,9 @@
 {
-  "release": "8020686caaa7",
-  "date": "2026-11-08",
+  "release": "f2e9cc2e78a3",
+  "date": "2026-11-09",
   "files": {
-    "aarch64-apple-darwin/libbloat_core.dylib": "c01e9d31783093163dd1b12a016ff79654de5ca8f6cbf1cf254191b740b9cb62",
-    "x86_64-pc-windows-msvc/bloat_core.dll": "c01e8abd85649e847883787abf088f3eafaeac26b335271d4d2f77a70010efd2",
-    "aarch64-pc-windows-msvc/bloat_core.dll": "3c57804eee6cdeeeccef19becca85dd7044dbc46019131d3171f42861e751784"
+    "aarch64-apple-darwin/libbloat_core.dylib": "4b4ae19c11c8f62d5a92558894857a6628256ced783875dd4fc4b873ee817b1c",
+    "x86_64-pc-windows-msvc/bloat_core.dll": "c489b0fd4fedf62db6e3794dbad8e77e418db49d31d0aadc57d88bc0c6474133",
+    "aarch64-pc-windows-msvc/bloat_core.dll": "e0e9e024dedd43bb1506575cece06480daac2f42bf062972d385cb7f04cf8507"
   }
 }

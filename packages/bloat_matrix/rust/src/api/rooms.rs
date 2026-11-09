@@ -354,16 +354,23 @@ impl ChatSession {
         if let Some(room) = self.client.get_room(&id) {
             match room.state() {
                 RoomState::Joined => {
-                    let (pending, _) = room.send_queue().subscribe().await.map_err(|_| {
-                        CoreError::new(
-                            CoreErrorKind::Storage,
-                            "Could not check queued messages. Try again before leaving.",
-                            true,
-                        )
-                    })?;
-                    if !pending.is_empty() {
+                    // The shared room lock prevents new app queue intake until
+                    // leave finishes. SDK pending work also includes cancelled
+                    // sends' dependent redactions, which have no visible echo.
+                    let pending = room
+                        .send_queue()
+                        .has_pending_requests()
+                        .await
+                        .map_err(|_| {
+                            CoreError::new(
+                                CoreErrorKind::Storage,
+                                "Could not check queued messages. Try again before leaving.",
+                                true,
+                            )
+                        })?;
+                    if pending {
                         return Err(CoreError::invalid(
-                            "This room has queued messages. Reconnect and let them send before leaving.",
+                            "This room has queued messages or message changes. Reconnect and let them finish before leaving.",
                         ));
                     }
                     room.leave()
