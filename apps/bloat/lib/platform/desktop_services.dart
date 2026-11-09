@@ -400,7 +400,12 @@ class DesktopServices {
       if (!paste && error.code == os.DesktopErrorCode.cancelled) {
         return const [];
       }
-      throw PlatformException(code: 'attachment', message: error.message);
+      throw PlatformException(
+        code: paste && error.code == os.DesktopErrorCode.unsupported
+            ? 'unsupported'
+            : 'attachment',
+        message: error.message,
+      );
     }
   }
 

@@ -780,7 +780,13 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
     Action<PasteTextIntent>? fallback,
   ) async {
     try {
-      final files = await desktop.pickAttachments(paste: true);
+      List<DesktopFile> files;
+      try {
+        files = await desktop.pickAttachments(paste: true);
+      } on PlatformException catch (error) {
+        if (error.code != 'unsupported') rethrow;
+        files = const [];
+      }
       if (!alive()) return;
       if (files.isEmpty) {
         fallback?.invoke(intent);

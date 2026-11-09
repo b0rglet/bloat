@@ -1,0 +1,280 @@
+import 'dart:async';
+
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/chat_controller.dart';
+import 'package:bloat/core/media_backend.dart';
+import 'package:bloat/features/composer/message_composer.dart';
+import 'package:bloat/platform/desktop_services.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'chat_controller_test.dart' show ControlledBackend, firstRoom;
+
+class _MediaBackend extends ControlledBackend implements MediaBackend {
+  final sent = <String>[];
+
+  @override
+  Future<void> sendAttachment(
+    String room,
+    String name,
+    String mime,
+    Uint8List bytes,
+  ) async => sent.add(name);
+
+  @override
+  Future<Uint8List> downloadAttachment(String room, String id) async =>
+      Uint8List(1);
+}
+
+class _Desktop extends DesktopServices {
+  int pasteRequests = 0;
+
+  // Exercise the real typed adapter independently of app platform selection.
+  @override
+  bool get available => true;
+
+  @override
+  Stream<DesktopEvent> get events => const Stream.empty();
+
+  @override
+  Future<List<DesktopFile>> pickAttachments({bool paste = false}) {
+    if (paste) pasteRequests++;
+    return super.pickAttachments(paste: paste);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const methods = MethodChannel('dev.slopbot.desktop_services/methods');
+  const clipboardText = 'Plain clipboard text';
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  late _MediaBackend backend;
+  late _Desktop desktop;
+  int clipboardReads = 0;
+  int nativePastes = 0;
+  Future<Object?> Function()? nativePaste;
+
+  setUp(() {
+    backend = _MediaBackend();
+    desktop = _Desktop();
+    clipboardReads = 0;
+    nativePastes = 0;
+    nativePaste = () async => const [];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') {
+        clipboardReads++;
+        return {'text': clipboardText};
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(methods, (call) async {
+      if (call.method == 'files.paste') {
+        nativePastes++;
+        return nativePaste!();
+      }
+      return null;
+    });
+  });
+
+  tearDown(() {
+    messenger.setMockMethodCallHandler(methods, null);
+    messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  final input = find.byKey(const ValueKey('message-input'));
+  String text(WidgetTester tester) =>
+      tester.widget<BloatTextField>(input).controller!.text;
+
+  Future<void> open(WidgetTester tester, {String initial = ''}) async {
+    final controller = ChatController(backend)..start();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(controller.dispose);
+    });
+    await tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: MessageComposer(
+            controller: controller,
+            room: firstRoom,
+            desktop: desktop,
+          ),
+        ),
+      ),
+    );
+    if (initial.isNotEmpty) await tester.enterText(input, initial);
+    await tester.tap(input);
+    await tester.pumpAndSettle();
+    clipboardReads = 0;
+  }
+
+  Future<void> paste(WidgetTester tester) async {
+    final primary = defaultTargetPlatform == TargetPlatform.macOS
+        ? LogicalKeyboardKey.metaLeft
+        : LogicalKeyboardKey.controlLeft;
+    await tester.sendKeyDownEvent(primary);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(primary);
+    await tester.pumpAndSettle();
+  }
+
+  for (final platform in [
+    TargetPlatform.linux,
+    TargetPlatform.windows,
+    TargetPlatform.macOS,
+  ]) {
+    testWidgets(
+      '${platform.name} unsupported attachment paste preserves text paste',
+      (tester) async {
+        nativePaste = () async => throw PlatformException(
+          code: 'unsupported',
+          message: 'Native clipboard files are unsupported.',
+        );
+        await open(tester);
+        await paste(tester);
+        expect(desktop.pasteRequests, 1);
+        // The Linux service may reject before the channel if its native layer
+        // is unavailable. Both typed unsupported paths must preserve text paste.
+        if (platform != TargetPlatform.linux) expect(nativePastes, 1);
+        expect(clipboardReads, greaterThan(0));
+        expect(text(tester), clipboardText);
+        expect(find.text('Could not paste the attachment.'), findsNothing);
+        expect(find.text('Send attachments'), findsNothing);
+        expect(backend.sent, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+
+  testWidgets('a missing native paste implementation preserves text paste', (
+    tester,
+  ) async {
+    nativePaste = () async => throw MissingPluginException();
+    await open(tester);
+    await paste(tester);
+    expect(nativePastes, 1);
+    expect(clipboardReads, greaterThan(0));
+    expect(text(tester), clipboardText);
+    expect(find.text('Could not paste the attachment.'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets(
+    'an empty native file selection still invokes normal text paste',
+    (tester) async {
+      await open(tester);
+      await paste(tester);
+      expect(nativePastes, 1);
+      expect(clipboardReads, greaterThan(0));
+      expect(text(tester), clipboardText);
+      expect(find.text('Could not paste the attachment.'), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  for (final code in ['failed', 'denied', 'cancelled', 'invalidInput']) {
+    testWidgets(
+      '$code attachment paste remains an error without text fallback',
+      (tester) async {
+        nativePaste = () async => throw PlatformException(
+          code: code,
+          message: 'File operation failed.',
+        );
+        await open(tester, initial: 'Keep this draft');
+        await paste(tester);
+        expect(nativePastes, 1);
+        expect(clipboardReads, 0);
+        expect(text(tester), 'Keep this draft');
+        expect(find.text('Could not paste the attachment.'), findsOneWidget);
+        expect(find.text('Send attachments'), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+  }
+
+  testWidgets(
+    'invalid native file data does not silently paste clipboard text',
+    (tester) async {
+      nativePaste = () async => [
+        {'name': 'broken.txt', 'mime': 'text/plain', 'bytes': Uint8List(0)},
+      ];
+      await open(tester);
+      await paste(tester);
+      expect(nativePastes, 1);
+      expect(clipboardReads, 0);
+      expect(text(tester), isEmpty);
+      expect(find.text('Could not paste the attachment.'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'supported file paste stages the attachment without pasting text',
+    (tester) async {
+      nativePaste = () async => [
+        {'name': 'Clipboard.txt', 'mime': 'text/plain', 'bytes': Uint8List(1)},
+      ];
+      await open(tester);
+      await paste(tester);
+      expect(nativePastes, 1);
+      expect(clipboardReads, 0);
+      expect(text(tester), isEmpty);
+      expect(find.text('Clipboard.txt'), findsOneWidget);
+      expect(find.text('Send attachments'), findsOneWidget);
+      expect(find.text('Could not paste the attachment.'), findsNothing);
+      expect(backend.sent, isEmpty);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'unsupported paste completion after disposal does not read text',
+    (tester) async {
+      final gate = Completer<Object?>();
+      nativePaste = () => gate.future;
+      await open(tester);
+      await paste(tester);
+      expect(nativePastes, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      gate.completeError(PlatformException(code: 'unsupported'));
+      await tester.pumpAndSettle();
+      expect(clipboardReads, 0);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  test(
+    'adapter retains unsupported paste while preserving picker errors',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      messenger.setMockMethodCallHandler(
+        methods,
+        (_) async => throw PlatformException(
+          code: 'unsupported',
+          message: 'Files are unavailable.',
+        ),
+      );
+      for (final paste in [false, true]) {
+        await expectLater(
+          desktop.pickAttachments(paste: paste),
+          throwsA(
+            isA<PlatformException>()
+                .having(
+                  (error) => error.code,
+                  'code',
+                  paste ? 'unsupported' : 'attachment',
+                )
+                .having(
+                  (error) => error.message,
+                  'message',
+                  'Files are unavailable.',
+                ),
+          ),
+        );
+      }
+    },
+  );
+}
