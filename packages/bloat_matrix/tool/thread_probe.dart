@@ -267,6 +267,18 @@ Future<void> main() async {
       () => error,
     );
     marker('encrypted_thread_attachment');
+    final sentAttachment = thread.singleWhere(
+      (m) => m.attachment?.name == 'thread-proof.bin' && m.eventId != null,
+    );
+    final gallery = await parent.roomMedia(room);
+    final galleryAttachment = gallery.items.singleWhere(
+      (item) => item.eventId == sentAttachment.eventId,
+    );
+    check(
+      galleryAttachment.threadRoot == root &&
+          galleryAttachment.attachment.encrypted,
+      'Encrypted gallery attachment lost its original thread identity',
+    );
     final directory = await parent.listThreads(room);
     check(directory.items.length == 1);
     final summary = directory.items.singleWhere(

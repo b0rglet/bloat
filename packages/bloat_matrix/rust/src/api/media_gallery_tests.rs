@@ -43,6 +43,7 @@ enum Relations {
     RepeatedCursor,
     RevisionCap,
     Edited,
+    EditedWithThread,
     Unavailable,
     Disconnected,
     Expired,
@@ -359,14 +360,21 @@ impl ServerState {
                     )],
                     Some(format!("revision-{count}")),
                 ),
-                Relations::Edited => (
-                    vec![
-                        edit(&id, "$wrong-sender", "@other:localhost", "invalid"),
-                        edit(&id, "$latest", SENDER, "latest"),
-                        edit(&id, "$older-edit", SENDER, "older"),
-                    ],
-                    None,
-                ),
+                Relations::Edited | Relations::EditedWithThread => {
+                    let mut latest = edit(&id, "$latest", SENDER, "latest");
+                    if matches!(self.relations.get(&id), Some(Relations::EditedWithThread)) {
+                        latest["content"]["m.new_content"]["m.relates_to"] =
+                            thread_relation("$replacement-thread");
+                    }
+                    (
+                        vec![
+                            edit(&id, "$wrong-sender", "@other:localhost", "invalid"),
+                            latest,
+                            edit(&id, "$older-edit", SENDER, "older"),
+                        ],
+                        None,
+                    )
+                }
                 Relations::Unavailable => {
                     return Some((
                         503,
@@ -441,6 +449,10 @@ fn original(id: &str) -> Value {
     json!({"type":"m.room.message","event_id":id,"room_id":ROOM,"sender":SENDER,"origin_server_ts":1,"content":file_content(&format!("original-{}",id.trim_start_matches('$')))})
 }
 
+fn thread_relation(root: &str) -> Value {
+    json!({"rel_type":"m.thread", "event_id":root, "m.in_reply_to":{"event_id":"$previous-reply"}, "is_falling_back":true})
+}
+
 fn text_original(id: &str) -> Value {
     let mut event = original(id);
     event["content"] = json!({"msgtype":"m.text", "body":"Original fixture text"});
@@ -480,6 +492,149 @@ async fn download(
     )
     .await
     .expect("gallery download exceeded the fixture deadline")
+}
+
+#[tokio::test]
+async fn gallery_thread_identity_comes_from_original_messages() {
+    let fixture = Fixture::new(
+        &[
+            "$thread-file",
+            "$edited-thread-file",
+            "$room-file",
+            "$reply-file",
+        ],
+        &[("$edited-thread-file", Relations::Edited)],
+    );
+    {
+        let mut state = fixture.state.lock().unwrap();
+        state.history[0]["content"]["m.relates_to"] = thread_relation("$first-thread");
+        state.history[1]["content"]["m.relates_to"] = thread_relation("$second-thread");
+        state.history[1]["content"]["m.relates_to"]["is_falling_back"] = json!(false);
+        state.history[3]["content"]["m.relates_to"] =
+            json!({"m.in_reply_to":{"event_id":"$ordinary-reply-target"}});
+    }
+    let session = fixture.session().await;
+    let result = page(&session, "initial-page").await.unwrap();
+    assert_eq!(result.items.len(), 4);
+    assert_eq!(
+        result.items[0].thread_root.as_deref(),
+        Some("$first-thread")
+    );
+    assert_eq!(
+        result.items[1].thread_root.as_deref(),
+        Some("$second-thread")
+    );
+    assert_eq!(result.items[1].attachment.name, "latest.bin");
+    assert!(result.items[2].thread_root.is_none());
+    assert!(result.items[3].thread_root.is_none());
+    assert_eq!(result.missing_keys, 0);
+    assert_eq!(result.skipped_items, 0);
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn gallery_edits_cannot_retarget_original_thread_identity() {
+    let fixture = Fixture::new(
+        &["$thread-file", "$room-file"],
+        &[
+            ("$thread-file", Relations::EditedWithThread),
+            ("$room-file", Relations::EditedWithThread),
+        ],
+    );
+    fixture.state.lock().unwrap().history[0]["content"]["m.relates_to"] =
+        thread_relation("$original-thread");
+    let session = fixture.session().await;
+    let result = page(&session, "initial-page").await.unwrap();
+    assert_eq!(result.items.len(), 2);
+    assert_eq!(
+        result.items[0].thread_root.as_deref(),
+        Some("$original-thread")
+    );
+    assert!(result.items[1].thread_root.is_none());
+    assert!(
+        result
+            .items
+            .iter()
+            .all(|item| item.attachment.name == "latest.bin")
+    );
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn gallery_thread_metadata_ignores_malformed_redacted_and_replacement_events() {
+    let fixture = Fixture::new(&[], &[]);
+    {
+        let mut state = fixture.state.lock().unwrap();
+        for (id, relation) in [
+            (
+                "$invalid-id",
+                json!({"rel_type":"m.thread", "event_id":"invalid"}),
+            ),
+            ("$missing-id", json!({"rel_type":"m.thread"})),
+            (
+                "$invalid-flag",
+                json!({"rel_type":"m.thread", "event_id":"$root", "is_falling_back":"true"}),
+            ),
+            (
+                "$other-relation",
+                json!({"rel_type":"m.reference", "event_id":"$root"}),
+            ),
+        ] {
+            let mut event = original(id);
+            event["content"]["m.relates_to"] = relation;
+            state.history.push(event);
+        }
+        let mut redacted = original("$redacted-thread-file");
+        redacted["content"]["m.relates_to"] = thread_relation("$redacted-thread");
+        redacted["unsigned"] = json!({"redacted_because":{
+            "type":"m.room.redaction", "event_id":"$redaction", "sender":SENDER,
+            "origin_server_ts":2, "content":{}, "redacts":"$redacted-thread-file"
+        }});
+        state.history.push(redacted);
+        let mut replacement = edit("$absent-original", "$replacement", SENDER, "replacement");
+        replacement["content"]["m.new_content"]["m.relates_to"] =
+            thread_relation("$replacement-thread");
+        state.history.push(replacement);
+    }
+    let session = fixture.session().await;
+    let result = page(&session, "initial-page").await.unwrap();
+    assert_eq!(result.items.len(), 4);
+    assert!(result.items.iter().all(|item| item.thread_root.is_none()));
+    assert!(result.items.iter().all(|item| !matches!(
+        item.event_id.as_str(),
+        "$redacted-thread-file" | "$replacement"
+    )));
+    let requests = fixture.state.lock().unwrap().relation_requests.clone();
+    assert!(!requests.contains_key("$redacted-thread-file"));
+    assert!(!requests.contains_key("$replacement"));
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn gallery_reverse_filter_preserves_original_and_edited_thread_identity() {
+    let fixture = filtered_fixture(EditFilter::Supported);
+    {
+        let mut state = fixture.state.lock().unwrap();
+        state.history[0]["content"]["m.relates_to"] = thread_relation("$unedited-thread");
+        state.history[1] = text_original("$edited");
+        state.history[1]["content"]["m.relates_to"] = thread_relation("$edited-thread");
+    }
+    let session = fixture.session().await;
+    let result = page(&session, "initial-page").await.unwrap();
+    assert_eq!(result.items.len(), FILTER_IDS.len());
+    assert_eq!(
+        result.items[0].thread_root.as_deref(),
+        Some("$unedited-thread")
+    );
+    assert_eq!(
+        result.items[1].thread_root.as_deref(),
+        Some("$edited-thread")
+    );
+    assert_eq!(result.items[1].attachment.name, "latest.bin");
+    let requests = fixture.state.lock().unwrap().relation_requests.clone();
+    assert!(!requests.contains_key("$first"));
+    assert_eq!(requests["$edited"], 1);
+    session.shutdown().await;
 }
 
 #[tokio::test]

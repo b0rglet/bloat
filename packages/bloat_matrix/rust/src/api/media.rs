@@ -18,7 +18,9 @@ use matrix_sdk::{
             relation::RelationType,
             room::{
                 MediaSource,
-                message::{MessageType, Relation},
+                message::{
+                    MessageType, OriginalSyncRoomMessageEvent, Relation, SyncRoomMessageEvent,
+                },
             },
         },
     },
@@ -293,9 +295,21 @@ impl MediaResolutionError {
     }
 }
 
+fn original_message(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
+    let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+        SyncRoomMessageEvent::Original(message),
+    )) = event.raw().deserialize().ok()?
+    else {
+        return None;
+    };
+    if matches!(message.content.relates_to, Some(Relation::Replacement(_))) {
+        return None;
+    }
+    Some(message)
+}
+
 fn is_original_message(event: &TimelineEvent) -> bool {
-    matches!(event.raw().deserialize(), Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(message)))
-        if message.as_original().is_some_and(|message| !matches!(message.content.relates_to, Some(Relation::Replacement(_)))))
+    original_message(event).is_some()
 }
 
 /// Resolve edits through SDK-decrypted, room-scoped relations and the exact
@@ -311,18 +325,24 @@ async fn canonical_media(
     let Some(content) = TimelineItemContent::from_event(room, original.clone()).await else {
         return Ok(None);
     };
-    let thread_root = content.thread_root().map(|id| id.to_string());
     if content.is_unable_to_decrypt() {
         return Ok(Some(CanonicalMedia {
             content,
             authenticity,
             edit_id: None,
-            thread_root,
+            thread_root: None,
         }));
     }
-    if !is_original_message(&original) {
+    let Some(message) = original_message(&original) else {
         return Ok(None);
-    }
+    };
+    // The context-free SDK content projection omits thread metadata. Keep the
+    // validated original relation: a replacement cannot move a message between
+    // threads, even if its new content includes another relation.
+    let thread_root = match message.content.relates_to {
+        Some(Relation::Thread(thread)) => Some(thread.event_id.to_string()),
+        _ => None,
+    };
     let Some(id) = original.event_id() else {
         return Ok(None);
     };
