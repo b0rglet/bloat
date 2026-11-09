@@ -24,12 +24,16 @@ class AccountNotificationsBackend extends NotificationTestBackend {
 class RouterDesktop extends TestDesktop {
   Future<void>? accountsGate;
   Future<void>? configurationGate;
+  Object? configurationFailure;
   Future<void>? suspensionGate;
   bool failSuspension = false;
   @override
   Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
     if (method == 'accounts') await accountsGate;
     if (method == 'accountPreferences') await configurationGate;
+    if (method == 'accountPreferences' && configurationFailure != null) {
+      throw configurationFailure!;
+    }
     if (method == 'suspendNotifications' && args?['suspended'] == true) {
       await suspensionGate;
     }
@@ -71,6 +75,8 @@ void main() {
   late ChatController a, b;
   final activated = <String>[];
   final saved = <String, NotificationPreferences>{};
+  Object? saveFailure;
+  int saveAttempts = 0;
   const enabled = NotificationPreferences(enabled: true);
 
   void setUpFixture() {
@@ -81,6 +87,8 @@ void main() {
     b = ChatController(bBackend);
     activated.clear();
     saved.clear();
+    saveFailure = null;
+    saveAttempts = 0;
     router = NotificationRouter(
       desktop: desktop,
       activateAccount: (id) async {
@@ -88,7 +96,11 @@ void main() {
         router.setActive(id, userInitiated: false);
         return true;
       },
-      savePreferences: (id, value) async => saved[id] = value,
+      savePreferences: (id, value) async {
+        saveAttempts++;
+        if (saveFailure != null) throw saveFailure!;
+        saved[id] = value;
+      },
     );
   }
 
@@ -553,6 +565,98 @@ void main() {
     expect(desktop.delivered, isEmpty);
   });
 
+  for (final previews in [false, true]) {
+    for (final failStatus in [false, true]) {
+      testWidgets(
+        'failed preview save shows effective $previews policy even when status fails: $failStatus',
+        (tester) async {
+          setUpFixture();
+          desktop.current = const DesktopStatus(
+            permission: 'authorized',
+            alerts: true,
+            sound: true,
+            badge: true,
+          );
+          final notifications = await router.attach(
+            'a',
+            a,
+            preferences: enabled.copyWith(previews: !previews),
+          );
+          final nativeStatus = notifications.status.value;
+          saveFailure = StateError('Private registry diagnostic');
+          desktop.failStatus = failStatus;
+          final next = enabled.copyWith(previews: previews);
+          await expectLater(
+            notifications.preferences(next),
+            throwsA(
+              isA<ChatFailure>()
+                  .having((e) => e.retryable, 'retryable', true)
+                  .having(
+                    (e) => e.message,
+                    'safe failure message',
+                    'Notification settings apply for this session, but could not be saved. Try again.',
+                  ),
+            ),
+          );
+          final shown = notifications.status.value;
+          expect(shown.preferences.previews, previews);
+          expect(shown.permission, nativeStatus.permission);
+          expect(shown.focused, nativeStatus.focused);
+          expect(shown.alerts, nativeStatus.alerts);
+          expect(shown.sound, nativeStatus.sound);
+          expect(shown.badge, nativeStatus.badge);
+          expect(saved, isEmpty);
+
+          incoming(aBackend, 'after-failed-save');
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(desktop.delivered, hasLength(1));
+          expect(
+            (desktop.delivered.single['preferences'] as Map)['previews'],
+            previews,
+          );
+
+          saveFailure = null;
+          desktop.failStatus = false;
+          await notifications.preferences(next);
+          expect(saveAttempts, 2);
+          expect(saved['a']!.toMap(), next.toMap());
+          expect(notifications.status.value.preferences.previews, previews);
+          await tester.pump(const Duration(milliseconds: 100));
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'native configuration failure restores visible policy and retries',
+    (tester) async {
+      setUpFixture();
+      final notifications = await router.attach('a', a, preferences: enabled);
+      final failure = StateError('Native configuration failed');
+      desktop.configurationFailure = failure;
+      desktop.failStatus = true;
+      final next = enabled.copyWith(previews: true);
+      await expectLater(
+        notifications.preferences(next),
+        throwsA(same(failure)),
+      );
+      expect(notifications.status.value.preferences.previews, false);
+      expect(saveAttempts, 0);
+      incoming(aBackend, 'after-failed-configuration');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        (desktop.delivered.single['preferences'] as Map)['previews'],
+        false,
+      );
+      desktop.configurationFailure = null;
+      desktop.failStatus = false;
+      await notifications.preferences(next);
+      expect(saved['a']!.previews, true);
+      expect(notifications.status.value.preferences.previews, true);
+      await tester.pump(const Duration(milliseconds: 100));
+    },
+  );
+
   test('only preview-enabled notifications identify their account', () async {
     setUpFixture();
     await router.registerAccounts({'a', 'b'});
@@ -588,6 +692,7 @@ void main() {
       final held = Completer<void>();
       desktop.configurationGate = held.future;
       final saving = router.forAccount('a')!.preferences(enabled);
+      expect(router.forAccount('a')!.status.value.preferences.previews, false);
       incoming(aBackend, 'during-privacy-change');
       await Future<void>.delayed(const Duration(milliseconds: 400));
       expect(

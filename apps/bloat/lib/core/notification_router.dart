@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../platform/desktop_services.dart';
 import 'chat_controller.dart';
+import 'models.dart';
 import 'notification_coordinator.dart';
 
 /// One owner for process-wide notification actions, visibility and badge output.
@@ -403,6 +404,7 @@ class _AccountNotifications extends DesktopServices {
     // Construct concurrent posts with the new privacy choice before the native
     // revision acknowledgement can make that configuration usable by callers.
     preferences = next;
+    coordinator.updateEffectivePreferences(next);
     try {
       await router.desktop.invoke<void>('accountPreferences', {
         'account': id,
@@ -412,6 +414,7 @@ class _AccountNotifications extends DesktopServices {
       });
     } catch (_) {
       preferences = previous;
+      if (attached) coordinator.updateEffectivePreferences(previous);
       rethrow;
     }
     if (!attached) return;
@@ -435,8 +438,18 @@ class _AccountNotifications extends DesktopServices {
 
   @override
   Future<DesktopStatus> savePreferences(NotificationPreferences value) async {
+    if (!attached) return coordinator.status.value;
     await configure(value);
-    await router.savePreferences(id, value);
+    if (!attached) return coordinator.status.value;
+    try {
+      await router.savePreferences(id, value);
+    } catch (_) {
+      throw const ChatFailure(
+        'Notification settings apply for this session, but could not be saved. Try again.',
+        retryable: true,
+      );
+    }
+    if (!attached) return coordinator.status.value;
     return status();
   }
 

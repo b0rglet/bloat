@@ -176,6 +176,24 @@ class NotificationCoordinator {
     }
   }
 
+  /// Publish account policy as soon as it changes, independently of persistence
+  /// and OS status queries. Settings must describe the policy used by posts.
+  void updateEffectivePreferences(NotificationPreferences preferences) {
+    if (_disposed) return;
+    final current = status.value;
+    _applyStatus(
+      DesktopStatus(
+        permission: current.permission,
+        preferences: preferences,
+        focused: current.focused,
+        alerts: current.alerts,
+        sound: current.sound,
+        badge: current.badge,
+      ),
+    );
+    _roomsChanged();
+  }
+
   void _nativeError(Object error) {
     if (!_disposed) {
       notice.value = 'Could not refresh desktop notification settings.';
