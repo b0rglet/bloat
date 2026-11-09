@@ -9,7 +9,7 @@ use matrix_sdk::{
     },
     linked_chunk::{ChunkContent, LinkedChunkId},
     ruma::{
-        EventId, RoomId,
+        EventId, MilliSecondsSinceUnixEpoch, RoomId,
         events::{
             relation::RelationType,
             room::message::{MessageType, RoomMessageEventContentWithoutRelation},
@@ -18,6 +18,10 @@ use matrix_sdk::{
 };
 use serde_json::Value;
 use std::{collections::HashSet, time::Duration};
+#[cfg(test)]
+#[path = "search_replacement_tests.rs"]
+mod replacement_tests;
+
 const EVENT_LIMIT: u32 = 100_000;
 const RESULT_LIMIT: usize = 100;
 fn failed() -> CoreError {
@@ -124,6 +128,7 @@ fn current_body_and_source(
     }
     let mut text = content_text(json.get("content")?)?;
     let mut source = original.clone();
+    let mut selected_order = None;
     let bundled = bundled_edit(original, &json, room_id).filter(|bundle| {
         !edits
             .iter()
@@ -149,12 +154,33 @@ fn current_body_and_source(
         {
             continue;
         }
-        if let Some(content) = json.get("content").and_then(|v| v.get("m.new_content"))
-            && let Some(updated) = content_text(content)
-        {
-            text = updated;
-            source = edit.clone();
+        let Some(updated) = json
+            .get("content")
+            .and_then(|value| value.get("m.new_content"))
+            .and_then(content_text)
+        else {
+            continue;
+        };
+        // Matrix orders valid replacements by origin_server_ts, then event ID.
+        // Use the raw protocol timestamp: the SDK's presentation timestamp can
+        // be capped to receipt time or the containing thread root's timestamp.
+        let Some(timestamp) = json.get("origin_server_ts").and_then(|value| {
+            serde_json::from_value::<MilliSecondsSinceUnixEpoch>(value.clone()).ok()
+        }) else {
+            continue;
+        };
+        let Some(event_id) = edit.event_id() else {
+            continue;
+        };
+        let order = (timestamp, event_id);
+        if selected_order.is_some_and(|previous| order < previous) {
+            continue;
         }
+        // Equal IDs denote the same event. Prefer the direct cache copy's
+        // current decryption/verification metadata over its bundled copy.
+        text = updated;
+        source = edit.clone();
+        selected_order = Some(order);
     }
     text.map(|text| (text, source))
 }
