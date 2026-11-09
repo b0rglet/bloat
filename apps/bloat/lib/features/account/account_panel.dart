@@ -630,6 +630,7 @@ class _VerificationDialogState extends State<VerificationDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: false,
     child: BloatDialog(
+      scrollable: true,
       title: Text(
         _state.stage == 'done' ? 'Device verified' : 'Verify this device',
       ),
