@@ -7,6 +7,8 @@ import 'dart:math';
 
 import 'package:ffi/ffi.dart';
 
+import 'managed_process.dart';
+
 Directory get repoRoot =>
     Directory.fromUri(Platform.script.resolve('.')).absolute.path
         .contains('${Platform.pathSeparator}tool')
@@ -42,8 +44,12 @@ void registerToolCleanup(Future<void> Function() cleanup) =>
 
 Future<void> toolMain(FutureOr<void> Function() action) async {
   ensurePrivateUmask();
+  ProcessInterrupted? interrupted;
   try {
-    await action();
+    await withManagedProcesses(action);
+  } on ProcessInterrupted catch (error) {
+    interrupted = error;
+    exitCode = error.exitCode;
   } on ToolFailure catch (error) {
     stderr.writeln(error.message);
     exitCode = error.exitCode;
@@ -62,6 +68,9 @@ Future<void> toolMain(FutureOr<void> Function() action) async {
       }
     }
   }
+  // A raced Dart future cannot be cancelled. End the CLI after its children
+  // and registered cleanup have finished, so it cannot resume and write later.
+  if (interrupted != null) exit(interrupted.exitCode);
 }
 
 Future<ProcessResult> _execute(
@@ -70,15 +79,15 @@ Future<ProcessResult> _execute(
   Map<String, String>? environment,
   bool quiet = false,
   bool captureOutput = false,
-}) async {
+}) => withManagedProcesses(() async {
   if (command.isEmpty) throw const ToolFailure('A command is required.');
-  final process = await Process.start(
-    command.first,
-    command.skip(1).toList(),
-    workingDirectory: (cwd ?? repoRoot).path,
+  final owned = await ManagedProcess.start(
+    command,
+    directory: (cwd ?? repoRoot).path,
+    groupWrapper: '${repoRoot.path}/tool/lib/process_group.dart',
     environment: environment,
-    includeParentEnvironment: environment == null,
   );
+  final process = owned.process;
   // Drain both pipes immediately; waiting for one before the other can block.
   final output = <int>[], errors = <int>[];
   final out = process.stdout.forEach((bytes) {
@@ -89,16 +98,35 @@ Future<ProcessResult> _execute(
     if (captureOutput) errors.addAll(bytes);
     if (!quiet && !captureOutput) stderr.add(bytes);
   });
-  await process.stdin.close();
-  final code = await process.exitCode;
-  await Future.wait([out, err]);
+  int code;
+  try {
+    await owned.wait(
+      Future.wait([
+        out,
+        err,
+        process.stdin.close(),
+        owned.exitCode.then<void>((_) {}),
+      ], eagerError: true),
+    );
+    code = await owned.exitCode;
+  } finally {
+    await owned.stop();
+  }
+  // Build commands own a session; pid identifies its supervisor/process group.
   return ProcessResult(
     process.pid,
     code,
     utf8.decode(output, allowMalformed: true),
     utf8.decode(errors, allowMalformed: true),
   );
-}
+});
+
+Future<ProcessResult> captureResult(
+  List<String> command, {
+  Directory? cwd,
+  Map<String, String>? environment,
+}) =>
+    _execute(command, cwd: cwd, environment: environment, captureOutput: true);
 
 Future<ProcessResult> runChecked(
   List<String> command, {
@@ -258,7 +286,7 @@ Future<T> withFileLock<T>(File file, Future<T> Function() action) async {
         'Another desktop build or fixture owns the shared build outputs.',
       );
     }
-    return await action();
+    return await withManagedProcesses(action);
   } finally {
     // flock is file-description-owned, compatible with all migrated tools.
     posix.unlock(fd);

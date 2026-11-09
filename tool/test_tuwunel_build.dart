@@ -37,6 +37,9 @@ void main() {
     );
     addTearDown(() => root.delete(recursive: true));
     await Directory('${root.path}/tool/patches').create(recursive: true);
+    await Directory('${root.path}/tool/lib').create();
+    await File('${repoRoot.path}/tool/lib/process_group.dart')
+        .copy('${root.path}/tool/lib/process_group.dart');
     await Directory('${root.path}/packages/bloat_matrix')
         .create(recursive: true);
     await File('${root.path}/AGENTS.md')

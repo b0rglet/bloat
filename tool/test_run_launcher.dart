@@ -67,6 +67,8 @@ Future<(ProcessResult, List<String>)> runLauncher({
       'run.sh',
       'desktop_build.dart',
       'lib/build_tools.dart',
+      'lib/managed_process.dart',
+      'lib/process_group.dart',
       'lib/macos_artifact.dart',
       'lib/tool_runtime.dart',
     ]) {

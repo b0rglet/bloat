@@ -1,12 +1,12 @@
 // Shared mechanics for explicit local desktop acceptance and diagnostic tools.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
 
 import '../fixture_credentials.dart';
 import 'build_tools.dart';
+import 'managed_process.dart';
 import 'macos_artifact.dart';
 import 'tool_runtime.dart';
 
@@ -77,7 +77,7 @@ Future<ProcessResult> command(
   Duration timeout = const Duration(seconds: 60),
   bool checked = true,
   String? output,
-}) async {
+}) => withManagedProcesses(() async {
   if (arguments.isEmpty) throw const ToolFailure('A command is required.');
   RandomAccessFile? file;
   if (output != null) {
@@ -91,18 +91,22 @@ Future<ProcessResult> command(
   }
   var failed = false;
   try {
-    Process process;
+    ManagedProcess owned;
     try {
-      process = await Process.start(
-        arguments.first,
-        arguments.skip(1).toList(),
-        workingDirectory: directory ?? rootPath,
+      owned = await ManagedProcess.start(
+        arguments,
+        directory: directory ?? rootPath,
+        groupWrapper: atRoot('tool/lib/process_group.dart'),
         environment: environment,
-        includeParentEnvironment: environment == null,
+        // ProcessResult.pid identifies this command itself, as with Process.run.
+        newSession: false,
       );
+    } on ProcessInterrupted {
+      rethrow;
     } catch (_) {
       throw ToolFailure('Could not execute local command: ${arguments.first}');
     }
+    final process = owned.process;
     final stdoutBytes = <int>[], stderrBytes = <int>[];
     final stdoutIterator = StreamIterator(process.stdout);
     final stderrIterator = StreamIterator(process.stderr);
@@ -136,28 +140,31 @@ Future<ProcessResult> command(
     try {
       // The deadline starts before waiting for the child to read stdin or close
       // inherited stdout/stderr. All I/O futures have error handlers immediately.
-      await Future.wait([
-        a,
-        b,
-        sent,
-        process.exitCode.then<void>((_) {}),
-      ], eagerError: true).timeout(timeout);
+      await owned.wait(
+        Future.wait([
+          a,
+          b,
+          sent,
+          owned.exitCode.then<void>((_) {}),
+        ], eagerError: true).timeout(timeout),
+      );
     } catch (error) {
-      process.kill(ProcessSignal.sigkill);
-      await process.exitCode;
+      await owned.stop(grace: Duration.zero);
       await Future.wait([stdoutIterator.cancel(), stderrIterator.cancel()]);
       try {
         await Future.wait([a, b, sent]);
       } catch (_) {
         // Broken pipes after cancellation must not replace the original error.
       }
+      if (error is ProcessInterrupted) rethrow;
       throw ToolFailure(
         error is TimeoutException
             ? 'Local command timed out: ${arguments.first}'
             : 'Local command I/O failed: ${arguments.first}',
       );
     }
-    final code = await process.exitCode;
+    await owned.stop();
+    final code = await owned.exitCode;
     final result = ProcessResult(
       process.pid,
       code,
@@ -184,7 +191,7 @@ Future<ProcessResult> command(
       }
     }
   }
-}
+});
 
 Future<Map<String, dynamic>> commandJson(
   List<String> args, {
@@ -247,11 +254,17 @@ Future<void> fixtureRun(
 }
 
 class OwnedProcess {
-  OwnedProcess._(this.process, this.newSession) {
-    exitCode = process.exitCode.then((value) {
+  OwnedProcess._(this._owned, this.newSession) : process = _owned.process {
+    final finished = _owned.exitCode.then((value) {
       code = value;
       return value;
     });
+    exitCode = _owned.wait(finished);
+    // Callers may consume lines before awaiting exitCode. Keep the cancellation
+    // error handled until they reach that await.
+    unawaited(
+      exitCode.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+    );
     var remaining = 2;
     void done() {
       if (--remaining == 0) _lines.close();
@@ -278,25 +291,19 @@ class OwnedProcess {
     final safe = credentials
         ? await secureEnvironment(values, bundleIdentifier: bundleIdentifier)
         : values;
-    final arguments = newSession
-        ? [
-            Platform.resolvedExecutable,
-            atRoot('tool/lib/process_group.dart'),
-            ...args,
-          ]
-        : args;
     return OwnedProcess._(
-      await Process.start(
-        arguments.first,
-        arguments.skip(1).toList(),
-        workingDirectory: directory ?? rootPath,
+      await ManagedProcess.start(
+        args,
+        directory: directory ?? rootPath,
+        groupWrapper: atRoot('tool/lib/process_group.dart'),
         environment: safe,
-        includeParentEnvironment: false,
+        newSession: newSession,
       ),
       newSession,
     );
   }
 
+  final ManagedProcess _owned;
   final Process process;
   final bool newSession;
   final _lines = StreamController<String>();
@@ -305,29 +312,11 @@ class OwnedProcess {
   int get pid => process.pid;
   bool get alive => code == null;
   Stream<String> get lines => _lines.stream;
-  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
-    if (!alive) return false;
-    if (newSession && !Platform.isWindows) {
-      final result = DynamicLibrary.process()
-          .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
-            'kill',
-          )(-pid, signal.signalNumber);
-      if (result == 0) return true;
-    }
-    return process.kill(signal);
-  }
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
+      _owned.kill(signal);
 
-  Future<void> stop({Duration timeout = const Duration(seconds: 10)}) async {
-    if (alive) {
-      kill();
-      try {
-        await exitCode.timeout(timeout);
-      } on TimeoutException {
-        kill(ProcessSignal.sigkill);
-        await exitCode;
-      }
-    }
-  }
+  Future<void> stop({Duration timeout = const Duration(seconds: 10)}) =>
+      _owned.stop(grace: timeout);
 }
 
 Future<void> assertFramework(
@@ -402,7 +391,7 @@ Future<void> restoreNormalBuilds(
   String mode, {
   bool debug = true,
   BuildTools? tools,
-}) async {
+}) => withManagedProcessCleanup(() async {
   final context = tools ?? _FixtureBuildTools();
   Future<String> restore(String mode) => buildMacosArtifact(
     context,
@@ -418,7 +407,7 @@ Future<void> restoreNormalBuilds(
       await restore('debug');
     }
   }
-}
+});
 
 Future<void> foregroundProbe(int pid, String output) async {
   final observations = <String, dynamic>{'pid': pid, 'attempts': <Object?>[]};

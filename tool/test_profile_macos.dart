@@ -70,6 +70,7 @@ class _ProfileFixture {
       'profile_macos.dart',
       'fixture_credentials.dart',
       'lib/build_tools.dart',
+      'lib/managed_process.dart',
       'lib/desktop_acceptance.dart',
       'lib/macos_artifact.dart',
       'lib/process_group.dart',
