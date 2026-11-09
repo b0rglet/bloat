@@ -11,6 +11,7 @@ use matrix_sdk::{
     deserialized_responses::RawAnySyncOrStrippedTimelineEvent,
     ruma::{
         UserId,
+        events::poll::unstable_start::UnstablePollStartEventContent,
         push::{Action, HighlightTweakValue, Tweak},
     },
 };
@@ -19,22 +20,58 @@ use tokio::sync::broadcast;
 use super::{session::ChatSession, types::*};
 use crate::ffi::StreamSink;
 
-fn notification_thread_root(event: &serde_json::Value) -> Option<String> {
+struct NotificationPreview {
+    body: Option<String>,
+    thread_root_id: Option<String>,
+}
+
+fn notification_preview(event: &serde_json::Value) -> Option<NotificationPreview> {
+    if event["content"]["m.relates_to"]["rel_type"] == "m.replace"
+        || event["unsigned"].get("redacted_because").is_some()
+    {
+        return None;
+    }
+    let bounded_text = |text: &str| text.chars().take(500).collect();
+    let body = match event["type"].as_str()? {
+        "m.room.message" => event["content"]["body"].as_str().map(bounded_text),
+        "m.room.encrypted" => None,
+        "org.matrix.msc3381.poll.start" => {
+            // Admit the same new poll content as the SDK timeline.
+            if event.get("state_key").is_some() {
+                return None;
+            }
+            let UnstablePollStartEventContent::New(poll) =
+                serde_json::from_value(event["content"].clone()).ok()?
+            else {
+                return None;
+            };
+            let text = if !poll.poll_start.question.text.trim().is_empty() {
+                poll.poll_start.question.text.as_str()
+            } else {
+                poll.text
+                    .as_deref()
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or("New poll")
+            };
+            Some(bounded_text(text))
+        }
+        _ => return None,
+    };
     // Matrix keeps relationships in cleartext, including on m.room.encrypted.
-    // Classify the conversation before decryption, as the SDK timeline does.
-    if !matches!(
-        event["type"].as_str()?,
-        "m.room.message" | "m.room.encrypted"
-    ) {
-        return None;
-    }
+    // Use the original event's relation, never a fallback reply or edit target.
     let relation = &event["content"]["m.relates_to"];
-    if relation["rel_type"].as_str()? != "m.thread" {
-        return None;
-    }
-    matrix_sdk::ruma::EventId::parse(relation["event_id"].as_str()?)
-        .ok()
-        .map(|id| id.to_string())
+    let thread_root_id = if relation["rel_type"] == "m.thread" {
+        relation["event_id"]
+            .as_str()
+            .and_then(|id| matrix_sdk::ruma::EventId::parse(id).ok())
+            .map(|id| id.to_string())
+    } else {
+        None
+    };
+    Some(NotificationPreview {
+        body,
+        thread_root_id,
+    })
 }
 
 pub(super) async fn install(
@@ -83,19 +120,8 @@ pub(super) async fn install(
                 if timestamp < now - 120_000 || timestamp > now + 60_000 {
                     return;
                 }
-                let kind = json["type"].as_str().unwrap_or("");
-                if !matches!(kind, "m.room.message" | "m.room.encrypted")
-                    || json["content"]["m.relates_to"]["rel_type"] == "m.replace"
-                    || json["unsigned"].get("redacted_because").is_some()
-                {
+                let Some(preview) = notification_preview(&json) else {
                     return;
-                }
-                let body = if kind == "m.room.message" {
-                    json["content"]["body"]
-                        .as_str()
-                        .map(|body| body.chars().take(500).collect())
-                } else {
-                    None
                 };
                 let name = if let Ok(user) = UserId::parse(sender_id) {
                     super::presentation::sender_name(&room, &user).await
@@ -144,14 +170,14 @@ pub(super) async fn install(
                     authenticity
                 };
                 let _ = sender.send(IncomingNotification {
-                    thread_root_id: notification_thread_root(&json),
+                    thread_root_id: preview.thread_root_id,
                     authenticity,
                     room_id: room.room_id().to_string(),
                     event_id: event_id.to_owned(),
                     room_name,
                     sender_id: sender_id.to_owned(),
                     sender_name: name,
-                    body,
+                    body: preview.body,
                     timestamp_ms: timestamp,
                     noisy,
                     highlighted,
@@ -185,8 +211,12 @@ impl ChatSession {
 
 #[cfg(test)]
 mod tests {
-    use super::notification_thread_root;
+    use super::notification_preview;
     use serde_json::json;
+
+    fn notification_thread_root(event: &serde_json::Value) -> Option<String> {
+        notification_preview(event).and_then(|preview| preview.thread_root_id)
+    }
 
     #[test]
     fn decrypted_thread_notification_names_its_validated_root() {
@@ -245,3 +275,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "notification_poll_tests.rs"]
+mod poll_tests;

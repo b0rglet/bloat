@@ -71,6 +71,7 @@ Future<void> main() async {
     }
 
     final timelines = <List<TimelineMessage>>[[], []];
+    final notifications = <IncomingNotification>[];
     for (var index = 0; index < 2; index++) {
       final owner = await ChatSession.login(
         homeserver: index == 0 ? server.toString() : peerServer.toString(),
@@ -92,6 +93,14 @@ Future<void> main() async {
         recoveryKey:
             config[index == 0 ? 'recovery' : 'peer_recovery'] as String,
       );
+      if (index == 1) {
+        subscriptions.add(
+          owner.watchNotifications().listen(
+            notifications.add,
+            onError: (Object e) => streamError = e,
+          ),
+        );
+      }
       final current = index;
       subscriptions.add(
         owner
@@ -106,6 +115,33 @@ Future<void> main() async {
     TimelineMessage? message(int user, String question) =>
         timelines[user].where((m) => m.body == question).firstOrNull;
     Poll? poll(int user, String question) => message(user, question)?.poll;
+    Future<void> requirePollNotification(
+      TimelineMessage event, {
+      String? threadRoot,
+    }) async {
+      await until(
+        () => notifications.any(
+          (n) => n.eventId == event.eventId && n.body == event.body,
+        ),
+      );
+      final notice = notifications.singleWhere(
+        (n) => n.eventId == event.eventId,
+      );
+      check(
+        notice.roomId == room &&
+            notice.senderId == event.senderId &&
+            notice.threadRootId == threadRoot &&
+            notice.authenticity != MessageAuthenticity.unknown &&
+            notice.authenticity != MessageAuthenticity.sentInClear,
+      );
+    }
+
+    marker('notification_text_control');
+    await alice.sendText(roomId: room, body: 'Poll notification text control');
+    await until(
+      () =>
+          notifications.any((n) => n.body == 'Poll notification text control'),
+    );
     marker('create_and_vote');
     await alice.createPoll(
       roomId: room,
@@ -125,6 +161,8 @@ Future<void> main() async {
           b.authenticity != MessageAuthenticity.sentInClear,
     );
     check(a.kind == MessageKind.poll && a.poll!.canEnd && !b.poll!.canEnd);
+    marker('room_poll_notification');
+    await requirePollNotification(b);
     final ids = a.poll!.answers.map((a) => a.id).toList();
     await invalid(
       () => bob.votePoll(roomId: room, messageId: b.id, answers: ['unknown']),
@@ -158,6 +196,7 @@ Future<void> main() async {
     );
     final ha = message(0, 'Hidden choice?')!,
         hb = message(1, 'Hidden choice?')!;
+    await requirePollNotification(hb);
     final hiddenIds = ha.poll!.answers.map((a) => a.id).toList();
     await invalid(
       () => bob.votePoll(roomId: room, messageId: hb.id, answers: hiddenIds),
@@ -280,6 +319,9 @@ Future<void> main() async {
     await until(() => threaded(1)?.poll?.canVote == true);
     marker('check_thread_relation');
     check(threaded(1)!.threadRootId == a.eventId);
+    marker('thread_poll_notification');
+    final threadPollEvent = threaded(1)!;
+    await requirePollNotification(threadPollEvent, threadRoot: a.eventId);
     marker('vote_in_thread');
     await views[1].votePoll(
       roomId: room,
@@ -308,6 +350,19 @@ Future<void> main() async {
             m.poll == null,
       ),
     );
+    marker('notification_delivery_control');
+    await alice.sendText(
+      roomId: room,
+      body: 'Poll notification delivery complete',
+    );
+    await until(
+      () => notifications.any(
+        (n) => n.body == 'Poll notification delivery complete',
+      ),
+    );
+    for (final event in [b, hb, threadPollEvent]) {
+      check(notifications.where((n) => n.eventId == event.eventId).length == 1);
+    }
     writeProbeRecord('bloat_polls', {
       'passed': true,
       'encrypted_votes': true,
@@ -316,6 +371,7 @@ Future<void> main() async {
       'closed_poll_guard': true,
       'offline_queue_and_closure_cancellation': true,
       'thread_polls': true,
+      'encrypted_room_and_thread_notifications': true,
       'paused_subscription_cancellation': true,
       'redaction': true,
     });
