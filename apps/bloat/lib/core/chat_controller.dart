@@ -163,6 +163,8 @@ class ChatController {
   ComposerState get _composer => _account.composer;
   ValueNotifier<Map<String, MessageComposition>> get compositions =>
       _composer.compositions;
+  ValueListenable<Map<String, Object>> get pendingSubmissions =>
+      _composer.pendingSubmissions;
   ValueNotifier<Set<String>> get messageRequests => _account.messageRequests;
   bool get canActOnMessages => backend is MessageActionsBackend;
   MessageActionsBackend get _messageBackend {
@@ -247,15 +249,34 @@ class ChatController {
     String body, {
     String? draftKey,
     String? threadRootId,
-  }) => finishBeforeShutdown(
+  }) => _withSubmission(
+    draftKey ?? room,
     () => _submitMessage(
       room,
       body,
       draftKey: draftKey,
       threadRootId: threadRootId,
     ),
-    isSend: true,
   );
+
+  Future<void> _withSubmission(
+    String key,
+    Future<void> Function() action,
+  ) => finishBeforeShutdown(() async {
+    final submission = _composer.beginSubmission(key);
+    if (submission == null) {
+      throw const ChatFailure(
+        'A message is already being queued in this conversation.',
+      );
+    }
+    try {
+      await action();
+    } finally {
+      // A replacement composer observes both busy-state release and any draft
+      // acknowledgement made by the originating controller.
+      if (!_account.disposed) _composer.finishSubmission(key, submission);
+    }
+  }, isSend: true);
 
   Future<void> _submitMessage(
     String room,
@@ -267,7 +288,7 @@ class ChatController {
     final composition = compositionFor(key);
     final generation = _generation;
     if (composition == null) {
-      if (threadRootId == null) return sendText(room, body);
+      if (threadRootId == null) return _sendText(room, body);
       if (backend is! ThreadBackend) {
         throw const ChatFailure('Threads require a Matrix account.');
       }
@@ -1467,9 +1488,8 @@ class ChatController {
     }
   }
 
-  Future<void> sendText(String roomId, String body) async {
-    await finishBeforeShutdown(() => _sendText(roomId, body), isSend: true);
-  }
+  Future<void> sendText(String roomId, String body) =>
+      _withSubmission(roomId, () => _sendText(roomId, body));
 
   Future<void> _sendText(String roomId, String body) async {
     if (roomActions.value[roomId]?.blocksSending == true) {

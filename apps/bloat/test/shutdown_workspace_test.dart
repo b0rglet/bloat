@@ -232,7 +232,11 @@ void main() {
       final sending = controller.sendText(firstRoom.id, 'queued once');
       final responses = <Object?>[];
       final exiting = _exit(tester, responses);
-      await tester.pumpAndSettle();
+      // Account-owned pending intake animates the composer while the send gate
+      // is held, so there are intentionally no settled animation frames yet.
+      await tester.pump();
+      expect(controller.pendingSubmissions.value, contains(firstRoom.id));
+      expect(responses, isEmpty);
       expect(backend.commits, 0);
       expect(controller.preparingShutdown, isTrue);
       await tester.runAsync(

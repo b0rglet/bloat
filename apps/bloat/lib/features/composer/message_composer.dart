@@ -141,7 +141,8 @@ class _MessageComposerState extends State<MessageComposer> {
     return KeyEventResult.ignored;
   }
 
-  bool _sending = false;
+  bool get _sending =>
+      widget.controller.pendingSubmissions.value.containsKey(_draftKey);
   bool _syncing = false;
   MessageComposition? _composition;
   final _attachments = <DesktopFile>[];
@@ -270,7 +271,8 @@ class _MessageComposerState extends State<MessageComposer> {
         },
       );
     }
-    widget.controller.compositions.addListener(_compositionChanged);
+    widget.controller.compositions.addListener(_composerChanged);
+    widget.controller.pendingSubmissions.addListener(_composerChanged);
     _syncFocus(request: widget.threadRootId != null);
   }
 
@@ -330,7 +332,7 @@ class _MessageComposerState extends State<MessageComposer> {
     }
   }
 
-  void _compositionChanged() {
+  void _composerChanged() {
     if (!mounted) return;
     final next = widget.controller.compositionFor(_draftKey);
     final focus =
@@ -378,7 +380,6 @@ class _MessageComposerState extends State<MessageComposer> {
     }
     final body = _text.text;
     widget.controller.recordComposerInteraction();
-    setState(() => _sending = true);
     try {
       await widget.controller.submitMessage(
         widget.room.id,
@@ -398,8 +399,6 @@ class _MessageComposerState extends State<MessageComposer> {
               : 'Could not queue your message. Your draft has been kept.',
         );
       }
-    } finally {
-      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -409,7 +408,8 @@ class _MessageComposerState extends State<MessageComposer> {
     _mentionTimer?.cancel();
     _mentionGeneration++;
     _text.removeListener(_changed);
-    widget.controller.compositions.removeListener(_compositionChanged);
+    widget.controller.compositions.removeListener(_composerChanged);
+    widget.controller.pendingSubmissions.removeListener(_composerChanged);
     _text.dispose();
     _focus.dispose();
     super.dispose();

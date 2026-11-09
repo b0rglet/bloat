@@ -29,6 +29,23 @@ class ComposerState {
   final Map<String, String> _drafts;
   final _editDrafts = <String, String>{};
   late final ValueNotifier<Map<String, MessageComposition>> compositions;
+  // Intake ownership survives composer remounts, but is never persisted. Once
+  // intake succeeds, the SDK owns the durable queued message.
+  final pendingSubmissions = ValueNotifier<Map<String, Object>>(const {});
+
+  Object? beginSubmission(String key) {
+    if (pendingSubmissions.value.containsKey(key)) return null;
+    final submission = Object();
+    pendingSubmissions.value = {...pendingSubmissions.value, key: submission};
+    return submission;
+  }
+
+  void finishSubmission(String key, Object submission) {
+    if (!identical(pendingSubmissions.value[key], submission)) return;
+    pendingSubmissions.value = Map.unmodifiable(
+      Map.of(pendingSubmissions.value)..remove(key),
+    );
+  }
 
   Iterable<String> get draftKeys => _drafts.keys;
   Map<String, String> get drafts => Map.unmodifiable(_drafts);
@@ -216,5 +233,8 @@ class ComposerState {
     return cancel(key);
   }
 
-  void dispose() => compositions.dispose();
+  void dispose() {
+    compositions.dispose();
+    pendingSubmissions.dispose();
+  }
 }
