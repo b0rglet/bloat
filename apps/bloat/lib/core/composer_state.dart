@@ -190,6 +190,22 @@ class ComposerState {
     return saveDraft(key, '');
   }
 
+  /// Opaque action handles belong to the timeline that loaded them. Keep the
+  /// stable identity, text and user intent when that owner is replaced.
+  void invalidateTarget(String key) {
+    final composition = compositionFor(key);
+    if (composition == null || !composition.targetLoaded) return;
+    compositions.value = {
+      ...compositions.value,
+      key: MessageComposition(
+        composition.kind,
+        composition.target,
+        intent: composition.intent,
+        targetLoaded: false,
+      ),
+    };
+  }
+
   /// An SDK echo can replace a target while the user's composition stays open.
   void rebindTarget(String key, List<ChatMessage> messages) {
     final composition = compositionFor(key);
@@ -211,17 +227,7 @@ class ComposerState {
         textFor(key),
       );
     } on ChatFailure {
-      if (composition.targetLoaded) {
-        compositions.value = {
-          ...compositions.value,
-          key: MessageComposition(
-            composition.kind,
-            composition.target,
-            intent: composition.intent,
-            targetLoaded: false,
-          ),
-        };
-      }
+      invalidateTarget(key);
       return;
     }
     if (!composition.targetLoaded ||

@@ -1157,6 +1157,9 @@ class ChatController {
     }
     final previousId = _generation;
     final generation = ++_generation;
+    _invalidateTimelineTargets();
+    _composer.invalidateTarget(draftKey);
+    _threadOriginFromParent = false;
     messageReveal.value = null;
     invitation.value = null;
     viewAtLiveEnd.value = false;
@@ -1331,8 +1334,8 @@ class ChatController {
   }
 
   List<ChatMessage> _threadMessages(List<ChatMessage> messages, String root) {
-    _threadOriginFromParent = false;
     if (_parent == null || messages.any((m) => m.eventId == root)) {
+      _threadOriginFromParent = false;
       return messages;
     }
     final origin = _parent.timeline.value.messages
@@ -1346,9 +1349,39 @@ class ChatController {
     ];
   }
 
+  void _invalidateTimelineTargets() {
+    if (!_account.acceptingChanges) return;
+    _composer.invalidateTarget(timeline.value.draftKey);
+    if (_parent != null) return;
+    final pane = threadPanel.value;
+    if (pane == null || pane._disposed || !pane._threadOriginFromParent) {
+      return;
+    }
+    final root = pane.timeline.value.threadRootId;
+    if (root == null) return;
+    final key = pane.timeline.value.draftKey;
+    if (_composer.compositionFor(key)?.target.eventId == root) {
+      _composer.invalidateTarget(key);
+    }
+    // A borrowed root's handle belonged to this main timeline. Remove it so
+    // Load original opens its context instead of revealing the stale row.
+    pane.timeline.value = pane.timeline.value.copyWith(
+      messages: pane.timeline.value.messages
+          .where((message) => message.eventId != root)
+          .toList(),
+      error: pane.timeline.value.error,
+    );
+    pane.reads.timelineUpdate(pane.timeline.value);
+  }
+
   void _refreshThreadOrigin() {
     final pane = threadPanel.value;
-    if (pane == null || pane._disposed) return;
+    if (pane == null ||
+        pane._disposed ||
+        pane._lastSequence < 0 ||
+        pane.timeline.value.room?.id != timeline.value.room?.id) {
+      return;
+    }
     final root = pane.timeline.value.threadRootId;
     if (root == null) return;
     final fresh = timeline.value.messages
@@ -1357,21 +1390,33 @@ class ChatController {
     final old = pane.timeline.value.messages
         .where((m) => m.eventId == root)
         .firstOrNull;
-    if (fresh == null ||
-        old == null ||
+    if (fresh == null) return;
+    if (old == null) pane._threadOriginFromParent = true;
+    final target = pane._threadOriginFromParent
+        ? fresh
+        : fresh.copyWith(id: old!.id);
+    _composer.rebindTarget(pane.timeline.value.draftKey, [target]);
+    if (old != null &&
+        target.id == old.id &&
+        fresh.canReply == old.canReply &&
+        fresh.canEdit == old.canEdit &&
         fresh.body == old.body &&
-            fresh.kind == old.kind &&
-            fresh.senderName == old.senderName &&
-            fresh.authenticity == old.authenticity &&
-            fresh.attachment?.contentRevision ==
-                old.attachment?.contentRevision) {
+        fresh.kind == old.kind &&
+        fresh.senderName == old.senderName &&
+        fresh.authenticity == old.authenticity &&
+        fresh.attachment?.contentRevision ==
+            old.attachment?.contentRevision) {
       return;
     }
+    final messages = pane.timeline.value.messages;
     pane.timeline.value = pane.timeline.value.copyWith(
       messages: [
-        for (final message in pane.timeline.value.messages)
+        if (old == null) target,
+        for (final message in old == null && messages.length > 499
+            ? messages.skip(messages.length - 499)
+            : messages)
           if (message.eventId == root)
-            pane._threadOriginFromParent ? fresh : fresh.copyWith(id: old.id)
+            target
           else
             message,
       ],
@@ -1531,6 +1576,7 @@ class ChatController {
   Future<void> _clearTimelineWork() async {
     if (_disposed) return;
     _navigationIntent++;
+    _invalidateTimelineTargets();
     if (_parent == null) unawaited(closeThread());
     final previous = _generation++;
     final subscription = _timelineSubscription;
@@ -1779,6 +1825,7 @@ class ChatController {
       _disposal ??= _dispose().whenComplete(() => _disposal = null);
 
   void _prepareDisposal() {
+    if (_parent != null) _invalidateTimelineTargets();
     _disposed = true;
     if (_parent == null) {
       _account.invalidate();
