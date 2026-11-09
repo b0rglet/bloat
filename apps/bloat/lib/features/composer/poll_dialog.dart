@@ -61,6 +61,8 @@ class _PollDialogState extends State<PollDialog> {
       );
       return;
     }
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
     setState(() {
       _busy = true;
       _error = null;
@@ -74,7 +76,14 @@ class _PollDialogState extends State<PollDialog> {
         hideResults: _hidden,
         threadRootId: widget.threadRootId,
       );
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        // About can cover the poll while creation is pending.
+        if (route?.isCurrent == true) {
+          navigator.pop();
+        } else if (route?.isActive == true) {
+          navigator.removeRoute(route!);
+        }
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
