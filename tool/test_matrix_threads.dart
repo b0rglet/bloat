@@ -58,6 +58,21 @@ Future<void> main() => toolMain(
                 },
               );
               await bob.call('open', args: {'room': room});
+            case 'thread_preview_edits':
+              final root = await eventually(
+                () async =>
+                    (await bob.call('messages', args: {'room': room}) as List)
+                        .where((m) => m['event'] == event)
+                        .firstOrNull,
+              );
+              await bob.call(
+                'edit',
+                args: {
+                  'room': room,
+                  'row': root['id'],
+                  'body': 'Concurrent thread root edited',
+                },
+              );
             case 'encrypted_thread_attachment':
               await bob.call('open', args: {'room': room, 'root': event});
               final media = await eventually(

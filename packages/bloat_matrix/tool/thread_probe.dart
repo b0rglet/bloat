@@ -238,6 +238,17 @@ Future<void> main() async {
     );
     final own = thread.singleWhere((m) => m.body == 'Concurrent own reply');
     check(own.threadRootId == root);
+    ThreadPreview? originalLatest;
+    final originalDeadline = DateTime.now().add(const Duration(seconds: 75));
+    while (DateTime.now().isBefore(originalDeadline)) {
+      originalLatest = (await parent.listThreads(room)).items
+          .where((item) => item.root.eventId == root)
+          .firstOrNull
+          ?.latest;
+      if (originalLatest?.eventId == own.eventId) break;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    check(originalLatest?.eventId == own.eventId);
     await view.editMessage(
       roomId: room,
       messageId: own.id,
@@ -249,6 +260,37 @@ Future<void> main() async {
       ),
       () => error,
     );
+    marker('thread_preview_edits');
+    await until(
+      () => main.any(
+        (m) =>
+            m.eventId == root &&
+            m.body == 'Concurrent thread root edited' &&
+            m.edited,
+      ),
+      () => error,
+    );
+    ThreadSummary? editedSummary;
+    final previewDeadline = DateTime.now().add(const Duration(seconds: 75));
+    while (DateTime.now().isBefore(previewDeadline)) {
+      editedSummary = (await parent.listThreads(room)).items
+          .where((item) => item.root.eventId == root)
+          .firstOrNull;
+      if (editedSummary?.root.body == 'Concurrent thread root edited' &&
+          editedSummary?.latest?.body == 'Concurrent own reply edited') {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    check(
+      editedSummary?.root.body == 'Concurrent thread root edited' &&
+          editedSummary?.root.timestampMs == mainRoot.timestampMs &&
+          editedSummary?.latest?.body == 'Concurrent own reply edited' &&
+          editedSummary?.latest?.eventId == own.eventId &&
+          editedSummary?.latest?.timestampMs == originalLatest?.timestampMs,
+      'Encrypted thread overview lost edited content or original identity',
+    );
+    marker('edited_thread_previews');
     check(
       main.every((m) => m.threadRootId == null || m.threadRootId == m.eventId),
     );
@@ -285,7 +327,8 @@ Future<void> main() async {
       (item) => item.root.eventId == root,
     );
     check(
-      summary.root.body == 'Concurrent thread root' && summary.replyCount >= 2,
+      summary.root.body == 'Concurrent thread root edited' &&
+          summary.replyCount >= 2,
     );
     check(summary.latest?.kind == MessageKind.text);
     check(

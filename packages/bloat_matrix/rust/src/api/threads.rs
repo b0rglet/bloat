@@ -1,8 +1,19 @@
 use std::sync::Arc;
 
-use matrix_sdk::ruma::{
-    EventId,
-    api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
+use matrix_sdk::{
+    check_validity_of_replacement_events,
+    deserialized_responses::{
+        DecryptedRoomEvent, TimelineEvent, UnsignedDecryptionResult, UnsignedEventLocation,
+    },
+    ruma::{
+        EventId,
+        api::{client::receipt::create_receipt::v3::ReceiptType, error::ErrorKind},
+        events::{
+            AnySyncMessageLikeEvent, AnySyncTimelineEvent,
+            room::message::{OriginalSyncRoomMessageEvent, Relation, SyncRoomMessageEvent},
+        },
+        serde::Raw,
+    },
 };
 use matrix_sdk_ui::timeline::{
     RoomExt, Timeline, TimelineEventFocusThreadMode, TimelineFocus, TimelineItemContent,
@@ -11,6 +22,10 @@ use matrix_sdk_ui::timeline::{
 
 use super::{session::ChatSession, types::*};
 use crate::ffi::StreamSink;
+
+#[cfg(test)]
+#[path = "threads_tests.rs"]
+mod tests;
 
 fn directory_error(kind: Option<&ErrorKind>) -> CoreError {
     if matches!(kind, Some(ErrorKind::Unrecognized)) {
@@ -263,14 +278,88 @@ impl ChatSession {
     }
 }
 
-async fn thread_preview(
+fn original_message(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
+    match event.raw().deserialize().ok()? {
+        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncRoomMessageEvent::Original(message),
+        )) => Some(message),
+        _ => None,
+    }
+}
+
+/// Resolve only the server's bundled replacement, using the SDK's decryption
+/// and edit validation. A missing or invalid edit leaves the original intact.
+async fn bundled_replacement(
     room: &matrix_sdk::Room,
-    event: matrix_sdk::deserialized_responses::TimelineEvent,
-) -> Option<ThreadPreview> {
+    original: &TimelineEvent,
+) -> Option<TimelineEvent> {
+    let message = original_message(original)?;
+    if matches!(message.content.relates_to, Some(Relation::Replacement(_))) {
+        return None;
+    }
+    let json: serde_json::Value = serde_json::from_str(original.raw().json().get()).ok()?;
+    let replacement = json.get("unsigned")?.get("m.relations")?.get("m.replace")?;
+    // The SDK validator deliberately leaves room scoping to its caller.
+    for value in [&json, replacement] {
+        if value
+            .get("room_id")
+            .is_some_and(|id| id.as_str() != Some(room.room_id().as_str()))
+        {
+            return None;
+        }
+    }
+    let raw: Raw<AnySyncTimelineEvent> = Raw::new(replacement).ok()?.cast_unchecked();
+    let edit = match original
+        .kind
+        .unsigned_encryption_map()
+        .and_then(|map| map.get(&UnsignedEventLocation::RelationsReplace))
+    {
+        Some(UnsignedDecryptionResult::Decrypted(info)) => TimelineEvent::from_decrypted(
+            DecryptedRoomEvent {
+                event: raw.cast_unchecked(),
+                encryption_info: info.clone(),
+                unsigned_encryption_info: None,
+            },
+            None,
+        ),
+        Some(UnsignedDecryptionResult::UnableToDecrypt(_)) => return None,
+        None if replacement.get("type").and_then(serde_json::Value::as_str)
+            == Some("m.room.encrypted") =>
+        {
+            // The SDK decrypts a bundled latest reply without recursively
+            // decrypting its edit. Ask the SDK to decrypt that ciphertext too;
+            // the edit must carry its own verification metadata.
+            room.decrypt_event(raw.cast_ref_unchecked(), None)
+                .await
+                .ok()?
+        }
+        None => TimelineEvent::from_plaintext(raw),
+    };
+    // Typed parsing rejects redactions and malformed m.new_content. UTD edits
+    // cannot be validated yet, so neither their envelope nor fallback is shown.
+    let replacement = original_message(&edit)?;
+    if !matches!(
+        replacement.content.relates_to,
+        Some(Relation::Replacement(_))
+    ) {
+        return None;
+    }
+    check_validity_of_replacement_events(
+        original.raw(),
+        original.encryption_info().map(AsRef::as_ref),
+        edit.raw(),
+        edit.encryption_info().map(AsRef::as_ref),
+    )
+    .ok()?;
+    Some(edit)
+}
+
+async fn thread_preview(room: &matrix_sdk::Room, event: TimelineEvent) -> Option<ThreadPreview> {
     let event_id = event.event_id()?.to_string();
     let sender = event.sender()?;
     let timestamp_ms = u64::from(event.timestamp()?.get()).min(i64::MAX as u64) as i64;
     let name = super::presentation::sender_name(room, &sender).await;
+    let event = bundled_replacement(room, &event).await.unwrap_or(event);
     let authenticity = super::presentation::event_authenticity(&event, room);
     let (body, kind) = match TimelineItemContent::from_event(room, event).await {
         Some(content) => super::presentation::message_body(&content)

@@ -1,0 +1,554 @@
+//! Thread previews through the real SDK /threads response and crypto paths.
+use super::*;
+use matrix_sdk::{
+    Client,
+    authentication::{SessionTokens, matrix::MatrixSession},
+    config::RequestConfig,
+    deserialized_responses::{
+        AlgorithmInfo, EncryptionInfo, UnableToDecryptInfo, UnableToDecryptReason,
+        VerificationLevel, VerificationState,
+    },
+    ruma::{
+        UserId,
+        api::{MatrixVersion, client::room::create_room},
+        device_id, room_id, user_id,
+    },
+};
+use matrix_sdk_crypto::OlmMachine;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+
+const ROOM: &str = "!threads:localhost";
+const SENDER: &str = "@author:localhost";
+
+struct Fixture {
+    origin: String,
+    stop: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Fixture {
+    fn new(chunk: Vec<Value>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let worker = std::thread::spawn(move || {
+            while !stopping.load(Ordering::SeqCst) {
+                let (mut socket, _) = match listener.accept() {
+                    Ok(value) => value,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(error) => panic!("Thread fixture accept failed: {error}"),
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                socket
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let Some(target) = request_target(&mut socket) else {
+                    continue;
+                };
+                let body = if target.contains("/createRoom") {
+                    json!({"room_id": ROOM})
+                } else if target.contains("/threads") {
+                    json!({"chunk": chunk, "next_batch": "next-threads"})
+                } else {
+                    json!({})
+                }
+                .to_string();
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Self {
+            origin,
+            stop,
+            worker: Some(worker),
+        }
+    }
+
+    async fn session(&self) -> ChatSession {
+        let client = Client::builder()
+            .homeserver_url(&self.origin)
+            .server_versions([MatrixVersion::V1_15])
+            .with_encryption_settings(matrix_sdk::encryption::EncryptionSettings {
+                auto_enable_cross_signing: false,
+                auto_enable_backups: false,
+                ..Default::default()
+            })
+            .request_config(
+                RequestConfig::new()
+                    .retry_limit(0)
+                    .timeout(Duration::from_secs(2)),
+            )
+            .build()
+            .await
+            .unwrap();
+        client
+            .restore_session(MatrixSession {
+                meta: matrix_sdk::SessionMeta {
+                    user_id: UserId::parse("@reader:localhost").unwrap(),
+                    device_id: "READER".into(),
+                },
+                tokens: SessionTokens {
+                    access_token: "synthetic-thread-token".into(),
+                    refresh_token: None,
+                },
+            })
+            .await
+            .unwrap();
+        client
+            .create_room(create_room::v3::Request::new())
+            .await
+            .unwrap();
+        ChatSession::from_client(client).await.unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(worker) = self.worker.take() {
+            let result = worker.join();
+            if !std::thread::panicking() {
+                result.expect("thread fixture worker failed");
+            }
+        }
+    }
+}
+
+fn request_target(socket: &mut TcpStream) -> Option<String> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 1024];
+    while bytes.len() < 64 * 1024 {
+        let count = socket.read(&mut chunk).ok()?;
+        if count == 0 {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk[..count]);
+        let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") else {
+            continue;
+        };
+        let headers = std::str::from_utf8(&bytes[..end]).ok()?;
+        let length = headers
+            .lines()
+            .find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())
+                    .flatten()
+            })
+            .unwrap_or(0);
+        if bytes.len() >= end + 4 + length {
+            return headers
+                .lines()
+                .next()?
+                .split_whitespace()
+                .nth(1)
+                .map(str::to_owned);
+        }
+    }
+    None
+}
+
+fn message(id: &str, body: &str) -> Value {
+    json!({
+        "type": "m.room.message", "room_id": ROOM, "event_id": id,
+        "sender": SENDER, "origin_server_ts": 11,
+        "content": {"msgtype": "m.text", "body": body}
+    })
+}
+
+fn edit(id: &str, target: &str, body: &str) -> Value {
+    let mut value = message(id, "* replacement fallback must never be displayed");
+    value["origin_server_ts"] = json!(22);
+    value["content"]["m.new_content"] = json!({"msgtype": "m.text", "body": body});
+    value["content"]["m.relates_to"] = json!({"rel_type": "m.replace", "event_id": target});
+    value
+}
+
+fn bundle(mut original: Value, replacement: Value) -> Value {
+    original["unsigned"]["m.relations"]["m.replace"] = replacement;
+    original
+}
+
+fn with_latest(mut root: Value, latest: Value) -> Value {
+    root["unsigned"]["m.relations"]["m.thread"] =
+        json!({"latest_event": latest, "count": 2, "current_user_participated": true});
+    root
+}
+
+fn raw(value: &Value) -> TimelineEvent {
+    TimelineEvent::from_plaintext(Raw::new(value).unwrap().cast_unchecked())
+}
+
+fn encryption_info(state: VerificationState) -> Arc<EncryptionInfo> {
+    Arc::new(EncryptionInfo {
+        sender: UserId::parse(SENDER).unwrap(),
+        sender_device: None,
+        forwarder: None,
+        algorithm_info: AlgorithmInfo::MegolmV1AesSha2 {
+            curve25519_key: "fixture".into(),
+            sender_claimed_keys: Default::default(),
+            session_id: None,
+        },
+        verification_state: state,
+    })
+}
+
+fn decrypted(value: &Value, replacement: Option<UnsignedDecryptionResult>) -> TimelineEvent {
+    TimelineEvent::from_decrypted(
+        DecryptedRoomEvent {
+            event: Raw::new(value).unwrap().cast_unchecked(),
+            encryption_info: encryption_info(VerificationState::Verified),
+            unsigned_encryption_info: replacement
+                .map(|result| BTreeMap::from([(UnsignedEventLocation::RelationsReplace, result)])),
+        },
+        None,
+    )
+}
+
+#[tokio::test]
+async fn thread_directory_resolves_bundled_root_and_latest_reply_edits() {
+    let mut latest = message("$reply", "Original reply");
+    latest["origin_server_ts"] = json!(12);
+    latest["content"]["m.relates_to"] = json!({
+        "rel_type": "m.thread", "event_id": "$root",
+        "m.in_reply_to": {"event_id": "$root"}, "is_falling_back": true
+    });
+    let root = with_latest(
+        bundle(
+            message("$root", "Original root"),
+            edit("$root-edit", "$root", "Corrected root"),
+        ),
+        bundle(latest, edit("$reply-edit", "$reply", "Corrected reply")),
+    );
+    let fixture = Fixture::new(vec![root, message("$unchanged", "Unchanged")]);
+    let session = fixture.session().await;
+    let sdk_root = session
+        .room(ROOM)
+        .unwrap()
+        .list_threads(Default::default())
+        .await
+        .unwrap()
+        .chunk
+        .remove(0);
+    // Preserve the SDK's timestamp normalization for the bundled latest event.
+    let latest_timestamp = sdk_root
+        .bundled_latest_thread_event()
+        .unwrap()
+        .timestamp()
+        .unwrap();
+    let page = session.list_threads(ROOM.to_string(), None).await.unwrap();
+    assert_eq!(page.next_batch.as_deref(), Some("next-threads"));
+    assert_eq!(page.items.len(), 2);
+    let thread = &page.items[0];
+    assert_eq!(thread.reply_count, 2);
+    assert_eq!(thread.root.body, "Corrected root");
+    assert_eq!(thread.root.event_id, "$root");
+    assert_eq!(thread.root.sender_id, SENDER);
+    assert_eq!(thread.root.timestamp_ms, 11);
+    let latest = thread.latest.as_ref().unwrap();
+    assert_eq!(latest.body, "Corrected reply");
+    assert_eq!(latest.event_id, "$reply");
+    assert_eq!(latest.sender_id, SENDER);
+    assert_eq!(
+        latest.timestamp_ms,
+        u64::from(latest_timestamp.get()) as i64
+    );
+    assert_eq!(page.items[1].root.body, "Unchanged");
+    assert!(page.items[1].latest.is_none());
+}
+
+#[tokio::test]
+async fn thread_previews_reject_invalid_and_malformed_bundled_edits() {
+    let fixture = Fixture::new(vec![]);
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let valid = edit("$edit", "$root", "Corrected");
+    let mut cases = Vec::new();
+    for (name, pointer, value) in [
+        ("sender", "/sender", json!("@other:localhost")),
+        ("room", "/room_id", json!("!other:localhost")),
+        ("type", "/type", json!("m.sticker")),
+        ("target", "/content/m.relates_to/event_id", json!("$other")),
+        (
+            "relation",
+            "/content/m.relates_to/rel_type",
+            json!("m.thread"),
+        ),
+        (
+            "new content",
+            "/content/m.new_content",
+            json!({"body": "Invalid"}),
+        ),
+        ("new body", "/content/m.new_content/body", json!(false)),
+    ] {
+        let mut invalid = valid.clone();
+        *invalid.pointer_mut(pointer).unwrap() = value;
+        cases.push((name, invalid));
+    }
+    let mut no_new_content = valid.clone();
+    no_new_content["content"]
+        .as_object_mut()
+        .unwrap()
+        .remove("m.new_content");
+    cases.push(("missing new content", no_new_content));
+    let mut state_event = valid.clone();
+    state_event["state_key"] = json!("");
+    cases.push(("state event", state_event));
+    let mut redacted = valid.clone();
+    redacted["unsigned"]["redacted_because"] = redaction();
+    cases.push(("redacted with retained content", redacted));
+    let mut empty = valid;
+    empty["content"] = json!({});
+    cases.push(("empty content", empty));
+    cases.push(("non-event", json!("invalid")));
+    for (name, invalid) in cases {
+        let original = raw(&bundle(message("$root", "Original"), invalid));
+        let preview = thread_preview(&room, original).await.unwrap();
+        assert_eq!(preview.body, "Original", "{name}");
+        assert_eq!(preview.kind, MessageKind::Text, "{name}");
+    }
+}
+
+fn redaction() -> Value {
+    json!({
+        "type": "m.room.redaction", "event_id": "$redaction", "sender": SENDER,
+        "origin_server_ts": 33, "content": {}, "redacts": "$root"
+    })
+}
+
+#[tokio::test]
+async fn thread_previews_do_not_revive_redacted_originals() {
+    let fixture = Fixture::new(vec![]);
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let mut original = bundle(
+        message("$root", "Removed"),
+        edit("$edit", "$root", "Revived"),
+    );
+    original["unsigned"]["redacted_because"] = redaction();
+    let preview = thread_preview(&room, raw(&original)).await.unwrap();
+    assert_eq!(preview.body, "Message removed");
+    assert_eq!(preview.kind, MessageKind::Redacted);
+}
+
+#[tokio::test]
+async fn thread_previews_use_the_selected_replacements_authenticity() {
+    let fixture = Fixture::new(vec![]);
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let value = bundle(
+        message("$root", "Original"),
+        edit("$edit", "$root", "Corrected"),
+    );
+    for (state, expected) in [
+        (VerificationState::Verified, Authenticity::Verified),
+        (
+            VerificationState::Unverified(VerificationLevel::VerificationViolation),
+            Authenticity::VerificationViolation,
+        ),
+        (
+            VerificationState::Unverified(VerificationLevel::MismatchedSender),
+            Authenticity::MismatchedSender,
+        ),
+    ] {
+        let event = decrypted(
+            &value,
+            Some(UnsignedDecryptionResult::Decrypted(encryption_info(state))),
+        );
+        let preview = thread_preview(&room, event).await.unwrap();
+        assert_eq!(preview.body, "Corrected");
+        assert_eq!(preview.authenticity, expected);
+        assert_eq!(preview.event_id, "$root");
+    }
+}
+
+#[tokio::test]
+async fn thread_previews_reject_plaintext_downgrades_and_unvalidated_utd_edits() {
+    let fixture = Fixture::new(vec![]);
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let value = bundle(
+        message("$root", "Original"),
+        edit("$edit", "$root", "Untrusted"),
+    );
+    for metadata in [
+        None,
+        Some(UnsignedDecryptionResult::UnableToDecrypt(
+            UnableToDecryptInfo {
+                session_id: Some("missing-session".into()),
+                reason: UnableToDecryptReason::Unknown,
+            },
+        )),
+    ] {
+        let preview = thread_preview(&room, decrypted(&value, metadata))
+            .await
+            .unwrap();
+        assert_eq!(preview.body, "Original");
+        assert_eq!(preview.authenticity, Authenticity::Verified);
+    }
+}
+
+async fn sender() -> OlmMachine {
+    let machine = OlmMachine::new(user_id!("@author:localhost"), device_id!("AUTHOR")).await;
+    machine
+        .share_room_key(
+            room_id!("!threads:localhost"),
+            std::iter::empty(),
+            matrix_sdk_crypto::EncryptionSettings::default(),
+        )
+        .await
+        .unwrap();
+    machine
+}
+
+async fn encrypt(machine: &OlmMachine, event: Value) -> Value {
+    let content = Raw::new(&event["content"]).unwrap().cast_unchecked();
+    let encrypted = machine
+        .encrypt_room_event_raw(room_id!("!threads:localhost"), "m.room.message", &content)
+        .await
+        .unwrap();
+    json!({
+        "type": "m.room.encrypted", "room_id": ROOM,
+        "event_id": event["event_id"], "sender": event["sender"],
+        "origin_server_ts": event["origin_server_ts"], "content": encrypted.content
+    })
+}
+
+async fn import_keys(session: &ChatSession, machine: &OlmMachine) {
+    let keys = machine.store().export_room_keys(|_| true).await.unwrap();
+    let encrypted =
+        matrix_sdk_crypto::encrypt_room_key_export(&keys, "synthetic-fixture", 1).unwrap();
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(encrypted.as_bytes()).unwrap();
+    let imported = session
+        .client
+        .encryption()
+        .import_room_keys(file.path().to_owned(), "synthetic-fixture")
+        .await
+        .unwrap();
+    assert!(imported.imported_count > 0);
+}
+
+#[tokio::test]
+async fn encrypted_thread_directory_decrypts_nested_latest_reply_edits_with_the_sdk() {
+    let machine = sender().await;
+    let root_edit = encrypt(
+        &machine,
+        edit("$root-edit", "$root", "Encrypted corrected root"),
+    )
+    .await;
+    let latest_edit = encrypt(
+        &machine,
+        edit("$reply-edit", "$reply", "Encrypted corrected reply"),
+    )
+    .await;
+    let root = encrypt(&machine, message("$root", "Encrypted original root")).await;
+    let latest = encrypt(&machine, message("$reply", "Encrypted original reply")).await;
+    let fixture = Fixture::new(vec![with_latest(
+        bundle(root, root_edit),
+        bundle(latest, latest_edit.clone()),
+    )]);
+    let session = fixture.session().await;
+    import_keys(&session, &machine).await;
+    let room = session.room(ROOM).unwrap();
+    let sdk_root = room
+        .list_threads(Default::default())
+        .await
+        .unwrap()
+        .chunk
+        .remove(0);
+    assert!(matches!(
+        sdk_root
+            .kind
+            .unsigned_encryption_map()
+            .unwrap()
+            .get(&UnsignedEventLocation::RelationsReplace),
+        Some(UnsignedDecryptionResult::Decrypted(_))
+    ));
+    let sdk_latest = sdk_root.bundled_latest_thread_event().unwrap();
+    assert!(sdk_latest.encryption_info().is_some());
+    assert!(sdk_latest.kind.unsigned_encryption_map().is_none());
+    let latest_json: Value = serde_json::from_str(sdk_latest.raw().json().get()).unwrap();
+    assert_eq!(
+        latest_json["unsigned"]["m.relations"]["m.replace"]["type"],
+        "m.room.encrypted"
+    );
+    let expected_source = room
+        .decrypt_event(&Raw::new(&latest_edit).unwrap().cast_unchecked(), None)
+        .await
+        .unwrap();
+    assert!(expected_source.encryption_info().is_some());
+    let page = session.list_threads(ROOM.to_string(), None).await.unwrap();
+    assert_eq!(page.items[0].root.body, "Encrypted corrected root");
+    let latest = page.items[0].latest.as_ref().unwrap();
+    assert_eq!(latest.body, "Encrypted corrected reply");
+    assert_eq!(
+        latest.authenticity,
+        super::super::presentation::event_authenticity(&expected_source, &room)
+    );
+    assert_eq!(latest.event_id, "$reply");
+}
+
+#[tokio::test]
+async fn encrypted_thread_edits_wait_for_keys_without_exposing_fallback_content() {
+    let originals = sender().await;
+    let replacements = sender().await;
+    let root = encrypt(&originals, message("$root", "Original root")).await;
+    let latest = encrypt(&originals, message("$reply", "Original reply")).await;
+    let root_edit = encrypt(&replacements, edit("$root-edit", "$root", "Recovered root")).await;
+    let latest_edit = encrypt(
+        &replacements,
+        edit("$reply-edit", "$reply", "Recovered reply"),
+    )
+    .await;
+    let fixture = Fixture::new(vec![with_latest(
+        bundle(root, root_edit),
+        bundle(latest, latest_edit),
+    )]);
+    let session = fixture.session().await;
+    import_keys(&session, &originals).await;
+    let page = session.list_threads(ROOM.to_string(), None).await.unwrap();
+    assert_eq!(page.items[0].root.body, "Original root");
+    assert_eq!(
+        page.items[0].latest.as_ref().unwrap().body,
+        "Original reply"
+    );
+    import_keys(&session, &replacements).await;
+    let page = session.list_threads(ROOM.to_string(), None).await.unwrap();
+    assert_eq!(page.items[0].root.body, "Recovered root");
+    assert_eq!(
+        page.items[0].latest.as_ref().unwrap().body,
+        "Recovered reply"
+    );
+}
+
+#[tokio::test]
+async fn replacement_thread_previews_keep_the_character_bound() {
+    let fixture = Fixture::new(vec![]);
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let value = bundle(
+        message("$root", "Original"),
+        edit("$edit", "$root", &"é".repeat(600)),
+    );
+    let preview = thread_preview(&room, raw(&value)).await.unwrap();
+    assert_eq!(preview.body, "é".repeat(500));
+}
