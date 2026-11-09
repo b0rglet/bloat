@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.14)
 project(desktop_services_windows_startup LANGUAGES CXX)
 # The app explicitly registers the adapter with its pre-engine primary owner.
 add_library(desktop_services_windows_startup STATIC
-  notification_gate.cpp protected_store.cpp windows_store.cpp
+  ../common/notification_gate.cpp protected_store.cpp windows_store.cpp
   startup_router.cpp windows_activation.cpp desktop_codec.cpp windows_shell.cpp
   windows_files.cpp windows_data_transfer.cpp)
 target_compile_features(desktop_services_windows_startup PUBLIC cxx_std_20)

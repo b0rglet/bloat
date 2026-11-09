@@ -179,26 +179,26 @@ Future<void> main() async {
     'aarch64': 'IMAGE_FILE_MACHINE_ARM64',
   };
   final fixtures = {
-    'notification_gate_test': ['notification_gate.cpp'],
+    'notification_gate_test': ['../common/notification_gate.cpp'],
     'protected_store_test': ['protected_store.cpp'],
-    'startup_router_test': ['startup_router.cpp', 'notification_gate.cpp'],
+    'startup_router_test': ['startup_router.cpp', '../common/notification_gate.cpp'],
     'startup_arguments_test': [
       '../../../apps/bloat/windows/runner/startup_arguments.cpp',
       'startup_router.cpp',
-      'notification_gate.cpp',
+      '../common/notification_gate.cpp',
     ],
     'desktop_codec_test': [
       'desktop_codec.cpp',
       'protected_store.cpp',
       'startup_router.cpp',
-      'notification_gate.cpp',
+      '../common/notification_gate.cpp',
     ],
     'windows_store_native_test': [
       'protected_store.cpp',
       'windows_store.cpp',
       'desktop_codec.cpp',
       'startup_router.cpp',
-      'notification_gate.cpp',
+      '../common/notification_gate.cpp',
     ],
     'windows_activation_native_test': [
       '../../../apps/bloat/windows/runner/startup_host.cpp',
@@ -206,7 +206,7 @@ Future<void> main() async {
       'windows_store.cpp',
       'protected_store.cpp',
       'startup_router.cpp',
-      'notification_gate.cpp',
+      '../common/notification_gate.cpp',
       'desktop_codec.cpp',
       'windows_shell.cpp',
     ],
@@ -217,7 +217,7 @@ Future<void> main() async {
       'desktop_codec.cpp',
       'protected_store.cpp',
       'startup_router.cpp',
-      'notification_gate.cpp',
+      '../common/notification_gate.cpp',
     ],
     'windows_runner_native_test': [
       '../../../apps/bloat/windows/runner/win32_window.cpp',
@@ -228,7 +228,7 @@ Future<void> main() async {
       'desktop_codec.cpp',
       'protected_store.cpp',
       'startup_router.cpp',
-      'notification_gate.cpp',
+      '../common/notification_gate.cpp',
       '$flutterPlatform/common/client_wrapper/standard_codec.cc',
       '$flutterPlatform/common/client_wrapper/core_implementations.cc',
       '$flutterPlatform/common/client_wrapper/testing/stub_flutter_api.cc',

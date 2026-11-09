@@ -14,6 +14,9 @@ dart analyze
 (cd packages/bloat_matrix && dart test)
 (cd packages/desktop_services && flutter test)
 dart tool/test_windows_native.dart
+if [[ "$(uname -s)" == Darwin || "$(uname -s)" == Linux ]]; then
+  dart tool/test_linux_notifications.dart --nix
+fi
 if [[ "$(uname -s)" == Darwin ]]; then
   if [[ "$bloat_headless" == --headless ]]; then
     bash tool/test_desktop_native.sh --headless

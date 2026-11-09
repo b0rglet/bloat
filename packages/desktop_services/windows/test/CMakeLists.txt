@@ -13,22 +13,22 @@ function(state_test NAME)
   endif()
   add_test(NAME ${NAME} COMMAND ${NAME})
 endfunction()
-state_test(notification_gate_test notification_gate_test.cpp ../notification_gate.cpp)
+state_test(notification_gate_test notification_gate_test.cpp ../../common/notification_gate.cpp)
 state_test(protected_store_test protected_store_test.cpp ../protected_store.cpp)
-state_test(startup_router_test startup_router_test.cpp ../startup_router.cpp ../notification_gate.cpp)
+state_test(startup_router_test startup_router_test.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
 state_test(startup_arguments_test startup_arguments_test.cpp
-  ../../../../apps/bloat/windows/runner/startup_arguments.cpp ../startup_router.cpp ../notification_gate.cpp)
-state_test(desktop_codec_test desktop_codec_test.cpp ../desktop_codec.cpp ../protected_store.cpp ../startup_router.cpp ../notification_gate.cpp)
+  ../../../../apps/bloat/windows/runner/startup_arguments.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
+state_test(desktop_codec_test desktop_codec_test.cpp ../desktop_codec.cpp ../protected_store.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
 if(WIN32)
-  state_test(windows_store_native_test windows_store_native_test.cpp ../protected_store.cpp ../windows_store.cpp ../desktop_codec.cpp ../startup_router.cpp ../notification_gate.cpp)
+  state_test(windows_store_native_test windows_store_native_test.cpp ../protected_store.cpp ../windows_store.cpp ../desktop_codec.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
   target_link_libraries(windows_store_native_test PRIVATE crypt32 advapi32)
   state_test(windows_activation_native_test windows_activation_native_test.cpp
-    ../windows_activation.cpp ../windows_store.cpp ../protected_store.cpp ../startup_router.cpp ../notification_gate.cpp ../desktop_codec.cpp ../windows_shell.cpp
+    ../windows_activation.cpp ../windows_store.cpp ../protected_store.cpp ../startup_router.cpp ../../common/notification_gate.cpp ../desktop_codec.cpp ../windows_shell.cpp
     ../../../../apps/bloat/windows/runner/startup_host.cpp)
   target_link_libraries(windows_activation_native_test PRIVATE crypt32 advapi32 shell32 ole32 oleaut32 uuid user32 gdi32 propsys runtimeobject)
   set_tests_properties(windows_activation_native_test PROPERTIES TIMEOUT 40)
   state_test(windows_services_native_test windows_services_native_test.cpp
-    ../windows_files.cpp ../windows_data_transfer.cpp ../windows_shell.cpp ../desktop_codec.cpp ../protected_store.cpp ../startup_router.cpp ../notification_gate.cpp)
+    ../windows_files.cpp ../windows_data_transfer.cpp ../windows_shell.cpp ../desktop_codec.cpp ../protected_store.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
   target_link_libraries(windows_services_native_test PRIVATE crypt32 advapi32 shell32 ole32 oleaut32 uuid user32 gdi32 propsys runtimeobject windowscodecs)
   set_tests_properties(windows_services_native_test PROPERTIES TIMEOUT 30)
   set(FLUTTER_PLATFORM "${BLOAT_FLUTTER_SOURCE}/engine/src/flutter/shell/platform")
@@ -39,7 +39,7 @@ if(WIN32)
     ../../../../apps/bloat/windows/runner/win32_window.cpp
     ../desktop_services_windows.cpp ../windows_files.cpp ../windows_data_transfer.cpp
     ../windows_shell.cpp ../desktop_codec.cpp ../protected_store.cpp
-    ../startup_router.cpp ../notification_gate.cpp
+    ../startup_router.cpp ../../common/notification_gate.cpp
     "${FLUTTER_PLATFORM}/common/client_wrapper/standard_codec.cc"
     "${FLUTTER_PLATFORM}/common/client_wrapper/core_implementations.cc"
     "${FLUTTER_PLATFORM}/common/client_wrapper/testing/stub_flutter_api.cc")
