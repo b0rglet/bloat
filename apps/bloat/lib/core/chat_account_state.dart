@@ -37,6 +37,8 @@ class ChatAccountState {
   final messageRequests = ValueNotifier<Set<String>>(const {});
   late final ValueNotifier<Map<String, ThreadReadPosition>> threadReads;
   late final ValueNotifier<bool> shareReadReceipts;
+  // In-flight receipts may only acknowledge the sharing intent they sent.
+  int readReceiptSharingRevision = 0;
   final readWarning = ValueNotifier<String?>(null);
   final conversationObscured = ValueNotifier(false);
   final attachmentComposer = ValueNotifier<String?>(null);

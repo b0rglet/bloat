@@ -143,6 +143,7 @@ class ChatController {
 
   late final ReadTracker reads;
   ValueNotifier<bool> get shareReadReceipts => _account.shareReadReceipts;
+  int get readReceiptSharingRevision => _account.readReceiptSharingRevision;
   ValueNotifier<String?> get readWarning => _account.readWarning;
   final visibility = ValueNotifier(const ConversationVisibility());
   final supplementalVisibility = ValueNotifier(const ConversationVisibility());
@@ -623,6 +624,11 @@ class ChatController {
 
   void setPublicReadReceipts(bool value) {
     if (_disposed || shareReadReceipts.value == value) return;
+    if (_parent != null) {
+      _parent.setPublicReadReceipts(value);
+      return;
+    }
+    _account.readReceiptSharingRevision++;
     shareReadReceipts.value = value;
     reads.sharePreferenceChanged();
     _saveWorkspace();

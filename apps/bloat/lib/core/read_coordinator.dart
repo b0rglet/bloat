@@ -257,6 +257,7 @@ class ReadCoordinator {
           }
           final position = entry.value;
           try {
+            final sharingRevision = controller.readReceiptSharingRevision;
             await (controller.backend as ThreadBackend).markThreadRead(
               position.roomId,
               position.rootEventId,
@@ -264,7 +265,9 @@ class ReadCoordinator {
               controller.shareReadReceipts.value,
             );
             if (_inactive) return;
-            controller.acknowledgeThreadRead(entry.key, position);
+            if (sharingRevision == controller.readReceiptSharingRevision) {
+              controller.acknowledgeThreadRead(entry.key, position);
+            }
           } catch (_) {
             failed = true;
           }
@@ -286,7 +289,9 @@ class ReadCoordinator {
             await source!.setRoomUnread(entry.key, p.reminder!);
             if (_inactive) return;
           }
+          var readAcknowledged = false;
           if (p.pending && p.seen != null && p.reminder != true) {
+            final sharingRevision = controller.readReceiptSharingRevision;
             await source!.advanceReadState(
               entry.key,
               p.seen!,
@@ -294,11 +299,13 @@ class ReadCoordinator {
               controller.shareReadReceipts.value,
             );
             if (_inactive) return;
+            readAcknowledged =
+                sharingRevision == controller.readReceiptSharingRevision;
           }
           controller.reads.acknowledge(
             entry.key,
             p,
-            read: p.pending && p.seen != null && p.reminder != true,
+            read: readAcknowledged,
             reminder: p.reminderPending,
           );
         } catch (_) {
