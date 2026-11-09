@@ -203,11 +203,8 @@ class _RoomSidebarState extends State<RoomSidebar> {
       padding: const EdgeInsets.only(bottom: 1),
       child: Semantics(
         selected: selected,
-        child: SizedBox(
-          height:
-              (MediaQuery.textScalerOf(context).scale(13) * 1.2 +
-                      (showAccount ? 24 : 8))
-                  .clamp(showAccount ? 47 : 33, double.infinity),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: showAccount ? 47 : 33),
           child: GestureDetector(
             onSecondaryTapDown: (details) =>
                 unawaited(_roomMenu(owner, room.id, details.globalPosition)),
@@ -237,6 +234,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                   const SizedBox(width: 9),
                   Expanded(
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
