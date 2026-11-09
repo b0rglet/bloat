@@ -45,6 +45,10 @@ class ChatAccountState {
   final attachmentDrops = AttachmentDropState();
   int _overlayDepth = 0;
   final _threadReceiptFrontiers = <String, String>{};
+  bool _threadReadsLimited = false;
+  String? get threadReadCapacityWarning => _threadReadsLimited
+      ? 'Thread read tracking is full. New read positions have not been saved; sync pending progress to continue.'
+      : null;
 
   WorkspaceSnapshot _workspace;
   WorkspaceSnapshot get workspace => _workspace;
@@ -153,10 +157,14 @@ class ChatAccountState {
     }
     final next = {...threadReads.value}..remove(key);
     next[key] = position;
-    while (next.length > maxThreadReads ||
+    if (next.length > maxThreadReads ||
         threadReadBytes(next) > maxThreadReadBytes) {
-      next.remove(next.keys.first);
+      _threadReadsLimited = true;
+      return false;
     }
+    _threadReadsLimited = false;
+    // Publish only admitted frontiers, before synchronous queue listeners run.
+    rememberThreadReceipt(key, position.eventId);
     threadReads.value = Map.unmodifiable(next);
     return true;
   }
@@ -165,6 +173,7 @@ class ChatAccountState {
     if (_disposed || !identical(threadReads.value[key], position)) return false;
     // A restored pending receipt may be acknowledged before a pane opens.
     rememberThreadReceipt(key, position.eventId);
+    _threadReadsLimited = false;
     threadReads.value = Map.unmodifiable(
       Map.of(threadReads.value)..remove(key),
     );

@@ -39,6 +39,10 @@ class ReadCoordinator {
   final DesktopServices desktop;
   final _exposures = <String, _Exposure>{};
   final _matured = <String, MessageVisibility>{};
+  // One declined, completed local observation for the current pane. This is
+  // not another durable queue: accepted work remains in account.threadReads.
+  ({ThreadReadPosition position, int generation, int content})?
+  _declinedThreadRead;
   String? _room;
   int _generation = -1;
   StreamSubscription<DesktopEvent>? _events;
@@ -83,7 +87,7 @@ class ReadCoordinator {
     controller.selection.addListener(_viewChanged);
     _storageLimited = controller.reads.capacityWarning != null;
     controller.reads.addListener(_progressChanged);
-    controller.threadReads.addListener(_queueSend);
+    controller.threadReads.addListener(_threadProgressChanged);
     controller.connection.addListener(_connectionChanged);
     _events = desktop.events.listen(
       (event) {
@@ -125,6 +129,7 @@ class ReadCoordinator {
       _room = report.roomId;
       _generation = report.generation;
     }
+    _retryDeclinedThreadRead();
     final extra = controller.supplementalVisibility.value;
     final current = _canView
         ? {
@@ -199,15 +204,83 @@ class ReadCoordinator {
         );
         final root = controller.timeline.value.threadRootId;
         if (read && root != null) {
-          controller.recordThreadRead(
+          final admitted = controller.recordThreadRead(
             report.roomId!,
             root,
             exposure.slice.eventId,
           );
+          if (!admitted && controller.threadReadCapacityWarning != null) {
+            final state = controller.timeline.value;
+            final next = state.messages.indexWhere(
+              (message) => message.eventId == exposure.slice.eventId,
+            );
+            final previous = _declinedThreadRead == null
+                ? -1
+                : state.messages.indexWhere(
+                    (message) =>
+                        message.eventId ==
+                        _declinedThreadRead!.position.eventId,
+                  );
+            if (next >= 0 && next >= previous) {
+              final message = state.messages[next];
+              _declinedThreadRead = (
+                position: ThreadReadPosition(
+                  report.roomId!,
+                  root,
+                  exposure.slice.eventId,
+                ),
+                generation: controller.timelineGeneration,
+                content: Object.hash(message.body, message.kind),
+              );
+            }
+          }
         }
         _viewChanged();
       });
     }
+  }
+
+  void _retryDeclinedThreadRead() {
+    final declined = _declinedThreadRead;
+    if (declined == null) return;
+    final state = controller.timeline.value;
+    final position = declined.position;
+    final message = state.messages
+        .where((message) => message.eventId == position.eventId)
+        .firstOrNull;
+    if (declined.generation != controller.timelineGeneration ||
+        state.room?.id != position.roomId ||
+        state.threadRootId != position.rootEventId ||
+        message == null ||
+        Object.hash(message.body, message.kind) != declined.content) {
+      _declinedThreadRead = null;
+      return;
+    }
+    if (!_canView) return;
+    final extra = controller.supplementalVisibility.value;
+    final visible = [
+      ...controller.visibility.value.messages,
+      if (extra.roomId == position.roomId &&
+          extra.generation == declined.generation)
+        ...extra.messages,
+    ].any((slice) => slice.eventId == position.eventId);
+    if (!visible) return;
+    // Admission publishes synchronously. A nested listener must not retry the
+    // same candidate or overwrite a newer admitted frontier.
+    _declinedThreadRead = null;
+    if (!controller.recordThreadRead(
+          position.roomId,
+          position.rootEventId,
+          position.eventId,
+        ) &&
+        controller.threadReadCapacityWarning != null) {
+      _declinedThreadRead = declined;
+    }
+  }
+
+  void _threadProgressChanged() {
+    if (_declinedThreadRead != null) _viewChanged();
+    _queueSend();
   }
 
   void _connectionChanged() {
@@ -313,16 +386,19 @@ class ReadCoordinator {
         }
       }
       if (!_inactive) {
-        controller.readWarning.value = failed
-            ? 'Read progress is saved locally and waiting to sync.'
-            : controller.reads.capacityWarning;
+        controller.readWarning.value =
+            controller.readCapacityWarning ??
+            (failed
+                ? 'Read progress is saved locally and waiting to sync.'
+                : null);
       }
       if (!failed) _retrySeconds = 1;
     } catch (_) {
       failed = true;
       if (!_inactive) {
         controller.readWarning.value = controller.workspaceWarning.value == null
-            ? 'Read progress is saved locally and waiting to sync.'
+            ? controller.readCapacityWarning ??
+                  'Read progress is saved locally and waiting to sync.'
             : 'Read progress could not be saved. Keep Bloat open while storage retries.';
       }
     } finally {
@@ -344,6 +420,7 @@ class ReadCoordinator {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _declinedThreadRead = null;
     if (sendUpdates) controller.threadPanel.removeListener(_paneChanged);
     final pane = _paneReads;
     _paneReads = null;
@@ -359,7 +436,7 @@ class ReadCoordinator {
     controller.conversationObscured.removeListener(_viewChanged);
     controller.selection.removeListener(_viewChanged);
     controller.reads.removeListener(_progressChanged);
-    controller.threadReads.removeListener(_queueSend);
+    controller.threadReads.removeListener(_threadProgressChanged);
     controller.connection.removeListener(_connectionChanged);
     await _events?.cancel();
     await paneDisposal;

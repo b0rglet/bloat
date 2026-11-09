@@ -57,18 +57,18 @@ class ChatController {
   ValueNotifier<Map<String, ThreadReadPosition>> get threadReads =>
       _account.threadReads;
   AttachmentDropState get attachmentDrops => _account.attachmentDrops;
-  void recordThreadRead(String room, String root, String event) {
-    if (_disposed || _account.disposed) return;
+  bool recordThreadRead(String room, String root, String event) {
+    if (_disposed || _account.disposed) return false;
     if (!threadReadFits(ThreadReadPosition(room, root, event))) {
       readWarning.value = 'This message has an unsupported identifier; its thread read position has not been saved.';
-      return;
+      return false;
     }
     final key = conversationKey(room, root);
     if (timeline.value.room?.id == room &&
         timeline.value.threadRootId == root) {
       final messages = timeline.value.messages;
       final message = messages.where((m) => m.eventId == event).firstOrNull;
-      if (message == null) return;
+      if (message == null) return false;
       _parent?.reads.recordThreadViewed(room, message);
       // The account retains ordering beyond pane disposal and acknowledgement.
       // Pending workspace positions also seed this fence after process restore.
@@ -82,17 +82,24 @@ class ChatController {
                       previousIndex < 0 &&
                       timeline.value.isHistorical ||
                   previousIndex >= 0 && nextIndex < previousIndex)) {
-        return;
+        return true;
       }
-      _account.rememberThreadReceipt(key, event);
     }
-    if (_account.recordThreadRead(ThreadReadPosition(room, root, event))) {
+    final admitted = _account.recordThreadRead(
+      ThreadReadPosition(room, root, event),
+    );
+    (_parent ?? this)._updateReadCapacityWarning();
+    if (admitted) {
       _saveWorkspace();
     }
+    return admitted || threadReads.value[key]?.eventId == event;
   }
 
   void acknowledgeThreadRead(String key, ThreadReadPosition position) {
-    if (_account.acknowledgeThreadRead(key, position)) _saveWorkspace();
+    if (_account.acknowledgeThreadRead(key, position)) {
+      (_parent ?? this)._updateReadCapacityWarning();
+      _saveWorkspace();
+    }
   }
 
   final selectedSpace = ValueNotifier<String?>(null);
@@ -145,6 +152,9 @@ class ChatController {
   ValueNotifier<bool> get shareReadReceipts => _account.shareReadReceipts;
   int get readReceiptSharingRevision => _account.readReceiptSharingRevision;
   ValueNotifier<String?> get readWarning => _account.readWarning;
+  String? get threadReadCapacityWarning => _account.threadReadCapacityWarning;
+  String? get readCapacityWarning =>
+      threadReadCapacityWarning ?? reads.capacityWarning;
   final visibility = ValueNotifier(const ConversationVisibility());
   final supplementalVisibility = ValueNotifier(const ConversationVisibility());
   void reportSupplementalVisibility(ConversationVisibility report) {
@@ -595,13 +605,17 @@ class ChatController {
   }
 
   String? _readCapacityWarning;
-  void _readChanged() {
-    if (_disposed) return;
+  void _updateReadCapacityWarning() {
     final previous = _readCapacityWarning;
-    _readCapacityWarning = reads.capacityWarning;
+    _readCapacityWarning = readCapacityWarning;
     if (_readCapacityWarning != null || readWarning.value == previous) {
       readWarning.value = _readCapacityWarning;
     }
+  }
+
+  void _readChanged() {
+    if (_disposed) return;
+    _updateReadCapacityWarning();
     _saveWorkspace();
     unawaited(flushLocalState());
     _projectRooms();
