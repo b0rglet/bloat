@@ -35,6 +35,11 @@ class _MessageActionsState extends State<MessageActions> {
   final _actionFocus = FocusNode(debugLabel: 'Message actions');
   static const _reactions = ['👍', '❤️', '😂', '🎉', '👀', '✅'];
 
+  bool get _canOpenThread =>
+      !widget.controller.timeline.value.isThread &&
+      widget.controller.canUseThreads &&
+      widget.message.eventId != null;
+
   @override
   void dispose() {
     _actionFocus.dispose();
@@ -116,9 +121,7 @@ class _MessageActionsState extends State<MessageActions> {
     final entries = <BloatMenuEntry<String>>[
       if (message.kind == MessageKind.text)
         const BloatMenuItem(value: 'copy', child: Text('Copy text')),
-      if (!controller.timeline.value.isThread &&
-          controller.canUseThreads &&
-          message.eventId != null)
+      if (_canOpenThread)
         BloatMenuItem(
           value: 'thread',
           child: Text(
@@ -265,11 +268,18 @@ class _MessageActionsState extends State<MessageActions> {
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
-    if (message.kind != MessageKind.text &&
-        (!widget.controller.canActOnMessages ||
-            (message.pendingChanges.isEmpty &&
-                (message.transactionId == null ||
-                    message.status == SendStatus.sent)))) {
+    final hasActions =
+        message.kind == MessageKind.text ||
+        _canOpenThread ||
+        widget.controller.canActOnMessages &&
+            (message.canReply ||
+                message.canEdit ||
+                message.canReact ||
+                message.canRedact ||
+                message.pendingChanges.isNotEmpty ||
+                message.transactionId != null &&
+                    message.status != SendStatus.sent);
+    if (!hasActions) {
       return widget.child;
     }
     return MouseRegion(
