@@ -27,6 +27,7 @@ class ComposerState {
   }
 
   final Map<String, String> _drafts;
+  final _draftIntents = <String, Object>{};
   final _editDrafts = <String, String>{};
   late final ValueNotifier<Map<String, MessageComposition>> compositions;
   // Intake ownership survives composer remounts, but is never persisted. Once
@@ -51,6 +52,11 @@ class ComposerState {
   Map<String, String> get drafts => Map.unmodifiable(_drafts);
   MessageComposition? compositionFor(String key) => compositions.value[key];
   String draftFor(String key) => _drafts[key] ?? '';
+  // Only saved drafts need an identity; removing a draft releases it. Capturing
+  // lazily also distinguishes a direct send from text first typed during it.
+  Object? draftIntentFor(String key) => _drafts.containsKey(key)
+      ? _draftIntents.putIfAbsent(key, Object.new)
+      : null;
   String textFor(String key) =>
       compositionFor(key)?.kind == CompositionKind.edit
       ? _editDrafts[key] ?? ''
@@ -102,6 +108,7 @@ class ComposerState {
     _checkCapacity(key);
     final next = MessageComposition(CompositionKind.reply, message);
     _checkComposition(key, next, '');
+    _draftIntents.remove(key);
     _editDrafts.remove(key);
     compositions.value = {...compositions.value, key: next};
   }
@@ -115,6 +122,7 @@ class ComposerState {
     }
     final next = MessageComposition(CompositionKind.edit, message);
     _checkComposition(key, next, message.body);
+    _draftIntents.remove(key);
     _editDrafts[key] = message.body;
     compositions.value = {...compositions.value, key: next};
     return true;
@@ -122,6 +130,7 @@ class ComposerState {
 
   bool cancel(String key) {
     if (!compositions.value.containsKey(key)) return false;
+    _draftIntents.remove(key);
     _editDrafts.remove(key);
     compositions.value = Map.unmodifiable(
       Map.of(compositions.value)..remove(key),
@@ -160,6 +169,7 @@ class ComposerState {
       next[key] = text;
     }
     if (!draftsFit(next)) return false;
+    if (text.isEmpty || draftFor(key) != text) _draftIntents.remove(key);
     if (text.isEmpty) {
       _drafts.remove(key);
     } else {
@@ -168,7 +178,17 @@ class ComposerState {
     return true;
   }
 
-  void removeDraft(String key) => _drafts.remove(key);
+  void removeDraft(String key) {
+    _draftIntents.remove(key);
+    _drafts.remove(key);
+  }
+
+  bool acknowledgeDraft(String key, Object? intent, String text) {
+    if (draftFor(key) != text || !identical(draftIntentFor(key), intent)) {
+      return false;
+    }
+    return saveDraft(key, '');
+  }
 
   /// An SDK echo can replace a target while the user's composition stays open.
   void rebindTarget(String key, List<ChatMessage> messages) {

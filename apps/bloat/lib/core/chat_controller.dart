@@ -292,8 +292,9 @@ class ChatController {
       if (backend is! ThreadBackend) {
         throw const ChatFailure('Threads require a Matrix account.');
       }
+      final draftIntent = _composer.draftIntentFor(key);
       await (backend as ThreadBackend).sendThreadText(room, threadRootId, body);
-      await _acknowledgeDraft(key, body);
+      await _acknowledgeDraft(key, draftIntent, body);
       return;
     }
     if (!composition.targetLoaded) {
@@ -1493,16 +1494,19 @@ class ChatController {
       );
     }
     final generation = _generation;
+    final draftIntent = _composer.draftIntentFor(roomId);
     await backend.sendText(roomId, body);
-    await _acknowledgeDraft(roomId, body);
+    await _acknowledgeDraft(roomId, draftIntent, body);
     await revealQueuedMessages(roomId, generation: generation);
   }
 
-  Future<void> _acknowledgeDraft(String key, String body) async {
+  Future<void> _acknowledgeDraft(String key, Object? intent, String body) async {
     // The account can accept an enqueue acknowledgement while its originating
     // pane is closing, up to account freeze or disposal.
-    if (!_account.acceptingChanges || draftFor(key) != body) return;
-    if (!_composer.saveDraft(key, '')) return;
+    if (!_account.acceptingChanges ||
+        !_composer.acknowledgeDraft(key, intent, body)) {
+      return;
+    }
     _saveWorkspace();
     await flushLocalState();
   }
