@@ -4,6 +4,7 @@ import FlutterMacOS
 class MainFlutterWindow: NSWindow {
   private var desktopPreferences: DesktopPreferences?
   override func awakeFromNib() {
+    AppProcessOwner.requirePrimary()
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController

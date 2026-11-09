@@ -33,3 +33,4 @@ fi
 # Uses prohibited activation and offscreen windows, including in headless checks.
 dart tool/test_quit_windows.dart
 dart tool/test_quit_deadline.dart
+dart tool/test_app_process_owner.dart

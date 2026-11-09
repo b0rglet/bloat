@@ -3,6 +3,11 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
+  override func applicationWillFinishLaunching(_ notification: Notification) {
+    AppProcessOwner.requirePrimary()
+    super.applicationWillFinishLaunching(notification)
+  }
+
   let quitPresentation = AppQuitPresentation()
   private var aboutChannel: FlutterMethodChannel?
 

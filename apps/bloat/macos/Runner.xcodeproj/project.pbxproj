@@ -22,6 +22,7 @@
 
 /* Begin PBXBuildFile section */
 		FA0020000000000000000001 /* AppQuitPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0020000000000000000002 /* AppQuitPresentation.swift */; };
+		FA0040000000000000000001 /* AppProcessOwner.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0040000000000000000002 /* AppProcessOwner.swift */; };
 		FA0010000000000000000001 /* DesktopPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0010000000000000000002 /* DesktopPreferences.swift */; };
 		331C80D8294CF71000263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C80D7294CF71000263BE5 /* RunnerTests.swift */; };
 		335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 335BBD1A22A9A15E00E9071D /* GeneratedPluginRegistrant.swift */; };
@@ -64,6 +65,7 @@
 
 /* Begin PBXFileReference section */
 		FA0020000000000000000002 /* AppQuitPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppQuitPresentation.swift; sourceTree = "<group>"; };
+		FA0040000000000000000002 /* AppProcessOwner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppProcessOwner.swift; sourceTree = "<group>"; };
 		FA0010000000000000000002 /* DesktopPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopPreferences.swift; sourceTree = "<group>"; };
 		331C80D5294CF71000263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		331C80D7294CF71000263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
@@ -173,6 +175,7 @@
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				FA0020000000000000000002 /* AppQuitPresentation.swift */,
+				FA0040000000000000000002 /* AppProcessOwner.swift */,
 				FA0010000000000000000002 /* DesktopPreferences.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
@@ -362,6 +365,7 @@
 			files = (
 				33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */,
 				FA0020000000000000000001 /* AppQuitPresentation.swift in Sources */,
+				FA0040000000000000000001 /* AppProcessOwner.swift in Sources */,
 				FA0010000000000000000001 /* DesktopPreferences.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
