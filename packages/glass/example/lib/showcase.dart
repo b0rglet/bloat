@@ -849,9 +849,9 @@ class _GlassShowcaseAppState extends State<GlassShowcaseApp> {
     );
   }
 
-  void _share(BuildContext context) {
+  void _share(BuildContext hostContext) {
     showGlassDialog<void>(
-      context: context,
+      context: hostContext,
       builder: (context) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -889,13 +889,15 @@ class _GlassShowcaseAppState extends State<GlassShowcaseApp> {
           GlassButton(
             style: GlassButtonStyle.filled,
             onPressed: () async {
-              final hostContext = this.context;
               await Clipboard.setData(
                 const ClipboardData(
                   text: 'https://example.invalid/field-notes',
                 ),
               );
-              if (!context.mounted) return;
+              if (!context.mounted ||
+                  ModalRoute.of(context)?.isCurrent != true) {
+                return;
+              }
               Navigator.of(context).pop();
               if (!hostContext.mounted) return;
               await showCupertinoDialog<void>(
