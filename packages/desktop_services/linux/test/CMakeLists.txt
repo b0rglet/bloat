@@ -13,3 +13,38 @@ add_executable(notification_gate_test ../../windows/test/notification_gate_test.
 target_compile_features(notification_gate_test PRIVATE cxx_std_20)
 target_compile_options(notification_gate_test PRIVATE -Wall -Wextra -Werror -pedantic)
 add_test(NAME notification_gate_test COMMAND notification_gate_test)
+
+# Compile real Flutter channel/codec implementations without the engine. Supply
+# the pinned Flutter source root (the directory containing engine/src/flutter).
+set(BLOAT_FLUTTER_SOURCE "" CACHE PATH "Pinned Flutter source checkout")
+if(BLOAT_FLUTTER_SOURCE)
+  pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
+  set(FLUTTER_ENGINE "${BLOAT_FLUTTER_SOURCE}/engine/src")
+  set(FLUTTER_LINUX "${FLUTTER_ENGINE}/flutter/shell/platform/linux")
+  # The engine is built with Clang upstream. Compile its test support without
+  # applying Bloat's -Werror policy to GCC-only diagnostics in third-party code.
+  add_library(flutter_channel_test_support STATIC
+    "${FLUTTER_LINUX}/fl_value.cc"
+    "${FLUTTER_LINUX}/fl_message_codec.cc"
+    "${FLUTTER_LINUX}/fl_standard_message_codec.cc"
+    "${FLUTTER_LINUX}/fl_method_codec.cc"
+    "${FLUTTER_LINUX}/fl_standard_method_codec.cc"
+    "${FLUTTER_LINUX}/fl_method_response.cc"
+    "${FLUTTER_LINUX}/fl_method_call.cc"
+    "${FLUTTER_LINUX}/fl_method_channel.cc"
+    "${FLUTTER_LINUX}/fl_event_channel.cc")
+  target_compile_features(flutter_channel_test_support PRIVATE cxx_std_20)
+  target_compile_definitions(flutter_channel_test_support PRIVATE FLUTTER_LINUX_COMPILATION)
+  target_compile_options(flutter_channel_test_support PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  target_include_directories(flutter_channel_test_support PUBLIC "${FLUTTER_ENGINE}" "${FLUTTER_LINUX}/public")
+  target_link_libraries(flutter_channel_test_support PUBLIC PkgConfig::GIO PkgConfig::GTK)
+  add_executable(plugin_channel_test plugin_channel_test.cc ../desktop_services_plugin.cc
+    ../notifications.cpp ../../common/notification_gate.cpp)
+  target_compile_features(plugin_channel_test PRIVATE cxx_std_20)
+  target_compile_definitions(plugin_channel_test PRIVATE FLUTTER_LINUX_COMPILATION)
+  target_compile_options(plugin_channel_test PRIVATE -Wall -Wextra -Werror -UNDEBUG -Wno-unused-parameter)
+  target_include_directories(plugin_channel_test PRIVATE "${FLUTTER_ENGINE}" "${FLUTTER_LINUX}/public")
+  target_link_libraries(plugin_channel_test PRIVATE flutter_channel_test_support)
+  add_test(NAME plugin_channel_test COMMAND plugin_channel_test)
+  set_tests_properties(plugin_channel_test PROPERTIES TIMEOUT 30)
+endif()

@@ -33,6 +33,8 @@ class _Desktop extends DesktopServices {
   // Exercise the real typed adapter independently of app platform selection.
   @override
   bool get available => true;
+  @override
+  bool get filesAvailable => true;
 
   @override
   Stream<DesktopEvent> get events => const Stream.empty();
@@ -247,7 +249,7 @@ void main() {
   );
 
   test(
-    'adapter retains unsupported paste while preserving picker errors',
+    'adapter retains unsupported file errors for paste and picker',
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       messenger.setMockMethodCallHandler(
@@ -262,11 +264,7 @@ void main() {
           desktop.pickAttachments(paste: paste),
           throwsA(
             isA<PlatformException>()
-                .having(
-                  (error) => error.code,
-                  'code',
-                  paste ? 'unsupported' : 'attachment',
-                )
+                .having((error) => error.code, 'code', 'unsupported')
                 .having(
                   (error) => error.message,
                   'message',

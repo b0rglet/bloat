@@ -5,8 +5,11 @@ implementations for notifications, window focus/visibility, browser authenticati
 file dialogs, clipboard images/files and file drops. It depends only on the
 Flutter SDK. It does not depend on Matrix, Rust, Glass or a binding generator.
 
-Linux returns empty capabilities and explicit `unsupported` errors because its
-native implementation remains future work. macOS declares a minimum of
+Linux implements GTK window focus/actions and asynchronous freedesktop
+notifications through GIO. Its backend shares the portable notification gate
+with Windows. File/browser services, badges and a system-settings launcher
+remain unsupported. See [Linux implementation and acceptance](../../docs/linux-support.md)
+for dependencies, checks and runtime limitations. macOS declares a minimum of
 12.0; the current real-OS acceptance machine runs 27.0.1.
 
 The [Windows implementation](../../docs/windows-support.md) targets Windows 11
@@ -29,7 +32,7 @@ point rather than importing `src` files.
 | --- | --- |
 | OS notification delivery, focus, windows, file dialogs, clipboard, drops, browser sessions | This plugin, with an implementation per supported OS |
 | Preview preferences, Matrix push/read decisions and opaque account routing | Bloat's `lib/platform/desktop_services.dart` and core coordinators |
-| Credential namespaces, account records, archived store keys and sign-out intent | Bloat; Keychain on macOS and the private DPAPI service on Windows |
+| Credential namespaces, account records, archived store keys and sign-out intent | Bloat; Keychain on macOS, the private DPAPI service on Windows and libsecret on Linux |
 | Reusable Windows protection, private permissions and transaction/ownership mechanics | This plugin's Windows implementation |
 | Quit/save decisions, application identity, URL registration and process termination | Bloat's coordinator and each native runner |
 | Matrix sync, crypto, durable send queue and native library builds | `bloat_matrix` |
@@ -118,7 +121,7 @@ decisions about what was actually read. `post == true` means OS acceptance;
 Focus, sound and visible presentation remain OS decisions.
 
 `configure` invalidates in-flight requests. Disabling delivery cancels pending
-requests and retains delivered cards for cold activation. Use
+requests and retains delivered cards for supported cold activation. Use
 `clearDelivered: true` when turning notifications off or changing to a more private
 presentation. A native revision also rejects older requests encoded while
 configuration was being acknowledged. The application
@@ -179,10 +182,14 @@ settles pending replies once. Subsequent operations fail with `notReady`.
 macOS's plugin protocol does not supply the iOS detach callback; explicit disposal
 is the contract for custom engine owners. Native deinitialization and process
 termination also end remaining observers/browser work. Bloat keeps the service
-bound during its withdraw/reopen quit flow; its native runner ends the process
-after Flutter approves exit. Closing its window keeps the engine and sync alive.
-Explicit disposal preserves already delivered OS notifications for cold activation;
-logout separately clears them and unbinds the scope.
+bound during its withdraw/reopen quit flow. On macOS, closing the main window
+keeps the engine and sync alive. Windows and Linux main-window close initiates quit.
+On macOS/Windows, explicit disposal preserves already delivered OS notifications
+for cold activation; logout separately clears them and unbinds the scope.
+Linux actions require a live client, so disposal attempts to withdraw cards.
+Bloat also requests withdrawal when suspending Linux notifications for quit;
+the short process deadline does not wait for the daemon. Linux keeps routing
+only in memory and reports no cold-launch support.
 
 For a window whose root view is the Flutter controller's view, file drops use
 an AppKit container controller that retains the original as its child. Disposal

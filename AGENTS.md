@@ -32,9 +32,10 @@ and UI state in the app. Only the package may import its private FFI bindings.
 Reusable OS mechanics live in the private `packages/desktop_services` plugin.
 Keep notification preferences, Matrix push/read policy and account decisions in
 Bloat; pass opaque scopes/targets/markers through the plugin's typed API.
-Select implemented Windows services with ordinary platform checks. Record native
-runtime validation separately; do not add temporary readiness flags. Linux
-services remain unsupported until native implementations pass tests.
+Select implemented Windows and Linux services with ordinary platform checks.
+Record native runtime validation separately; do not add temporary readiness
+flags. Unsupported services must fail explicitly until their native
+implementations pass tests.
 The production transport is a manual C ABI. Keep its Rust/Dart wire schemas
 in sync, preserve VM-owned reply buffers and bounded streams, and validate
 cancellation, isolate teardown and real Matrix operations after ABI changes.

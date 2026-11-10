@@ -1,0 +1,343 @@
+{
+  "recordedAtUtc": "2026-11-08T22:58:59.958833Z",
+  "scope": "Local architecture cleanup and Linux desktop services; working tree, not a published release",
+  "baseCommit": "c81f823a212ace1fb5fc53ed82a8d0d80dd1e526",
+  "sourceSha256": {
+    "apps/bloat/lib/app/bloat_app.dart": "6e5151f3b727a888e13aefdb97b4dad373e2552a7237a51033ce776b07c66036",
+    "apps/bloat/lib/app/preferences_writer.dart": "7e609d8ef1ba9745431a5c8a6f53bdc07ec1e8881a4864b76d0c0ddf7cf634e7",
+    "apps/bloat/lib/core/notification_coordinator.dart": "75c801425b0fd5207e069b5b6df9498dbfe2a79b7cc571497ce5c76f0aa9c439",
+    "apps/bloat/lib/features/account/account_panel.dart": "eebbb22dc73c9b64215243c89253e57746756bdf872bae8fe843b109f43b0bb7",
+    "apps/bloat/lib/platform/desktop_services.dart": "a966e5885144f59e85b00821e4601c5df1630b9b7a11754a1a87bcf082697ce7",
+    "apps/bloat/lib/platform/quit_presentation.dart": "06f1e6d6b11e0556daada1fe50aade272a05cf6a78fe9fef66750c167f277259",
+    "apps/bloat/lib/platform/secure_app_storage.dart": "16701cdd956d80e2a008f099d85efbe6b8b8d2cda4ce5d6836df5ca9ba7446e8",
+    "apps/bloat/lib/platform/secure_storage_help.dart": "1f1d7196a9b5b6746ea6df1b9a534a6d461a99ea4b947743015afedb2038b8d9",
+    "apps/bloat/lib/platform/session_vault.dart": "a7bdfff40352a008ac269f8cb4115b31cc8bdee137fc549824223ca64bf6238f",
+    "apps/bloat/linux/CMakeLists.txt": "a40eaff6c9e6f1b8e16d9a96094e5198919b8fb88845918056de24255b22e074",
+    "apps/bloat/linux/dev.slopbot.bloat.desktop": "8d77e37bec53b224ddd926d53358c504475f5cc90c6f77a497819973d08de290",
+    "apps/bloat/linux/flutter/generated_plugin_registrant.cc": "c7ec81d0a590a5345d1c58cdf23252eb19e26d3af18985e6987adbf2b80544e9",
+    "apps/bloat/linux/flutter/generated_plugins.cmake": "ffac1f1aee6492f10101baa649a8426116bccca99f1bf9b23de982f0586f3428",
+    "apps/bloat/linux/runner/CMakeLists.txt": "4e61f4de7796c3956d5bceb9ed5b95db3391a3c9c9d8be2b2a73cafab7e13f5c",
+    "apps/bloat/linux/runner/app_quit_deadline.cc": "dd4567225e2ce36836a395186e36dcec6f1a0254c1b53c6685691f66933ba7a2",
+    "apps/bloat/linux/runner/app_quit_deadline.h": "1b6d5a75369f3479a5aa2c2087edf1eb251d90071b9d241da8ad46eacdfc801d",
+    "apps/bloat/linux/runner/desktop_preferences.cc": "187c42a411ec6c95da8c196a83bdeaf5acc75a0f911b0d1c96eadbe102b070c0",
+    "apps/bloat/linux/runner/desktop_preferences.h": "f6838ed0e1144bfb4929f3adeee57abbb4da990f6694c2b9bf54c57d6105a46c",
+    "apps/bloat/linux/runner/main.cc": "ea23f7cdf74091d63bba29ef60486370b766157b848f0cfe62bd8b1c1695a0c1",
+    "apps/bloat/linux/runner/my_application.cc": "415f6377aa477b660a51150ae1bf062afd8c493f7abaffb1d0d1304f0ddde776",
+    "apps/bloat/linux/runner/my_application.h": "a4218d7ac0db8a9a6716daf216b2d4fc6bdc7ac647e3183078b2c962ebdfcf70",
+    "apps/bloat/linux/runner/test/CMakeLists.txt": "2d091a63736599427b005abb28ad0e4fe05ba82d76161c6e9d12d808d7818556",
+    "apps/bloat/linux/runner/test/native_policy_test.cc": "ba6e7bdad9df97f34e8fd0d13ec770ea9983f168e395222ec88014ad3807517c",
+    "licenses/native/inventory.json": "c16362cb1d78bf5ce3d3260c1bd11db564e89eba7e91a992f60d4236d0d7706f",
+    "packages/bloat_matrix/dnix.json": "41e0cb52cf2ae02fec9b6c32568201040a2f11cc01704a5295688b3350583342",
+    "packages/bloat_matrix/dnix.lock": "3d52b48750f4cb7584827090674c6cb137a5243df771f0331ada6919a371ff09",
+    "packages/bloat_matrix/tool/native_build.dart": "310772f116c228e58e4401d46512239a06c8655c3903d399bb04d55032823604",
+    "packages/desktop_services/common/notification_gate.cpp": "0bb24a18dd972437b60256bcb872b05afc78b3ed2efc5b12970ff0c735560e3f",
+    "packages/desktop_services/common/notification_gate.h": "ce6bfb03b8862fabf04c8367f59e1bd3088f81508fc07a79212a4022fb3974df",
+    "packages/desktop_services/lib/src/services.dart": "8a6195c2c6b1f0b50473ab6acc099e197ac68b558cc3d859849669c1cd3eaa05",
+    "packages/desktop_services/linux/CMakeLists.txt": "0aa41f4808914b7620a07791334adad2d4bfefa56b26494bdea16cbd9e50c801",
+    "packages/desktop_services/linux/desktop_services_plugin.cc": "990e4611359914a96d6bfcd59ee63e3bed32cb6c0e2f36d65d6361a05081df4e",
+    "packages/desktop_services/linux/include/desktop_services/desktop_services_plugin.h": "b777e6237bf0fed2b098757b06d97ca7b816fd10e4e173623d2974475665ecf4",
+    "packages/desktop_services/linux/instance_lease.cc": "06b1b9a22805cac385be65b90517ee0c49a43e8143b5a8efe380a3f77c08d1b8",
+    "packages/desktop_services/linux/instance_lease.h": "b6a471a28056ff86f45b07406ddd7c30790f85f5f44e41cc36a66156e7687070",
+    "packages/desktop_services/linux/notifications.cpp": "32ba2250c99f43ccd730aed365813570bf1ec62ef02e42fd9151b3d8bc86cf0a",
+    "packages/desktop_services/linux/notifications.h": "f6cc3b4a1f04c9231de4384ec070e947e7912be031745d18e23cf485f854af32",
+    "packages/desktop_services/linux/test/CMakeLists.txt": "fc1928b3c6ad3ca2c2f286b86752836ac13a6fb5c0f05cdf9649e3c0b53a2077",
+    "packages/desktop_services/linux/test/notifications_test.cpp": "dc5562b2306304e08932a3199290f8f2f812d2ab26d3b195bd3b9b8d7e4ee4fc",
+    "packages/desktop_services/linux/test/plugin_channel_test.cc": "68233b3cedd4e0b008dee55434ca746c595cc75842e760b545ee8c67d0998a24",
+    "packages/desktop_services/pubspec.yaml": "a2b2b1be1e04e2ead400735d33c114576fbbdc118b51a8ee63f42ff8a998c6c5",
+    "tool/check.sh": "7a644510f6dbb1481683d0e51c67541b4dea1ce59d8c16bb66253783d5bb43f5",
+    "tool/linux_native.nix": "ce403dc0ae761ba64713dca8af43cfd75431be2eb2d14137d408b1429c4f2ec9",
+    "tool/test_linux_native.dart": "46df5a6d4d3e341e7243fe83e72562983340791c070b1f88e1f8326fc9c1a315"
+  },
+  "fixtureSourceSha256": {
+    ".tools/linux-vm/linux_probe.dart": "692bcff6ea5473c8ed5c738c2a4e96bd7f3d2e445ad5eb7bfa1fed8821a1ef16",
+    ".tools/linux-vm/run-probe.sh": "2b4d953d85de8a8f968819061b995d3ee23ec69c96708e341d3e1c72844ed7eb",
+    ".tools/linux-vm/run-preview.sh": "8e5ef495951e4bdca172aef9d0b50c15bb8825e2690cc977055d0c56c44440db",
+    ".tools/linux-vm/run-matrix.sh": "e750611861945ebbfc4676287ac78373b34a8b6bf37acca06d7e98d67a881861",
+    ".tools/linux-platform-audit/matrix_guest.dart": "4a6e370d1984f24e2ab0a9efed3ffb32092adcc97a1af817a3ce9f9d0e3df49c",
+    ".tools/linux-platform-audit/matrix_guest_driver.dart": "61e9901fe0ee8fc344cb4d7219e3b04f548d5b60d2a1378f76affd49c0121022"
+  },
+  "linuxEnvironment": {
+    "distribution": "Debian 13 ARM64",
+    "kernel": "6.12.115+deb13.1-cloud-arm64",
+    "virtualization": "QEMU TCG, one virtual CPU, 2 GiB RAM; no hardware acceleration",
+    "desktop": "Xvfb + Openbox + Dunst, private session bus and XDG directories",
+    "gtk": "3.24.49",
+    "gio": "2.84.4",
+    "compiler": "GCC 14.2.0",
+    "flutter": "3.47.2",
+    "engine": "a804b261645ef8c13eb3d5c44a5c2fb0340c5539",
+    "renderer": "Software renderer with Impeller explicitly disabled for this emulated fixture only",
+    "bundle": "Production GTK runner and plugins built with CMake; official pinned Flutter engine and Flutter-built Linux ARM64 debug assets"
+  },
+  "headlessRegression": {
+    "command": "bash tool/check.sh --headless",
+    "passed": true,
+    "appTests": 816,
+    "matrixPackageTests": 48,
+    "desktopPluginTests": 36,
+    "glassTests": 82,
+    "showcaseTests": 10,
+    "rustTests": 115,
+    "rustIgnored": 3,
+    "toolingTests": 246,
+    "alsoPassed": [
+      "Dart analysis",
+      "Rust formatting and Clippy",
+      "Patched SDK tests and patch reconstruction",
+      "Native license audit",
+      "macOS native checks",
+      "Windows portable native checks",
+      "Linux protocol/channel/policy checks on Darwin"
+    ],
+    "evidence": ".tools/housekeeping-linux-20261108/final-headless.log"
+  },
+  "followUpChecks": {
+    "finalFullAppTests": 827,
+    "finalFullAppEvidence": ".tools/housekeeping-linux-20261108/final-app-tests.log",
+    "sessionVaultTests": 19,
+    "notificationAndSettingsTests": 61,
+    "desktopShortcutTests": 16,
+    "dartAnalyze": "passed",
+    "reason": "Final Linux click activation fix, platform-neutral notification error, and expanded Linux keyboard coverage"
+  },
+  "nativeArtifacts": {
+    "referenceLock": {
+      "release": "25c0809c09e3",
+      "date": "2026-11-08",
+      "files": {
+        "aarch64-apple-darwin/libbloat_core.dylib": "c01e9d31783093163dd1b12a016ff79654de5ca8f6cbf1cf254191b740b9cb62",
+        "x86_64-pc-windows-msvc/bloat_core.dll": "c01e8abd85649e847883787abf088f3eafaeac26b335271d4d2f77a70010efd2",
+        "aarch64-pc-windows-msvc/bloat_core.dll": "3c57804eee6cdeeeccef19becca85dd7044dbc46019131d3171f42861e751784",
+        "x86_64-unknown-linux-gnu/libbloat_core.so": "ae2658e3491574e1d5363783f4ace2344b571f44c284d20ee1017d0423c88f33",
+        "aarch64-unknown-linux-gnu/libbloat_core.so": "bdd0737fa84537ae2fd2dcab06b55567c6996ebceedd9cbd292e9e64d1d5190b"
+      }
+    },
+    "sourceBuiltAndIndependentlyMatched": true,
+    "independentRebuildEvidence": {
+      "aarch64-apple-darwin": ".tools/housekeeping-linux-20261108/final-headless.log (source-only Flutter hook)",
+      "aarch64-unknown-linux-gnu": ".tools/linux-platform-audit/verify-aarch64-unknown-linux-gnu.log",
+      "x86_64-unknown-linux-gnu": ".tools/linux-platform-audit/verify-x86_64-unknown-linux-gnu.log",
+      "x86_64-pc-windows-msvc": ".tools/linux-platform-audit/verify-x86_64-pc-windows-msvc.log",
+      "aarch64-pc-windows-msvc": ".tools/linux-platform-audit/verify-aarch64-pc-windows-msvc.log"
+    },
+    "existingMacosAndWindowsHashesUnchanged": true,
+    "expandedLinuxLicenseInventoryAudit": "passed"
+  },
+  "linuxNative": {
+    "normalSuitesPassed": [
+      "notification protocol/lifecycle",
+      "shared admission gate",
+      "real Flutter codec/channel adapter",
+      "runner preferences/lease/quit policy"
+    ],
+    "asanUbsanSuitesPassed": [
+      "notification protocol/lifecycle",
+      "shared admission gate",
+      "real Flutter codec/channel adapter",
+      "runner preferences/lease/quit policy"
+    ],
+    "sanitizerLimits": [
+      "Alignment instrumentation excluded only for the upstream Flutter standard codec",
+      "Leak detection disabled for GLib process globals"
+    ],
+    "finalAdapterNormalAndSanitized": "passed",
+    "gtkWindowActivationNormalAndSanitized": "passed; clean GtkApplication startup/shutdown",
+    "gtkWindowActivationCoverage": [
+      "Admitted fresh click reveals window without a Dart window.show call",
+      "Duplicate clicks remain quiet",
+      "Stream replay remains quiet",
+      "Revoked scope cannot reopen the window"
+    ],
+    "blockedMainThreadQuitObservedMs": 213,
+    "evidence": [
+      ".tools/linux-vm/native-normal.log",
+      ".tools/linux-vm/native-sanitizers.log",
+      ".tools/linux-vm/native-final-adapter.log"
+    ]
+  },
+  "linuxEngineServiceProbe": {
+    "checks": {
+      "dartStarted": true,
+      "capabilities": true,
+      "windowVisible": true,
+      "matrixNativeTransport": true,
+      "typedNativeError": true,
+      "boundedSnapshots": true,
+      "cancelPausedNativeStream": true,
+      "preferenceRoundtrip": true,
+      "secretServiceRoundtrip": true,
+      "secretServiceDelete": true,
+      "daemonAvailable": true,
+      "noUnsupportedBadges": true,
+      "windowFocused": true,
+      "focusedConversationSuppressed": true,
+      "otherAccountDelivered": true,
+      "ready": true,
+      "notificationClick": true,
+      "notificationWindowShown": true,
+      "userInitiated": true
+    },
+    "notificationClick": "Minimized window restored by native activation; Dart does not call window.show in its action handler",
+    "syntheticDataOnly": true,
+    "inputDriverToStalledDartExitMs": 1207.95,
+    "timingLimit": "This includes emulated input injection and scheduler delay. It is not a normal Linux desktop UX benchmark; the independent blocked-main watchdog check is recorded separately.",
+    "evidence": ".tools/linux-vm/probe-final.log"
+  },
+  "linuxFullAppPreview": {
+    "passed": [
+      "Production Bloat UI and synthetic room timeline",
+      "Settings opened through Ctrl+,",
+      "Same-session second launch activates the one window",
+      "Competing session bus cannot acquire the store lease",
+      "Ctrl+Q exits the process"
+    ],
+    "evidence": [
+      ".tools/linux-vm/preview-final.log",
+      ".tools/linux-vm/conversation.png",
+      ".tools/linux-vm/settings.png"
+    ],
+    "limits": "Preview account only; initial GPU-emulation run stalled, and software rendering needed additional time. No normal desktop rendering/performance claim."
+  },
+  "linuxEncryptedAccounts": {
+    "passed": true,
+    "records": [
+      {
+        "stage": "alice login and recover"
+      },
+      {
+        "check": "alice recovered verified identity",
+        "passed": true
+      },
+      {
+        "stage": "bob login and recover"
+      },
+      {
+        "check": "bob recovered verified identity",
+        "passed": true
+      },
+      {
+        "stage": "encrypted exchange before restore"
+      },
+      {
+        "check": "bidirectional encrypted delivery before restore",
+        "passed": true
+      },
+      {
+        "stage": "persist and close both devices"
+      },
+      {
+        "stage": "restore both devices from Secret Service and encrypted SQLite"
+      },
+      {
+        "check": "alice restored same device",
+        "passed": true
+      },
+      {
+        "check": "alice restored crypto identity",
+        "passed": true
+      },
+      {
+        "check": "bob restored same device",
+        "passed": true
+      },
+      {
+        "check": "bob restored crypto identity",
+        "passed": true
+      },
+      {
+        "check": "cached encrypted history decrypted after restore",
+        "passed": true
+      },
+      {
+        "stage": "encrypted exchange after restore"
+      },
+      {
+        "check": "bidirectional encrypted delivery after restore",
+        "passed": true
+      },
+      {
+        "passed": true,
+        "completed": true
+      }
+    ],
+    "fixture": "Two new Linux devices use disposable trusted peers on a local Tuwunel homeserver through an SSH loopback forward. Credentials and recovery keys travel only over stdin.",
+    "coverage": [
+      "Two concurrent accounts recover verified identities",
+      "Bidirectional encrypted sends and decryption",
+      "Session and store-secret persistence in real Secret Service",
+      "Same-device encrypted SQLite and crypto restoration",
+      "Cached history decryption",
+      "Bidirectional encrypted exchange after restoration",
+      "Guest secrets/stores and host server/peers cleaned up"
+    ],
+    "evidence": ".tools/linux-vm/matrix-two-account.log",
+    "limits": "Public Matrix API and native storage fixture; not account-management UI, explicit sign-out/revocation, or a long-running soak."
+  },
+  "macosSettingsRegression": {
+    "complete": true,
+    "foreground": false,
+    "runs": [
+      {
+        "mode": "normal",
+        "passed": true,
+        "observedQuitMs": 10.30874252319336
+      },
+      {
+        "mode": "stalled_dart",
+        "passed": true,
+        "observedQuitMs": 205.02686500549316
+      },
+      {
+        "mode": "stalled_main",
+        "passed": true,
+        "observedQuitMs": 205.20305633544922
+      }
+    ],
+    "evidence": ".tools/app-windows/20261108T222731Z/result.json"
+  },
+  "macosReleaseAudit": {
+    "bundle_identifier": "dev.slopbot.bloat",
+    "version": "0.1.0",
+    "build": "1",
+    "minimum_macos": "12.0",
+    "native_abi": 19,
+    "native_license_assets": {
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "cargo_lock_sha256": "c98850689d03125021a02452b75fcb0abafe9972e5d434cc2945f34b508b0f86",
+      "inventory_sha256": "c16362cb1d78bf5ce3d3260c1bd11db564e89eba7e91a992f60d4236d0d7706f"
+    },
+    "native_loader_matches_locked_source": true,
+    "native_code_matches_locked_source": true,
+    "native_sections_match_locked_source": true,
+    "native_sections_sha256": {
+      "aarch64-apple-darwin": "7021712fed5481e07a93555e1379bc7acada7352b58a592d6a62e26a51d2c8eb"
+    },
+    "native_code_sha256": {
+      "aarch64-apple-darwin": "36e5bbda3ccb91fd60b3c582de01992d96f064db61d56bf866d5217e93260d50"
+    },
+    "native_external_build_paths_absent": true,
+    "main_sha256": "f08cbedcb890dae5e3023ce528a263524b16c1e33874c9135b21f838885e42ae",
+    "native_bundled_sha256": "5ffa2eb64a424848b42ab36480fdbae5b5ac16e781f54ca0af6076cc07299f25",
+    "hardened_runtime_verified": true,
+    "debugger_access_absent": true,
+    "library_validation_enabled": false,
+    "local_adhoc_library_validation_exception": false,
+    "local_certificate_library_validation_exception": true,
+    "signature_verified": true,
+    "fixture_entrypoints_absent": true
+  },
+  "cleanup": "Disposable VM powered off; test server/peers, guest credentials/stores, VM disks, temporary SSH key and copied bundles removed. Compact local logs, screenshots and fixture sources retained.",
+  "limits": [
+    "Linux runtime checks cover ARM64 under emulated X11; no GNOME, KDE or Wayland acceptance is claimed.",
+    "This used a source-built production runner harness, not the complete flutter build linux release-packaging workflow.",
+    "Linux x86_64 native source builds do not establish x86_64 desktop runtime acceptance.",
+    "No real user credentials, accounts or Matrix stores were opened.",
+    "File/clipboard/drop services, browser authentication callbacks, badges/system notification settings, and separate Settings windows remain unsupported on Linux."
+  ]
+}

@@ -21,6 +21,16 @@ void main() {
     );
   });
 
+  test('Linux desktop architectures select distinct GNU libraries', () {
+    expect(nativeTarget('linux', 'x64'), 'x86_64-unknown-linux-gnu');
+    expect(nativeTarget('linux', 'arm64'), 'aarch64-unknown-linux-gnu');
+    expect(libraryName(nativeTarget('linux', 'arm64')), 'libbloat_core.so');
+    expect(
+      () => nativeTarget('linux', 'arm'),
+      throwsA(isA<NativeBuildFailure>()),
+    );
+  });
+
   test('native relative names survive trailing separators and Unicode', () {
     final trailing = Directory('${root.path}/');
     final input = File('${trailing.path}/rust/src/é space.rs');
@@ -200,6 +210,7 @@ void main() {
 
   for (final target in [
     'x86_64-unknown-linux-gnu',
+    'aarch64-unknown-linux-gnu',
     'x86_64-pc-windows-msvc',
     'aarch64-pc-windows-msvc',
   ]) {

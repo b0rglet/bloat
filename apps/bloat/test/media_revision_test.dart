@@ -51,6 +51,9 @@ class RevisionBackend extends WorkspaceTestBackend
 }
 
 class SaveDesktop extends DesktopServices {
+  @override
+  bool get filesAvailable => true;
+
   final saved = <(String, Uint8List)>[];
   @override
   Future<bool> saveAttachment(String name, Uint8List bytes) async {

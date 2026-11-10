@@ -2,6 +2,9 @@ import '../../app/glass_widgets.dart';
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
+
 import '../../app/native_widgets.dart';
 
 import '../../core/account_backend.dart';
@@ -475,6 +478,7 @@ class _AccountContentState extends State<AccountContent> {
             valueListenable: notifications.status,
             builder: (context, status, _) {
               final prefs = status.preferences;
+              final linux = defaultTargetPlatform == TargetPlatform.linux;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -497,26 +501,30 @@ class _AccountContentState extends State<AccountContent> {
                           ),
                   ),
                   if (prefs.enabled && !status.authorized) ...[
-                    const Text(
-                      'Notifications are blocked by your system. Allow Bloat in notification settings.',
+                    Text(
+                      status.permission == 'unsupported' ||
+                              status.permission == 'unavailable'
+                          ? 'Desktop notifications are unavailable in this session.'
+                          : 'Notifications are blocked by your system. Allow Bloat in notification settings.',
                     ),
-                    BloatTextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _run(
-                              () => notifications.desktop.invoke<void>(
-                                'notificationSettings',
+                    if (!linux)
+                      BloatTextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _run(
+                                () => notifications.desktop.invoke<void>(
+                                  'notificationSettings',
+                                ),
+                                failureMessage: 'Could not open notification settings. Open your system notification settings manually.',
                               ),
-                              failureMessage: 'Could not open notification settings. Open your system notification settings manually.',
-                            ),
-                      child: const Text('Open notification settings'),
-                    ),
+                        child: const Text('Open notification settings'),
+                      ),
                   ],
                   BloatSwitchTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Show names and message previews'),
                     subtitle: const Text(
-                      'Names and content are hidden by default; your system retains notification routing metadata',
+                      'Names and message content are hidden unless enabled',
                     ),
                     value: prefs.previews,
                     onChanged: _busy
@@ -539,18 +547,19 @@ class _AccountContentState extends State<AccountContent> {
                             ),
                           ),
                   ),
-                  BloatSwitchTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Unread count on app icon'),
-                    value: prefs.badge,
-                    onChanged: _busy
-                        ? null
-                        : (value) => _run(
-                            () => notifications.preferences(
-                              prefs.copyWith(badge: value),
+                  if (!linux)
+                    BloatSwitchTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Unread count on app icon'),
+                      value: prefs.badge,
+                      onChanged: _busy
+                          ? null
+                          : (value) => _run(
+                              () => notifications.preferences(
+                                prefs.copyWith(badge: value),
+                              ),
                             ),
-                          ),
-                  ),
+                    ),
                   BloatSwitchTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Only highlighted messages'),

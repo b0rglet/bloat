@@ -153,9 +153,11 @@ class _MessageComposerState extends State<MessageComposer> {
     widget.controller.recordComposerInteraction();
     try {
       _stage(await widget.desktop.pickAttachments(paste: paste));
-    } catch (_) {
+    } catch (error) {
       _attachmentError(
-        'Could not read the attachment. Files must be at most 16 MiB.',
+        error is PlatformException && error.code == 'unsupported'
+            ? 'File attachments are unavailable on this platform.'
+            : 'Could not read the attachment. Files must be at most 16 MiB.',
       );
     }
   }
@@ -177,6 +179,7 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   bool get _canAttach =>
+      widget.desktop.filesAvailable &&
       widget.controller.backend is MediaBackend &&
       (widget.threadRootId == null ||
           widget.controller.backend is ThreadMediaBackend);

@@ -47,7 +47,10 @@ class _SettingsDesktop extends TestDesktop {
   }
 }
 
-Future<_SettingsDesktop> _showPanel(WidgetTester tester) async {
+Future<_SettingsDesktop> _showPanel(
+  WidgetTester tester, {
+  String permission = 'denied',
+}) async {
   tester.view.physicalSize = const Size(1000, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -55,9 +58,9 @@ Future<_SettingsDesktop> _showPanel(WidgetTester tester) async {
   final backend = _SettingsBackend();
   final controller = ChatController(backend);
   final desktop = _SettingsDesktop()
-    ..current = const DesktopStatus(
-      permission: 'denied',
-      preferences: NotificationPreferences(enabled: true),
+    ..current = DesktopStatus(
+      permission: permission,
+      preferences: const NotificationPreferences(enabled: true),
     );
   final notifications = NotificationCoordinator(controller, desktop: desktop);
   addTearDown(() async {
@@ -87,6 +90,22 @@ BloatTextButton _button(WidgetTester tester) => tester.widget<BloatTextButton>(
 );
 
 void main() {
+  testWidgets(
+    'Linux omits unsupported badge/settings controls and explains a missing service',
+    (tester) async {
+      await _showPanel(tester, permission: 'unsupported');
+      expect(
+        find.text('Desktop notifications are unavailable in this session.'),
+        findsOneWidget,
+      );
+      expect(find.text(_buttonLabel), findsNothing);
+      expect(find.text('Unread count on app icon'), findsNothing);
+      expect(find.text('Enable notifications'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
   testWidgets(
     'settings failure is explained without leaking platform details and can be retried',
     (tester) async {

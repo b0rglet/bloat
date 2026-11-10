@@ -119,7 +119,9 @@ class NotificationCoordinator {
         edits: _startupOpenEdits ?? edits,
       );
     } catch (_) {
-      if (!_disposed) notice.value = 'Could not connect to macOS notifications. Check notification settings.';
+      if (!_disposed) {
+        notice.value = 'Could not connect to desktop notifications. Check notification settings.';
+      }
     }
   }
 
@@ -325,7 +327,9 @@ class NotificationCoordinator {
         'noisy': event.noisy,
       });
     } catch (_) {
-      if (!_disposed) notice.value = 'macOS could not deliver a notification. Check notification settings.';
+      if (!_disposed) {
+        notice.value = 'Your desktop could not deliver a notification. Check notification settings.';
+      }
     }
   }
 

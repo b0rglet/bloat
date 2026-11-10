@@ -40,17 +40,74 @@ void main() {
         : error.having((e) => e.message, 'message', message);
   }
 
-  test('linux skips unsupported file and event services', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    expect(await desktop.pickAttachments(), isEmpty);
-    expect(await desktop.pickAttachments(paste: true), isEmpty);
-    expect(await desktop.events.isEmpty, isTrue);
-    expect(calls, isEmpty);
-  });
+  test(
+    'Linux reports missing file services rather than a cancelled chooser',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        calls.add(call.method);
+        throw PlatformException(
+          code: 'unsupported',
+          message: 'Files are unavailable.',
+        );
+      });
+      for (final paste in [false, true]) {
+        await expectLater(
+          desktop.pickAttachments(paste: paste),
+          throwsA(
+            isA<PlatformException>()
+                .having((error) => error.code, 'code', 'unsupported')
+                .having(
+                  (error) => error.message,
+                  'message',
+                  'File services are unavailable on this platform.',
+                ),
+          ),
+        );
+      }
+      await expectLater(
+        desktop.saveAttachment('fixture.txt', Uint8List(1)),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'unsupported',
+          ),
+        ),
+      );
+      await desktop.setAttachmentDropContext(context: 'fixture', epoch: 1);
+      expect(desktop.available, isTrue);
+      expect(desktop.filesAvailable, isFalse);
+      expect(calls, isEmpty);
+    },
+  );
 
   for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
     group(platform.name, () {
       setUp(() => debugDefaultTargetPlatformOverride = platform);
+
+      test('unsupported native file errors retain their identity', () async {
+        expect(desktop.filesAvailable, isTrue);
+        messenger.setMockMethodCallHandler(methods, (_) async {
+          throw PlatformException(
+            code: 'unsupported',
+            message: 'Files unavailable.',
+          );
+        });
+        final unsupported = throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'unsupported',
+          ),
+        );
+        await expectLater(desktop.pickAttachments(), unsupported);
+        await expectLater(desktop.pickAttachments(paste: true), unsupported);
+        await expectLater(
+          desktop.saveAttachment('fixture.txt', Uint8List(1)),
+          unsupported,
+        );
+      });
 
       test(
         'picker and paste return typed files with their metadata and bytes',
@@ -111,7 +168,13 @@ void main() {
           await expectLater(
             desktop.pickAttachments(),
             throwsA(
-              attachmentError('Desktop implementation is not registered.'),
+              isA<PlatformException>()
+                  .having((error) => error.code, 'code', 'unsupported')
+                  .having(
+                    (error) => error.message,
+                    'message',
+                    'Desktop implementation is not registered.',
+                  ),
             ),
           );
         },

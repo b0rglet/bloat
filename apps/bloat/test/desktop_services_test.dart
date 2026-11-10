@@ -18,6 +18,93 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  for (final platformName in [TargetPlatform.macOS, TargetPlatform.linux]) {
+    for (final multiple in [false, true]) {
+      test(
+        '${platformName.name} quit withdraws only live-client cards (multiple=$multiple)',
+        () async {
+          debugDefaultTargetPlatformOverride = platformName;
+          final configurations = <Map>[];
+          messenger.setMockMethodCallHandler(platform, (call) async {
+            if (call.method == 'notifications.configure') {
+              configurations.add(call.arguments as Map);
+              return configurations.length;
+            }
+            if (call.method == 'notifications.settings') {
+              return {'permission': 'authorized'};
+            }
+            if (call.method == 'window.state') {
+              return {'focused': true, 'visible': true};
+            }
+            return null;
+          });
+          messenger.setMockMethodCallHandler(preferences, (_) async => null);
+          try {
+            await desktop.invoke<void>(
+              multiple ? 'accounts' : 'account',
+              multiple
+                  ? {
+                      'ids': ['a', 'b'],
+                    }
+                  : {'id': 'a'},
+            );
+            if (!multiple) {
+              await desktop.savePreferences(
+                const NotificationPreferences(enabled: true),
+              );
+            }
+            await desktop.invoke<void>('suspendNotifications', {
+              'suspended': true,
+            });
+            expect(configurations.last['enabled'], isFalse);
+            expect(
+              configurations.last['clearDelivered'],
+              platformName == TargetPlatform.linux,
+            );
+            await desktop.invoke<void>('suspendNotifications', {
+              'suspended': false,
+            });
+            expect(configurations.last['enabled'], isTrue);
+            expect(configurations.last['clearDelivered'], isFalse);
+          } finally {
+            await desktop.invoke<void>('disposeNative');
+          }
+        },
+      );
+    }
+  }
+
+  test(
+    'Linux missing badges do not fail notifications, actual badge failures do',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      var code = 'unsupported';
+      messenger.setMockMethodCallHandler(platform, (call) async {
+        if (call.method == 'notifications.badge') {
+          throw PlatformException(code: code);
+        }
+        if (call.method == 'window.state') {
+          return {'focused': true, 'visible': true};
+        }
+        return null;
+      });
+      expect(desktop.available, isTrue);
+      expect(await desktop.windowFocused(), isTrue);
+      await desktop.invoke<void>('badge', {'count': 2});
+      code = 'failed';
+      await expectLater(
+        desktop.invoke<void>('badge', {'count': 2}),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'failed',
+          ),
+        ),
+      );
+    },
+  );
+
   test(
     'read focus does not depend on notification preferences or settings',
     () async {

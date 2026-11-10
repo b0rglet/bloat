@@ -1,0 +1,560 @@
+#include <flutter_linux/flutter_linux.h>
+#include "flutter/shell/platform/linux/fl_method_codec_private.h"
+
+#include <cassert>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "../include/desktop_services/desktop_services_plugin.h"
+
+// Only the engine transport/registrar are fakes. Values, standard encoding,
+// method/event channels, plugin registration and the notification backend are
+// the production implementations, compiled from the pinned Flutter checkout.
+G_DEFINE_INTERFACE(FlBinaryMessenger, fl_binary_messenger, G_TYPE_OBJECT)
+static void fl_binary_messenger_default_init(FlBinaryMessengerInterface*) {}
+G_DEFINE_TYPE(FlBinaryMessengerResponseHandle,
+              fl_binary_messenger_response_handle, G_TYPE_OBJECT)
+static void fl_binary_messenger_response_handle_class_init(
+    FlBinaryMessengerResponseHandleClass*) {}
+static void fl_binary_messenger_response_handle_init(FlBinaryMessengerResponseHandle*) {}
+G_DEFINE_INTERFACE(FlPluginRegistrar, fl_plugin_registrar, G_TYPE_OBJECT)
+static void fl_plugin_registrar_default_init(FlPluginRegistrarInterface*) {}
+
+void fl_binary_messenger_set_message_handler_on_channel(FlBinaryMessenger* self,
+    const gchar* name, FlBinaryMessengerMessageHandler callback, gpointer data,
+    GDestroyNotify destroy) {
+  FL_BINARY_MESSENGER_GET_IFACE(self)->set_message_handler_on_channel(
+      self, name, callback, data, destroy);
+}
+gboolean fl_binary_messenger_send_response(FlBinaryMessenger* self,
+    FlBinaryMessengerResponseHandle* handle, GBytes* response, GError** error) {
+  return FL_BINARY_MESSENGER_GET_IFACE(self)->send_response(self, handle, response, error);
+}
+void fl_binary_messenger_send_on_channel(FlBinaryMessenger* self, const gchar* name,
+    GBytes* message, GCancellable* cancel, GAsyncReadyCallback callback, gpointer data) {
+  FL_BINARY_MESSENGER_GET_IFACE(self)->send_on_channel(self, name, message, cancel, callback, data);
+}
+GBytes* fl_binary_messenger_send_on_channel_finish(FlBinaryMessenger* self,
+    GAsyncResult* result, GError** error) {
+  return FL_BINARY_MESSENGER_GET_IFACE(self)->send_on_channel_finish(self, result, error);
+}
+FlBinaryMessenger* fl_plugin_registrar_get_messenger(FlPluginRegistrar* self) {
+  return FL_PLUGIN_REGISTRAR_GET_IFACE(self)->get_messenger(self);
+}
+FlView* fl_plugin_registrar_get_view(FlPluginRegistrar* self) {
+  return FL_PLUGIN_REGISTRAR_GET_IFACE(self)->get_view(self);
+}
+
+namespace {
+constexpr const char* kMethods = "dev.slopbot.desktop_services/methods";
+constexpr const char* kEvents = "dev.slopbot.desktop_services/events";
+
+struct Response {
+  int replies = 0;
+  GBytes* value = nullptr;
+  ~Response() { if (value) g_bytes_unref(value); }
+};
+struct Handler {
+  FlBinaryMessengerMessageHandler callback;
+  gpointer data;
+  GDestroyNotify destroy;
+};
+struct TransportState {
+  std::map<std::string, Handler> handlers;
+  std::vector<GBytes*> events;
+  GtkWidget* view = nullptr;
+  ~TransportState() {
+    assert(handlers.empty());
+    for (auto* event : events) if (event) g_bytes_unref(event);
+  }
+};
+
+}  // namespace
+
+G_DECLARE_FINAL_TYPE(TestTransport, test_transport, TEST, TRANSPORT, GObject)
+struct _TestTransport { GObject parent; TransportState* state; };
+static void messenger_interface(FlBinaryMessengerInterface*);
+static void registrar_interface(FlPluginRegistrarInterface*);
+G_DEFINE_TYPE_WITH_CODE(TestTransport, test_transport, G_TYPE_OBJECT,
+    G_IMPLEMENT_INTERFACE(fl_binary_messenger_get_type(), messenger_interface)
+    G_IMPLEMENT_INTERFACE(fl_plugin_registrar_get_type(), registrar_interface))
+
+static void test_transport_finalize(GObject* object) {
+  delete TEST_TRANSPORT(object)->state;
+  G_OBJECT_CLASS(test_transport_parent_class)->finalize(object);
+}
+static void test_transport_class_init(TestTransportClass* klass) {
+  G_OBJECT_CLASS(klass)->finalize = test_transport_finalize;
+}
+static void test_transport_init(TestTransport* self) { self->state = new TransportState(); }
+
+static void messenger_interface(FlBinaryMessengerInterface* interface) {
+  interface->set_message_handler_on_channel = [](FlBinaryMessenger* transport,
+      const gchar* name, FlBinaryMessengerMessageHandler callback, gpointer data,
+      GDestroyNotify destroy) {
+    auto& handlers = TEST_TRANSPORT(transport)->state->handlers;
+    const auto previous = handlers.find(name);
+    if (previous != handlers.end()) {
+      const auto old = previous->second;
+      handlers.erase(previous);
+      if (old.destroy) old.destroy(old.data);
+    }
+    if (callback) handlers.emplace(name, Handler{callback, data, destroy});
+  };
+  interface->send_response = [](FlBinaryMessenger*,
+      FlBinaryMessengerResponseHandle* handle, GBytes* bytes, GError**) -> gboolean {
+    const auto response = *static_cast<std::shared_ptr<Response>*>(
+        g_object_get_data(G_OBJECT(handle), "response"));
+    ++response->replies;
+    assert(response->replies == 1);
+    response->value = bytes ? g_bytes_ref(bytes) : nullptr;
+    return TRUE;
+  };
+  interface->send_on_channel = [](FlBinaryMessenger* transport, const gchar* name,
+      GBytes* bytes, GCancellable* cancel, GAsyncReadyCallback callback, gpointer data) {
+    assert(std::string(name) == kEvents);
+    TEST_TRANSPORT(transport)->state->events.push_back(bytes ? g_bytes_ref(bytes) : nullptr);
+    if (callback) {
+      g_autoptr(GTask) task = g_task_new(transport, cancel, callback, data);
+      g_task_return_pointer(task, nullptr, nullptr);
+    }
+  };
+  interface->send_on_channel_finish = [](FlBinaryMessenger*, GAsyncResult* result,
+      GError** error) -> GBytes* {
+    return static_cast<GBytes*>(g_task_propagate_pointer(G_TASK(result), error));
+  };
+}
+static void registrar_interface(FlPluginRegistrarInterface* interface) {
+  interface->get_messenger = [](FlPluginRegistrar* self) { return FL_BINARY_MESSENGER(self); };
+  interface->get_view = [](FlPluginRegistrar* self) -> FlView* {
+    // The optional display fixture supplies a real GTK child as the registrar's
+    // view. The plugin only asks GTK for its toplevel; no Flutter engine is created.
+    return reinterpret_cast<FlView*>(TEST_TRANSPORT(self)->state->view);
+  };
+  interface->get_texture_registrar = [](FlPluginRegistrar*) -> FlTextureRegistrar* { return nullptr; };
+}
+
+namespace {
+
+void Drain() { while (g_main_context_iteration(nullptr, FALSE)) {} }
+void Until(const std::function<bool()>& condition) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+  while (!condition() && std::chrono::steady_clock::now() < deadline) {
+    Drain();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  assert(condition());
+}
+
+class Engine {
+ public:
+  explicit Engine(GtkWidget* view = nullptr) {
+    transport = TEST_TRANSPORT(g_object_new(test_transport_get_type(), nullptr));
+    transport->state->view = view;
+    codec = fl_standard_method_codec_new();
+    desktop_services_plugin_register_with_registrar(FL_PLUGIN_REGISTRAR(transport));
+  }
+  ~Engine() {
+    auto& handlers = transport->state->handlers;
+    while (!handlers.empty()) {
+      const auto handler = handlers.begin()->second;
+      handlers.erase(handlers.begin());
+      if (handler.destroy) handler.destroy(handler.data);
+    }
+    g_object_unref(codec);
+    g_object_unref(transport);
+    Drain();
+  }
+  std::shared_ptr<Response> Call(const char* method, FlValue* args = nullptr,
+                                  const char* channel = kMethods) {
+    g_autoptr(GError) error = nullptr;
+    g_autoptr(GBytes) data = fl_method_codec_encode_method_call(
+        FL_METHOD_CODEC(codec), method, args, &error);
+    assert(data && !error);
+    auto response = std::make_shared<Response>();
+    g_autoptr(FlBinaryMessengerResponseHandle) handle =
+        FL_BINARY_MESSENGER_RESPONSE_HANDLE(g_object_new(
+            fl_binary_messenger_response_handle_get_type(), nullptr));
+    g_object_set_data_full(G_OBJECT(handle), "response",
+        new std::shared_ptr<Response>(response), [](gpointer value) {
+          delete static_cast<std::shared_ptr<Response>*>(value);
+        });
+    const auto handler = transport->state->handlers.at(channel);
+    handler.callback(FL_BINARY_MESSENGER(transport), channel, data, handle, handler.data);
+    return response;
+  }
+  FlMethodResponse* Decode(const std::shared_ptr<Response>& response) {
+    Until([&] { return response->replies == 1; });
+    assert(response->value);
+    g_autoptr(GError) error = nullptr;
+    auto* result = fl_method_codec_decode_response(FL_METHOD_CODEC(codec), response->value, &error);
+    assert(result && !error);
+    return result;
+  }
+  void Success(const std::shared_ptr<Response>& response) {
+    g_autoptr(FlMethodResponse) value = Decode(response);
+    if (FL_IS_METHOD_ERROR_RESPONSE(value))
+      std::fprintf(stderr, "Unexpected native error: %s\n",
+          fl_method_error_response_get_code(FL_METHOD_ERROR_RESPONSE(value)));
+    assert(FL_IS_METHOD_SUCCESS_RESPONSE(value));
+  }
+  void Error(const std::shared_ptr<Response>& response, const char* code) {
+    g_autoptr(FlMethodResponse) value = Decode(response);
+    assert(FL_IS_METHOD_ERROR_RESPONSE(value));
+    const auto actual = std::string(fl_method_error_response_get_code(FL_METHOD_ERROR_RESPONSE(value)));
+    if (actual != code) std::fprintf(stderr, "Expected native error %s, received %s\n", code, actual.c_str());
+    assert(actual == code);
+  }
+  TestTransport* transport;
+  FlStandardMethodCodec* codec;
+};
+
+void TestWireValidation() {
+  Engine engine;
+  g_autoptr(FlMethodResponse) response = engine.Decode(engine.Call("capabilities"));
+  assert(FL_IS_METHOD_SUCCESS_RESPONSE(response));
+  auto* capabilities = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(response));
+  assert(fl_value_get_bool(fl_value_lookup_string(capabilities, "notifications")));
+  assert(!fl_value_get_bool(fl_value_lookup_string(capabilities, "window")));
+  assert(!fl_value_get_bool(fl_value_lookup_string(capabilities, "files")));
+  assert(!fl_value_get_bool(fl_value_lookup_string(capabilities, "authentication")));
+  for (const auto* method : {"window.state", "window.show", "window.close", "window.appearance"})
+    engine.Error(engine.Call(method), "notReady");
+  engine.Error(engine.Call("unknown.operation"), "unsupported");
+  g_autoptr(FlValue) explicit_window = fl_value_new_map();
+  fl_value_set_string_take(explicit_window, "viewId", fl_value_new_int(12));
+  engine.Error(engine.Call("capabilities", explicit_window), "unsupported");
+  g_autoptr(FlValue) oversized = fl_value_new_string(std::string(65537, 'x').c_str());
+  engine.Error(engine.Call("unknown.operation", oversized), "invalidInput");
+  g_autoptr(FlValue) invalid_list = fl_value_new_list();
+  for (int i = 0; i < 1001; ++i) fl_value_append_take(invalid_list, fl_value_new_null());
+  engine.Error(engine.Call("unknown.operation", invalid_list), "invalidInput");
+}
+
+void TestUnsupportedServices() {
+  Engine engine;
+  for (const auto* method : {"files.pick", "files.paste", "files.dropContext",
+                             "authentication.start", "authentication.cancel",
+                             "storage.read", "storage.write", "storage.delete"}) {
+    engine.Error(engine.Call(method), "unsupported");
+  }
+  // Real StandardMethodCodec Uint8Lists: both are valid file exports. The
+  // larger payload exceeds the unrelated notification/control request budget.
+  for (const auto size : {std::size_t{1}, std::size_t{256 * 1024 + 1}}) {
+    const std::vector<guint8> bytes(size, 0x42);
+    g_autoptr(FlValue) args = fl_value_new_map();
+    fl_value_set_string_take(args, "name", fl_value_new_string("synthetic.bin"));
+    fl_value_set_string_take(args, "bytes", fl_value_new_uint8_list(bytes.data(), bytes.size()));
+    engine.Error(engine.Call("files.save", args), "unsupported");
+    // Bypassing argument validation is confined to unimplemented services.
+    engine.Error(engine.Call("notifications.configure", args), "invalidInput");
+    engine.Error(engine.Call("unknown.operation", args), "invalidInput");
+  }
+  engine.Success(engine.Call("dispose"));
+  const std::vector<guint8> bytes(256 * 1024 + 1, 0x42);
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "name", fl_value_new_string("synthetic.bin"));
+  fl_value_set_string_take(args, "bytes", fl_value_new_uint8_list(bytes.data(), bytes.size()));
+  engine.Error(engine.Call("files.save", args), "notReady");
+  engine.Error(engine.Call("authentication.start"), "notReady");
+  engine.Error(engine.Call("storage.read"), "notReady");
+}
+
+void TestEventsAndOwnership() {
+  Engine first;
+  first.Success(first.Call("listen", nullptr, kEvents));
+  assert(first.transport->state->events.size() == 2);
+  for (auto* bytes : first.transport->state->events) {
+    g_autoptr(GError) error = nullptr;
+    g_autoptr(FlMethodResponse) event = fl_method_codec_decode_response(
+        FL_METHOD_CODEC(first.codec), bytes, &error);
+    assert(event && !error && FL_IS_METHOD_SUCCESS_RESPONSE(event));
+    auto* fields = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(event));
+    if (std::string(fl_value_get_string(fl_value_lookup_string(fields, "type"))) == "focus")
+      assert(!fl_value_get_bool(fl_value_lookup_string(fields, "focused")));
+  }
+  first.Success(first.Call("cancel", nullptr, kEvents));
+  Engine second;
+  g_autoptr(FlMethodResponse) response = second.Decode(second.Call("capabilities"));
+  auto* capabilities = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(response));
+  assert(!fl_value_get_bool(fl_value_lookup_string(capabilities, "notifications")));
+  second.Error(second.Call("notifications.settings"), "notReady");
+  first.Success(first.Call("dispose"));
+  assert(first.transport->state->events.size() == 2);  // Cancelled stream gets no terminal event.
+  first.Error(first.Call("capabilities"), "notReady");
+}
+
+void TestPendingDispose() {
+  Engine engine;
+  engine.Success(engine.Call("listen", nullptr, kEvents));
+  std::vector<std::shared_ptr<Response>> pending;
+  for (int i = 0; i < 128; ++i) pending.push_back(engine.Call("notifications.settings"));
+  engine.Error(engine.Call("notifications.settings"), "notReady");
+  engine.Error(engine.Call("files.pick"), "unsupported");
+  // A saturated queue must still permit disposal. The production handler is
+  // expected to drain every admitted request exactly once, including the late
+  // g_bus_get cancellation callback.
+  engine.Success(engine.Call("dispose"));
+  for (const auto& request : pending) engine.Error(request, "notReady");
+  Until([&] { return !engine.transport->state->events.empty() &&
+                      engine.transport->state->events.back() == nullptr; });
+  Drain();
+  for (const auto& request : pending) assert(request->replies == 1);
+}
+
+void TestUnavailableBus() {
+  Engine engine;
+  auto response = engine.Call("notifications.settings");
+  engine.Error(response, "notReady");
+  engine.Error(engine.Call("notifications.settings"), "notReady");
+  engine.Success(engine.Call("dispose"));
+}
+
+void TestMessengerTeardownWithPendingCallback() {
+  std::shared_ptr<Response> pending;
+  bool finalized = false;
+  {
+    Engine engine;
+    g_object_weak_ref(G_OBJECT(engine.transport), [](gpointer value, GObject*) {
+      *static_cast<bool*>(value) = true;
+    }, &finalized);
+    pending = engine.Call("notifications.settings");
+    assert(pending->replies == 0);
+    // Destroy the messenger channels without sending an explicit dispose.
+  }
+  assert(finalized);
+  assert(pending->replies == 1);
+  Drain();
+  assert(pending->replies == 1);
+  Engine replacement;
+  g_autoptr(FlMethodResponse) response = replacement.Decode(replacement.Call("capabilities"));
+  auto* capabilities = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(response));
+  assert(fl_value_get_bool(fl_value_lookup_string(capabilities, "notifications")));
+}
+
+void TestHeadlessHostWithoutNotificationDaemon() {
+  g_autoptr(GTestDBus) bus = g_test_dbus_new(G_TEST_DBUS_NONE);
+  g_test_dbus_up(bus);
+  {
+    // There is deliberately no GtkApplication, view, or notification daemon.
+    // A reusable plugin must report an unavailable host without throwing from
+    // its GLib callback when there is no desktop application identifier.
+    Engine engine;
+    engine.Error(engine.Call("notifications.settings"), "notReady");
+    g_autoptr(GApplication) application =
+        g_application_new("dev.slopbot.desktop_services.Test", G_APPLICATION_NON_UNIQUE);
+    g_application_set_default(application);
+    g_autoptr(FlMethodResponse) response = engine.Decode(engine.Call("notifications.settings"));
+    assert(FL_IS_METHOD_SUCCESS_RESPONSE(response));
+    auto* settings = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(response));
+    assert(std::string(fl_value_get_string(fl_value_lookup_string(settings, "permission"))) == "unsupported");
+    engine.Error(engine.Call("notifications.configure"), "invalidInput");
+    g_autoptr(FlValue) bad_scope = fl_value_new_map();
+    fl_value_set_string_take(bad_scope, "scope", fl_value_new_int(42));
+    engine.Error(engine.Call("notifications.scope", bad_scope), "invalidInput");
+    engine.Success(engine.Call("dispose"));
+    g_application_set_default(nullptr);
+  }
+  g_test_dbus_down(bus);
+}
+
+// An explicit display-only regression. It never talks to the desktop's actual
+// notification service, and does not represent a full Flutter engine run.
+class WindowNotificationDaemon {
+ public:
+  explicit WindowNotificationDaemon(const char* address) {
+    g_autoptr(GError) error = nullptr;
+    connection_ = g_dbus_connection_new_for_address_sync(address,
+        static_cast<GDBusConnectionFlags>(G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+                                         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION),
+        nullptr, nullptr, &error);
+    assert(connection_ && !error);
+    g_dbus_connection_set_exit_on_close(connection_, FALSE);
+    info_ = g_dbus_node_info_new_for_xml(R"(<node><interface name="org.freedesktop.Notifications">
+      <method name="GetCapabilities"><arg type="as" direction="out"/></method>
+      <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/>
+      <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
+      <arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/>
+      <arg type="u" direction="out"/></method>
+      <method name="CloseNotification"><arg type="u" direction="in"/></method>
+      <signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal>
+    </interface></node>)", &error);
+    assert(info_ && !error);
+    static const GDBusInterfaceVTable vtable = {
+      [](GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar* method,
+          GVariant*, GDBusMethodInvocation* invocation, gpointer data) {
+        auto* self = static_cast<WindowNotificationDaemon*>(data);
+        if (std::strcmp(method, "GetCapabilities") == 0) {
+          const char* capabilities[] = {"actions", nullptr};
+          g_dbus_method_invocation_return_value(invocation, g_variant_new("(^as)", capabilities));
+        } else if (std::strcmp(method, "Notify") == 0) {
+          g_dbus_method_invocation_return_value(invocation, g_variant_new("(u)", ++self->last_id));
+        } else {
+          assert(std::strcmp(method, "CloseNotification") == 0);
+          g_dbus_method_invocation_return_value(invocation, g_variant_new("()"));
+        }
+      }, nullptr, nullptr, {nullptr}
+    };
+    registration_ = g_dbus_connection_register_object(connection_, "/org/freedesktop/Notifications",
+        info_->interfaces[0], &vtable, this, nullptr, &error);
+    assert(registration_ && !error);
+    g_autoptr(GVariant) requested = g_dbus_connection_call_sync(connection_, "org.freedesktop.DBus",
+        "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+        g_variant_new("(su)", "org.freedesktop.Notifications", 0u), G_VARIANT_TYPE("(u)"),
+        G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, &error);
+    assert(requested && !error);
+  }
+  ~WindowNotificationDaemon() {
+    g_dbus_connection_unregister_object(connection_, registration_);
+    g_dbus_node_info_unref(info_);
+    g_dbus_connection_close_sync(connection_, nullptr, nullptr);
+    g_object_unref(connection_);
+  }
+  void Click(guint32 id) {
+    assert(g_dbus_connection_emit_signal(connection_, nullptr, "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications", "ActionInvoked", g_variant_new("(us)", id, "default"), nullptr));
+  }
+  guint32 last_id = 0;
+ private:
+  GDBusConnection* connection_ = nullptr;
+  GDBusNodeInfo* info_ = nullptr;
+  guint registration_ = 0;
+};
+
+int TestWindowActivation() {
+  // Accessibility/settings integration is outside this notification fixture.
+  // Keep GTK from retaining or activating unrelated services on its test bus.
+  g_setenv("NO_AT_BRIDGE", "1", TRUE);
+  g_setenv("GSETTINGS_BACKEND", "memory", TRUE);
+  g_autofree gchar* display = g_strdup(g_getenv("DISPLAY"));
+  g_autofree gchar* wayland = g_strdup(g_getenv("WAYLAND_DISPLAY"));
+  g_autoptr(GTestDBus) bus = g_test_dbus_new(G_TEST_DBUS_NONE);
+  g_test_dbus_up(bus);
+  if (display) g_setenv("DISPLAY", display, TRUE);
+  if (wayland) g_setenv("WAYLAND_DISPLAY", wayland, TRUE);
+  if (!gtk_init_check(nullptr, nullptr)) {
+    std::fputs("--window-activation requires a working GTK display (for example Xvfb).\n", stderr);
+    g_test_dbus_down(bus);
+    return 2;
+  }
+  {
+    WindowNotificationDaemon daemon(g_test_dbus_get_bus_address(bus));
+    g_autoptr(GtkApplication) app = gtk_application_new("dev.slopbot.desktop_services.WindowTest", G_APPLICATION_NON_UNIQUE);
+    g_application_set_default(G_APPLICATION(app));
+    // Run GTK's real startup/shutdown lifecycle; manual registration alone
+    // leaves its platform integration holding the shared test-bus connection.
+    g_signal_connect(app, "activate", G_CALLBACK(+[](GApplication*, gpointer) {}), nullptr);
+    g_application_hold(G_APPLICATION(app));
+    std::function<void()> checks = [&] {
+      auto* window = gtk_application_window_new(app);
+      g_object_ref_sink(window);
+      auto* child = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+      gtk_container_add(GTK_CONTAINER(window), child);
+      struct Host { GtkWidget* window; int activations = 0; } host{window};
+      const auto activate_handler = g_signal_connect(app, "activate", G_CALLBACK(+[](GApplication*, gpointer data) {
+        auto* host = static_cast<Host*>(data);
+        ++host->activations;
+        gtk_widget_show_all(host->window);
+        gtk_window_deiconify(GTK_WINDOW(host->window));
+        gtk_window_present(GTK_WINDOW(host->window));
+      }), &host);
+      {
+        Engine engine(child);
+        engine.Success(engine.Call("listen", nullptr, kEvents));
+        engine.Success(engine.Call("notifications.settings"));
+        g_autoptr(FlValue) scope = fl_value_new_map();
+        fl_value_set_string_take(scope, "scope", fl_value_new_string("synthetic-account"));
+        engine.Success(engine.Call("notifications.scope", scope));
+        g_autoptr(FlValue) config = fl_value_new_map();
+        for (const auto* field : {"enabled", "sound", "badge", "clearDelivered"})
+          fl_value_set_string_take(config, field, fl_value_new_bool(std::strcmp(field, "enabled") == 0));
+        g_autoptr(FlMethodResponse) configured = engine.Decode(engine.Call("notifications.configure", config));
+        assert(FL_IS_METHOD_SUCCESS_RESPONSE(configured));
+        const auto revision = fl_value_get_int(fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(configured)));
+        auto post = [&](const char* marker) {
+          g_autoptr(FlValue) value = fl_value_new_map();
+          for (const auto* field : {"identifier", "marker"})
+            fl_value_set_string_take(value, field, fl_value_new_string(marker));
+          fl_value_set_string_take(value, "scope", fl_value_new_string("synthetic-account"));
+          for (const auto* field : {"target", "visibilityTarget", "title", "body"})
+            fl_value_set_string_take(value, field, fl_value_new_string("synthetic-target"));
+          fl_value_set_string_take(value, "configuration", fl_value_new_int(revision));
+          fl_value_set_string_take(value, "sound", fl_value_new_bool(false));
+          g_autoptr(FlMethodResponse) response = engine.Decode(engine.Call("notifications.post", value));
+          assert(FL_IS_METHOD_SUCCESS_RESPONSE(response));
+          assert(fl_value_get_bool(fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(response))));
+          return daemon.last_id;
+        };
+        const auto first = post("first-click");
+        assert(!gtk_widget_get_visible(window) && host.activations == 0);
+        daemon.Click(first);
+        Until([&] { return host.activations == 1; });
+        assert(gtk_widget_get_visible(window));
+        gtk_widget_hide(window);
+        daemon.Click(first);  // A duplicate cannot reopen the hidden window.
+        engine.Success(engine.Call("cancel", nullptr, kEvents));
+        engine.Success(engine.Call("listen", nullptr, kEvents));
+        const auto second = post("revoked-click");
+        fl_value_set_string_take(scope, "scope", fl_value_new_null());
+        engine.Success(engine.Call("notifications.scope", scope));
+        daemon.Click(second);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(80);
+        Until([&] { return std::chrono::steady_clock::now() >= deadline; });
+        assert(!gtk_widget_get_visible(window) && host.activations == 1);
+        engine.Success(engine.Call("dispose"));
+      }
+      gtk_widget_destroy(window);
+      g_object_unref(window);
+      g_signal_handler_disconnect(app, activate_handler);
+      g_application_release(G_APPLICATION(app));
+      g_application_quit(G_APPLICATION(app));
+    };
+    g_idle_add(+[](gpointer value) -> gboolean {
+      (*static_cast<std::function<void()>*>(value))();
+      return G_SOURCE_REMOVE;
+    }, &checks);
+    assert(g_application_run(G_APPLICATION(app), 0, nullptr) == 0);
+    g_application_set_default(nullptr);
+    Drain();
+  }
+  g_test_dbus_down(bus);
+  std::puts("Linux native notification click/window activation passed");
+  return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  setvbuf(stdout, nullptr, _IONBF, 0);
+  g_set_application_name("Desktop service channel tests");
+  if (argc == 2 && std::strcmp(argv[1], "--window-activation") == 0) return TestWindowActivation();
+  if (argc != 1) {
+    std::fputs("Usage: plugin_channel_test [--window-activation]\n", stderr);
+    return 2;
+  }
+  // Never connect these failure-path tests to the user's real desktop bus.
+  g_setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bloat-test-bus", TRUE);
+  std::puts("Plugin channel validation");
+  TestWireValidation();
+  std::puts("Plugin unsupported services and typed file exports");
+  TestUnsupportedServices();
+  std::puts("Plugin events and engine ownership");
+  TestEventsAndOwnership();
+  std::puts("Plugin saturated disposal");
+  TestPendingDispose();
+  std::puts("Plugin unavailable session bus");
+  TestUnavailableBus();
+  std::puts("Plugin messenger teardown");
+  TestMessengerTeardownWithPendingCallback();
+  std::puts("Plugin private session bus and host validation");
+  TestHeadlessHostWithoutNotificationDaemon();
+  std::puts("Linux plugin channel tests passed");
+}

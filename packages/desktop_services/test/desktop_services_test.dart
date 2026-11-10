@@ -585,7 +585,72 @@ void main() {
     },
   );
 
-  for (final platform in [TargetPlatform.linux]) {
+  test(
+    'Linux exposes notifications and focus while unsupported services fail',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'capabilities' => {
+            'notifications': true,
+            'window': true,
+            'files': false,
+            'authentication': false,
+          },
+          'window.state' => {'focused': true, 'visible': true},
+          'notifications.settings' => {
+            'permission': 'authorized',
+            'alerts': true,
+            'sound': true,
+            'badge': false,
+          },
+          'window.show' => null,
+          _ => throw PlatformException(code: 'unsupported'),
+        };
+      });
+      final capabilities = await desktop.capabilities();
+      expect(capabilities.notifications, isTrue);
+      expect(capabilities.window, isTrue);
+      expect(capabilities.files, isFalse);
+      expect(capabilities.authentication, isFalse);
+      expect((await desktop.window.state()).focused, isTrue);
+      expect((await desktop.notifications.settings()).badge, isFalse);
+      await desktop.window.show();
+      for (final invoke in [
+        () => desktop.files.pick(),
+        () => desktop.notifications.openSettings(),
+        () => desktop.notifications.setBadge(3),
+        () => desktop.storage.read('opaque'),
+        () => const DesktopServices(viewId: 42).window.show(),
+      ]) {
+        await expectLater(invoke, throwsA(error(DesktopErrorCode.unsupported)));
+      }
+
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      final received = <DesktopEvent>[];
+      final subscription = desktop.events.listen(received.add);
+      await Future<void>.delayed(Duration.zero);
+      for (final event in [
+        {'type': 'focus', 'focused': true},
+        {'type': 'actionsAvailable', 'newAction': true},
+      ]) {
+        ui.channelBuffers.push(
+          events.name,
+          const StandardMethodCodec().encodeSuccessEnvelope(event),
+          (_) {},
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(received, [
+        isA<DesktopFocusChanged>(),
+        isA<NotificationActionsAvailable>(),
+      ]);
+      await subscription.cancel();
+    },
+  );
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     test(
       '${platform.name} advertises no capabilities and fails operations explicitly',
       () async {

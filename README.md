@@ -27,16 +27,18 @@ and native asset build hook. App code does not import private bindings.
 | `packages/desktop_services` | Typed OS services: notifications, windows, files, clipboard, drops and browser authentication |
 | `packages/glass` | Shared controls and visual materials, with an independent showcase |
 
-The desktop plugin implements reusable macOS and Windows mechanics. Windows
-x86_64 and ARM64 have source-built native DLL hashes; real Windows runtime
-acceptance remains pending. Linux still has a runner scaffold without native
-OS services.
+The desktop plugin implements reusable macOS and Windows mechanics, plus GTK
+window/focus and freedesktop notification services on Linux. Windows and Linux
+x86_64/ARM64 have source-built Matrix hashes. Their remaining desktop acceptance
+and unsupported services are recorded in the platform guides.
 See the plugin's
 [platform boundaries](packages/desktop_services/README.md#platform-boundaries)
 before adding another platform.
 The [Windows x86_64/ARM64 guide](docs/windows-support.md) describes the source
 build, notifications, protected storage, installation and remaining native
 acceptance checks.
+The [Linux guide](docs/linux-support.md) covers notifications, process ownership,
+fast quit, local checks and the remaining port work.
 
 See [native builds and FFI](docs/native-ffi.md) for source-only build policy and
 ownership, and [transport benchmarks](docs/transport-benchmarks.md) for the
@@ -47,8 +49,8 @@ measurement harness and historical baselines.
 Install the [pinned toolchains](docs/development.md#toolchains-and-running),
 including Nix and the required Xcode build on macOS. Native Rust libraries are
 built, hash-checked and bundled automatically. macOS ARM64 is the validated
-target. Windows has verified native hashes for both CPUs and still needs runtime
-acceptance; Linux and Intel macOS also need native hash generation.
+target. Windows and Linux have native hashes for both CPUs; see their guides for
+runtime acceptance limits. Intel macOS still needs native hash generation.
 
 ```sh
 flutter pub get --enforce-lockfile
@@ -87,8 +89,12 @@ Appearance and layout are shared, while notification preferences and room mutes
 belong to each account. See [multiple accounts](docs/development.md#multiple-accounts)
 for storage, recovery and validation details.
 
-Account settings (sidebar gear or ⌘,) provides device verification, existing-key
-recovery, recovery setup, media storage controls and a device list. Other devices
+The macOS **Bloat → Settings…** menu and **⌘,** open a separate Settings window;
+repeating the action brings that window forward. Windows and Linux use **Ctrl+,**
+and an in-app panel. Appearance and Accounts share Settings, and the sidebar
+controls open the relevant section. Appearance is available before signing in.
+The Accounts section provides device verification, existing-key recovery,
+recovery setup, media storage controls and a device list. Other devices
 can be signed out with confirmation and password authentication when the server
 offers it; this session is protected from that action. Drafts, the selected room,
 and column widths restore on restart. Per-room message positions also restore, loading

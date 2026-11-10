@@ -1,0 +1,179 @@
+#include "app_quit_deadline.h"
+#include "desktop_preferences.h"
+#include "instance_lease.h"
+
+#include <glib.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <cstdio>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+namespace {
+
+class Directory {
+ public:
+  Directory() {
+    g_autofree gchar* value = g_dir_make_tmp("bloat-linux-policy-XXXXXX", nullptr);
+    assert(value);
+    path = value;
+  }
+  ~Directory() {
+    unlink((path + "/notifications.ini").c_str());
+    unlink((path + "/instance.lock").c_str());
+    unlink((path + "/other").c_str());
+    rmdir(path.c_str());
+  }
+  std::string path;
+};
+
+void Throws(const std::function<void()>& callback) {
+  bool failed = false;
+  try { callback(); } catch (const std::runtime_error&) { failed = true; }
+  assert(failed);
+}
+
+void Put(const std::string& path, const std::string& value) {
+  const int descriptor = open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0600);
+  assert(descriptor >= 0);
+  assert(write(descriptor, value.data(), value.size()) ==
+         static_cast<ssize_t>(value.size()));
+  close(descriptor);
+}
+
+void TestLease() {
+  Directory directory;
+  {
+    desktop_services::InstanceLease first;
+    assert(first.Acquire(directory.path));
+    assert(first.Acquire(directory.path));
+    desktop_services::InstanceLease second;
+    assert(!second.Acquire(directory.path));
+    const pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+      desktop_services::InstanceLease other_process;
+      _exit(other_process.Acquire(directory.path) ? 1 : 0);
+    }
+    int status;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  }
+  desktop_services::InstanceLease replacement;
+  assert(replacement.Acquire(directory.path));
+  struct stat status {};
+  assert(stat((directory.path + "/instance.lock").c_str(), &status) == 0);
+  assert((status.st_mode & 0777) == 0600);
+}
+
+void TestUnsafeLeasePaths() {
+  Directory directory;
+  const std::string alias = directory.path + "-alias";
+  assert(symlink(directory.path.c_str(), alias.c_str()) == 0);
+  desktop_services::InstanceLease lease;
+  Throws([&] { lease.Acquire(alias); });
+  unlink(alias.c_str());
+  assert(chmod(directory.path.c_str(), 0755) == 0);
+  Throws([&] { lease.Acquire(directory.path); });
+  assert(chmod(directory.path.c_str(), 0700) == 0);
+  const auto path = directory.path + "/instance.lock";
+  Put(directory.path + "/other", "untouched");
+  assert(symlink("other", path.c_str()) == 0);
+  Throws([&] { lease.Acquire(directory.path); });
+  unlink(path.c_str());
+  assert(link((directory.path + "/other").c_str(), path.c_str()) == 0);
+  Throws([&] { lease.Acquire(directory.path); });
+  unlink(path.c_str());
+  Put(path, "");
+  assert(chmod(path.c_str(), 0644) == 0);
+  Throws([&] { lease.Acquire(directory.path); });
+}
+
+void TestPreferences() {
+  Directory directory;
+  bloat::DesktopPreferences preferences(directory.path);
+  assert((preferences.Read() ==
+          bloat::NotificationPreferences{false, false, true, true, false}));
+  const bloat::NotificationPreferences changed = {true, true, false, false, true};
+  preferences.Write(changed);
+  assert(preferences.Read() == changed);
+  preferences.Write({false, false, true, true, false});
+  assert((bloat::DesktopPreferences(directory.path).Read() ==
+          bloat::NotificationPreferences{false, false, true, true, false}));
+  struct stat status {};
+  assert(stat((directory.path + "/notifications.ini").c_str(), &status) == 0);
+  assert((status.st_mode & 0777) == 0600);
+  Put(directory.path + "/notifications.ini", "[notifications]\nenabled=maybe\n");
+  Throws([&] { preferences.Read(); });
+  Throws([&] { preferences.Write(changed); });
+  Put(directory.path + "/notifications.ini", std::string(4097, 'x'));
+  Throws([&] { preferences.Read(); });
+  unlink((directory.path + "/notifications.ini").c_str());
+  assert(symlink("other", (directory.path + "/notifications.ini").c_str()) == 0);
+  Put(directory.path + "/other", "untouched");
+  Throws([&] { preferences.Write(changed); });
+  g_autofree gchar* data = nullptr;
+  assert(g_file_get_contents((directory.path + "/other").c_str(), &data,
+                            nullptr, nullptr));
+  assert(std::string(data) == "untouched");
+  unlink((directory.path + "/notifications.ini").c_str());
+  assert(mkfifo((directory.path + "/notifications.ini").c_str(), 0600) == 0);
+  Throws([&] { preferences.Read(); });
+}
+
+void TestDeadlineCancellation() {
+  std::atomic<int> fired{0};
+  bloat::AppQuitDeadline deadline([&] { ++fired; });
+  deadline.Arm();
+  assert(deadline.armed());
+  deadline.Cancel();
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  assert(!deadline.armed());
+  assert(fired == 0);
+  deadline.Arm();
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  deadline.Arm();
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  assert(fired == 1);  // Repeated quit must not push the original deadline back.
+}
+
+void TestBlockedMainThreadQuit() {
+  // The child main thread never services GTK or Dart. The native deadline must
+  // still terminate the whole process, retaining no helper after user quit.
+  const auto start = std::chrono::steady_clock::now();
+  const pid_t child = fork();
+  assert(child >= 0);
+  if (child == 0) {
+    bloat::AppQuitDeadline deadline([] { _exit(0); });
+    deadline.Arm();
+    std::this_thread::sleep_for(std::chrono::seconds(5));
+    _exit(1);
+  }
+  int status;
+  assert(waitpid(child, &status, 0) == child);
+  assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now() - start);
+  assert(elapsed.count() >= 150 && elapsed.count() < 1000);
+  std::printf("Blocked main-thread quit completed in %lld ms\n",
+              static_cast<long long>(elapsed.count()));
+}
+
+}  // namespace
+
+int main() {
+  TestLease();
+  TestUnsafeLeasePaths();
+  TestPreferences();
+  TestDeadlineCancellation();
+  TestBlockedMainThreadQuit();
+  std::puts("Linux app policy tests passed");
+}

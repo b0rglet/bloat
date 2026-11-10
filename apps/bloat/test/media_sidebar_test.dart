@@ -65,6 +65,9 @@ class SidebarMediaFake extends GalleryFake {
 }
 
 class _SaveDesktop extends DesktopServices {
+  @override
+  bool get filesAvailable => true;
+
   String? savedName;
   Uint8List? savedBytes;
   @override

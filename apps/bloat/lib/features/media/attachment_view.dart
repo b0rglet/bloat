@@ -4,6 +4,8 @@ import '../../app/message_warning_icon.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart' show PlatformException;
+
 import '../../app/native_widgets.dart';
 
 import '../../core/media_backend.dart';
@@ -118,7 +120,11 @@ class _AttachmentViewState extends State<AttachmentView> {
   }
 
   Future<void> _download({bool preview = false}) async {
-    if (_busy || widget.load == null) return;
+    if (_busy ||
+        widget.load == null ||
+        !preview && !widget.desktop.filesAvailable) {
+      return;
+    }
     final generation = _previewGeneration,
         contentGeneration = _contentGeneration;
     final attachment = widget.attachment, load = widget.load!;
@@ -172,7 +178,11 @@ class _AttachmentViewState extends State<AttachmentView> {
           contentGeneration == _contentGeneration &&
           (!preview || generation == _previewGeneration)) {
         setState(
-          () => _error = error is ChatFailure ? error.message : 'Could not load the attachment. It may be unavailable or exceed the preview limits.',
+          () => _error = error is ChatFailure
+              ? error.message
+              : error is PlatformException && error.code == 'unsupported'
+              ? 'Saving attachments is unavailable on this platform.'
+              : 'Could not load the attachment. It may be unavailable or exceed the preview limits.',
         );
       }
     } finally {
@@ -227,9 +237,19 @@ class _AttachmentViewState extends State<AttachmentView> {
                       : () => _download(preview: true),
                   child: const Text('Load preview'),
                 ),
-              BloatTextButton(
-                onPressed: _busy || widget.load == null ? null : _download,
-                child: const Text('Save…'),
+              GlassTooltip(
+                message: widget.desktop.filesAvailable
+                    ? 'Save attachment'
+                    : 'Saving attachments is unavailable on this platform.',
+                child: BloatTextButton(
+                  onPressed:
+                      _busy ||
+                          widget.load == null ||
+                          !widget.desktop.filesAvailable
+                      ? null
+                      : _download,
+                  child: const Text('Save…'),
+                ),
               ),
               if (_busy)
                 const SizedBox.square(
@@ -398,8 +418,13 @@ class _AttachmentViewState extends State<AttachmentView> {
                 icon: const Icon(CupertinoIcons.eye, size: 15),
               ),
             BloatIconButton(
-              tooltip: 'Save attachment',
-              onPressed: _busy || widget.load == null ? null : _download,
+              tooltip: widget.desktop.filesAvailable
+                  ? 'Save attachment'
+                  : 'Saving attachments is unavailable on this platform.',
+              onPressed:
+                  _busy || widget.load == null || !widget.desktop.filesAvailable
+                  ? null
+                  : _download,
               icon: _busy
                   ? const SizedBox.square(
                       dimension: 15,

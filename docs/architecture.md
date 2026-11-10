@@ -136,6 +136,12 @@ includes snapshots received during a write; it outlives individual Settings
 views and account selections. `BloatApp` chooses the state to persist without
 also managing the write queue.
 
+Windows and Linux share the plugin's portable notification admission gate;
+their OS delivery adapters remain separate. The Linux runner owns application
+identity, preference format and the fast-quit deadline, while the plugin owns
+reusable GTK/GIO mechanics and the process lease. See the
+[Linux guide](linux-support.md) for implementation and acceptance limits.
+
 Flutter renders a [window of rows](../apps/bloat/lib/features/timeline/windowed_timeline.dart)
 from bounded presentation snapshots. Rust retains a small cache of SDK timelines
 for quick revisits. Cached search reads the SDK event cache; it does not maintain

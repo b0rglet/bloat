@@ -1,29 +1,150 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#include <unistd.h>
+
+#include <exception>
+#include <stdexcept>
+#include <string>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
+#include "app_quit_deadline.h"
+#include "desktop_preferences.h"
+#include "instance_lease.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  FlMethodChannel* desktop_channel;
+  FlMethodChannel* quit_channel;
+  desktop_services::InstanceLease* lease;
+  bloat::DesktopPreferences* preferences;
+  bloat::AppQuitDeadline* quit_deadline;
+  gboolean withdrawn;
+  gboolean exit_pending;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  if (!self->withdrawn)
+    gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+static void withdraw(MyApplication* self) {
+  self->exit_pending = TRUE;
+  self->withdrawn = TRUE;
+  if (self->window) gtk_widget_hide(GTK_WIDGET(self->window));
+}
+
+static void restore(MyApplication* self) {
+  if (self->quit_deadline->armed()) return;
+  self->withdrawn = FALSE;
+  if (self->window) {
+    gtk_window_deiconify(self->window);
+    gtk_window_present(self->window);
+  }
+}
+
+// Connected before FlView realizes and installs its own delete-event handler.
+// Arm the deadline before allowing Flutter to request checked shutdown.
+static gboolean user_close(GtkWidget*, GdkEvent*, MyApplication* self) {
+  self->quit_deadline->Arm();
+  withdraw(self);
+  return FALSE;
+}
+
+static void quit_action(GSimpleAction*, GVariant*, gpointer data) {
+  auto* self = MY_APPLICATION(data);
+  if (self->window) gtk_window_close(self->window);
+}
+
+static void desktop_method(FlMethodChannel*, FlMethodCall* call, gpointer data) {
+  auto* self = MY_APPLICATION(data);
+  const char* name = fl_method_call_get_name(call);
+  try {
+    if (g_str_equal(name, "status")) {
+      const auto preferences = self->preferences->Read();
+      g_autoptr(FlValue) values = fl_value_new_map();
+      for (size_t i = 0; i < preferences.size(); ++i)
+        fl_value_set_string_take(values, bloat::kNotificationPreferenceNames[i],
+                                 fl_value_new_bool(preferences[i]));
+      g_autoptr(FlValue) result = fl_value_new_map();
+      fl_value_set_string_take(result, "preferences", fl_value_ref(values));
+      fl_method_call_respond_success(call, result, nullptr);
+    } else if (g_str_equal(name, "preferences")) {
+      FlValue* arguments = fl_method_call_get_args(call);
+      if (fl_value_get_type(arguments) != FL_VALUE_TYPE_MAP)
+        throw std::runtime_error("Invalid preferences.");
+      bloat::NotificationPreferences preferences;
+      for (size_t i = 0; i < preferences.size(); ++i) {
+        FlValue* value = fl_value_lookup_string(
+            arguments, bloat::kNotificationPreferenceNames[i]);
+        if (!value || fl_value_get_type(value) != FL_VALUE_TYPE_BOOL)
+          throw std::runtime_error("Invalid preference toggle.");
+        preferences[i] = fl_value_get_bool(value);
+      }
+      self->preferences->Write(preferences);
+      fl_method_call_respond_success(call, nullptr, nullptr);
+    } else {
+      fl_method_call_respond_not_implemented(call, nullptr);
+    }
+  } catch (const std::exception&) {
+    fl_method_call_respond_error(
+        call, "storage", "Notification preferences are unavailable. Existing data was preserved.",
+        nullptr, nullptr);
+  }
+}
+
+static void quit_method(FlMethodChannel*, FlMethodCall* call, gpointer data) {
+  auto* self = MY_APPLICATION(data);
+  const char* name = fl_method_call_get_name(call);
+  if (g_str_equal(name, "userInitiated")) {
+    g_autoptr(FlValue) value = fl_value_new_bool(self->quit_deadline->armed());
+    fl_method_call_respond_success(call, value, nullptr);
+    return;
+  }
+  if (g_str_equal(name, "begin")) {
+    withdraw(self);
+  } else if (g_str_equal(name, "restore")) {
+    restore(self);
+  } else if (g_str_equal(name, "finish")) {
+    if (!self->quit_deadline->armed()) {
+      self->exit_pending = FALSE;
+      restore(self);
+    }
+  } else {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  fl_method_call_respond_success(call, nullptr, nullptr);
 }
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  if (!self->preferences) return;
+  if (self->window) {
+    if (self->exit_pending || self->quit_deadline->armed()) {
+      self->quit_deadline->Cancel();
+      if (self->quit_channel)
+        fl_method_channel_invoke_method(self->quit_channel, "reopen", nullptr,
+                                        nullptr, nullptr, nullptr);
+    }
+    restore(self);
+    return;
+  }
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->window = window;
+  g_object_add_weak_pointer(G_OBJECT(window),
+                            reinterpret_cast<gpointer*>(&self->window));
+  g_signal_connect(window, "delete-event", G_CALLBACK(user_close), self);
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu
@@ -59,6 +180,17 @@ static void my_application_activate(GApplication* application) {
       project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
+  FlBinaryMessenger* messenger =
+      fl_engine_get_binary_messenger(fl_view_get_engine(view));
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->desktop_channel = fl_method_channel_new(
+      messenger, "dev.slopbot.bloat/desktop", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->desktop_channel,
+                                            desktop_method, self, nullptr);
+  self->quit_channel = fl_method_channel_new(
+      messenger, "dev.slopbot.bloat/quit", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->quit_channel,
+                                            quit_method, self, nullptr);
   GdkRGBA background_color;
   // Background defaults to black, override it here if necessary, e.g. #00000000
   // for transparent.
@@ -93,6 +225,27 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
+  // Same-session secondary launches are forwarded by GApplication. A private
+  // file lease also protects account stores from a second desktop/session bus.
+  if (!g_application_get_is_remote(application)) {
+    g_autofree gchar* directory =
+        g_build_filename(g_get_user_data_dir(), APPLICATION_ID, nullptr);
+    try {
+      if (g_mkdir_with_parents(g_get_user_data_dir(), 0700) != 0)
+        throw std::runtime_error("The application data directory is unavailable.");
+      if (!self->lease->Acquire(directory)) {
+        g_printerr("Bloat is already running in another desktop session.\n");
+        *exit_status = 1;
+        return TRUE;
+      }
+      self->preferences = new bloat::DesktopPreferences(directory);
+    } catch (const std::exception& failure) {
+      g_printerr("Bloat could not start safely: %s\n", failure.what());
+      *exit_status = 1;
+      return TRUE;
+    }
+  }
+
   g_application_activate(application);
   *exit_status = 0;
 
@@ -101,26 +254,45 @@ static gboolean my_application_local_command_line(GApplication* application,
 
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+  g_autoptr(GSimpleAction) quit = g_simple_action_new("quit", nullptr);
+  g_signal_connect(quit, "activate", G_CALLBACK(quit_action), application);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(quit));
+  const char* shortcuts[] = {"<Primary>q", nullptr};
+  gtk_application_set_accels_for_action(GTK_APPLICATION(application),
+                                        "app.quit", shortcuts);
+  g_autoptr(GMenu) menu = g_menu_new();
+  g_menu_append(menu, "Quit Bloat", "app.quit");
+  gtk_application_set_app_menu(GTK_APPLICATION(application), G_MENU_MODEL(menu));
 }
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
-
+  auto* self = MY_APPLICATION(application);
+  // Approval should end every native worker together. Do not tear down the VM
+  // underneath pending native replies or postpone a user quit in destructors.
+  if (self->window) _exit(EXIT_SUCCESS);
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
 
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  if (self->window) {
+    g_signal_handlers_disconnect_by_data(self->window, self);
+    g_object_remove_weak_pointer(G_OBJECT(self->window),
+                                 reinterpret_cast<gpointer*>(&self->window));
+    self->window = nullptr;
+  }
+  g_clear_object(&self->desktop_channel);
+  g_clear_object(&self->quit_channel);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  delete self->preferences;
+  self->preferences = nullptr;
+  delete self->lease;
+  self->lease = nullptr;
+  delete self->quit_deadline;
+  self->quit_deadline = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -133,7 +305,10 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->lease = new desktop_services::InstanceLease();
+  self->quit_deadline = new bloat::AppQuitDeadline([] { _exit(EXIT_SUCCESS); });
+}
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems
@@ -141,8 +316,9 @@ MyApplication* my_application_new() {
   // corresponding .desktop file. This ensures better integration by allowing
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
+  g_set_application_name("Bloat");
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     static_cast<GApplicationFlags>(0), nullptr));
 }

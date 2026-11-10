@@ -110,6 +110,51 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets(
+    'Linux explains unavailable source export and keeps licenses readable',
+    (tester) async {
+      await _open(tester, _LicenseBundle());
+      final save = find.ancestor(
+        of: find.text('Save MPL source…'),
+        matching: find.byType(BloatTextButton),
+      );
+      expect(tester.widget<BloatTextButton>(save).onPressed, isNull);
+      expect(
+        find.text('Saving the source archive is unavailable on this platform.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('matrix-sdk 0.19.1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Native SDK Apache terms'), findsOneWidget);
+      expect(find.text('Source archive saved.'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets('unsupported source export explains the missing service', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      _LicenseBundle(),
+      save: (_, _) async {
+        throw PlatformException(
+          code: 'unsupported',
+          message: 'Private platform detail',
+        );
+      },
+    );
+    await tester.tap(find.text('Save MPL source…'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Saving the source archive is unavailable on this platform.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Private platform detail'), findsNothing);
+    expect(find.text('Source archive saved.'), findsNothing);
+  });
+
   for (final restoring in [true, false]) {
     testWidgets(
       'About blocks reads after late ${restoring ? 'restore' : 'sign-in'} until dismissed',

@@ -1,0 +1,137 @@
+# Linux implementation and acceptance
+
+Linux has a GTK runner and native notification/focus services. It is still a
+port in progress: protocol tests and an isolated Debian ARM64 X11 run do not
+establish GNOME/KDE, Wayland or full account-lifecycle acceptance. Use the pinned
+Flutter SDK and the [source-only Matrix build workflow](native-ffi.md); a missing native
+hash is a build failure, never permission to use an unverified library.
+
+## Implemented boundaries
+
+| Component | Implementation |
+| --- | --- |
+| Notifications | `desktop_services/linux`: asynchronous GIO calls to the session's freedesktop notification service; actual daemon capabilities determine availability. |
+| Focus and window actions | The same plugin observes the primary GTK window. Focus/read exposure does not depend on notification permission. |
+| Delivery and click admission | `desktop_services/common/notification_gate.*`, shared with Windows. Matrix/account/read/mute/preview decisions stay in Bloat. |
+| Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. |
+| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls. Explicit activation can cancel a pending quit. |
+| App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
+| Secrets | Bloat's existing `flutter_secure_storage` Linux implementation uses Secret Service/libsecret. There is no plaintext fallback. |
+
+The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
+`~/.local/share/dev.slopbot.bloat`). `instance.lock` is held for the process
+lifetime; `notifications.ini` contains only the five notification toggles.
+Malformed or unsafe existing files are preserved and reported as errors.
+Account credentials and encrypted Matrix stores retain their separate owners.
+
+## Notification behavior
+
+The plugin implements the
+[freedesktop Desktop Notifications protocol](https://specifications.freedesktop.org/notification/latest-single/).
+It uses the desktop's session bus and supports normal service activation when a
+daemon starts on demand. It handles daemon replacement, delayed replies, failed
+withdrawal/retry, account revocation, replacement cards and per-conversation focus
+suppression. Text is escaped when the server accepts markup. Opaque routing
+identities remain in bounded process memory and are not included in OS hints.
+
+The physical notification limit is defined by
+[`LinuxNotifications::kPhysicalLimit`](../packages/desktop_services/linux/notifications.h).
+It leaves room below the session bus's usual pending-reply limit for cleanup and
+other services. Backpressure does not consume a deduplication marker. Window and
+notification channel requests are separately bounded, with disposal admitted
+even when the ordinary request queue is full.
+
+Click actions require the running client. Linux does not claim cold notification
+launch. An admitted fresh click reveals the native window before Dart routes
+the account and conversation; duplicate clicks and queued-action wakeups do not
+reveal it again. Cards request transient presentation; Bloat begins withdrawing them on
+quit, and native disposal also attempts withdrawal. A forced exit can beat the
+daemon, and the protocol cannot withdraw a card whose server never returns its
+ID. Neither cleanup nor an unavailable daemon may extend the user-quit deadline.
+
+Application badges and a portable system-notification-settings launcher are not
+implemented. The package returns `unsupported`; Bloat hides those controls on
+Linux and treats absent badges as an optional decoration. A missing notification
+daemon is described as unavailable, not as a denied permission.
+
+File dialogs, clipboard attachments, file drops, browser OAuth/SSO callbacks and
+separate Settings windows still need Linux implementations. Unsupported service
+calls fail explicitly; they are not reported as successful or user-cancelled.
+The composer omits Attach and file-drop handling while retaining normal text
+paste. Attachment previews remain available; attachment Save and About's source
+archive export are disabled with an explanation that saving is unavailable on
+this platform. File-service errors are not presented as attachment size limits.
+Settings currently uses Bloat's existing in-window presentation on Linux.
+
+## Local checks
+
+```sh
+dart tool/test_linux_native.dart --nix --report .tools/linux-native-reports
+```
+
+This uses the repository-pinned GIO/GTK/D-Bus/CMake environment, starts isolated
+test session buses, and exercises the production notification backend, the
+shared delivery gate, and the runner's storage/lease/deadline code. It never
+posts to the user's notification daemon. On macOS, the same GIO tests run as
+native macOS processes; that is protocol testing, not a Linux desktop run.
+
+When the installed Flutter checkout contains engine sources, the wrapper also
+compiles the production plugin with Flutter's real channel/codec sources and a
+test messenger. It covers wire validation, event subscriptions, engine ownership,
+missing host metadata, missing services and cancellation/disposal under load.
+Known unimplemented file, browser-authentication and storage calls report
+`unsupported` even when their payload contains attachment bytes; malformed or
+oversized requests to other operations retain the channel's input checks.
+No actual GTK window or Flutter engine is claimed by that null-view harness.
+Select another pinned source checkout explicitly when needed:
+
+```sh
+dart tool/test_linux_native.dart --nix --flutter-source /path/to/flutter
+```
+
+On a Linux desktop, the resulting channel-test binary also has an explicit GTK
+window regression. Run `plugin_channel_test --window-activation` under a test
+display (for example `xvfb-run -a .../plugin_channel_test --window-activation`).
+It uses a private notification daemon and tests real GTK reveal on a fresh
+click, quiet duplicate/replayed actions and revoked-account rejection. It fails
+if no display is available; the ordinary headless suite does not claim this
+extra check.
+
+Without `--nix`, install a C++20 compiler, CMake, Ninja, pkg-config, GLib/GIO,
+GTK3 development headers and `dbus-daemon`. The test command fails if its required
+dependencies are unavailable. `bash tool/check.sh --headless` includes these
+suites on macOS/Linux as well as the existing Dart, Rust and other native checks.
+
+## Recorded validation
+
+The [2026-11-10 Darwin protocol record](benchmarks/linux-services-darwin-arm64-20261110.json)
+records current native channel, notification, lease and quit-policy checks on
+this Mac and their source fingerprints. The current Matrix hashes reuse the
+independent source builds completed for the unchanged Rust sources. These checks
+do not constitute a fresh Linux desktop run.
+
+The [2026-11-08 ARM64 record](benchmarks/linux-desktop-arm64-20261108.json)
+covers real GTK windows, notification clicks, Secret Service and two disposable
+Matrix accounts exchanging encrypted messages before and after restoring their
+devices and stores. It records source hashes, sanitizer coverage, emulation
+limits and the distinction between a runner fixture and release packaging.
+This is historical evidence for the recorded sources, not acceptance of the
+current checkout. Its disposable guest has been removed; current local protocol
+checks do not repeat that Linux desktop or Secret Service validation.
+
+## Remaining desktop acceptance
+
+Before distributing a Linux build, record results on the intended desktop and
+CPU, using disposable accounts and an isolated credential namespace:
+
+- Build and launch the full Flutter bundle, checking the embedded Matrix hash.
+- Exercise a real Secret Service with locked/unlocked storage, relaunch, two
+  accounts, encrypted sends, restored sessions and explicit sign-out.
+- Check GNOME and KDE notification delivery/clicks under Wayland and X11,
+  including minimized windows, focus changes, threads, two accounts, previews
+  off, mute, daemon restart and sign-out while a post is pending.
+- Measure native close and Ctrl+Q, including a blocked UI and pending network
+  work; verify no surviving Bloat process or hidden background helper.
+- Check second-launch activation, competing session buses and crash recovery.
+- Complete file/browser services and desktop installation/integration before
+  describing this as a complete Linux port.

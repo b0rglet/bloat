@@ -3,7 +3,9 @@
   "targets": [
     "aarch64-apple-darwin",
     "aarch64-pc-windows-msvc",
-    "x86_64-pc-windows-msvc"
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu"
   ],
   "scope": "target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
   "cargo_lock_sha256": "c98850689d03125021a02452b75fcb0abafe9972e5d434cc2945f34b508b0f86",
@@ -148,7 +150,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "0BSD OR MIT OR Apache-2.0",
       "repository": "https://github.com/oyvindln/adler2",
@@ -181,7 +185,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/traits",
@@ -209,7 +215,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/block-ciphers",
@@ -237,7 +245,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unlicense OR MIT",
       "repository": "https://github.com/BurntSushi/aho-corasick",
@@ -265,7 +275,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/anyhow",
@@ -293,7 +305,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/azriel91/anymap2",
@@ -326,7 +340,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/orium/archery",
@@ -349,7 +365,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/bluss/arrayvec",
@@ -377,7 +395,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0",
       "repository": "https://github.com/jplatte/as_variant",
@@ -401,7 +421,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/Kelerchian/assign",
@@ -424,7 +446,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/Nullus157/async-compression",
@@ -452,7 +476,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0",
       "repository": "https://codeberg.org/jplatte/async-rx",
@@ -476,7 +502,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/async-stream",
@@ -499,7 +527,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/async-stream",
@@ -522,7 +552,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/async-trait",
@@ -550,7 +582,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://gitlab.com/samsartor/async_cell",
@@ -573,7 +607,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/smol-rs/atomic-waker",
@@ -606,7 +642,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/cuviper/autocfg",
@@ -634,7 +672,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "ISC AND (Apache-2.0 OR ISC)",
       "repository": "https://github.com/aws/aws-lc-rs",
@@ -657,7 +697,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)",
       "repository": "https://github.com/aws/aws-lc-rs",
@@ -690,7 +732,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/Xuanwo/backon",
@@ -713,7 +757,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/formats",
@@ -741,7 +787,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/marshallpierce/rust-base64",
@@ -769,7 +817,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/marshallpierce/rust-base64",
@@ -797,7 +847,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/formats",
@@ -825,7 +877,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/bitflags/bitflags",
@@ -853,7 +907,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/BLAKE3-team/BLAKE3",
@@ -886,7 +942,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": null,
@@ -908,7 +966,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/utils",
@@ -936,7 +996,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/utils",
@@ -964,7 +1026,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/utils",
@@ -992,7 +1056,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/Nullus157/bs58-rs",
@@ -1020,7 +1086,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Zlib OR Apache-2.0 OR MIT",
       "repository": "https://github.com/Lokathor/bytemuck",
@@ -1053,7 +1121,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unlicense OR MIT",
       "repository": "https://github.com/BurntSushi/byteorder",
@@ -1081,7 +1151,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/bytes",
@@ -1104,7 +1176,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/bytesize-rs/bytesize",
@@ -1127,7 +1201,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/block-modes",
@@ -1155,7 +1231,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/cc-rs",
@@ -1183,7 +1261,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/cfg-if",
@@ -1211,7 +1291,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/stream-ciphers",
@@ -1239,7 +1321,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/AEADs",
@@ -1267,7 +1351,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/chronotope/chrono",
@@ -1290,7 +1376,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/traits",
@@ -1318,7 +1406,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/cmake-rs",
@@ -1346,7 +1436,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/utils",
@@ -1374,7 +1466,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/Nullus157/async-compression",
@@ -1402,7 +1496,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/Nullus157/async-compression",
@@ -1430,7 +1526,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/formats",
@@ -1458,7 +1556,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Zlib",
       "repository": "https://github.com/rodrimati1992/const_panic/",
@@ -1481,7 +1581,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "CC0-1.0 OR MIT-0 OR Apache-2.0",
       "repository": "https://github.com/cesarb/constant_time_eq",
@@ -1566,7 +1668,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/utils",
@@ -1594,7 +1698,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/utils",
@@ -1622,7 +1728,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/utils",
@@ -1650,7 +1758,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/srijs/rust-crc32fast",
@@ -1678,7 +1788,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/traits",
@@ -1706,7 +1818,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/traits",
@@ -1734,7 +1848,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/block-modes",
@@ -1762,7 +1878,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/utils",
@@ -1788,7 +1906,8 @@
       "name": "curve25519-dalek-derive",
       "version": "0.1.1",
       "targets": [
-        "x86_64-pc-windows-msvc"
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/dalek-cryptography/curve25519-dalek",
@@ -1816,7 +1935,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "BSD-3-Clause",
       "repository": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek",
@@ -1839,7 +1960,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/jayshua/date_header",
@@ -1867,7 +1990,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/deadpool-rs/deadpool",
@@ -1895,7 +2020,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/deadpool-rs/deadpool",
@@ -1923,7 +2050,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/deadpool-rs/deadpool",
@@ -1951,7 +2080,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/null8626/decancer",
@@ -1976,7 +2107,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/jhpratt/deranged",
@@ -2004,7 +2137,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/traits",
@@ -2032,7 +2167,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/traits",
@@ -2060,7 +2197,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/yaahc/displaydoc",
@@ -2088,7 +2227,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "CC0-1.0 OR MIT-0 OR Apache-2.0",
       "repository": "https://gitlab.com/kornelski/dunce",
@@ -2111,7 +2252,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "BSD-3-Clause",
       "repository": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek",
@@ -2134,7 +2277,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/signatures",
@@ -2162,7 +2307,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rayon-rs/either",
@@ -2190,7 +2337,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "repository": "https://github.com/rossmacarthur/emojis",
@@ -2223,7 +2372,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/indexmap-rs/equivalent",
@@ -2277,7 +2428,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/smol-rs/event-listener",
@@ -2305,7 +2458,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0",
       "repository": "https://codeberg.org/jplatte/eyeball",
@@ -2330,7 +2485,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0",
       "repository": "https://codeberg.org/jplatte/eyeball",
@@ -2355,7 +2512,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0",
       "repository": "https://github.com/jplatte/eyeball",
@@ -2381,7 +2540,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/sfackler/rust-fallible-iterator",
@@ -2409,7 +2570,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/sfackler/fallible-streaming-iterator",
@@ -2437,7 +2600,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/smol-rs/fastrand",
@@ -2465,7 +2630,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/cc-rs",
@@ -2493,7 +2660,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/flate2-rs",
@@ -2521,7 +2690,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 / MIT",
       "repository": "https://github.com/servo/rust-fnv",
@@ -2549,7 +2720,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Zlib",
       "repository": "https://github.com/orlp/foldhash",
@@ -2572,7 +2745,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/rust-url",
@@ -2600,7 +2775,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/webdesus/fs_extra",
@@ -2623,7 +2800,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2651,7 +2830,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2679,7 +2860,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2707,7 +2890,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2735,7 +2920,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2763,7 +2950,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/futures-rs",
@@ -2791,7 +2980,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/lotabout/fuzzy-matcher",
@@ -2814,7 +3005,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/fizyk20/generic-array.git",
@@ -2837,7 +3030,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/getrandom",
@@ -2865,7 +3060,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/getrandom",
@@ -2893,7 +3090,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/dpbriggs/growable-bloom-filters",
@@ -2916,7 +3115,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/hyperium/h2",
@@ -2939,7 +3140,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/hashbrown",
@@ -2967,7 +3170,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/djc/hashlink",
@@ -2995,7 +3200,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/KokaKiwi/rust-hex",
@@ -3023,7 +3230,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/KDFs/",
@@ -3051,7 +3260,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/MACs",
@@ -3079,7 +3290,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/rozbb/rust-hpke",
@@ -3107,7 +3320,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/html5ever",
@@ -3135,7 +3350,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/hyperium/http-body",
@@ -3158,7 +3375,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/hyperium/http-body",
@@ -3181,7 +3400,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/hyperium/http",
@@ -3209,7 +3430,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/seanmonstar/httparse",
@@ -3237,7 +3460,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/hybrid-array",
@@ -3265,7 +3490,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR ISC OR MIT",
       "repository": "https://github.com/rustls/hyper-rustls",
@@ -3298,7 +3525,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/hyperium/hyper-util",
@@ -3321,7 +3550,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/hyperium/hyper",
@@ -3342,7 +3573,9 @@
       "name": "iana-time-zone",
       "version": "0.1.65",
       "targets": [
-        "aarch64-apple-darwin"
+        "aarch64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/strawlab/iana-time-zone",
@@ -3370,7 +3603,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -3393,7 +3628,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -3416,7 +3653,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -3439,7 +3678,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -3462,7 +3703,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -3485,7 +3728,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -3508,7 +3753,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -3531,7 +3778,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/rust-url/",
@@ -3559,7 +3808,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/hsivonen/idna_adapter",
@@ -3587,7 +3838,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0+",
       "repository": "https://github.com/jneem/imbl-sized-chunks",
@@ -3611,7 +3864,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0+",
       "repository": "https://github.com/jneem/imbl",
@@ -3635,7 +3890,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/indexmap-rs/indexmap",
@@ -3663,7 +3920,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/utils",
@@ -3691,7 +3950,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/krisprice/ipnet",
@@ -3719,7 +3980,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-itertools/itertools",
@@ -3747,7 +4010,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-itertools/itertools",
@@ -3775,7 +4040,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/itoa",
@@ -3803,7 +4070,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/jobserver-rs",
@@ -3831,7 +4100,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/js_int",
@@ -3854,7 +4125,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/js_option",
@@ -3877,7 +4150,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Zlib",
       "repository": "https://github.com/rodrimati1992/konst/",
@@ -3900,7 +4175,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/pyfisch/rust-language-tags",
@@ -3923,7 +4200,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/libc",
@@ -3951,7 +4230,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/rusqlite/rusqlite",
@@ -3974,12 +4255,51 @@
       ]
     },
     {
+      "name": "linux-raw-sys",
+      "version": "0.12.1",
+      "targets": [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "repository": "https://github.com/sunfishcode/linux-raw-sys",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53",
+        "url": "https://static.crates.io/crates/linux-raw-sys/linux-raw-sys-0.12.1.crate"
+      },
+      "notices": [
+        {
+          "path": "COPYRIGHT",
+          "sha256": "3290ae0fbc9ddb77d2239121d710f0bb9d31b3b4744e6d97fe01e652b4c1870b",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-Apache-2.0_WITH_LLVM-exception",
+          "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "litemap",
       "version": "0.8.3",
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -4002,7 +4322,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/Amanieu/parking_lot",
@@ -4030,7 +4352,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/log",
@@ -4058,7 +4382,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/bluss/maplit",
@@ -4086,7 +4412,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/html5ever",
@@ -4114,7 +4442,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-pickle",
@@ -4138,7 +4468,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-pickle",
@@ -4162,7 +4494,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-rust-sdk",
@@ -4186,7 +4520,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-rust-sdk",
@@ -4211,7 +4547,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-rust-sdk",
@@ -4235,7 +4573,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-rust-sdk",
@@ -4260,7 +4600,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-rust-sdk",
@@ -4284,7 +4626,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-rust-sdk",
@@ -4309,7 +4653,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/matrix-rust-sdk",
@@ -4334,7 +4680,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unlicense OR MIT",
       "repository": "https://github.com/BurntSushi/memchr",
@@ -4362,7 +4710,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/blyxxyz/mime2ext",
@@ -4390,7 +4740,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/hyperium/mime",
@@ -4418,7 +4770,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Zlib OR Apache-2.0",
       "repository": "https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide",
@@ -4456,7 +4810,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/mio",
@@ -4479,7 +4835,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/mbrubeck/rust-debug-unreachable",
@@ -4502,7 +4860,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/jhpratt/num-conv",
@@ -4530,7 +4890,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-num/num-traits",
@@ -4558,7 +4920,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/seanmonstar/num_cpus",
@@ -4586,7 +4950,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ramosbugs/oauth2-rs",
@@ -4611,7 +4977,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/ramosbugs/oauth2-rs",
@@ -4639,7 +5007,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/matklad/once_cell",
@@ -4662,12 +5032,41 @@
       ]
     },
     {
+      "name": "openssl-probe",
+      "version": "0.2.2",
+      "targets": [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rustls/openssl-probe",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1",
+        "url": "https://static.crates.io/crates/openssl-probe/openssl-probe-0.2.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "parking",
       "version": "2.2.1",
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/smol-rs/parking",
@@ -4700,7 +5099,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/Amanieu/parking_lot",
@@ -4728,7 +5129,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/Amanieu/parking_lot",
@@ -4756,7 +5159,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/password-hashes",
@@ -4784,7 +5189,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/rust-url/",
@@ -4812,7 +5219,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/rust-phf/rust-phf",
@@ -4835,7 +5244,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/rust-phf/rust-phf",
@@ -4858,7 +5269,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/rust-phf/rust-phf",
@@ -4881,7 +5294,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/rust-phf/rust-phf",
@@ -4904,7 +5319,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/taiki-e/pin-project-lite",
@@ -4932,7 +5349,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/pkg-config-rs",
@@ -4960,7 +5379,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/universal-hashes",
@@ -4988,7 +5409,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -5011,7 +5434,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/jhpratt/powerfmt",
@@ -5039,7 +5464,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/cryptocorrosion/cryptocorrosion",
@@ -5067,7 +5494,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/emilio/precomputed-hash",
@@ -5090,7 +5519,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/bkchr/proc-macro-crate",
@@ -5118,7 +5549,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/proc-macro2",
@@ -5146,7 +5579,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/tokio-rs/prost",
@@ -5169,7 +5604,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/tokio-rs/prost",
@@ -5192,7 +5629,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/quote",
@@ -5220,7 +5659,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/rand",
@@ -5253,7 +5694,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/rand",
@@ -5286,7 +5729,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/rand",
@@ -5319,7 +5764,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/rand_core",
@@ -5352,7 +5799,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/rand",
@@ -5385,7 +5834,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/rand",
@@ -5418,7 +5869,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-random/rngs",
@@ -5451,7 +5904,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0",
       "repository": "https://codeberg.org/jplatte/readlock",
@@ -5476,7 +5931,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MPL-2.0",
       "repository": "https://codeberg.org/jplatte/readlock",
@@ -5501,7 +5958,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/regex",
@@ -5529,7 +5988,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/regex",
@@ -5562,7 +6023,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/regex",
@@ -5590,7 +6053,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/seanmonstar/reqwest",
@@ -5618,7 +6083,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/3Hren/msgpack-rust",
@@ -5641,7 +6108,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/3Hren/msgpack-rust",
@@ -5664,7 +6133,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/ruma",
@@ -5689,7 +6160,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/ruma",
@@ -5714,7 +6187,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/ruma",
@@ -5739,7 +6214,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/ruma",
@@ -5764,7 +6241,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/ruma",
@@ -5789,7 +6268,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/ruma",
@@ -5814,7 +6295,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/ruma/ruma",
@@ -5839,7 +6322,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/rusqlite/rusqlite",
@@ -5862,7 +6347,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/djc/rustc-version-rs",
@@ -5888,7 +6375,9 @@
       "name": "rustix",
       "version": "1.1.6",
       "targets": [
-        "aarch64-apple-darwin"
+        "aarch64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "repository": "https://github.com/bytecodealliance/rustix",
@@ -5921,12 +6410,51 @@
       ]
     },
     {
+      "name": "rustls-native-certs",
+      "version": "0.8.5",
+      "targets": [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Apache-2.0 OR ISC OR MIT",
+      "repository": "https://github.com/rustls/rustls-native-certs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4",
+        "url": "https://static.crates.io/crates/rustls-native-certs/rustls-native-certs-0.8.5.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "d75967ce788187f83c3bd3328210974acfc443d4dc44909f1d7e34f21623a0c6",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-ISC",
+          "sha256": "7cfafc877eccc46c0e346ccbaa5c51bb6b894d2b818e617d970211e232785ad4",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "709e3175b4212f7b13aa93971c9f62ff8c69ec45ad8c6532a7e0c41d7a7d6f8c",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "rustls-pki-types",
       "version": "1.15.1",
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rustls/pki-types",
@@ -5954,7 +6482,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rustls/rustls-platform-verifier",
@@ -5982,7 +6512,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "ISC",
       "repository": "https://github.com/rustls/webpki",
@@ -6005,7 +6537,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR ISC OR MIT",
       "repository": "https://github.com/rustls/rustls",
@@ -6038,7 +6572,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Zlib OR Apache-2.0 OR MIT",
       "repository": "https://github.com/Lokathor/safe_arch",
@@ -6071,7 +6607,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/bluss/scopeguard",
@@ -6151,7 +6689,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/semver",
@@ -6179,7 +6719,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/serde",
@@ -6207,7 +6749,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/bytes",
@@ -6235,7 +6779,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/serde",
@@ -6263,7 +6809,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/serde",
@@ -6291,7 +6839,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://codeberg.org/jplatte/serde_html_form",
@@ -6314,7 +6864,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/json",
@@ -6342,7 +6894,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/path-to-error",
@@ -6370,7 +6924,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/toml-rs/toml",
@@ -6398,7 +6954,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/formats",
@@ -6426,7 +6984,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/hashes",
@@ -6454,7 +7014,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/hashes",
@@ -6482,7 +7044,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/comex/rust-shlex",
@@ -6510,7 +7074,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/traits",
@@ -6538,7 +7104,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/mcountryman/simd-adler32",
@@ -6561,7 +7129,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/jedisct1/rust-siphash",
@@ -6594,7 +7164,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/slab",
@@ -6617,7 +7189,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/rust-smallvec",
@@ -6645,7 +7219,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-lang/socket2",
@@ -6673,7 +7249,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/storyyeller/stable_deref_trait",
@@ -6701,7 +7279,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/string-cache",
@@ -6729,7 +7309,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/string-cache",
@@ -6757,7 +7339,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "BSD-3-Clause",
       "repository": "https://github.com/dalek-cryptography/subtle",
@@ -6780,7 +7364,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/syn",
@@ -6808,7 +7394,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/syn",
@@ -6836,7 +7424,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/Actyx/sync_wrapper",
@@ -6859,7 +7449,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/mystor/synstructure",
@@ -6882,7 +7474,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/Stebalien/tempfile",
@@ -6910,7 +7504,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/html5ever",
@@ -6938,7 +7534,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/thiserror",
@@ -6966,7 +7564,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/thiserror",
@@ -6994,7 +7594,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/thiserror",
@@ -7022,7 +7624,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/dtolnay/thiserror",
@@ -7050,7 +7654,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/Amanieu/thread_local-rs",
@@ -7078,7 +7684,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/time-rs/time",
@@ -7106,7 +7714,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/time-rs/time",
@@ -7134,7 +7744,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -7157,7 +7769,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Zlib OR Apache-2.0 OR MIT",
       "repository": "https://github.com/Lokathor/tinyvec",
@@ -7190,7 +7804,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/tokio",
@@ -7213,7 +7829,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/rustls/tokio-rustls",
@@ -7241,7 +7859,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/tokio",
@@ -7264,7 +7884,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/tokio",
@@ -7287,7 +7909,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/tokio",
@@ -7310,7 +7934,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/toml-rs/toml",
@@ -7338,7 +7964,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/toml-rs/toml",
@@ -7366,7 +7994,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/toml-rs/toml",
@@ -7394,7 +8024,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/toml-rs/toml",
@@ -7422,7 +8054,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tower-rs/tower-http",
@@ -7445,7 +8079,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tower-rs/tower",
@@ -7468,7 +8104,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tower-rs/tower",
@@ -7491,7 +8129,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tower-rs/tower",
@@ -7514,7 +8154,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/tracing",
@@ -7537,7 +8179,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/tracing",
@@ -7565,7 +8209,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/tokio-rs/tracing",
@@ -7588,7 +8234,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/seanmonstar/try-lock",
@@ -7611,7 +8259,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/paholg/typenum",
@@ -7644,7 +8294,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Zlib",
       "repository": "https://github.com/rodrimati1992/typewit/",
@@ -7667,7 +8319,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/dylanhart/ulid-rs",
@@ -7690,7 +8344,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "repository": "https://github.com/dtolnay/unicode-ident",
@@ -7723,7 +8379,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "repository": "https://github.com/unicode-rs/unicode-normalization",
@@ -7761,7 +8419,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/unicode-rs/unicode-segmentation",
@@ -7794,7 +8454,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/traits",
@@ -7822,7 +8484,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "ISC",
       "repository": "https://github.com/briansmith/untrusted",
@@ -7845,7 +8509,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/rust-url",
@@ -7873,7 +8539,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/hsivonen/utf8_iter",
@@ -7906,7 +8574,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/uuid-rs/uuid",
@@ -7934,7 +8604,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/mcgoo/vcpkg-rs",
@@ -7962,7 +8634,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT/Apache-2.0",
       "repository": "https://github.com/SergioBenitez/version_check",
@@ -7990,7 +8664,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0",
       "repository": "https://github.com/matrix-org/vodozemac",
@@ -8013,7 +8689,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/seanmonstar/want",
@@ -8036,7 +8714,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/daxpedda/web-time",
@@ -8064,7 +8744,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/html5ever",
@@ -8092,7 +8774,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Zlib OR Apache-2.0 OR MIT",
       "repository": "https://github.com/Lokathor/wide",
@@ -8115,7 +8799,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/becheran/wildmatch",
@@ -8298,7 +8984,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/winnow-rs/winnow",
@@ -8321,7 +9009,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -8344,7 +9034,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "BSD-3-Clause",
       "repository": "https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek",
@@ -8367,7 +9059,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "BSL-1.0",
       "repository": "https://github.com/DoumanAsh/xxhash-rust",
@@ -8390,7 +9084,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -8413,7 +9109,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -8436,7 +9134,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "BSD-2-Clause OR Apache-2.0 OR MIT",
       "repository": "https://github.com/google/zerocopy",
@@ -8469,7 +9169,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -8492,7 +9194,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -8515,7 +9219,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/utils",
@@ -8543,7 +9249,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "repository": "https://github.com/RustCrypto/utils",
@@ -8571,7 +9279,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -8594,7 +9304,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -8617,7 +9329,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Unicode-3.0",
       "repository": "https://github.com/unicode-org/icu4x",
@@ -8640,7 +9354,9 @@
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT",
       "repository": "https://github.com/dtolnay/zmij",

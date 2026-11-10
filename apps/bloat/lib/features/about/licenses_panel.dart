@@ -57,6 +57,9 @@ class _LicensesPanelState extends State<LicensesPanel> {
   bool _saving = false;
   bool _started = false;
 
+  bool get _canSave =>
+      widget.saveSource != null || const DesktopServices().filesAvailable;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -116,7 +119,7 @@ class _LicensesPanelState extends State<LicensesPanel> {
   }
 
   Future<void> _saveSource() async {
-    if (_saving) return;
+    if (_saving || !_canSave) return;
     setState(() {
       _saving = true;
       _saveMessage = null;
@@ -133,11 +136,14 @@ class _LicensesPanelState extends State<LicensesPanel> {
       if (mounted && saved) {
         setState(() => _saveMessage = 'Source archive saved.');
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           _saveFailed = true;
-          _saveMessage = 'Could not save the source archive. Please try again.';
+          _saveMessage =
+              error is PlatformException && error.code == 'unsupported'
+              ? 'Saving the source archive is unavailable on this platform.'
+              : 'Could not save the source archive. Please try again.';
         });
       }
     } finally {
@@ -279,6 +285,13 @@ class _LicensesPanelState extends State<LicensesPanel> {
                 'Source for MPL-licensed dependencies, including our changes, is bundled with this app.',
                 style: TextStyle(fontSize: 12, color: colors.secondaryText),
               ),
+              if (!_canSave) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Saving the source archive is unavailable on this platform.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
               if (_saveMessage != null) ...[
                 const SizedBox(height: 8),
                 Semantics(
@@ -297,7 +310,7 @@ class _LicensesPanelState extends State<LicensesPanel> {
         ),
         actions: [
           BloatTextButton(
-            onPressed: _saving ? null : _saveSource,
+            onPressed: _saving || !_canSave ? null : _saveSource,
             child: Text(_saving ? 'Saving…' : 'Save MPL source…'),
           ),
           BloatButton(

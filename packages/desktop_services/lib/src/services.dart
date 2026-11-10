@@ -19,7 +19,8 @@ final _scopeConfigurations = <String, _NotificationRevision>{};
 bool get _supported =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows);
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux);
 final _events = _eventChannel.receiveBroadcastStream().expand<DesktopEvent>((
   raw,
 ) {

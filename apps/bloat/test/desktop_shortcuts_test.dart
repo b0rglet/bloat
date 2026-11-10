@@ -20,6 +20,7 @@ class _KeyboardBackend extends PreviewBackend implements CachedSearchBackend {
 final _platforms = TargetPlatformVariant({
   TargetPlatform.macOS,
   TargetPlatform.windows,
+  TargetPlatform.linux,
 });
 LogicalKeyboardKey get _primary => defaultTargetPlatform == TargetPlatform.macOS
     ? LogicalKeyboardKey.metaLeft
@@ -80,7 +81,7 @@ void main() {
     await _show(tester);
     expect(
       findGlassTooltip(
-        defaultTargetPlatform == TargetPlatform.windows
+        defaultTargetPlatform != TargetPlatform.macOS
             ? 'Quick switcher (Ctrl+K)'
             : 'Quick switcher (⌘K)',
       ),

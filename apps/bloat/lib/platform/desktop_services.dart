@@ -92,6 +92,10 @@ class DesktopServices {
   static NotificationPreferences _notificationPreferences =
       const NotificationPreferences();
   static bool _notificationsSuspended = false;
+  // Freedesktop notification actions belong to this live process. Withdraw
+  // cards on quit because Linux cannot route them after Bloat exits.
+  static bool get _withdrawOnSuspend =>
+      _notificationsSuspended && defaultTargetPlatform == TargetPlatform.linux;
   static bool _bound = false;
   static bool _multipleAccounts = false;
   static Future<void> _preferenceTail = Future.value();
@@ -124,14 +128,31 @@ class DesktopServices {
   bool get available =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
+  /// File dialogs, attachment clipboard access and drops have native providers
+  /// on macOS and Windows. Linux notifications/window support is independent.
+  bool get filesAvailable =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
           defaultTargetPlatform == TargetPlatform.windows);
+
+  void _requireFiles() {
+    if (!filesAvailable) {
+      throw PlatformException(
+        code: 'unsupported',
+        message: 'File services are unavailable on this platform.',
+      );
+    }
+  }
 
   /// Native code captures this opaque destination before reading dropped files.
   Future<void> setAttachmentDropContext({
     required String? context,
     required int epoch,
   }) async {
-    if (!available) return;
+    if (!filesAvailable) return;
     await _platform.files.setDropContext(
       context == null
           ? null
@@ -195,10 +216,12 @@ class DesktopServices {
       _notificationPreferences.toMap(),
       value.toMap(),
     );
-    // Clearing retained cards is account/privacy policy. Temporary suspension
-    // for quit only stops future delivery so an existing card can cold-launch.
+    // Clearing retained cards is account/privacy policy. Quit keeps cards for
+    // macOS/Windows cold launch; Linux withdraws its live-client-only actions.
     final clearDelivered =
-        !value.enabled || _configured?.previews == true && !value.previews;
+        !value.enabled ||
+        _configured?.previews == true && !value.previews ||
+        _withdrawOnSuspend;
     _notificationPreferences = value;
     if (_notificationsSuspended) {
       value = value.copyWith(enabled: false, sound: false, badge: false);
@@ -235,11 +258,14 @@ class DesktopServices {
         case 'suspendNotifications':
           await _serial(() async {
             _notificationsSuspended = a['suspended'] == true;
-            // Native configuration invalidates posts already awaiting macOS.
+            // Native configuration invalidates posts already awaiting the OS.
             // This is runtime state; the user's preferences stay persisted.
             if (_multipleAccounts) {
               await _configureNative(
-                os.NotificationConfiguration(enabled: !_notificationsSuspended),
+                os.NotificationConfiguration(
+                  enabled: !_notificationsSuspended,
+                  clearDelivered: _withdrawOnSuspend,
+                ),
               );
             } else {
               await _configure(_notificationPreferences);
@@ -333,7 +359,13 @@ class DesktopServices {
           await _platform.notifications.clearAll();
         case 'badge':
           if (_notificationsSuspended) return null;
-          await _platform.notifications.setBadge(a['count'] as int);
+          try {
+            await _platform.notifications.setBadge(a['count'] as int);
+          } on os.DesktopException catch (error) {
+            // Some desktops implement notifications without application badges.
+            // That optional decoration must not fail the notification refresh.
+            if (error.code != os.DesktopErrorCode.unsupported) rethrow;
+          }
         case 'takeOpens':
           value = (await _platform.notifications.takeActions())
               .map(
@@ -396,7 +428,11 @@ class DesktopServices {
       return value as T?;
     } on os.DesktopException catch (error) {
       throw PlatformException(
-        code: method.contains('Attachment') ? 'attachment' : error.code.name,
+        code:
+            method.contains('Attachment') &&
+                error.code != os.DesktopErrorCode.unsupported
+            ? 'attachment'
+            : error.code.name,
         message: error.message,
       );
     } on MissingPluginException {
@@ -416,7 +452,7 @@ class DesktopServices {
         await invoke<Map>('preferences', value.toMap()) ?? {},
       );
   Future<List<os.DesktopFile>> pickAttachments({bool paste = false}) async {
-    if (!available) return const [];
+    _requireFiles();
     try {
       return await (paste ? _platform.files.paste() : _platform.files.pick());
     } on os.DesktopException catch (error) {
@@ -424,7 +460,7 @@ class DesktopServices {
         return const [];
       }
       throw PlatformException(
-        code: paste && error.code == os.DesktopErrorCode.unsupported
+        code: error.code == os.DesktopErrorCode.unsupported
             ? 'unsupported'
             : 'attachment',
         message: error.message,
@@ -432,9 +468,14 @@ class DesktopServices {
     }
   }
 
-  Future<bool> saveAttachment(String name, Uint8List bytes) async =>
-      await invoke<bool>('saveAttachment', {'name': name, 'bytes': bytes}) ??
-      false;
+  Future<bool> saveAttachment(String name, Uint8List bytes) async {
+    _requireFiles();
+    return await invoke<bool>('saveAttachment', {
+          'name': name,
+          'bytes': bytes,
+        }) ??
+        false;
+  }
 
   Future<String> authenticate(String url) async {
     final callback = await invoke<String>('authenticate', {'url': url});

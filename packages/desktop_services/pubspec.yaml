@@ -1,5 +1,5 @@
 name: desktop_services
-description: Private typed desktop OS services with macOS and Windows implementations.
+description: Private typed desktop OS services for macOS, Windows and Linux.
 version: 0.1.0
 publish_to: none
 resolution: workspace
@@ -16,4 +16,6 @@ flutter:
   plugin:
     platforms:
       macos:
+        pluginClass: DesktopServicesPlugin
+      linux:
         pluginClass: DesktopServicesPlugin

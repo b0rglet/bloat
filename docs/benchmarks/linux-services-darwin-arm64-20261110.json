@@ -1,0 +1,146 @@
+{
+  "recordedAtUtc": "2026-11-10T17:46:46.428324Z",
+  "scope": "Linux target activation and native protocol/policy checks on macOS; no fresh Linux desktop acceptance",
+  "baseCommit": "f681930142e06f016cd747a7478782ad5f2fda6c",
+  "host": {
+    "os": "macos",
+    "abi": "macos_arm64"
+  },
+  "sourceSha256": {
+    "apps/bloat/assets/licenses/mpl-sources.zip": "48d60da00ec155d5c692cbb66659e2ff9d539320a68db9ded63e5786a22d2250",
+    "apps/bloat/assets/licenses/notices.json": "a3eda0c297d88fbd7f489b307cd99a8d605521381c22d535c1977a4efba92d77",
+    "apps/bloat/lib/core/notification_coordinator.dart": "98a48bb2cec935c48a6a5464b91f888b36cddcbbb7c430465094b9b7da92d260",
+    "apps/bloat/lib/features/about/licenses_panel.dart": "2acfa6ecf417a42071d1da9a22ffd57290f81e00e2e1aadcda2dd58d0efb8dd5",
+    "apps/bloat/lib/features/account/account_panel.dart": "58033ce945f84f302b7d00be238538015358ee081edbc95ae314e2e8f2b02dcb",
+    "apps/bloat/lib/features/composer/message_composer.dart": "efc429051a4cdcfc8e0f3f2b8cc24f3c82283a4140e35766442cd41025709c92",
+    "apps/bloat/lib/features/media/attachment_view.dart": "4bac3949f619a3f33aa2b74e57716b30f184504086dd924dff76936ec1a0a4a6",
+    "apps/bloat/lib/platform/desktop_services.dart": "2684acbeeb89a049587df8d8ccf54c1334e74fc36431c402a0d1685cb3839161",
+    "apps/bloat/lib/platform/quit_presentation.dart": "06f1e6d6b11e0556daada1fe50aade272a05cf6a78fe9fef66750c167f277259",
+    "apps/bloat/linux/CMakeLists.txt": "a40eaff6c9e6f1b8e16d9a96094e5198919b8fb88845918056de24255b22e074",
+    "apps/bloat/linux/dev.slopbot.bloat.desktop": "8d77e37bec53b224ddd926d53358c504475f5cc90c6f77a497819973d08de290",
+    "apps/bloat/linux/flutter/generated_plugin_registrant.cc": "c7ec81d0a590a5345d1c58cdf23252eb19e26d3af18985e6987adbf2b80544e9",
+    "apps/bloat/linux/flutter/generated_plugins.cmake": "ffac1f1aee6492f10101baa649a8426116bccca99f1bf9b23de982f0586f3428",
+    "apps/bloat/linux/runner/CMakeLists.txt": "4e61f4de7796c3956d5bceb9ed5b95db3391a3c9c9d8be2b2a73cafab7e13f5c",
+    "apps/bloat/linux/runner/app_quit_deadline.cc": "dd4567225e2ce36836a395186e36dcec6f1a0254c1b53c6685691f66933ba7a2",
+    "apps/bloat/linux/runner/app_quit_deadline.h": "1b6d5a75369f3479a5aa2c2087edf1eb251d90071b9d241da8ad46eacdfc801d",
+    "apps/bloat/linux/runner/desktop_preferences.cc": "187c42a411ec6c95da8c196a83bdeaf5acc75a0f911b0d1c96eadbe102b070c0",
+    "apps/bloat/linux/runner/desktop_preferences.h": "f6838ed0e1144bfb4929f3adeee57abbb4da990f6694c2b9bf54c57d6105a46c",
+    "apps/bloat/linux/runner/my_application.cc": "415f6377aa477b660a51150ae1bf062afd8c493f7abaffb1d0d1304f0ddde776",
+    "apps/bloat/linux/runner/test/CMakeLists.txt": "2d091a63736599427b005abb28ad0e4fe05ba82d76161c6e9d12d808d7818556",
+    "apps/bloat/linux/runner/test/native_policy_test.cc": "ba6e7bdad9df97f34e8fd0d13ec770ea9983f168e395222ec88014ad3807517c",
+    "apps/bloat/test/attachment_paste_fallback_test.dart": "dc5ff0ea7fef84208ecd42f4682673a66a4c2603c5becd61f16ce9176341669e",
+    "apps/bloat/test/desktop_attachment_adapter_test.dart": "906f022df74e419ce7613013143c66a01bdda2205364e61b400324a34d8744b8",
+    "apps/bloat/test/desktop_services_test.dart": "6c940f149bff77cbcd5f9e76beea7e1faf5e1e6367a1984694d18741e606b810",
+    "apps/bloat/test/desktop_shortcuts_test.dart": "28d8cecd8ab4f69da722230ac019bede5da5b4613ca5b04ac19dbffc6bcd5fbb",
+    "apps/bloat/test/licenses_panel_test.dart": "18a367900018f24f8ec8f2f912b89e1503540c5348b449912f8de7eb377f2fd1",
+    "apps/bloat/test/linux_file_services_test.dart": "3e76451a2308110aeea478daf8aa77f4570977b33ef93c455fbc3370b6d69704",
+    "apps/bloat/test/media_revision_test.dart": "4b0a189b7bc9e3529bd52eedf57f4df251a0ec8ba531e777c92cfd249a23aba2",
+    "apps/bloat/test/media_sidebar_test.dart": "3a198089ee188f1ff9fd925c91de9d0b25b45891a94899e83d3f361a9847dffc",
+    "apps/bloat/test/media_test.dart": "943dae8fb57e61a7e8f3cfb427f25ee8c7ab6596fce414409cc947baf14eb991",
+    "apps/bloat/test/notification_settings_action_test.dart": "9adfe51621354301bf19a951cde7ade380c7c1accffbbc6438460ebe5094d316",
+    "apps/bloat/test/quit_presentation_platform_test.dart": "91849c1caf4d3955605f2da2963c2ec18c76bf26a4615477858aeab5b3f15740",
+    "licenses/native/inventory.json": "8bd91db18610a73f5128774819db2f5e9174c6981932bdd137d7386d676af075",
+    "packages/bloat_matrix/dnix.json": "41e0cb52cf2ae02fec9b6c32568201040a2f11cc01704a5295688b3350583342",
+    "packages/bloat_matrix/dnix.lock": "b551ab1c63c7ac68b50bc0fcdd1529632309b6b8f6d572f55fb171fb29dad485",
+    "packages/bloat_matrix/test/native_build_test.dart": "57c7808a79c0e894261083d41169b7659d30e7ed7cb30fb42961659a363506ea",
+    "packages/bloat_matrix/tool/native_build.dart": "310772f116c228e58e4401d46512239a06c8655c3903d399bb04d55032823604",
+    "packages/desktop_services/common/notification_gate.cpp": "0bb24a18dd972437b60256bcb872b05afc78b3ed2efc5b12970ff0c735560e3f",
+    "packages/desktop_services/common/notification_gate.h": "ce6bfb03b8862fabf04c8367f59e1bd3088f81508fc07a79212a4022fb3974df",
+    "packages/desktop_services/lib/src/services.dart": "95d21abbd4974898c380d893610638dfb0c4b4ce6f40b5ce3ffd6147ec2776aa",
+    "packages/desktop_services/linux/CMakeLists.txt": "0aa41f4808914b7620a07791334adad2d4bfefa56b26494bdea16cbd9e50c801",
+    "packages/desktop_services/linux/desktop_services_plugin.cc": "761564d50ac9f0bcb621f1ab649be88ed433380b5e9c5469f3c7dbc05882f7b7",
+    "packages/desktop_services/linux/include/desktop_services/desktop_services_plugin.h": "b777e6237bf0fed2b098757b06d97ca7b816fd10e4e173623d2974475665ecf4",
+    "packages/desktop_services/linux/instance_lease.cc": "06b1b9a22805cac385be65b90517ee0c49a43e8143b5a8efe380a3f77c08d1b8",
+    "packages/desktop_services/linux/instance_lease.h": "b6a471a28056ff86f45b07406ddd7c30790f85f5f44e41cc36a66156e7687070",
+    "packages/desktop_services/linux/notifications.cpp": "f7905973b9329ce56511df99f57cfe812cc7b2e5a906f7576ee014b0204c6717",
+    "packages/desktop_services/linux/notifications.h": "f6cc3b4a1f04c9231de4384ec070e947e7912be031745d18e23cf485f854af32",
+    "packages/desktop_services/linux/test/CMakeLists.txt": "fc1928b3c6ad3ca2c2f286b86752836ac13a6fb5c0f05cdf9649e3c0b53a2077",
+    "packages/desktop_services/linux/test/notifications_test.cpp": "a7a76b8d50a1e2675a9c7c04c558b74584523a84002c614fa01608333875fd84",
+    "packages/desktop_services/linux/test/plugin_channel_test.cc": "38c3d17c9e2ff002eb019b8672072387f77843e29e677957a30f369bbf8396ac",
+    "packages/desktop_services/pubspec.yaml": "a2b2b1be1e04e2ead400735d33c114576fbbdc118b51a8ee63f42ff8a998c6c5",
+    "packages/desktop_services/test/desktop_services_test.dart": "753e3af2fead4b1e4cb7053ee6d883cd08eed542291ca3c41e0fadb57248d726",
+    "tool/check.sh": "7476bfa86d063dbcc7085abd9a23f23e9135211e6a1c896d1afda6ef2bfaafc7",
+    "tool/linux_native.nix": "ce403dc0ae761ba64713dca8af43cfd75431be2eb2d14137d408b1429c4f2ec9",
+    "tool/test_linux_native.dart": "46df5a6d4d3e341e7243fe83e72562983340791c070b1f88e1f8326fc9c1a315"
+  },
+  "matrixNative": {
+    "referenceLock": {
+      "release": "12c697efc44e",
+      "date": "2026-11-10",
+      "files": {
+        "aarch64-apple-darwin/libbloat_core.dylib": "f9d9e912781ac6aee02910c7461c2c0a1a700385b032a3d35955fa62589e1a66",
+        "x86_64-pc-windows-msvc/bloat_core.dll": "3908d65afb6e8d328a5b8d2cefaf56e5ec47b7083041b9696ba68525b93ff714",
+        "aarch64-pc-windows-msvc/bloat_core.dll": "64f1f9fecae8bd67061e2571dda085ee303fb55e46e4d0d0614bdc079612a87c",
+        "x86_64-unknown-linux-gnu/libbloat_core.so": "69a5637c0e40c6fa7029791fcfbfb033560017db95bf553c7e593de64218679b",
+        "aarch64-unknown-linux-gnu/libbloat_core.so": "a2355e66bfd3546d854af2bf5b182ad31a0d1dd7e05b3fb33534ba322db881c8"
+      }
+    },
+    "reusedIndependentBuildsForCommit": "042f6f8",
+    "nativeInputsExcludingDnixConfigAndLock": 544,
+    "nativeInputManifestSha256": "1822c21542e00395866f55234eea43f0e335044c98e351a122f960ffc145706f",
+    "manifestEncoding": "Sorted UTF-8 lines: relative path, two spaces, file SHA-256, LF; dnix.json and dnix.lock separately fingerprinted above",
+    "verification": [
+      "All five lock hashes match the completed F6 reference and independent source builds.",
+      "F6 used separate Apple compilations, distinct Windows build derivations and explicit Nix --rebuild for both Linux architectures.",
+      "The 544 native source/toolchain inputs match the F6 candidate; no Rust or flake source changes occurred after 042f6f8.",
+      "The final local Apple source artifact was reverified through buildVerified against the expanded lock and complete-input cache key."
+    ],
+    "evidence": [
+      ".tools/merged-fixes-20261109/f6-native-comparison.log",
+      ".tools/merged-fixes-20261109/f6-linux-rebuilt.json",
+      ".tools/merged-fixes-20261109/native-verification-caveat.txt"
+    ]
+  },
+  "nativeProtocolAndPolicy": {
+    "command": "dart tool/test_linux_native.dart --nix --flutter-source ~/dev/flutter --output .tools/merged-fixes-20261109/f9-linux-native --report .tools/merged-fixes-20261109/f9-linux-reports",
+    "passed": [
+      "linux_notifications_test",
+      "notification_gate_test",
+      "plugin_channel_test",
+      "bloat_linux_policy"
+    ],
+    "environment": "Pinned Nix Clang 21.1.8 / GLib 2.88.3, native Darwin arm64 processes and private D-Bus test daemons",
+    "channelCoverage": [
+      "Real Flutter StandardMethodCodec with a fake messenger and null GTK view.",
+      "Known unsupported service families return unsupported, including valid one-byte and 256 KiB + 1 typed file exports.",
+      "Supported and unknown operations retain input bounds; disposal remains terminal and admitted under queue saturation."
+    ],
+    "evidence": [
+      ".tools/merged-fixes-20261109/f9-native-final.log",
+      ".tools/merged-fixes-20261109/f9-linux-reports/desktop-services.xml",
+      ".tools/merged-fixes-20261109/f9-linux-reports/runner.xml"
+    ]
+  },
+  "nativeBuildTests": {
+    "command": "dart test packages/bloat_matrix/test/native_build_test.dart",
+    "passed": 11,
+    "evidence": ".tools/merged-fixes-20261109/f9-native-build-tests.log"
+  },
+  "dartChecks": {
+    "focusedAppTests": 107,
+    "fullAppTests": 1009,
+    "desktopPluginTests": 48,
+    "toolingTests": 279,
+    "appAnalysis": "No issues found",
+    "desktopPluginAnalysis": "No issues found",
+    "evidence": [
+      ".tools/merged-fixes-20261109/f9-app-focused.log",
+      ".tools/merged-fixes-20261109/f9-app-full.log",
+      ".tools/merged-fixes-20261109/f9-app-analyze.log",
+      ".tools/merged-fixes-20261109/f9-plugin-tests.log",
+      ".tools/merged-fixes-20261109/f9-plugin-analyze.log",
+      ".tools/merged-fixes-20261109/f9-tools-tests.log"
+    ]
+  },
+  "nativeLicenseAudit": {
+    "command": "dart tool/native_licenses.dart",
+    "exitCode": 0,
+    "coverage": "Five-target dependency inventory, bundled notices and MPL source archive match the current offline Cargo graphs and checkout inputs."
+  },
+  "limits": [
+    "No fresh Linux Flutter engine, GTK window activation, display server, Secret Service or packaging acceptance was run.",
+    "No sanitizer run is claimed by this record.",
+    "The dated 2026-11-08 Linux desktop record remains separate evidence for its own source snapshots and removed disposable guest.",
+    "No Windows desktop runtime validation is claimed."
+  ]
+}

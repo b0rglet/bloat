@@ -49,6 +49,9 @@ class _MediaBackend extends ControlledBackend implements MediaBackend {
 }
 
 class _Desktop extends DesktopServices {
+  @override
+  bool get filesAvailable => true;
+
   final changes = StreamController<DesktopEvent>.broadcast();
   List<DesktopFile> selection = [];
   final saved = <String>[];
@@ -694,34 +697,45 @@ void main() {
         isNotNull,
       );
     },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
   );
-  testWidgets('failed attachment download can be retried', (tester) async {
-    var calls = 0;
-    await tester.pumpWidget(
-      BloatApplication(
-        home: CupertinoPageScaffold(
-          child: AttachmentView(
-            attachment: const Attachment(
-              name: 'File',
-              mime: 'application/octet-stream',
-              size: 1,
-              image: false,
-              encrypted: true,
+  testWidgets(
+    'failed attachment download can be retried',
+    (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: AttachmentView(
+              attachment: const Attachment(
+                name: 'File',
+                mime: 'application/octet-stream',
+                size: 1,
+                image: false,
+                encrypted: true,
+              ),
+              status: SendStatus.sent,
+              load: () async {
+                calls++;
+                throw const ChatFailure('Attachment unavailable.');
+              },
             ),
-            status: SendStatus.sent,
-            load: () async {
-              calls++;
-              throw const ChatFailure('Attachment unavailable.');
-            },
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Save…'));
-    await tester.pumpAndSettle();
-    expect(find.text('Attachment unavailable.'), findsOneWidget);
-    await tester.tap(find.text('Save…'));
-    await tester.pumpAndSettle();
-    expect(calls, 2);
-  });
+      );
+      await tester.tap(find.text('Save…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Attachment unavailable.'), findsOneWidget);
+      await tester.tap(find.text('Save…'));
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
+  );
 }

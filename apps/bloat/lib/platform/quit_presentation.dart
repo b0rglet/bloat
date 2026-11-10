@@ -21,7 +21,11 @@ class QuitPresentation {
   Future<void> finish() => _invoke('finish');
 
   Future<bool> isUserInitiated() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) return false;
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.macOS &&
+            defaultTargetPlatform != TargetPlatform.linux)) {
+      return false;
+    }
     try {
       return await _channel.invokeMethod<bool>('userInitiated') ?? false;
     } on MissingPluginException {
@@ -32,7 +36,7 @@ class QuitPresentation {
   Future<void> _invoke(String method) async {
     if (kIsWeb) return;
     final channel = switch (defaultTargetPlatform) {
-      TargetPlatform.macOS => _channel,
+      TargetPlatform.macOS || TargetPlatform.linux => _channel,
       TargetPlatform.windows => _windows,
       _ => null,
     };
