@@ -87,11 +87,11 @@ stays the same.
 ## Multiple accounts
 
 The macOS **Bloat → Settings…** menu and **⌘,** open one separate Settings window;
-Windows uses **Ctrl+,** and an in-app panel. The sidebar's Appearance and Account settings
-controls select the matching section. Appearance is available on the sign-in
-screen after saved preferences load. A legacy account's encrypted workspace must
-finish its initial preference migration before Settings permits changes, so an
-early edit cannot replace its saved layout. The account selected in Settings is
+Windows and Linux use **Ctrl+,** and an in-app panel. The sidebar's Appearance
+and Account settings controls select the matching section. Appearance is
+available on the sign-in screen after saved preferences load. A legacy account's
+encrypted workspace must finish its initial preference migration before Settings
+permits changes, so an early edit cannot replace its saved layout. The account selected in Settings is
 independent of the conversation being viewed. Sensitive account operations block
 switching or dismissing Settings until they finish.
 
@@ -523,6 +523,11 @@ preferences in OS credential storage. System Increase Contrast and disabled anim
 honored. The Glass package has no Matrix/app-policy dependency; its independent
 showcase still builds as `Glass.app`. See its [guide](../packages/glass/README.md).
 
+Appearance also controls message text size, compact/comfortable spacing, and
+Enter or ⌘/Ctrl Enter to send. Message timestamps use the local timezone and
+include the date and seconds in 24-hour time by default. Appearance can hide
+the date or seconds and select 12-hour or System time.
+
 ## Native macOS layout
 
 The October 31 UI pass uses edge-to-edge structural planes, a compact 44-point
@@ -736,7 +741,8 @@ and drafts exist only in memory.
   retaining Flutter's macOS velocity tracking and direct input deltas. Short
   lists can rubber-band. Two-finger panning scrolls through the divider; resizing
   requires a pointer drag, so horizontal trackpad gestures cannot resize it.
-- Enter sends; Shift+Enter inserts a newline. Input-method composition is left
+- Enter sends by default; Appearance can require ⌘/Ctrl Enter instead.
+  Shift+Enter inserts a newline. Input-method composition is left
   to the text field. Real-account drafts, selected rooms, and sidebar/username
   widths survive restart. Preview state remains in memory.
 - Workspace snapshots use AES-256-GCM with a separate HKDF-derived key from the
@@ -767,6 +773,11 @@ and drafts exist only in memory.
   number comparison, cancellation/mismatch, existing secret-storage key/passphrase
   recovery, and guarded recovery setup on a verified device. There is no automatic
   identity reset. New recovery keys require a saved-key acknowledgement.
+- Encrypted sending requires a verified device. Recover existing keys, verify
+  with another device, or set up recovery in Account settings. The SDK shares
+  new room keys only with devices signed by their owner's cross-signing identity;
+  recipients without that identity cannot receive them. Message warnings report
+  the SDK's authenticity status independently of the room's encryption setting.
 - Tokens, device identity, and a random local store secret are saved in OS
   credential storage. The password is not saved. A storage check runs before
   login, and failures never fall back to plaintext.
@@ -1150,6 +1161,9 @@ helpers now restore both Profile and Debug products so a development benchmark
 entrypoint is not left launchable from the Dock.
 
 ## Event navigation and real provider validation (2026-10-30)
+
+Use **Open message link…** in the compose menu or **⌘/Ctrl L** to open a Matrix
+message URL.
 
 Message links, notification clicks and reply quotes use SDK event-focused
 contexts. They preserve the live room's composition and position; read coverage
