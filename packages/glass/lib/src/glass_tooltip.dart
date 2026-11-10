@@ -49,19 +49,17 @@ class _GlassTooltipState extends State<GlassTooltip> {
       onExit: (_) => _hide(),
       child: Listener(
         onPointerDown: (_) => _hide(),
-        child: OverlayPortal(
+        child: OverlayPortal.overlayChildLayoutBuilder(
           controller: _portal,
-          overlayChildBuilder: (overlayContext) {
-            final target = context.findRenderObject()! as RenderBox;
-            final overlay =
-                Overlay.of(context).context.findRenderObject()! as RenderBox;
-            final position = overlay.globalToLocal(
-              target.localToGlobal(Offset.zero),
+          overlayChildBuilder: (overlayContext, layout) {
+            final target = MatrixUtils.transformRect(
+              layout.childPaintTransform,
+              Offset.zero & layout.childSize,
             );
-            final theme = GlassTheme.of(context);
+            final theme = GlassTheme.of(overlayContext);
             return IgnorePointer(
               child: CustomSingleChildLayout(
-                delegate: _HelpTagPosition(position & target.size),
+                delegate: _HelpTagPosition(target),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 360),
                   child: DecoratedBox(
