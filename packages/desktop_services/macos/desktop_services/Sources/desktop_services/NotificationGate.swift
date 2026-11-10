@@ -128,7 +128,6 @@ final class NotificationGate {
     }
     viewed = Array(viewed.suffix(1000))
   }
-  func canRemove(identifier: String, markers: Set<String>) -> Bool { latest[identifier].map { markers.contains($0.marker) } ?? true }
   // The logical replacement identifier is stable, but each OS submission has
   // a unique request identifier. An old enumeration can remove its exact card
   // without removing a replacement or retaining an old preview when that

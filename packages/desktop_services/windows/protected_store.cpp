@@ -138,10 +138,9 @@ std::optional<std::string> ProtectedStore::Get(const std::string& key) {
 void ProtectedStore::Put(const std::string& key, const std::string& value) {
   ValidateKey(key);
   if (value.size() > kMaxValue) throw StoreFailure(StoreError::kLimit);
-  Change(&key, &value);
+  Change(key, &value);
 }
-void ProtectedStore::Erase(const std::string& key) { ValidateKey(key); Change(&key, nullptr); }
-void ProtectedStore::Clear() { Change(nullptr, nullptr); }
+void ProtectedStore::Erase(const std::string& key) { ValidateKey(key); Change(key, nullptr); }
 
 void ProtectedStore::Import(const std::map<std::string, std::string>& values,
                             const std::string& receipt_key, const std::string& receipt) {
@@ -167,24 +166,19 @@ void ProtectedStore::Import(const std::map<std::string, std::string>& values,
   Save(backend_, records);
 }
 
-void ProtectedStore::Change(const std::string* key, const std::string* value) {
+void ProtectedStore::Change(const std::string& key, const std::string* value) {
   const auto lease = backend_.Acquire();
   if (!lease) throw StoreFailure(StoreError::kNotOwner);
   Records records;
   Load(backend_, records);  // Fail before writing if existing data is unreadable.
-  if (!key) {
-    for (auto& entry : records.entries) Wipe(entry.second.data(), entry.second.size());
-    records.entries.clear();
-  } else {
-    const auto found = records.entries.find(*key);
-    if (!value && found == records.entries.end()) return;
-    if (value && found != records.entries.end() && found->second == *value) return;
-    if (found != records.entries.end()) {
-      Wipe(found->second.data(), found->second.size());
-      records.entries.erase(found);
-    }
-    if (value) records.entries.emplace(*key, *value);
+  const auto found = records.entries.find(key);
+  if (!value && found == records.entries.end()) return;
+  if (value && found != records.entries.end() && found->second == *value) return;
+  if (found != records.entries.end()) {
+    Wipe(found->second.data(), found->second.size());
+    records.entries.erase(found);
   }
+  if (value) records.entries.emplace(key, *value);
   Save(backend_, records);
 }
 }  // namespace desktop_services

@@ -66,7 +66,6 @@ void NotificationGate::BindScopes(std::set<std::string> scopes) {
                                  return !HasScope(action.scope);
                                }),
                  actions_.end());
-  ++badge_revision_;
 }
 
 std::uint64_t NotificationGate::ConfigureScope(const std::string& scope, bool enabled, bool sound) {
@@ -223,14 +222,6 @@ std::vector<NotificationAction> NotificationGate::TakeActions() {
   std::vector<NotificationAction> result(actions_.begin(), actions_.end());
   actions_.clear();
   return result;
-}
-
-BadgeTicket NotificationGate::BeginBadgeUpdate() {
-  return {epoch_, ++badge_revision_};
-}
-
-bool NotificationGate::CurrentBadgeUpdate(BadgeTicket ticket) const {
-  return !disposed_ && ticket.epoch == epoch_ && ticket.revision == badge_revision_;
 }
 
 void NotificationGate::Dispose() {

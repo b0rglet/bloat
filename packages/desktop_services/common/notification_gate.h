@@ -32,11 +32,6 @@ struct NotificationTicket {
   NotificationPost post;
 };
 
-struct BadgeTicket {
-  std::uint64_t epoch;
-  std::uint64_t revision;
-};
-
 // Native desktop delivery/activation state, independent of Matrix and Flutter.
 // All calls belong to the owner platform thread. The OS adapter must
 // recheck tickets immediately before submitting a toast or completing cleanup.
@@ -76,8 +71,6 @@ class NotificationGate {
   void Clear();
   bool Enqueue(NotificationAction action);
   std::vector<NotificationAction> TakeActions();
-  BadgeTicket BeginBadgeUpdate();
-  bool CurrentBadgeUpdate(BadgeTicket ticket) const;
   void Dispose();
   std::uint64_t epoch() const { return epoch_; }
   std::uint64_t configuration() const { return configuration_; }
@@ -90,7 +83,6 @@ class NotificationGate {
   bool disposed_ = false;
   std::uint64_t epoch_ = 0;
   std::uint64_t configuration_ = 0;
-  std::uint64_t badge_revision_ = 0;
   std::optional<std::string> scope_;
   std::set<std::string> scopes_;
   std::map<std::string, std::set<std::string>> suppressed_;

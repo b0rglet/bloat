@@ -264,11 +264,13 @@ int main() {
       Fails([&] { backend.MigrateLegacy(legacy.wstring()); }, StoreError::kCorrupt);
       Check(Bytes(legacy) == StoreBytes({1, 2, 3, 4}), "changed legacy file was removed");
       std::filesystem::remove(legacy);
-      store.Clear();
-      Check(std::filesystem::exists(file) && !store.Get("archive"), "native clear did not commit empty vault");
+      store.Erase("archive");
+      Check(std::filesystem::exists(file) && !store.Get("account") && !store.Get("archive"),
+            "native erase did not retain the vault without its credentials");
     }
     // Closing the owner releases its lifetime lease and a new backend can
-    // reopen the complete empty vault. No automatic recovery promotes staging.
+    // reopen the vault with migration receipts retained and credentials removed.
+    // No automatic recovery promotes staging.
     {
       WindowsStoreBackend reopened(root.wstring());
       reopened.ClaimPrimaryInstance();

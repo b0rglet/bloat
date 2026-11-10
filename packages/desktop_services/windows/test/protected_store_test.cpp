@@ -92,8 +92,8 @@ int main() {
     first.Erase("missing");
     first.Put("archive", "synthetic-archive");
     Check(backend.publications == count, "unchanged updates must not rewrite credentials");
-    first.Clear();
-    Check(backend.committed && !second.Get("archive"), "clear commits an empty protected map");
+    first.Erase("archive");
+    Check(backend.committed && !second.Get("archive"), "erasing the last key commits an empty protected map");
     const std::string text(backend.committed->begin(), backend.committed->end());
     Check(text.find("synthetic") == std::string::npos, "backend received plaintext");
   }
@@ -127,7 +127,6 @@ int main() {
     Fails([&] { store.Get("account"); }, StoreError::kCorrupt);
     Fails([&] { store.Put("account", "synthetic-new"); }, StoreError::kCorrupt);
     Fails([&] { store.Erase("account"); }, StoreError::kCorrupt);
-    Fails([&] { store.Clear(); }, StoreError::kCorrupt);
     Check(backend.committed == malformed && backend.publications == 0, "corrupt data was changed");
   }
   {
@@ -155,7 +154,7 @@ int main() {
       const auto committed = backend.committed;
       const auto publications = backend.publications;
       Fails([&] { store.Get("account"); }, StoreError::kCorrupt);
-      Fails([&] { store.Clear(); }, StoreError::kCorrupt);
+      Fails([&] { store.Erase("account"); }, StoreError::kCorrupt);
       Check(backend.committed == committed && backend.publications == publications && !backend.locked,
             "malformed protected records were mutated or retained a lease");
     }
@@ -181,7 +180,7 @@ int main() {
     Check(backend.reads == 0 && !backend.committed, "invalid requests touched storage");
     // Oversized plaintext from a protector is rejected without a write.
     backend.committed = Backend::Seal(StoreBytes(ProtectedStore::kMaxPlaintext + 1, 0));
-    Fails([&] { store.Clear(); }, StoreError::kCorrupt);
+    Fails([&] { store.Erase("account"); }, StoreError::kCorrupt);
     Check(backend.publications == 0, "oversized data was overwritten");
   }
   {

@@ -88,17 +88,11 @@ int main() {
     const auto side = gate.Begin(Post("two", "side", "thread"), gate.configuration(), false).value();
     gate.Forget("group");
     Check(!gate.Current(main, false) && !gate.Current(side, false), "leaving clears all routing group cards");
-    const auto first = gate.BeginBadgeUpdate();
-    const auto cleared = gate.BeginBadgeUpdate();
-    Check(!gate.CurrentBadgeUpdate(first) && gate.CurrentBadgeUpdate(cleared), "badge revision rejects delayed positive count");
     gate.Clear();
-    Check(!gate.CurrentBadgeUpdate(cleared), "clear invalidates badge callbacks");
-    const auto disposed = gate.BeginBadgeUpdate();
     gate.Dispose();
     gate.Dispose();
     gate.Bind("scope");
     gate.Configure(true);
-    Check(!gate.CurrentBadgeUpdate(disposed), "dispose invalidates badge callbacks");
     Check(!gate.Enqueue({"scope", "group", "late"}), "dispose is terminal for actions");
     Check(!gate.Begin(Post("late"), gate.configuration(), false), "dispose is terminal for posts");
   }

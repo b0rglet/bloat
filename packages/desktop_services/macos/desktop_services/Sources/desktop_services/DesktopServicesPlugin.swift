@@ -16,7 +16,6 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private let windowRegistry = DesktopWindowRegistry()
   private var windowBinding: DesktopWindowBinding { windowRegistry.primary ?? implicitWindowBinding }
   private var window: NSWindow? { windowBinding.window }
-  private weak var eventChannel: FlutterEventChannel?
   private var sink: FlutterEventSink?
   private var observers: [NSObjectProtocol] = []
   private var files: DesktopFilesNative
@@ -54,7 +53,6 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       instance.handle(call, result: result)
     }
     let events = FlutterEventChannel(name: "dev.slopbot.desktop_services/events", binaryMessenger: registrar.messenger)
-    instance.eventChannel = events
     events.setStreamHandler(instance)
     registrar.publish(instance)
     registrar.addApplicationDelegate(instance)
