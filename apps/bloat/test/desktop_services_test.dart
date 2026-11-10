@@ -287,6 +287,240 @@ void main() {
       await desktop.invoke<void>('disposeNative');
     }
   });
+  for (final explicitRetry in [false, true]) {
+    test(
+      'single-account preview cleanup recovers on ${explicitRetry ? 'explicit retry' : 'status'}',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        final original = const NotificationPreferences(
+          enabled: true,
+          previews: true,
+        );
+        var saved = original.toMap();
+        final configurations = <Map>[];
+        final posts = <Map>[];
+        var fail = false;
+        var writes = 0;
+        messenger.setMockMethodCallHandler(preferences, (call) async {
+          if (call.method == 'status') return {'preferences': saved};
+          writes++;
+          saved = Map<String, bool>.from(call.arguments as Map);
+          return null;
+        });
+        messenger.setMockMethodCallHandler(platform, (call) async {
+          switch (call.method) {
+            case 'notifications.configure':
+              configurations.add(call.arguments as Map);
+              if (fail) {
+                throw PlatformException(
+                  code: 'failed',
+                  message: 'Could not remove delivered cards.',
+                );
+              }
+              return configurations.length;
+            case 'notifications.settings':
+              return {'permission': 'authorized'};
+            case 'window.state':
+              return {'focused': false, 'visible': true};
+            case 'notifications.post':
+              posts.add(call.arguments as Map);
+              return true;
+            default:
+              return null;
+          }
+        });
+        final post = {
+          'account': 'account',
+          'room': 'room',
+          'event': 'blocked-event',
+          'title': 'Sender',
+          'body': 'Private text',
+          'noisy': true,
+        };
+        try {
+          await desktop.invoke<void>('account', {'id': 'account'});
+          await desktop.status();
+          fail = true;
+          await expectLater(
+            desktop.savePreferences(original.copyWith(previews: false)),
+            throwsA(
+              isA<PlatformException>().having(
+                (error) => error.message,
+                'message',
+                'Could not remove delivered cards.',
+              ),
+            ),
+          );
+          expect(configurations, hasLength(2));
+          expect(configurations.last['clearDelivered'], isTrue);
+          expect(saved, original.toMap());
+          expect(writes, 0);
+          expect(await desktop.invoke<bool>('deliver', post), isFalse);
+          expect(posts, isEmpty);
+
+          fail = false;
+          final status = explicitRetry
+              ? await desktop.savePreferences(original)
+              : await desktop.status();
+          expect(status.preferences.previews, isTrue);
+          expect(configurations, hasLength(3));
+          expect(configurations.last['clearDelivered'], isTrue);
+          expect(writes, explicitRetry ? 1 : 0);
+          await desktop.status();
+          expect(configurations, hasLength(3));
+          expect(
+            await desktop.invoke<bool>('deliver', {
+              ...post,
+              'event': 'new-event',
+            }),
+            isTrue,
+          );
+          expect(posts.single['marker'], 'new-event');
+          expect(posts.single['configuration'], 3);
+          expect(posts.single['body'], 'Private text');
+        } finally {
+          await desktop.invoke<void>('disposeNative');
+        }
+      },
+    );
+  }
+
+  test(
+    'status repairs failed multi-account resume without replaying posts',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final configurations = <Map>[];
+      final posts = <Map>[];
+      var fail = false;
+      var writes = 0;
+      messenger.setMockMethodCallHandler(preferences, (call) async {
+        if (call.method == 'status') return {'preferences': <String, bool>{}};
+        writes++;
+        return null;
+      });
+      messenger.setMockMethodCallHandler(platform, (call) async {
+        switch (call.method) {
+          case 'notifications.configure':
+            configurations.add(call.arguments as Map);
+            if (fail) throw PlatformException(code: 'failed');
+            return configurations.length;
+          case 'notifications.configureScope':
+            return 1;
+          case 'notifications.settings':
+            return {'permission': 'authorized'};
+          case 'window.state':
+            return {'focused': false, 'visible': true};
+          case 'notifications.post':
+            posts.add(call.arguments as Map);
+            return true;
+          default:
+            return null;
+        }
+      });
+      final post = {
+        'account': 'a',
+        'room': 'room',
+        'event': 'blocked-event',
+        'title': 'Sender',
+        'body': 'Private text',
+        'noisy': true,
+        'preferences': const NotificationPreferences(enabled: true).toMap(),
+      };
+      try {
+        await desktop.invoke<void>('accounts', {
+          'ids': ['a', 'b'],
+        });
+        for (final account in ['a', 'b']) {
+          await desktop.invoke<void>('accountPreferences', {
+            'account': account,
+            'preferences': const NotificationPreferences(enabled: true).toMap(),
+          });
+        }
+        await desktop.invoke<void>('suspendNotifications', {'suspended': true});
+        fail = true;
+        await expectLater(
+          desktop.invoke<void>('suspendNotifications', {'suspended': false}),
+          throwsA(isA<PlatformException>()),
+        );
+        for (final account in ['a', 'b']) {
+          expect(
+            await desktop.invoke<bool>('deliver', {
+              ...post,
+              'account': account,
+            }),
+            isFalse,
+          );
+        }
+        expect(posts, isEmpty);
+        fail = false;
+        await desktop.status();
+        expect(configurations, hasLength(4));
+        expect(configurations.last['enabled'], isTrue);
+        for (final account in ['a', 'b']) {
+          expect(
+            await desktop.invoke<bool>('deliver', {
+              ...post,
+              'account': account,
+              'event': 'new-event',
+            }),
+            isTrue,
+          );
+        }
+        expect(posts.map((post) => post['marker']), ['new-event', 'new-event']);
+        expect(writes, 0);
+        await desktop.status();
+        expect(configurations, hasLength(4));
+      } finally {
+        await desktop.invoke<void>('disposeNative');
+      }
+    },
+  );
+
+  test(
+    'failed account-mode transition cannot hide behind a cached policy',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final saved = const NotificationPreferences(enabled: true).toMap();
+      var configurations = 0;
+      var fail = false;
+      messenger.setMockMethodCallHandler(preferences, (call) async {
+        if (call.method == 'status') return {'preferences': saved};
+        return null;
+      });
+      messenger.setMockMethodCallHandler(platform, (call) async {
+        switch (call.method) {
+          case 'notifications.configure':
+            configurations++;
+            if (fail) throw PlatformException(code: 'failed');
+            return configurations;
+          case 'notifications.settings':
+            return {'permission': 'authorized'};
+          case 'window.state':
+            return {'focused': false, 'visible': true};
+          default:
+            return null;
+        }
+      });
+      try {
+        await desktop.invoke<void>('account', {'id': 'a'});
+        await desktop.status();
+        fail = true;
+        await expectLater(
+          desktop.invoke<void>('accounts', {
+            'ids': ['a', 'b'],
+          }),
+          throwsA(isA<PlatformException>()),
+        );
+        expect(configurations, 2);
+        fail = false;
+        expect((await desktop.status()).preferences.enabled, isTrue);
+        expect(configurations, 3);
+      } finally {
+        await desktop.invoke<void>('disposeNative');
+      }
+    },
+  );
+
   test('privacy downgrade precedes persistence and concurrent status cannot reapply stale preferences', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     var saved = const NotificationPreferences(
@@ -362,12 +596,10 @@ void main() {
       0,
       reason: 'Native privacy must be applied before persisting the new choice',
     );
-    expect(posts.single['title'], 'Bloat');
-    expect(posts.single['body'], 'New message');
     expect(
-      posts.single['configuration'],
-      1,
-      reason: 'The old native revision is rejected during the transition',
+      posts,
+      isEmpty,
+      reason: 'An unacknowledged configuration cannot submit a post',
     );
     release.complete(2);
     expect((await saving).preferences.previews, isFalse);
@@ -382,8 +614,9 @@ void main() {
       'body': 'Private fixture body',
       'noisy': true,
     });
-    expect(posts.last['configuration'], 2);
-    expect(posts.last['body'], 'New message');
+    expect(posts.single['configuration'], 2);
+    expect(posts.single['title'], 'Bloat');
+    expect(posts.single['body'], 'New message');
     await desktop.invoke<void>('disposeNative');
   });
 }

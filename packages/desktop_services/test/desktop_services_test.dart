@@ -30,6 +30,273 @@ void main() {
   Matcher error(DesktopErrorCode code) =>
       isA<DesktopException>().having((e) => e.code, 'code', code);
 
+  group('notification configuration acknowledgements', () {
+    const enabled = NotificationConfiguration(enabled: true);
+    const disabled = NotificationConfiguration(enabled: false);
+    DesktopNotification notification(String scope) => DesktopNotification(
+      identifier: '$scope-card',
+      scope: scope,
+      target: 'target',
+      marker: 'marker',
+      title: 'Private',
+      body: 'New item',
+    );
+    List<Map> posts() => calls
+        .where((call) => call.method == 'notifications.post')
+        .map((call) => call.arguments as Map)
+        .toList();
+
+    setUp(() async {
+      await desktop.notifications.configure(enabled);
+      await desktop.notifications.setScope(null);
+      calls.clear();
+    });
+    tearDown(() async {
+      messenger.setMockMethodCallHandler(channel, (_) async => null);
+      await desktop.dispose();
+    });
+
+    test('failed scope cannot reuse an equal global revision or replay a post', () async {
+      final reply = Completer<int>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'notifications.configureScope' => reply.future,
+          'notifications.post' => true,
+          _ => null,
+        };
+      });
+      final configuring = desktop.notifications.configureScope('a', disabled);
+      final failure = expectLater(
+        configuring,
+        throwsA(error(DesktopErrorCode.failed)),
+      );
+      expect(await desktop.notifications.post(notification('a')), isFalse);
+      expect(posts(), isEmpty);
+      reply.completeError(PlatformException(code: 'failed'));
+      await failure;
+      expect(await desktop.notifications.post(notification('a')), isFalse);
+      expect(posts(), isEmpty);
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'notifications.configureScope' ? 1 : true;
+      });
+      // Native revisions may coincide numerically; only its acknowledgement
+      // allows a new post. The two previously rejected payloads stay rejected.
+      await desktop.notifications.configureScope('a', enabled);
+      expect(posts(), isEmpty);
+      expect(await desktop.notifications.post(notification('a')), isTrue);
+      expect(posts().single['configuration'], 1);
+      expect(posts().single['body'], 'New item');
+    });
+
+    test(
+      'pending and failed scope leave another acknowledged scope usable',
+      () async {
+        final rejected = Completer<int>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'notifications.configureScope') {
+            return (call.arguments as Map)['scope'] == 'a'
+                ? rejected.future
+                : 34;
+          }
+          return call.method == 'notifications.post' ? true : null;
+        });
+        await desktop.notifications.setScopes({'a', 'b'});
+        await desktop.notifications.configureScope('b', enabled);
+        final failed = expectLater(
+          desktop.notifications.configureScope('a', disabled),
+          throwsA(error(DesktopErrorCode.failed)),
+        );
+        expect(await desktop.notifications.post(notification('a')), isFalse);
+        expect(await desktop.notifications.post(notification('b')), isTrue);
+        rejected.completeError(PlatformException(code: 'failed'));
+        await failed;
+        expect(await desktop.notifications.post(notification('a')), isFalse);
+        expect(await desktop.notifications.post(notification('b')), isTrue);
+        expect(posts().map((post) => (post['scope'], post['configuration'])), [
+          ('b', 34),
+          ('b', 34),
+        ]);
+      },
+    );
+
+    test(
+      'pending or failed global configuration blocks acknowledged scopes',
+      () async {
+        final rejected = Completer<int>();
+        var repair = false;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return switch (call.method) {
+            'notifications.configureScope' => 34,
+            'notifications.configure' => repair ? 3 : rejected.future,
+            'notifications.post' => true,
+            _ => null,
+          };
+        });
+        await desktop.notifications.configureScope('a', enabled);
+        final failed = expectLater(
+          desktop.notifications.configure(disabled),
+          throwsA(error(DesktopErrorCode.failed)),
+        );
+        expect(await desktop.notifications.post(notification('a')), isFalse);
+        expect(
+          await desktop.notifications.post(notification('unconfigured')),
+          isFalse,
+        );
+        rejected.completeError(PlatformException(code: 'failed'));
+        await failed;
+        expect(await desktop.notifications.post(notification('a')), isFalse);
+        expect(posts(), isEmpty);
+        repair = true;
+        await desktop.notifications.configure(enabled);
+        expect(posts(), isEmpty);
+        expect(await desktop.notifications.post(notification('a')), isTrue);
+        expect(
+          await desktop.notifications.post(notification('unconfigured')),
+          isTrue,
+        );
+        expect(posts().map((post) => post['configuration']), [34, 3]);
+      },
+    );
+
+    for (final scope in [null, 'a']) {
+      final label = scope == null ? 'global' : 'scope';
+      Future<void> configure() => scope == null
+          ? desktop.notifications.configure(enabled)
+          : desktop.notifications.configureScope(scope, enabled);
+      final method = scope == null
+          ? 'notifications.configure'
+          : 'notifications.configureScope';
+
+      test(
+        '$label older acknowledgement cannot unblock a newer pending request',
+        () async {
+          final first = Completer<int>(), second = Completer<int>();
+          var configured = 0;
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            if (call.method == method) {
+              return ++configured == 1 ? first.future : second.future;
+            }
+            return call.method == 'notifications.post' ? true : null;
+          });
+          final older = configure(), newer = configure();
+          first.complete(1);
+          await older;
+          expect(await desktop.notifications.post(notification('a')), isFalse);
+          expect(posts(), isEmpty);
+          second.complete(1);
+          await newer;
+          expect(await desktop.notifications.post(notification('a')), isTrue);
+          expect(posts().single['configuration'], 1);
+        },
+      );
+
+      for (final fails in [false, true]) {
+        test(
+          '$label late ${fails ? 'failure' : 'success'} cannot replace the latest acknowledgement',
+          () async {
+            final first = Completer<int>(), second = Completer<int>();
+            var configured = 0;
+            messenger.setMockMethodCallHandler(channel, (call) async {
+              calls.add(call);
+              if (call.method == method) {
+                return ++configured == 1 ? first.future : second.future;
+              }
+              return call.method == 'notifications.post' ? true : null;
+            });
+            final older = configure();
+            final checked = fails
+                ? expectLater(older, throwsA(error(DesktopErrorCode.failed)))
+                : older;
+            final newer = configure();
+            second.complete(3);
+            await newer;
+            expect(await desktop.notifications.post(notification('a')), isTrue);
+            if (fails) {
+              first.completeError(PlatformException(code: 'failed'));
+            } else {
+              first.complete(2);
+            }
+            await checked;
+            expect(await desktop.notifications.post(notification('a')), isTrue);
+            expect(posts().map((post) => post['configuration']), [3, 3]);
+          },
+        );
+      }
+    }
+
+    test(
+      'removed scope cannot regain a stale revision from its late reply',
+      () async {
+        final reply = Completer<int>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return switch (call.method) {
+            'notifications.configureScope' => reply.future,
+            'notifications.post' => true,
+            _ => null,
+          };
+        });
+        await desktop.notifications.setScopes({'a'});
+        final older = desktop.notifications.configureScope('a', enabled);
+        await desktop.notifications.setScopes({});
+        await desktop.notifications.setScopes({'a'});
+        reply.complete(41);
+        await older;
+        expect(await desktop.notifications.post(notification('a')), isTrue);
+        expect(posts().single['configuration'], 1);
+      },
+    );
+
+    test(
+      'late global reply cannot revive a revision after engine disposal',
+      () async {
+        final reply = Completer<int>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return switch (call.method) {
+            'notifications.configure' => reply.future,
+            'notifications.post' => false,
+            _ => null,
+          };
+        });
+        final older = desktop.notifications.configure(enabled);
+        await desktop.dispose();
+        reply.complete(41);
+        await older;
+        expect(await desktop.notifications.post(notification('a')), isFalse);
+        expect(posts().single['configuration'], 0);
+      },
+    );
+
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+      test(
+        '${platform.name} remains explicitly unsupported after failed configure',
+        () async {
+          debugDefaultTargetPlatformOverride = platform;
+          try {
+            await expectLater(
+              desktop.notifications.configure(enabled),
+              throwsA(error(DesktopErrorCode.unsupported)),
+            );
+            await expectLater(
+              desktop.notifications.post(notification('a')),
+              throwsA(error(DesktopErrorCode.unsupported)),
+            );
+            expect(calls, isEmpty);
+          } finally {
+            debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+          }
+        },
+      );
+    }
+  });
+
   test(
     'an implicit scope cannot change between batches of one viewed clear',
     () async {

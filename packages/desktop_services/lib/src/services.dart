@@ -8,8 +8,14 @@ import 'models.dart';
 
 const _channel = MethodChannel('dev.slopbot.desktop_services/methods');
 const _eventChannel = EventChannel('dev.slopbot.desktop_services/events');
-int _configuration = 0;
-final _scopeConfigurations = <String, int>{};
+
+class _NotificationRevision {
+  _NotificationRevision([this.value]);
+  int? value;
+}
+
+var _configuration = _NotificationRevision(0);
+final _scopeConfigurations = <String, _NotificationRevision>{};
 bool get _supported =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.macOS ||
@@ -39,13 +45,17 @@ final _events = _eventChannel.receiveBroadcastStream().expand<DesktopEvent>((
   };
 });
 
-Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {
+void _requireSupported() {
   if (!_supported) {
     throw const DesktopException(
       DesktopErrorCode.unsupported,
       'Desktop service is unsupported on this platform.',
     );
   }
+}
+
+Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {
+  _requireSupported();
   try {
     return await _channel.invokeMethod<T>(method, args);
   } on MissingPluginException {
@@ -92,6 +102,7 @@ class DesktopServices {
   /// Terminal for this engine. Cancel subscriptions before disposing.
   Future<void> dispose() async {
     await _invoke<void>('dispose');
+    _configuration = _NotificationRevision(0);
     _scopeConfigurations.clear();
   }
 }
@@ -118,7 +129,10 @@ class DesktopNotifications {
       );
   Future<void> openSettings() => _invoke<void>('notifications.openSettings');
   Future<void> configure(NotificationConfiguration value) async {
-    _configuration = (await _invoke<int>('notifications.configure', {
+    // Native may invalidate its revision before an operation fails. Until its
+    // reply succeeds, no notification may use the preceding configuration.
+    final configuration = _configuration = _NotificationRevision();
+    configuration.value = (await _invoke<int>('notifications.configure', {
       'enabled': value.enabled,
       'sound': value.sound,
       'badge': value.badge,
@@ -142,16 +156,14 @@ class DesktopNotifications {
     String scope,
     NotificationConfiguration value,
   ) async {
-    _scopeConfigurations[scope] = (await _invoke<int>(
-      'notifications.configureScope',
-      {
-        'scope': scope,
-        'enabled': value.enabled,
-        'sound': value.sound,
-        'badge': value.badge,
-        'clearDelivered': value.clearDelivered,
-      },
-    ))!;
+    final configuration = _scopeConfigurations[scope] = _NotificationRevision();
+    configuration.value = (await _invoke<int>('notifications.configureScope', {
+      'scope': scope,
+      'enabled': value.enabled,
+      'sound': value.sound,
+      'badge': value.badge,
+      'clearDelivered': value.clearDelivered,
+    }))!;
   }
 
   /// Replace the opaque content targets suppressed while the window is focused.
@@ -165,18 +177,27 @@ class DesktopNotifications {
   });
 
   /// True means accepted by the OS; it does not promise a visible banner or sound.
-  Future<bool> post(DesktopNotification value) async =>
-      (await _invoke<bool>('notifications.post', {
-        'identifier': value.identifier,
-        'scope': value.scope,
-        'target': value.target,
-        'visibilityTarget': value.visibilityTarget ?? value.target,
-        'marker': value.marker,
-        'title': value.title,
-        'body': value.body,
-        'sound': value.sound,
-        'configuration': _scopeConfigurations[value.scope] ?? _configuration,
-      }))!;
+  Future<bool> post(DesktopNotification value) async {
+    _requireSupported();
+    // A failed/pending scope is distinct from an unconfigured scope: it must
+    // not fall back to a potentially equal global revision. Older replies fill
+    // only their replaced holders and cannot acknowledge a newer request.
+    final configuration =
+        (_scopeConfigurations[value.scope] ?? _configuration).value;
+    if (_configuration.value == null || configuration == null) return false;
+    return (await _invoke<bool>('notifications.post', {
+      'identifier': value.identifier,
+      'scope': value.scope,
+      'target': value.target,
+      'visibilityTarget': value.visibilityTarget ?? value.target,
+      'marker': value.marker,
+      'title': value.title,
+      'body': value.body,
+      'sound': value.sound,
+      'configuration': configuration,
+    }))!;
+  }
+
   Future<void> markViewed(
     String target,
     Iterable<String> markers, {

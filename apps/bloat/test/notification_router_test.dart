@@ -25,12 +25,16 @@ class RouterDesktop extends TestDesktop {
   Future<void>? accountsGate;
   Future<void>? configurationGate;
   Object? configurationFailure;
+  final configurationAttempts = <Map<String, dynamic>>[];
   Future<void>? suspensionGate;
   bool failSuspension = false;
   @override
   Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
     if (method == 'accounts') await accountsGate;
-    if (method == 'accountPreferences') await configurationGate;
+    if (method == 'accountPreferences') {
+      configurationAttempts.add(Map.of(args!));
+      await configurationGate;
+    }
     if (method == 'accountPreferences' && configurationFailure != null) {
       throw configurationFailure!;
     }
@@ -656,6 +660,92 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     },
   );
+
+  for (final explicitRetry in [false, true]) {
+    testWidgets(
+      'failed preview cleanup survives ${explicitRetry ? 'an explicit retry' : 'status recovery'}',
+      (tester) async {
+        setUpFixture();
+        final previous = enabled.copyWith(previews: true);
+        final notifications = await router.attach(
+          'a',
+          a,
+          preferences: previous,
+        );
+        final failure = StateError('Native cleanup failed');
+        desktop.configurationFailure = failure;
+        await expectLater(
+          notifications.preferences(enabled),
+          throwsA(same(failure)),
+        );
+        expect(notifications.status.value.preferences.previews, isTrue);
+        expect(saved, isEmpty);
+        expect(saveAttempts, 0);
+        expect(desktop.configurationAttempts.last['clearDelivered'], isTrue);
+
+        desktop.configurationFailure = null;
+        if (explicitRetry) {
+          await notifications.preferences(previous);
+        } else {
+          await notifications.refresh();
+        }
+        final retry = desktop.configurationAttempts.last;
+        expect((retry['preferences'] as Map)['previews'], isTrue);
+        expect(retry['clearDelivered'], isTrue);
+        expect(notifications.status.value.preferences.previews, isTrue);
+        expect(saveAttempts, explicitRetry ? 1 : 0);
+
+        final attempts = desktop.configurationAttempts.length;
+        await notifications.refresh();
+        expect(desktop.configurationAttempts, hasLength(attempts));
+        incoming(aBackend, 'after-recovery');
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(desktop.delivered.single['event'], 'after-recovery');
+        expect(
+          (desktop.delivered.single['preferences'] as Map)['previews'],
+          isTrue,
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      },
+    );
+  }
+
+  testWidgets('late recovery failure cannot undo newer preferences', (
+    tester,
+  ) async {
+    setUpFixture();
+    final previous = enabled.copyWith(previews: true);
+    final notifications = await router.attach('a', a, preferences: previous);
+    desktop.configurationFailure = StateError('Initial cleanup failed');
+    await expectLater(
+      notifications.preferences(enabled),
+      throwsA(same(desktop.configurationFailure)),
+    );
+    desktop.configurationFailure = null;
+    final held = Completer<void>();
+    desktop.configurationGate = held.future;
+    final failure = StateError('Late repair failed');
+    final recovering = expectLater(
+      notifications.refresh(),
+      throwsA(same(failure)),
+    );
+    await tester.pump();
+    final attempts = desktop.configurationAttempts.length;
+    await notifications.refresh();
+    expect(desktop.configurationAttempts, hasLength(attempts));
+    desktop.configurationGate = null;
+    final next = enabled.copyWith(sound: false);
+    await notifications.preferences(next);
+    expect(desktop.configurationAttempts.last['clearDelivered'], isTrue);
+    held.completeError(failure);
+    await recovering;
+    expect(notifications.status.value.preferences.toMap(), next.toMap());
+    expect(saved['a']!.toMap(), next.toMap());
+    final completedAttempts = desktop.configurationAttempts.length;
+    await notifications.refresh();
+    expect(desktop.configurationAttempts, hasLength(completedAttempts));
+    await tester.pump(const Duration(milliseconds: 100));
+  });
 
   test('only preview-enabled notifications identify their account', () async {
     setUpFixture();

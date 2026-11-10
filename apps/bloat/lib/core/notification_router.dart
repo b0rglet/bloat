@@ -357,6 +357,12 @@ class _PendingOpen {
   final _OpenFence fence;
 }
 
+class _NotificationConfigurationAttempt {
+  _NotificationConfigurationAttempt({required this.clearDelivered});
+  final bool clearDelivered;
+  bool failed = false;
+}
+
 class _AccountNotifications extends DesktopServices {
   _AccountNotifications(
     this.router,
@@ -370,6 +376,7 @@ class _AccountNotifications extends DesktopServices {
   final String id;
   final ChatController controller;
   NotificationPreferences preferences;
+  _NotificationConfigurationAttempt? _configurationAttempt;
   late final NotificationCoordinator coordinator;
   final eventController = StreamController<DesktopEvent>.broadcast(sync: true);
   bool ready = false;
@@ -401,6 +408,13 @@ class _AccountNotifications extends DesktopServices {
   }) async {
     if (!attached) return;
     final previous = preferences;
+    final attempt = _NotificationConfigurationAttempt(
+      clearDelivered:
+          _configurationAttempt?.clearDelivered == true ||
+          !next.enabled ||
+          (!initial && previous.previews && !next.previews),
+    );
+    _configurationAttempt = attempt;
     // Construct concurrent posts with the new privacy choice before the native
     // revision acknowledgement can make that configuration usable by callers.
     preferences = next;
@@ -409,13 +423,18 @@ class _AccountNotifications extends DesktopServices {
       await router.desktop.invoke<void>('accountPreferences', {
         'account': id,
         'preferences': next.toMap(),
-        'clearDelivered':
-            !next.enabled || (!initial && previous.previews && !next.previews),
+        'clearDelivered': attempt.clearDelivered,
       });
     } catch (_) {
-      preferences = previous;
-      if (attached) coordinator.updateEffectivePreferences(previous);
+      attempt.failed = true;
+      if (identical(_configurationAttempt, attempt)) {
+        preferences = previous;
+        if (attached) coordinator.updateEffectivePreferences(previous);
+      }
       rethrow;
+    }
+    if (identical(_configurationAttempt, attempt)) {
+      _configurationAttempt = null;
     }
     if (!attached) return;
     router._queueBadge();
@@ -423,6 +442,7 @@ class _AccountNotifications extends DesktopServices {
 
   @override
   Future<DesktopStatus> status() async {
+    if (_configurationAttempt?.failed == true) await configure(preferences);
     final focusRevision = router._focusRevision;
     final value = await router.desktop.status();
     if (focusRevision == router._focusRevision) router._focused = value.focused;

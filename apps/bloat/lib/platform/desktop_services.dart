@@ -88,6 +88,7 @@ class DesktopServices {
   static const _channel = MethodChannel('dev.slopbot.bloat/desktop');
   static const _platform = os.DesktopServices();
   static NotificationPreferences? _configured;
+  static os.NotificationConfiguration? _pendingConfiguration;
   static NotificationPreferences _notificationPreferences =
       const NotificationPreferences();
   static bool _notificationsSuspended = false;
@@ -155,7 +156,11 @@ class DesktopServices {
                   as Map? ??
               {},
         );
-    if (_bound && !_multipleAccounts) await _configure(value);
+    if (_bound && !_multipleAccounts) {
+      await _configure(value);
+    } else if (_pendingConfiguration != null) {
+      await _configureNative(_pendingConfiguration!);
+    }
     final settings = await _platform.notifications.settings();
     final window = await _platform.window.state();
     return {
@@ -166,6 +171,23 @@ class DesktopServices {
       'sound': settings.sound,
       'badge': settings.badge,
     };
+  }
+
+  static Future<void> _configureNative(
+    os.NotificationConfiguration value,
+  ) async {
+    final pending = os.NotificationConfiguration(
+      enabled: value.enabled,
+      sound: value.sound,
+      badge: value.badge,
+      clearDelivered:
+          value.clearDelivered || _pendingConfiguration?.clearDelivered == true,
+    );
+    // Native admission changes before cleanup can fail. Keep both the retry
+    // and any privacy cleanup outstanding until the full request succeeds.
+    _pendingConfiguration = pending;
+    await _platform.notifications.configure(pending);
+    _pendingConfiguration = null;
   }
 
   static Future<void> _configure(NotificationPreferences value) async {
@@ -181,15 +203,15 @@ class DesktopServices {
     if (_notificationsSuspended) {
       value = value.copyWith(enabled: false, sound: false, badge: false);
     }
-    if (_configured == null ||
+    if (_pendingConfiguration != null ||
+        _configured == null ||
         !mapEquals(_configured!.toMap(), value.toMap()) ||
         preferencesChanged && clearDelivered) {
-      final previous = _configured;
       // Construct any concurrent post with the new privacy choice. Its old
       // native revision will be rejected until configuration is acknowledged.
       _configured = value;
       try {
-        await _platform.notifications.configure(
+        await _configureNative(
           os.NotificationConfiguration(
             enabled: value.enabled,
             sound: value.sound,
@@ -198,7 +220,7 @@ class DesktopServices {
           ),
         );
       } catch (_) {
-        _configured = previous;
+        _configured = null;
         rethrow;
       }
     }
@@ -216,7 +238,7 @@ class DesktopServices {
             // Native configuration invalidates posts already awaiting macOS.
             // This is runtime state; the user's preferences stay persisted.
             if (_multipleAccounts) {
-              await _platform.notifications.configure(
+              await _configureNative(
                 os.NotificationConfiguration(enabled: !_notificationsSuspended),
               );
             } else {
@@ -245,7 +267,7 @@ class DesktopServices {
         case 'accounts':
           await _serial(() async {
             if (!_multipleAccounts) {
-              await _platform.notifications.configure(
+              await _configureNative(
                 os.NotificationConfiguration(enabled: !_notificationsSuspended),
               );
             }
@@ -360,6 +382,7 @@ class DesktopServices {
         case 'disposeNative':
           await _platform.dispose();
           _configured = null;
+          _pendingConfiguration = null;
           _notificationsSuspended = false;
           _notificationPreferences = const NotificationPreferences();
           _bound = false;
