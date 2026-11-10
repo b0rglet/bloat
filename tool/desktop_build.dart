@@ -1,27 +1,24 @@
 import 'dart:io';
 
 import 'lib/build_tools.dart';
+import 'lib/launcher_arguments.dart';
 import 'lib/macos_artifact.dart';
-import 'lib/tool_runtime.dart';
 
 Future<int> launchMacos(
-  String mode,
-  List<String> buildArguments,
-  List<String> runArguments, {
+  MacosLaunchArguments arguments, {
   BuildTools? tools,
 }) async {
-  if (!{'debug', 'profile', 'release'}.contains(mode)) {
-    throw ToolFailure('Unsupported macOS build mode.');
-  }
   tools ??= BuildTools();
   final context = tools;
   return context.locked(() async {
     final application = Directory('${context.root.path}/apps/bloat');
     final app = await buildMacosArtifact(
       context,
-      mode: mode,
-      kind: MacosArtifactKind.application,
-      arguments: buildArguments,
+      mode: arguments.mode,
+      kind: arguments.targetsMain(application)
+          ? MacosArtifactKind.application
+          : MacosArtifactKind.fixture,
+      arguments: arguments.buildArguments,
     );
     return context.launch([
       'flutter',
@@ -29,34 +26,33 @@ Future<int> launchMacos(
       'run',
       '--use-application-binary',
       app,
-      ...runArguments,
+      ...arguments.runArguments,
     ], cwd: application);
   });
 }
 
 Future<int> desktopBuild(List<String> arguments, {BuildTools? tools}) async {
-  if (arguments.length < 2) {
-    throw ToolFailure('Run the verified macOS launcher through tool/run.sh.');
+  final parsed = MacosLaunchArguments.parse(arguments);
+  if (parsed.help) {
+    stdout.writeln(
+      'Usage: dart tool/desktop_build.dart [supported Flutter run arguments]\n'
+      '${macosLauncherParser().usage}',
+    );
+    return 0;
   }
-  final count = int.tryParse(arguments[1]);
-  if (count == null || count < 0 || count > arguments.length - 2) {
-    throw ToolFailure('Invalid macOS build argument count.');
+  if (parsed.device != 'macos') {
+    final context = tools ?? BuildTools();
+    return context.launch([
+      'flutter',
+      '--suppress-analytics',
+      'run',
+      ...parsed.runArguments,
+    ], cwd: Directory('${context.root.path}/apps/bloat'));
   }
-  return launchMacos(
-    arguments[0],
-    arguments.sublist(2, 2 + count),
-    arguments.sublist(2 + count),
-    tools: tools,
-  );
+  return launchMacos(parsed, tools: tools);
 }
 
 Future<void> main(List<String> arguments) async {
-  if (arguments.length == 1 && {'--help', '-h'}.contains(arguments.single)) {
-    stdout.writeln(
-      'Usage: dart tool/desktop_build.dart MODE BUILD_ARG_COUNT [build arguments] [run arguments]',
-    );
-    return;
-  }
   final status = await reportTool(() async {
     exitCode = await desktopBuild(arguments);
   });

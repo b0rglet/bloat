@@ -54,6 +54,7 @@ Future<(ProcessResult, List<String>)> runLauncher({
   String failure = '',
   List<String> arguments = const [],
   bool heldLock = false,
+  String hostPlatform = 'Darwin',
 }) async {
   final root = await Directory.systemTemp.createTemp('bloat-launch-test-');
   try {
@@ -67,6 +68,7 @@ Future<(ProcessResult, List<String>)> runLauncher({
       'run.sh',
       'desktop_build.dart',
       'lib/build_tools.dart',
+      'lib/launcher_arguments.dart',
       'lib/managed_process.dart',
       'lib/process_group.dart',
       'lib/macos_artifact.dart',
@@ -76,9 +78,10 @@ Future<(ProcessResult, List<String>)> runLauncher({
     }
     final bin = await Directory('${root.path}/bin').create();
     final scripts = {
-      'uname': '#!/bin/sh\necho Darwin\n',
+      'uname': '#!/bin/sh\necho $hostPlatform\n',
       'flutter': '#!/bin/sh\necho "flutter \$*" >> "\$BLOAT_LAUNCH_LOG"\n[ "\$1" != build ] || [ "\$BLOAT_LAUNCH_FAIL" != build ]\n',
       'bash': '#!/bin/sh\necho finalize >> "\$BLOAT_LAUNCH_LOG"\n[ "\$BLOAT_LAUNCH_FAIL" != finalize ]\n',
+      'codesign': '#!/bin/sh\necho fixture-audit >> "\$BLOAT_LAUNCH_LOG"\n[ "\$BLOAT_LAUNCH_FAIL" != audit ]\n',
       'dart': '#!/bin/sh\ncase "\$1" in */desktop_build.dart) exec "\$BLOAT_REAL_DART" --packages="\$BLOAT_PACKAGES" "\$@" ;; esac\necho audit >> "\$BLOAT_LAUNCH_LOG"\n[ "\$BLOAT_LAUNCH_FAIL" != audit ]\n',
       'python3': '#!/bin/sh\necho "An unmigrated wrapper attempted Python." >&2\nexit 99\n',
     };
@@ -227,15 +230,16 @@ void main() {
       final tools = LauncherTools(root: root);
       expect(
         await desktopBuild([
-          'release',
-          '2',
           '--dart-define',
           'EXAMPLE=a b',
           '--release',
         ], tools: tools),
         0,
       );
-      expect(tools.calls.first.sublist(4), ['--dart-define', 'EXAMPLE=a b']);
+      expect(tools.calls.first.sublist(4), [
+        '--target=lib/main.dart',
+        '--dart-define=EXAMPLE=a b',
+      ]);
       expect(tools.calls[2].sublist(0, 3), [
         'dart',
         'tool/package_alpha.dart',

@@ -26,6 +26,7 @@ exec dart test --reporter expanded \
   tool/test_federation_fixture.dart \
   tool/test_matrix_fixture.dart \
   tool/test_run_launcher.dart \
+  tool/test_launcher_arguments.dart \
   tool/test_release_signing.dart \
   tool/test_native_licenses.dart \
   tool/test_sdk_patches.dart \
