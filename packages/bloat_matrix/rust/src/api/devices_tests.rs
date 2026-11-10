@@ -25,6 +25,9 @@ enum Mode {
     Password,
     Immediate,
     Unsupported,
+    BeginResponse(u16, &'static str),
+    InvalidBeginResponse,
+    HoldBegin,
     UnavailableSubmit,
     SubmitResponse(u16, &'static str),
     SubmitChallenge(Option<&'static str>),
@@ -179,6 +182,27 @@ impl State {
         let device = request["devices"][0].as_str().unwrap().to_owned();
         if request.get("auth").is_none() {
             self.begun.push(device.clone());
+            if let Mode::BeginResponse(status, code) = self.mode {
+                return (
+                    status,
+                    json!({
+                        "errcode":code,
+                        "error":format!("fixture response {PASSWORD} synthetic-device-token"),
+                        "retry_after_ms":1,
+                    }),
+                    false,
+                );
+            }
+            if matches!(self.mode, Mode::InvalidBeginResponse) {
+                return (400, json!("fixture invalid response"), false);
+            }
+            if matches!(self.mode, Mode::HoldBegin) {
+                return (
+                    503,
+                    json!({"errcode":"M_UNKNOWN","error":"fixture unavailable"}),
+                    true,
+                );
+            }
             if matches!(self.mode, Mode::Immediate) {
                 return (200, json!({}), false);
             }
@@ -326,6 +350,91 @@ pub(crate) fn has_pending_challenge(attempt: &DeviceRemovalAttempt) -> bool {
 }
 
 #[tokio::test]
+async fn initial_device_removal_classifies_http_failures_without_password_blame() {
+    for (status, code, kind, retryable) in [
+        (401, "M_UNKNOWN_TOKEN", CoreErrorKind::SessionExpired, false),
+        (403, "M_FORBIDDEN", CoreErrorKind::Network, false),
+        (401, "M_UNAUTHORIZED", CoreErrorKind::Network, false),
+        (404, "M_UNRECOGNIZED", CoreErrorKind::Network, false),
+        (405, "M_UNRECOGNIZED", CoreErrorKind::Network, false),
+        (400, "M_BAD_JSON", CoreErrorKind::Network, false),
+        (429, "M_LIMIT_EXCEEDED", CoreErrorKind::Network, true),
+        (503, "M_UNKNOWN", CoreErrorKind::Network, true),
+        (503, "M_FORBIDDEN", CoreErrorKind::Network, true),
+        (503, "M_UNKNOWN_TOKEN", CoreErrorKind::Network, true),
+    ] {
+        let fixture = Fixture::new(Mode::BeginResponse(status, code));
+        let session = fixture.session().await;
+        let error = match session.begin_device_removal("OTHER".to_owned()).await {
+            Err(error) => error,
+            Ok(_) => panic!("HTTP {status} {code} should fail before creating an attempt"),
+        };
+        assert_eq!(error.kind, kind, "HTTP {status} {code}");
+        assert_eq!(error.retryable, retryable, "HTTP {status} {code}");
+        assert!(!error.message.contains("password"));
+        assert!(!error.message.contains("synthetic-device-token"));
+        assert!(!error.message.contains("fixture response"));
+        assert!(!error.message.contains(&fixture.origin));
+        {
+            let mut state = fixture.state.lock().unwrap();
+            assert_eq!(state.begun, ["OTHER"]);
+            assert!(state.submitted.is_empty());
+            assert!(state.challenges.is_empty());
+            state.mode = Mode::Password;
+        }
+        let retry = begin(&session).await;
+        submit(&retry, PASSWORD).await.unwrap();
+        assert_consumed(&retry);
+        let state = fixture.state.lock().unwrap();
+        assert_eq!(state.begun, ["OTHER", "OTHER"]);
+        assert_eq!(
+            state.submitted,
+            [("OTHER".to_owned(), Some("challenge-2".to_owned()))]
+        );
+        assert!(state.challenges.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn initial_device_removal_rejects_malformed_responses_without_retaining_a_challenge() {
+    let fixture = Fixture::new(Mode::InvalidBeginResponse);
+    let session = fixture.session().await;
+    let error = match session.begin_device_removal("OTHER".to_owned()).await {
+        Err(error) => error,
+        Ok(_) => panic!("malformed response should not create an attempt"),
+    };
+    assert_eq!(error.kind, CoreErrorKind::Network);
+    assert!(!error.retryable);
+    assert!(!error.message.contains("fixture"));
+    assert!(!error.message.contains("password"));
+    let state = fixture.state.lock().unwrap();
+    assert_eq!(state.begun, ["OTHER"]);
+    assert!(state.submitted.is_empty());
+    assert!(state.challenges.is_empty());
+}
+
+#[tokio::test]
+async fn initial_device_removal_timeout_stays_retryable_without_password_blame() {
+    let fixture = Fixture::new(Mode::HoldBegin);
+    let session = fixture
+        .session_with_timeout(Duration::from_millis(250))
+        .await;
+    let error = match session.begin_device_removal("OTHER".to_owned()).await {
+        Err(error) => error,
+        Ok(_) => panic!("timed out request should not create an attempt"),
+    };
+    fixture.release.store(true, Ordering::SeqCst);
+    assert_eq!(error.kind, CoreErrorKind::Network);
+    assert!(error.retryable);
+    assert!(!error.message.contains("password"));
+    assert!(!error.message.contains(&fixture.origin));
+    let state = fixture.state.lock().unwrap();
+    assert_eq!(state.begun, ["OTHER"]);
+    assert!(state.submitted.is_empty());
+    assert!(state.challenges.is_empty());
+}
+
+#[tokio::test]
 async fn device_password_submission_uses_its_owned_challenge_once() {
     let fixture = Fixture::new(Mode::Password);
     let session = fixture.session().await;
@@ -424,11 +533,15 @@ async fn device_password_submission_distinguishes_further_authentication_and_uia
 }
 
 #[tokio::test]
-async fn device_removal_refresh_failures_preserve_retry_and_session_expiry() {
+async fn device_removal_cached_and_refresh_failures_preserve_both_phase_policies() {
     for (status, code, kind, retryable) in [
         (503, "M_UNKNOWN", CoreErrorKind::Network, true),
+        (503, "M_FORBIDDEN", CoreErrorKind::Network, true),
         (503, "M_UNKNOWN_TOKEN", CoreErrorKind::Network, true),
         (401, "M_UNKNOWN_TOKEN", CoreErrorKind::SessionExpired, false),
+        (403, "M_FORBIDDEN", CoreErrorKind::Network, false),
+        (401, "M_UNAUTHORIZED", CoreErrorKind::Network, false),
+        (404, "M_UNRECOGNIZED", CoreErrorKind::Network, false),
     ] {
         let fixture = Fixture::new(Mode::SubmitResponse(status, code));
         let session = fixture.session().await;
@@ -445,23 +558,85 @@ async fn device_removal_refresh_failures_preserve_retry_and_session_expiry() {
                 .await
                 .unwrap_err(),
         );
-        for cached in [false, true] {
-            let refresh =
-                HttpError::RefreshToken(matrix_sdk::RefreshTokenError::MatrixAuth(error.clone()));
-            let mapped = removal_error(if cached {
-                HttpError::Cached(Arc::new(refresh))
-            } else {
-                refresh
-            });
-            assert_eq!(mapped.kind, kind, "HTTP {status}, cached={cached}");
-            assert_eq!(
-                mapped.retryable, retryable,
-                "HTTP {status}, cached={cached}"
-            );
-            assert!(!mapped.message.contains("password"));
-            assert!(!mapped.message.contains("synthetic-device-token"));
-            assert!(!mapped.message.contains("fixture response"));
+        for password_submitted in [false, true] {
+            for (refresh, cached) in [(false, true), (true, false), (true, true)] {
+                let wrapped = if refresh {
+                    let refresh = HttpError::RefreshToken(
+                        matrix_sdk::RefreshTokenError::MatrixAuth(error.clone()),
+                    );
+                    if cached {
+                        HttpError::Cached(Arc::new(refresh))
+                    } else {
+                        refresh
+                    }
+                } else {
+                    HttpError::Cached(error.clone())
+                };
+                let password_rejected = password_submitted
+                    && !refresh
+                    && matches!(status, 401 | 403)
+                    && matches!(code, "M_FORBIDDEN" | "M_UNAUTHORIZED");
+                let (kind, retryable) = if password_rejected {
+                    (CoreErrorKind::Authentication, true)
+                } else if refresh && kind != CoreErrorKind::SessionExpired {
+                    (CoreErrorKind::Network, true)
+                } else {
+                    (kind.clone(), retryable)
+                };
+                let mapped = removal_error(wrapped, password_submitted);
+                let context = format!(
+                    "HTTP {status} {code}, password={password_submitted}, refresh={refresh}, cached={cached}"
+                );
+                assert_eq!(mapped.kind, kind, "{context}");
+                assert_eq!(mapped.retryable, retryable, "{context}");
+                assert_eq!(mapped.message.contains("password"), password_rejected);
+                assert!(!mapped.message.contains("synthetic-device-token"));
+                assert!(!mapped.message.contains("fixture response"));
+            }
         }
+    }
+}
+
+#[test]
+fn device_removal_oauth_and_missing_refresh_failures_preserve_both_phase_policies() {
+    use matrix_sdk::{
+        RefreshTokenError,
+        authentication::oauth::error::{
+            BasicErrorResponse, BasicErrorResponseType, OAuthError, RequestTokenError,
+        },
+    };
+    for password_submitted in [false, true] {
+        for code in [
+            BasicErrorResponseType::InvalidGrant,
+            BasicErrorResponseType::InvalidClient,
+            BasicErrorResponseType::Extension("temporarily_unavailable".into()),
+        ] {
+            let expired = code == BasicErrorResponseType::InvalidGrant;
+            let oauth = OAuthError::RefreshToken(RequestTokenError::ServerResponse(
+                BasicErrorResponse::new(code, None, None),
+            ));
+            let error = HttpError::Cached(Arc::new(HttpError::RefreshToken(
+                RefreshTokenError::OAuth(Arc::new(oauth)),
+            )));
+            let mapped = removal_error(error, password_submitted);
+            assert_eq!(
+                mapped.kind,
+                if expired {
+                    CoreErrorKind::SessionExpired
+                } else {
+                    CoreErrorKind::Network
+                }
+            );
+            assert_eq!(mapped.retryable, !expired);
+            assert!(!mapped.message.contains("password"));
+        }
+        let mapped = removal_error(
+            HttpError::RefreshToken(RefreshTokenError::RefreshTokenRequired),
+            password_submitted,
+        );
+        assert_eq!(mapped.kind, CoreErrorKind::Network);
+        assert!(mapped.retryable);
+        assert!(!mapped.message.contains("password"));
     }
 }
 

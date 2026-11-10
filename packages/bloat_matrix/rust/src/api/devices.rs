@@ -22,18 +22,14 @@ fn failed() -> CoreError {
     )
 }
 
-fn removal_error(error: HttpError) -> CoreError {
+fn removal_error(error: HttpError, password_submitted: bool) -> CoreError {
     let mut response = &error;
     while let HttpError::Cached(inner) = response {
         response = inner;
     }
     // HTTP status takes precedence over an authentication code in a temporary
     // server failure. Never turn a failed request into a rejected password.
-    let request_error = match response {
-        HttpError::RefreshToken(matrix_sdk::RefreshTokenError::MatrixAuth(inner)) => inner,
-        _ => response,
-    };
-    if super::errors::http_is_retryable(request_error) {
+    if super::errors::http_is_retryable(response) {
         return failed();
     }
     let challenge = response.as_uiaa_response();
@@ -47,14 +43,14 @@ fn removal_error(error: HttpError) -> CoreError {
             true,
         );
     }
-    if matches!(kind, Some(ErrorKind::Forbidden | ErrorKind::Unauthorized)) {
+    if password_submitted && matches!(kind, Some(ErrorKind::Forbidden | ErrorKind::Unauthorized)) {
         return CoreError::new(
             CoreErrorKind::Authentication,
             "The homeserver rejected device-removal authentication. Check your password and try again.",
             true,
         );
     }
-    if challenge.is_some() {
+    if password_submitted && challenge.is_some() {
         return CoreError::new(
             CoreErrorKind::Authentication,
             "The homeserver requires further authentication to remove this device. Start a new attempt.",
@@ -76,7 +72,7 @@ fn removal_error(error: HttpError) -> CoreError {
     }
     CoreError::new(
         CoreErrorKind::Network,
-        "The homeserver returned an invalid or unsupported device-removal response. Contact its administrator if this continues.",
+        "The homeserver refused device removal or returned an invalid or unsupported response. Contact its administrator if this continues.",
         false,
     )
 }
@@ -145,7 +141,7 @@ impl DeviceRemovalAttempt {
             biased;
             _ = self.stop.cancelled() => Err(inactive_attempt()),
             result = self.client.delete_devices(&devices, Some(uiaa::AuthData::Password(auth))) => {
-                result.map(|_| ()).map_err(removal_error)
+                result.map(|_| ()).map_err(|error| removal_error(error, true))
             }
         }
     }
@@ -243,7 +239,10 @@ impl ChatSession {
         self.ensure_open()?;
         let challenge = match response {
             Ok(_) => return Ok(None),
-            Err(error) => error.as_uiaa_response().cloned().ok_or_else(failed)?,
+            Err(error) => error
+                .as_uiaa_response()
+                .cloned()
+                .ok_or_else(|| removal_error(error, false))?,
         };
         if !challenge.flows.iter().any(|flow| {
             flow.stages.contains(&AuthType::Password)

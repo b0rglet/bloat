@@ -21,6 +21,7 @@ class _Fixture {
   final Directory directory;
   late final ChatSession session;
   bool immediate = false, rejectPassword = false;
+  ({int status, String code})? beginError;
   int starts = 0;
   final submittedSessions = <String>[];
   Completer<void>? beginGate, submitGate, sawBegin, sawSubmit;
@@ -84,6 +85,13 @@ class _Fixture {
                   ],
                   'params': <String, Object>{},
                 };
+          if (beginError case final failure?) {
+            status = failure.status;
+            body = {
+              'errcode': failure.code,
+              'error': 'fixture response synthetic-device-removal-token',
+            };
+          }
         } else {
           submittedSessions.add(auth['session'] as String);
           if (sawSubmit?.isCompleted == false) sawSubmit!.complete();
@@ -153,6 +161,57 @@ void main() {
       expect(fixture.submittedSessions, isEmpty);
     },
   );
+
+  for (final failure in [
+    (
+      status: HttpStatus.unauthorized,
+      code: 'M_UNKNOWN_TOKEN',
+      kind: CoreErrorKind.sessionExpired,
+    ),
+    (
+      status: HttpStatus.forbidden,
+      code: 'M_FORBIDDEN',
+      kind: CoreErrorKind.network,
+    ),
+    (
+      status: HttpStatus.notFound,
+      code: 'M_UNRECOGNIZED',
+      kind: CoreErrorKind.network,
+    ),
+  ]) {
+    test(
+      'initial device-removal ${failure.code} preserves permanent error across ABI',
+      () async {
+        fixture.beginError = (status: failure.status, code: failure.code);
+        await expectLater(
+          fixture.session.beginDeviceRemoval('OTHER'),
+          throwsA(
+            isA<CoreError>()
+                .having((value) => value.kind, 'kind', failure.kind)
+                .having((value) => value.retryable, 'retryable', isFalse)
+                .having(
+                  (value) => value.message,
+                  'safe message before any password submission',
+                  allOf(
+                    isNot(contains('password')),
+                    isNot(contains('synthetic-device-removal-token')),
+                    isNot(contains('fixture response')),
+                    isNot(contains('127.0.0.1')),
+                  ),
+                ),
+          ),
+        );
+        expect(fixture.starts, 1);
+        expect(fixture.submittedSessions, isEmpty);
+        fixture.beginError = null;
+        final retry = await fixture.begin();
+        await retry.submitPassword('correct');
+        expect(isReleased(retry), isTrue);
+        expect(fixture.starts, 2);
+        expect(fixture.submittedSessions, ['challenge-2']);
+      },
+    );
+  }
 
   test('claimed attempt disposes after wrong password and retries with a fresh challenge', () async {
     final failed = await fixture.begin();
