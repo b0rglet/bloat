@@ -359,6 +359,64 @@ final coreProcessCases = <String, MatrixTest>{
           isFalse,
         );
       },
+  'ProcessReliabilityTests.test_cancelled_failed_message_restores_healthy_sending':
+      (c) async {
+        c.proxy.rejectNextMutation = true;
+        await c.a('send', {
+          'room': c.room,
+          'body': 'Rejected message to cancel',
+        });
+        final failed = await eventually(
+          () async => (await c.rows(c.alice))
+              .where(
+                (row) =>
+                    row['body'] == 'Rejected message to cancel' &&
+                    row['status'] == 'Failed',
+              )
+              .firstOrNull,
+        );
+        await _cancelFailureAndVerifySending(
+          c,
+          failed!['transaction'] as String,
+          'message',
+        );
+        expect(
+          (await c.rows(c.bob))
+              .any((row) => row['body'] == 'Rejected message to cancel'),
+          isFalse,
+        );
+      },
+  'ProcessReliabilityTests.test_cancelled_failed_reaction_restores_healthy_sending':
+      (c) async {
+        final target = await c.waitMessage(c.alice, 'Encrypted baseline');
+        c.proxy.rejectNextMutation = true;
+        await c.a('react', {'room': c.room, 'row': target['id'], 'key': '👍'});
+        final failed = await eventually(
+          () async => (await c.rows(c.alice))
+              .where(
+                (row) =>
+                    row['event'] == target['event'] &&
+                    (row['changes'] as List).any(
+                      (change) =>
+                          change['kind'] == 'reaction' &&
+                          change['failed'] == true,
+                    ),
+              )
+              .firstOrNull,
+        );
+        final change = (failed!['changes'] as List).firstWhere(
+          (change) => change['kind'] == 'reaction',
+        );
+        await _cancelFailureAndVerifySending(
+          c,
+          change['transaction'] as String,
+          'reaction',
+        );
+        expect(
+          (await c.waitMessage(c.alice, 'Encrypted baseline'))['changes'],
+          isEmpty,
+        );
+      },
   'ProcessReliabilityTests.test_failed_edit_retries_same_transaction_and_failed_removal_can_cancel':
       (c) async {
         final target = await c.waitMessage(c.alice, 'Encrypted baseline');
@@ -421,10 +479,11 @@ final coreProcessCases = <String, MatrixTest>{
         );
         expect(change['failed'], isTrue);
         expect(change['retry'], isFalse);
-        await c.a('cancel', {
-          'room': c.room,
-          'transaction': change['transaction'],
-        });
+        await _cancelFailureAndVerifySending(
+          c,
+          change['transaction'] as String,
+          'removal',
+        );
         await c.waitMessage(c.alice, 'Edit retried after rejection');
         await eventually(
           () async => (await c.a('queue', {'room': c.room}) as List).isEmpty,
@@ -895,3 +954,31 @@ final coreProcessCases = <String, MatrixTest>{
         );
       },
 };
+
+Future<void> _cancelFailureAndVerifySending(
+  MatrixCase c,
+  String transaction,
+  String kind,
+) async {
+  expect(c.proxy.rejectedTransactions, contains(transaction));
+  expect((await c.a('state'))['state'], 'Online');
+  await c.b('send', {'room': c.room, 'body': 'Sync remains healthy for $kind'});
+  await c.waitMessage(c.alice, 'Sync remains healthy for $kind');
+
+  // Both an existing queued message and a fresh send must proceed without a
+  // reconnect or an explicit retry after the rejected request is cancelled.
+  final queued = 'Queued behind rejected $kind';
+  await c.a('send', {'room': c.room, 'body': queued});
+  await c.a('cancel', {'room': c.room, 'transaction': transaction});
+  await c.waitMessage(c.bob, queued);
+  final fresh = 'Sent after cancelling $kind';
+  await c.a('send', {'room': c.room, 'body': fresh});
+  await c.waitMessage(c.bob, fresh);
+  await c.assertOnce(c.bob, queued);
+  await c.assertOnce(c.bob, fresh);
+  await eventually(
+    () async => (await c.a('queue', {'room': c.room}) as List).isEmpty,
+  );
+  expect(c.proxy.sendTransactions, isNot(contains(transaction)));
+  expect((await c.a('state'))['state'], 'Online');
+}

@@ -231,7 +231,9 @@ impl ChatSession {
                 "This request has already finished sending.",
             ));
         }
-        Ok(())
+        // The SDK disables a room queue after a failed send. Removing that
+        // request must also let later messages and changes make progress.
+        self.resume_room_queue(&queue).await
     }
 }
 

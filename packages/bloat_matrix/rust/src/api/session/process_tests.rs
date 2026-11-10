@@ -551,6 +551,15 @@ impl Worker {
                 .await
                 .map(|_| Value::Null)
                 .map_err(core),
+            "react" => session
+                .toggle_reaction(
+                    text(args, "room")?.to_owned(),
+                    text(args, "row")?.to_owned(),
+                    text(args, "key")?.to_owned(),
+                )
+                .await
+                .map(|_| Value::Null)
+                .map_err(core),
             "redact" => session
                 .redact_message(
                     text(args, "room")?.to_owned(),

@@ -655,15 +655,25 @@ impl ChatSession {
                     true,
                 )
             })?;
-            let _lifecycle = self.queue_lifecycle.lock().await;
-            self.ensure_open()?;
-            queue.set_enabled(true);
+            self.resume_room_queue(&queue).await?;
         } else {
             return Err(CoreError::new(
                 CoreErrorKind::InvalidInput,
                 "Cancel this queued change and try the action again.",
                 false,
             ));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn resume_room_queue(
+        &self,
+        queue: &matrix_sdk::send_queue::RoomSendQueue,
+    ) -> Result<(), CoreError> {
+        let _lifecycle = self.queue_lifecycle.lock().await;
+        self.ensure_open()?;
+        if self.client.send_queue().is_enabled() {
+            queue.set_enabled(true);
         }
         Ok(())
     }

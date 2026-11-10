@@ -176,6 +176,65 @@ async fn wait_for(label: &str, condition: impl Fn() -> bool) {
 }
 
 #[tokio::test]
+async fn cancelling_a_request_preserves_an_explicit_global_queue_pause() {
+    let server = Server::new();
+    let session = server.session().await;
+    let queue = session.room(ROOM).unwrap().send_queue();
+    session.client.send_queue().set_enabled(false).await;
+    session
+        .send_text(ROOM.into(), "Cancel while paused".into())
+        .await
+        .unwrap();
+    let transaction = queue.subscribe().await.unwrap().0[0]
+        .transaction_id
+        .to_string();
+    session
+        .send_text(ROOM.into(), "Remain paused".into())
+        .await
+        .unwrap();
+
+    session
+        .cancel_message(ROOM.into(), transaction.clone())
+        .await
+        .unwrap();
+    let pending = queue.subscribe().await.unwrap().0;
+    assert_eq!(pending.len(), 1);
+    assert_ne!(pending[0].transaction_id.as_str(), transaction);
+    assert!(!session.client.send_queue().is_enabled());
+    assert!(!queue.is_enabled());
+    assert!(!server.state.accepted.load(Ordering::SeqCst));
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn shutdown_prevents_pending_room_queue_resumption() {
+    let server = Server::new();
+    let session = Arc::new(server.session().await);
+    let queue = session.room(ROOM).unwrap().send_queue();
+    queue.set_enabled(false);
+    let gate = session.queue_lifecycle.lock().await;
+    let owner = session.clone();
+    let closing = tokio::spawn(async move { owner.shutdown().await });
+    tokio::task::yield_now().await;
+    let owner = session.clone();
+    let pending_queue = queue.clone();
+    let resuming = tokio::spawn(async move { owner.resume_room_queue(&pending_queue).await });
+    drop(gate);
+
+    closing.await.unwrap();
+    assert_eq!(
+        resuming.await.unwrap().unwrap_err().kind,
+        CoreErrorKind::Closed
+    );
+    assert!(!session.client.send_queue().is_enabled());
+    assert!(!queue.is_enabled());
+    assert_eq!(
+        session.resume_room_queue(&queue).await.unwrap_err().kind,
+        CoreErrorKind::Closed
+    );
+}
+
+#[tokio::test]
 async fn room_leave_waits_for_invisible_cancelled_send_cleanup() {
     let server = Server::new();
     let session = server.session().await;
