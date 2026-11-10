@@ -74,9 +74,9 @@ verification described in [native-ffi.md](native-ffi.md#source-only-dnix).
 Public source distribution retains these notices and original licenses. Binary
 distribution includes the notices and covered-source ZIP as ordinary Flutter
 assets. Preparing either does not change repository visibility or publish it.
-The native inventory covers the union of every target in `dnix.lock`: currently
-Apple Silicon macOS and Windows x64/ARM64. Per-target normal/build dependencies
-and proc macros are included; development-only dependencies are excluded. Both
+The native inventory covers the union of targets in the
+[native lock](../packages/bloat_matrix/dnix.lock). Per-target normal/build
+dependencies and proc macros are included; development-only dependencies are excluded. Both
 bundled notices and the source ZIP identify the covered targets and Cargo lock
 digest. Regenerate these assets when changing locked targets as well as dependencies.
 The macOS and Windows packagers also check the current vendored source trees and
