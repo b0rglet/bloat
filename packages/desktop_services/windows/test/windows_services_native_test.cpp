@@ -5,10 +5,15 @@
 #include "windows_file_selection.h"
 #include "windows_data_transfer.h"
 #include "windows_shell.h"
+#include <aclapi.h>
 #include <atomic>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <ole2.h>
+#include <sddl.h>
 #include <shlobj.h>
 #include <thread>
 using namespace desktop_services;
@@ -18,10 +23,245 @@ struct WindowsFilesTestAccess {
   static bool Drop(WindowsFiles& files, IDataObject* object) {
     return files.AcceptDrop(object);
   }
+  static FileResult Save(
+      const std::filesystem::path& path, const StoreBytes& bytes,
+      const std::atomic_bool& alive,
+      std::function<bool(void*, const StoreBytes&)> write = {},
+      std::function<bool(void*)> flush = {}) {
+    return WindowsFiles::SaveToPath(path.wstring(), bytes, alive,
+                                    {std::move(write), std::move(flush)});
+  }
 };
 }  // namespace desktop_services
 
 namespace {
+void Require(bool value, const char* message) {
+  if (!value) {
+    std::cerr << message << '\n';
+    throw 1;
+  }
+}
+struct FixtureHandle {
+  HANDLE value = INVALID_HANDLE_VALUE;
+  ~FixtureHandle() { if (value != INVALID_HANDLE_VALUE) CloseHandle(value); }
+};
+struct FixtureDescriptor {
+  PSECURITY_DESCRIPTOR value = nullptr;
+  ~FixtureDescriptor() { if (value) LocalFree(value); }
+};
+StoreBytes SavedBytes(const std::filesystem::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  Require(file.good(), "export fixture read failed");
+  return StoreBytes(std::istreambuf_iterator<char>(file), {});
+}
+void SavedBytes(const std::filesystem::path& path, const StoreBytes& bytes) {
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
+  file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  file.close();
+  Require(!file.fail(), "export fixture write failed");
+}
+std::wstring DaclText(PSECURITY_DESCRIPTOR descriptor) {
+  LPWSTR text = nullptr;
+  Require(ConvertSecurityDescriptorToStringSecurityDescriptorW(
+              descriptor, SDDL_REVISION_1, DACL_SECURITY_INFORMATION,
+              &text, nullptr), "export fixture DACL format failed");
+  const std::wstring result(text);
+  LocalFree(text);
+  return result;
+}
+std::wstring FileDacl(const std::filesystem::path& path) {
+  FixtureDescriptor descriptor;
+  Require(GetNamedSecurityInfoW(const_cast<wchar_t*>(path.c_str()),
+                                SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                                nullptr, nullptr, nullptr, nullptr,
+                                &descriptor.value) == ERROR_SUCCESS,
+          "export fixture DACL read failed");
+  return DaclText(descriptor.value);
+}
+std::wstring FileDacl(HANDLE handle) {
+  FixtureDescriptor descriptor;
+  Require(GetSecurityInfo(handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                          nullptr, nullptr, nullptr, nullptr,
+                          &descriptor.value) == ERROR_SUCCESS,
+          "export fixture staging DACL read failed");
+  return DaclText(descriptor.value);
+}
+void SetFileDacl(const std::filesystem::path& path, const std::wstring& text) {
+  FixtureDescriptor descriptor;
+  Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+              text.c_str(), SDDL_REVISION_1, &descriptor.value, nullptr),
+          "export fixture DACL parse failed");
+  PACL acl = nullptr;
+  BOOL present = FALSE, defaulted = FALSE;
+  Require(GetSecurityDescriptorDacl(descriptor.value, &present, &acl, &defaulted),
+          "export fixture DACL decode failed");
+  Require(SetNamedSecurityInfoW(const_cast<wchar_t*>(path.c_str()),
+              SE_FILE_OBJECT, DACL_SECURITY_INFORMATION |
+                  PROTECTED_DACL_SECURITY_INFORMATION,
+              nullptr, nullptr, acl, nullptr) == ERROR_SUCCESS,
+          "export fixture DACL update failed");
+}
+void Exports() {
+  wchar_t temporary[32768];
+  const auto count = GetTempPathW(32768, temporary);
+  Require(count > 0 && count < 32768, "export fixture directory unavailable");
+  const auto root = std::filesystem::path(temporary) /
+      (L"bloat-export-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+       std::to_wstring(GetTickCount64()));
+  Require(std::filesystem::create_directory(root), "export fixture already exists");
+  struct DirectoryCleanup {
+    std::filesystem::path path;
+    ~DirectoryCleanup() {
+      std::error_code ignored;
+      std::filesystem::remove_all(path, ignored);
+    }
+  } cleanup{root};
+  const auto target = root / L"saved-\u00e9-\u68c0\u9a8c.txt";
+  const auto fresh = root / L"new.txt";
+  const StoreBytes original{1, 2, 3, 4, 5}, replacement{9, 8, 7};
+  std::atomic_bool alive{true};
+  auto no_staging = [&] {
+    for (const auto& item : std::filesystem::directory_iterator(root))
+      Require(item.path().filename().wstring().find(L".bloat-export-") != 0,
+              "export left a staging file after completion");
+  };
+  auto success = [&](const FileResult& result) {
+    Require(result.error.empty() && !result.cancelled, "export unexpectedly failed");
+    no_staging();
+  };
+  success(WindowsFilesTestAccess::Save(target, original, alive));
+  Require(SavedBytes(target) == original, "new export bytes differ");
+  const auto original_acl = FileDacl(target);
+  success(WindowsFilesTestAccess::Save(target, replacement, alive));
+  Require(SavedBytes(target) == replacement && FileDacl(target) == original_acl,
+          "overwrite changed permissions or saved the wrong bytes");
+  SavedBytes(target, original);
+
+  auto failed = [&](const FileResult& result) {
+    Require(!result.error.empty() && !result.cancelled, "export failure was not reported");
+    Require(SavedBytes(target) == original && FileDacl(target) == original_acl,
+            "failed export damaged the original file");
+    no_staging();
+  };
+  const auto partial_write = [](void* handle, const StoreBytes& bytes) {
+    DWORD written = 0;
+    Require(WriteFile(handle, bytes.data(), 1, &written, nullptr) && written == 1,
+            "partial-write fixture failed");
+    return false;
+  };
+  failed(WindowsFilesTestAccess::Save(target, replacement, alive, partial_write));
+  failed(WindowsFilesTestAccess::Save(target, replacement, alive, {},
+                                      [](void*) { return false; }));
+  const auto unsaved = WindowsFilesTestAccess::Save(fresh, replacement, alive,
+                                                   partial_write);
+  Require(!unsaved.error.empty() && !std::filesystem::exists(fresh),
+          "failed new export exposed a partial destination");
+  no_staging();
+  const auto cancelled = WindowsFilesTestAccess::Save(
+      target, replacement, alive, {}, [&](void* handle) {
+        Require(FlushFileBuffers(handle), "cancellation fixture flush failed");
+        alive = false;
+        return true;
+      });
+  Require(cancelled.cancelled && cancelled.error.empty() &&
+              SavedBytes(target) == original && FileDacl(target) == original_acl,
+          "cancelled export changed the existing destination");
+  no_staging();
+  Require(WindowsFilesTestAccess::Save(fresh, replacement, alive).cancelled &&
+              !std::filesystem::exists(fresh), "pre-cancelled export created a file");
+  alive = true;
+  {
+    // Allow inspection and staging, but prevent the final destination rename.
+    FixtureHandle locked{CreateFileW(target.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr)};
+    Require(locked.value != INVALID_HANDLE_VALUE, "export fixture lock failed");
+    failed(WindowsFilesTestAccess::Save(target, replacement, alive));
+  }
+  // A file created after the dialog is not silently overwritten by a new save.
+  const auto collision = WindowsFilesTestAccess::Save(
+      fresh, replacement, alive, {}, [&](void* handle) {
+        SavedBytes(fresh, original);
+        return FlushFileBuffers(handle) != FALSE;
+      });
+  Require(!collision.error.empty() && SavedBytes(fresh) == original,
+          "export overwrote a newly appeared destination");
+  no_staging();
+  Require(SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_READONLY),
+          "read-only fixture setup failed");
+  failed(WindowsFilesTestAccess::Save(target, replacement, alive));
+  Require(GetFileAttributesW(target.c_str()) & FILE_ATTRIBUTE_READONLY,
+          "export cleared the read-only attribute");
+  Require(SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL),
+          "read-only fixture reset failed");
+  constexpr DWORD retained = FILE_ATTRIBUTE_NOT_CONTENT_INDEXED | FILE_ATTRIBUTE_TEMPORARY;
+  Require(SetFileAttributesW(target.c_str(), retained), "export fixture attributes failed");
+  success(WindowsFilesTestAccess::Save(target, replacement, alive));
+  Require((GetFileAttributesW(target.c_str()) & retained) == retained,
+          "export lost supported file attributes");
+  Require(SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL),
+          "export fixture attributes reset failed");
+  SavedBytes(target, original);
+  // Streams and protected DACLs require a filesystem with those capabilities.
+  wchar_t volume[32768];
+  DWORD flags = 0;
+  Require(GetVolumePathNameW(root.c_str(), volume, 32768) &&
+              GetVolumeInformationW(volume, nullptr, 0, nullptr, nullptr,
+                                    &flags, nullptr, 0),
+          "export fixture volume inspection failed");
+  if (flags & FILE_NAMED_STREAMS) {
+    const auto stream = std::filesystem::path(target.wstring() + L":fixture");
+    SavedBytes(stream, {4, 2});
+    const auto result = WindowsFilesTestAccess::Save(target, replacement, alive);
+    failed(result);
+    Require(result.error.find("additional file streams") != std::string::npos &&
+                SavedBytes(stream) == StoreBytes({4, 2}),
+            "export lost an alternate stream or gave an unclear refusal");
+    Require(DeleteFileW(stream.c_str()), "export stream fixture cleanup failed");
+  }
+  if (flags & FILE_PERSISTENT_ACLS) {
+    FixtureHandle token;
+    Require(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.value),
+            "export fixture token unavailable");
+    DWORD size = 0;
+    GetTokenInformation(token.value, TokenUser, nullptr, 0, &size);
+    std::vector<unsigned char> user(size);
+    Require(GetTokenInformation(token.value, TokenUser, user.data(), size, &size),
+            "export fixture user unavailable");
+    LPWSTR sid = nullptr;
+    Require(ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid,
+                                  &sid), "export fixture SID unavailable");
+    const auto private_acl = L"D:P(A;;FA;;;" + std::wstring(sid) + L")";
+    LocalFree(sid);
+    SetFileDacl(target, private_acl);
+    const auto protected_acl = FileDacl(target);
+    success(WindowsFilesTestAccess::Save(
+        target, replacement, alive, [&](void* handle, const StoreBytes& bytes) {
+          Require(FileDacl(handle) == protected_acl,
+                  "staging permissions were broadened before the write");
+          DWORD written = 0;
+          return WriteFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()),
+                            &written, nullptr) && written == bytes.size();
+        }));
+    Require(FileDacl(target) == protected_acl && SavedBytes(target) == replacement,
+            "overwrite broadened the protected DACL");
+    const auto result = WindowsFilesTestAccess::Save(target, original, alive,
+                                                     partial_write);
+    Require(!result.error.empty() && FileDacl(target) == protected_acl &&
+                SavedBytes(target) == replacement,
+            "failed private export changed its destination");
+    no_staging();
+    Require(SetNamedSecurityInfoW(const_cast<wchar_t*>(target.c_str()),
+                SE_FILE_OBJECT, DACL_SECURITY_INFORMATION |
+                    PROTECTED_DACL_SECURITY_INFORMATION,
+                nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS,
+            "export fixture null DACL setup failed");
+    const auto null_acl = FileDacl(target);
+    success(WindowsFilesTestAccess::Save(target, original, alive));
+    Require(FileDacl(target) == null_acl && SavedBytes(target) == original,
+            "export changed an explicit null DACL");
+    SetFileDacl(target, L"D:P(A;;FA;;;WD)");
+  }
+}
 struct TransferResult {
   DWORD owner = GetCurrentThreadId();
   int starts = 0, ends = 0;
@@ -480,6 +720,7 @@ int main() {
                                 nullptr, GetModuleHandleW(nullptr), nullptr);
   if (!window) return 1;
   try {
+    Exports();
     Transfers();
     Selections();
     Drops(window);

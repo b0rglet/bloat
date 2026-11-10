@@ -1,6 +1,7 @@
 #ifndef DESKTOP_SERVICES_WINDOWS_WINDOWS_FILES_H_
 #define DESKTOP_SERVICES_WINDOWS_WINDOWS_FILES_H_
 #include "protected_store.h"
+#include <atomic>
 #include <functional>
 namespace desktop_services {
 struct NativeFile {
@@ -35,6 +36,13 @@ class WindowsFiles {
 
  private:
   friend struct WindowsFilesTestAccess;
+  struct SaveOperations {
+    std::function<bool(void*, const StoreBytes&)> write;
+    std::function<bool(void*)> flush;
+  };
+  static FileResult SaveToPath(const std::wstring& path, const StoreBytes& bytes,
+                               const std::atomic_bool& alive,
+                               const SaveOperations& operations);
   bool AcceptDrop(void* object);
   struct Impl;
   std::unique_ptr<Impl> impl_;

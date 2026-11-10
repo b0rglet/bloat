@@ -8,8 +8,10 @@
 #include "windows_file_selection.h"
 #include "windows_data_transfer.h"
 #include "windows_shell.h"
+#include <aclapi.h>
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <mutex>
 #include <shellapi.h>
 #include <shldisp.h>
@@ -36,6 +38,39 @@ struct Handle {
     if (value != INVALID_HANDLE_VALUE) CloseHandle(value);
   }
 };
+struct ExportSecurity {
+  PSECURITY_DESCRIPTOR value = nullptr;
+  ~ExportSecurity() { if (value) LocalFree(value); }
+};
+struct ExportStage {
+  HANDLE value = INVALID_HANDLE_VALUE;
+  bool published = false;
+  ~ExportStage() {
+    if (value == INVALID_HANDLE_VALUE) return;
+    if (!published) {
+      // The creation handle retains DELETE access even when the destination's
+      // copied DACL would prevent reopening the temporary file for cleanup.
+      FILE_DISPOSITION_INFO disposition{TRUE};
+      SetFileInformationByHandle(value, FileDispositionInfo, &disposition,
+                                 sizeof(disposition));
+    }
+    CloseHandle(value);
+  }
+};
+bool SameExportAcl(PACL expected, PACL actual) {
+  if (!expected || !actual) return expected == actual;
+  if (expected->AclRevision != actual->AclRevision ||
+      expected->AceCount != actual->AceCount) return false;
+  for (DWORD i = 0; i < expected->AceCount; ++i) {
+    void* left = nullptr;
+    void* right = nullptr;
+    if (!GetAce(expected, i, &left) || !GetAce(actual, i, &right)) return false;
+    const auto size = static_cast<ACE_HEADER*>(left)->AceSize;
+    if (size != static_cast<ACE_HEADER*>(right)->AceSize ||
+        std::memcmp(left, right, size)) return false;
+  }
+  return true;
+}
 std::string Name(std::wstring path) {
   const auto slash = path.find_last_of(L"/\\");
   if (slash != std::wstring::npos) path.erase(0, slash + 1);
@@ -618,6 +653,136 @@ bool WindowsFiles::Paste(Completion done) {
   Check(OleGetClipboard(object.put()));
   return impl_->FromObject(object.get(), std::move(done));
 }
+FileResult WindowsFiles::SaveToPath(const std::wstring& path,
+                                   const StoreBytes& bytes,
+                                   const std::atomic_bool& alive,
+                                   const SaveOperations& operations) {
+  try {
+    if (bytes.empty() || bytes.size() > kMaxBytes)
+      throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
+    if (!alive) return FileResult{{}, true, {}};
+    const auto slash = path.find_last_of(L"/\\");
+    if (slash == std::wstring::npos || slash + 1 == path.size() ||
+        path.find(L':', slash + 1) != std::wstring::npos)
+      throw FileFailure{"Choose a regular file as the destination."};
+
+    // Open without truncating and exclude other data writers on this file.
+    // Sharing delete access permits our final same-directory replacement.
+    Handle destination{CreateFileW(
+        path.c_str(), GENERIC_WRITE | READ_CONTROL,
+        FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+    const auto open_error = GetLastError();
+    const bool replacing = destination.value != INVALID_HANDLE_VALUE;
+    ExportSecurity security;
+    BY_HANDLE_FILE_INFORMATION previous{};
+    if (!replacing && open_error != ERROR_FILE_NOT_FOUND &&
+        open_error != ERROR_PATH_NOT_FOUND)
+      throw FileFailure{"The selected destination could not be opened."};
+    if (replacing) {
+      if (GetFileType(destination.value) != FILE_TYPE_DISK ||
+          !GetFileInformationByHandle(destination.value, &previous))
+        throw FileFailure{"The selected destination could not be inspected."};
+      constexpr DWORD supported = FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE |
+          FILE_ATTRIBUTE_NOT_CONTENT_INDEXED | FILE_ATTRIBUTE_TEMPORARY;
+      if (previous.dwFileAttributes & ~supported)
+        throw FileFailure{
+            "This destination has special file attributes. Choose another filename."};
+      struct Streams {
+        HANDLE value;
+        ~Streams() { if (value != INVALID_HANDLE_VALUE) FindClose(value); }
+      } streams{INVALID_HANDLE_VALUE};
+      WIN32_FIND_STREAM_DATA stream{};
+      streams.value = FindFirstStreamW(path.c_str(), FindStreamInfoStandard,
+                                       &stream, 0);
+      if (streams.value == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        if (error != ERROR_HANDLE_EOF && error != ERROR_INVALID_PARAMETER)
+          throw FileFailure{"The destination's file streams could not be inspected."};
+      } else {
+        do {
+          if (std::wstring(stream.cStreamName) != L"::$DATA")
+            throw FileFailure{
+                "This destination has additional file streams. Choose another filename."};
+        } while (FindNextStreamW(streams.value, &stream));
+        if (GetLastError() != ERROR_HANDLE_EOF)
+          throw FileFailure{"The destination's file streams could not be inspected."};
+      }
+      if (GetSecurityInfo(destination.value, SE_FILE_OBJECT,
+                          DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                          nullptr, nullptr, &security.value) != ERROR_SUCCESS)
+        throw FileFailure{"The destination's permissions could not be preserved."};
+    }
+
+    // Export plaintext only within the chosen directory. CREATE_NEW prevents
+    // a collision from truncating an existing file; the DACL applies before
+    // any plaintext is written. This is handled-failure cleanup, not a promise
+    // to remove staging files after a process kill or power failure.
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), security.value,
+                                    FALSE};
+    static std::atomic_uint64_t next{0};
+    ExportStage stage;
+    std::wstring staging;
+    const auto file_attributes = replacing ? previous.dwFileAttributes
+                                           : FILE_ATTRIBUTE_NORMAL;
+    for (int attempt = 0; attempt < 32; ++attempt) {
+      staging = path.substr(0, slash + 1) + L".bloat-export-" +
+                std::to_wstring(GetCurrentProcessId()) + L"-" +
+                std::to_wstring(GetTickCount64()) + L"-" +
+                std::to_wstring(next++) + L".tmp";
+      stage.value = CreateFileW(
+          staging.c_str(), GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE,
+          security.value ? &attributes : nullptr, CREATE_NEW,
+          file_attributes, nullptr);
+      if (stage.value != INVALID_HANDLE_VALUE) break;
+      if (GetLastError() != ERROR_FILE_EXISTS) break;
+    }
+    if (stage.value == INVALID_HANDLE_VALUE)
+      throw FileFailure{"A temporary file could not be created in the selected folder."};
+    if (replacing) {
+      // Creation may merge inheritable parent ACEs into an unprotected DACL.
+      // Refuse any changed permissions before writing plaintext; reproducing
+      // arbitrary inheritance policies is outside an attachment export.
+      ExportSecurity actual;
+      PACL expected_acl = nullptr, actual_acl = nullptr;
+      BOOL expected_present = FALSE, actual_present = FALSE, defaulted = FALSE;
+      SECURITY_DESCRIPTOR_CONTROL expected_control = 0, actual_control = 0;
+      DWORD revision = 0;
+      if (GetSecurityInfo(stage.value, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                          nullptr, nullptr, nullptr, nullptr, &actual.value) != ERROR_SUCCESS ||
+          !GetSecurityDescriptorDacl(security.value, &expected_present, &expected_acl, &defaulted) ||
+          !GetSecurityDescriptorDacl(actual.value, &actual_present, &actual_acl, &defaulted) ||
+          !GetSecurityDescriptorControl(security.value, &expected_control, &revision) ||
+          !GetSecurityDescriptorControl(actual.value, &actual_control, &revision) ||
+          expected_present != actual_present ||
+          ((expected_control ^ actual_control) & SE_DACL_PROTECTED) ||
+          !SameExportAcl(expected_acl, actual_acl))
+        throw FileFailure{"The destination's permissions could not be preserved. Choose another filename."};
+    }
+    if (replacing && !SetFileTime(stage.value, &previous.ftCreationTime,
+                                  nullptr, nullptr))
+      throw FileFailure{"The destination's creation time could not be preserved."};
+    DWORD written = 0;
+    const bool wrote = operations.write
+        ? operations.write(stage.value, bytes)
+        : (WriteFile(stage.value, bytes.data(), static_cast<DWORD>(bytes.size()),
+                      &written, nullptr) && written == bytes.size());
+    if (!wrote || !(operations.flush ? operations.flush(stage.value)
+                                    : FlushFileBuffers(stage.value)))
+      throw FileFailure{"The selected destination could not be fully saved."};
+    if (!alive) return FileResult{{}, true, {}};
+    // No copy/delete fallback and no pre-emptive destination deletion. For a
+    // new path, do not overwrite a file that appeared after the dialog closed.
+    if (!MoveFileExW(staging.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH |
+                         (replacing ? MOVEFILE_REPLACE_EXISTING : 0)))
+      throw FileFailure{"The completed file could not replace the selected destination."};
+    stage.published = true;
+    // Publication is the commit point: a later cancellation cannot undo it.
+    return FileResult{};
+  } catch (const FileFailure& error) {
+    return FileResult{{}, false, error.message};
+  }
+}
 bool WindowsFiles::Save(std::string name, StoreBytes bytes, Completion done) {
   if (bytes.empty() || bytes.size() > kMaxBytes)
     throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
@@ -645,19 +810,7 @@ bool WindowsFiles::Save(std::string name, StoreBytes bytes, Completion done) {
         Check(dialog->GetResult(item.put()));
         auto path = ItemPath(item.get());
         if (!state.alive) return FileResult{{}, true, {}};
-        // Only the user-selected destination receives exported plaintext.
-        Handle file{CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
-                                CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
-        if (file.value == INVALID_HANDLE_VALUE ||
-            GetFileType(file.value) != FILE_TYPE_DISK)
-          throw FileFailure{"The selected destination could not be opened."};
-        DWORD written = 0;
-        if (!WriteFile(file.value, bytes.data(),
-                       static_cast<DWORD>(bytes.size()), &written, nullptr) ||
-            written != bytes.size() || !FlushFileBuffers(file.value))
-          throw FileFailure{
-              "The selected destination could not be fully saved."};
-        return FileResult{};
+        return SaveToPath(path, bytes, state.alive, {});
       },
       std::move(done));
 }
