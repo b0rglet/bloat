@@ -66,6 +66,13 @@ selects account-scoped rooms and Spaces; each
 [`ConnectedAccount`](../apps/bloat/lib/app/connected_account.dart) retains its
 controller and read/notification coordinators.
 
+On macOS, `BloatApp` also owns the main and Settings views above a
+[`ViewCollection`](../apps/bloat/lib/platform/macos_app_windows.dart). They share
+one engine and the existing accounts, but have separate navigators. Native
+services bind to explicit Flutter view IDs; conversation focus and notifications
+stay attached to the main window. See [Settings window behavior](development.md#multiple-accounts)
+for closing, reopening and the experimental Flutter adapter.
+
 Room and thread controllers share
 [`ChatAccountState`](../apps/bloat/lib/core/chat_account_state.dart), with drafts
 keyed by conversation. Their timeline subscriptions, scroll positions and read
@@ -122,6 +129,12 @@ Subscription generations prevent old room updates from replacing the current vie
 | Crypto, sync state, events, media and queued sends | Matrix SDK's encrypted SQLite stores, separate for each account. |
 | Drafts, unfinished replies/edits, scroll positions and read progress | App [`WorkspaceStore`](../apps/bloat/lib/platform/workspace_store.dart), an encrypted file per account. |
 | Shared appearance, column widths and account/Space selection | [`AppPreferencesStore`](../apps/bloat/lib/platform/app_preferences.dart), in OS-protected storage. |
+
+[`PreferencesWriter`](../apps/bloat/lib/app/preferences_writer.dart) owns debounce,
+serialized preference writes and retryable save warnings. Its checked flush
+includes snapshots received during a write; it outlives individual Settings
+views and account selections. `BloatApp` chooses the state to persist without
+also managing the write queue.
 
 Flutter renders a [window of rows](../apps/bloat/lib/features/timeline/windowed_timeline.dart)
 from bounded presentation snapshots. Rust retains a small cache of SDK timelines

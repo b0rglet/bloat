@@ -6,6 +6,7 @@ import 'alpha_install.dart';
 import 'lib/build_tools.dart';
 import 'lib/fixture_entrypoints.dart';
 import 'lib/native_license_artifacts.dart';
+import 'lib/native_windows.dart';
 import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';
 
@@ -87,6 +88,12 @@ Future<Map<String, dynamic>> auditApplication(
       'The alpha must retain Bloat’s existing account and application identity.',
     );
   }
+  if (metadata['BloatMultiWindow'] != true &&
+      metadata['BloatMultiWindow'] != 'YES') {
+    throw const ToolFailure(
+      'The alpha must use the production native window host.',
+    );
+  }
   final framework = File(
     '${app.path}/Contents/Frameworks/App.framework/Versions/A/App',
   );
@@ -160,6 +167,7 @@ class AlphaPackager {
           ...Platform.environment,
           'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
           'FLUTTER_MACOS_ARM64_ONLY': 'true',
+          nativeWindowsBuildSetting: 'YES',
         };
         await tools.logged(
           ['flutter', 'build', 'macos', '--release', '--target=lib/main.dart'],

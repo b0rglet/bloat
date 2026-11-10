@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 import 'lib/build_tools.dart';
 import 'lib/desktop_acceptance.dart';
 import 'lib/macos_artifact.dart';
+import 'lib/native_windows.dart';
 import 'lib/tool_runtime.dart';
 
 class _Call {
@@ -95,6 +96,14 @@ void main() {
           '--dart-define',
           'EXAMPLE=a b',
         ],
+        [
+          '/usr/bin/plutil',
+          '-replace',
+          'BloatMultiWindow',
+          '-bool',
+          'true',
+          '$app/Contents/Info.plist',
+        ],
         ['bash', 'tool/finalize_macos_app.sh', app],
         [
           'dart',
@@ -112,9 +121,13 @@ void main() {
         everyElement(root),
       );
       expect(
-        tools.calls.map((call) => call.environment),
+        tools.calls.skip(1).map((call) => call.environment),
         everyElement(environment),
       );
+      expect(tools.calls.first.environment, {
+        ...environment,
+        nativeWindowsBuildSetting: 'YES',
+      });
       await withDesktopBuildLock(() async {}, root: root);
     });
   }
@@ -139,7 +152,16 @@ void main() {
     ]);
     expect(app, startsWith('${prior.path}/apps/bloat/'));
     expect(tools.calls[1].directory, root);
-    expect(tools.calls[1].command, ['bash', 'tool/finalize_macos_app.sh', app]);
+    expect(tools.calls[1].command, [
+      '/usr/bin/plutil',
+      '-replace',
+      'BloatMultiWindow',
+      '-bool',
+      'false',
+      '$app/Contents/Info.plist',
+    ]);
+    expect(tools.calls[2].command, ['bash', 'tool/finalize_macos_app.sh', app]);
+    expect(tools.calls.first.environment?[nativeWindowsBuildSetting], 'NO');
     expect(tools.calls.last.command, [
       'codesign',
       '--verify',
@@ -181,14 +203,14 @@ void main() {
       buildLog: build,
       auditLog: audit,
     );
-    expect(tools.calls.map((call) => call.log), [build, null, audit]);
+    expect(tools.calls.map((call) => call.log), [build, null, null, audit]);
     expect(tools.calls.first.command.skip(4), [
       '--no-pub',
       '--target=lib/main.dart',
     ]);
   });
 
-  for (var stage = 1; stage <= 3; stage++) {
+  for (var stage = 1; stage <= 4; stage++) {
     test(
       'artifact failure at stage $stage prevents subsequent operations',
       () async {
@@ -217,7 +239,7 @@ void main() {
           tools.locked(() => restoreNormalBuilds({}, 'release', tools: tools)),
           throwsA(isA<ToolFailure>()),
         );
-        expect(tools.calls, hasLength(stage + 3));
+        expect(tools.calls, hasLength(stage + 4));
         final debug = tools.calls.skip(stage).toList();
         expect(debug.first.command, [
           'flutter',
@@ -226,7 +248,8 @@ void main() {
           '--debug',
           '--target=lib/main.dart',
         ]);
-        expect(debug[1].command.first, 'bash');
+        expect(debug[1].command.first, '/usr/bin/plutil');
+        expect(debug[2].command.first, 'bash');
         expect(
           debug.last.command[1],
           'packages/bloat_matrix/tool/audit_bundle.dart',
@@ -252,7 +275,7 @@ void main() {
         } else {
           await expectLater(restore, throwsA(isA<ToolFailure>()));
         }
-        expect(tools.calls, hasLength(failure ?? 3));
+        expect(tools.calls, hasLength(failure ?? 4));
         expect(
           tools.calls.where((call) => call.command.contains('--debug')),
           isEmpty,
@@ -276,6 +299,11 @@ Future<void> main(List<String> args) async {
   if (pipe == null) exit(32);
   final values = jsonDecode(await File(pipe).readAsString()) as Map;
   if (values['BLOAT_TEST_PASSWORD'] != 'synthetic-artifact-canary') exit(33);
+  if (args.first == 'flutter') {
+    final plist = File('${Directory.current.path}/build/macos/Build/Products/Release/Bloat.app/Contents/Info.plist');
+    await plist.parent.create(recursive: true);
+    await plist.writeAsString('<plist version="1.0"><dict/></plist>');
+  }
   await File(Platform.environment['BLOAT_ARTIFACT_EVENTS']!).writeAsString(
     '${jsonEncode({'stage': args.first, 'directory': Directory.current.path, 'private_pipe': true})}\n',
     mode: FileMode.append,
@@ -341,6 +369,29 @@ Future<void> main() async {
     expect(
       '${result.stdout}${result.stderr}',
       isNot(contains('synthetic-artifact-canary')),
+    );
+  });
+
+  test('native window fixture opt-in is stamped before signing', () async {
+    final tools = _ArtifactTools(root: root);
+    await buildMacosArtifact(
+      tools,
+      mode: 'debug',
+      kind: MacosArtifactKind.fixture,
+      nativeWindows: true,
+      environment: {nativeWindowsBuildSetting: 'NO'},
+    );
+    expect(tools.calls.first.environment?[nativeWindowsBuildSetting], 'YES');
+    expect(tools.calls[1].command[4], 'true');
+    expect(tools.calls[2].command.first, 'bash');
+    await expectLater(
+      buildMacosArtifact(
+        tools,
+        mode: 'debug',
+        kind: MacosArtifactKind.application,
+        nativeWindows: false,
+      ),
+      throwsA(isA<ToolFailure>()),
     );
   });
 }

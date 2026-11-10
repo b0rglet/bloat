@@ -77,6 +77,29 @@ cancellation throws `cancelled`, an empty clipboard selection is an empty list,
 and save-dialog cancellation returns `false`. A missing implementation is never
 treated as successful delivery or a cancelled picker.
 
+On macOS, an embedding host can register additional windows from the same Flutter
+engine through its published `DesktopServicesPlugin`: call
+`bindWindow(viewId:window:primary:)` with the SDK view ID and an already validated,
+engine-owned `NSWindow`, then `unbindWindow(viewId:)` before destroying it. Binding
+returns false if the attached Flutter root cannot be resolved. The plugin accepts
+no native pointer or window handle from Dart. Legacy implicit-view hosts need no
+registration change.
+
+`DesktopServices(viewId: id)` targets that registered window for window controls,
+file dialogs and browser authentication. Its events contain only that view's
+focus changes. The default client keeps primary-window focus, notification
+activation and file-drop events; notification policy and storage remain shared
+within the engine. Drops belong to the primary window. Explicit view targeting
+is currently macOS-only and rejects unavailable views rather than falling back
+to another window. Only the default client may dispose engine services.
+
+One file panel and one browser session remain allowed per engine. Their anchors
+are captured when the operation starts; closing/unbinding its window cancels
+the pending replies and its panel/browser session without changing another
+window. Native credential fields resolve their actual host when returning
+keyboard focus. Window creation, settings contents, account ownership, and quit
+policy remain with the application.
+
 Notification fields are defined by
 [`DesktopNotification` and `NotificationAction`](lib/src/models.dart); operations
 live in [`DesktopNotifications`](lib/src/services.dart). Their opaque identities

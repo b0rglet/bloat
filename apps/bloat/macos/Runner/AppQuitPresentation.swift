@@ -17,6 +17,8 @@ final class AppQuitPresentation {
 
   init(window: NSWindow? = nil) { mainWindow = window }
 
+  func bindMainWindow(_ window: NSWindow?) { mainWindow = window }
+
   func attach(_ messenger: FlutterBinaryMessenger, window: NSWindow? = nil) {
     if let window = window { mainWindow = window }
     let channel = FlutterMethodChannel(name: "dev.slopbot.bloat/quit", binaryMessenger: messenger)

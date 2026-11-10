@@ -190,6 +190,26 @@ private final class CredentialTestRoot: NSView {
     // AppKit is free to use separate editors for secure and ordinary fields.
     if previousEditor !== foreignEditor { precondition(previousEditor.string.isEmpty) }
 
+    let settingsWindow = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 400, height: 300),
+      styleMask: [.titled], backing: .buffered, defer: true)
+    let settingsRoot = CredentialTestRoot(frame: root.bounds)
+    settingsWindow.contentView = settingsRoot
+    let settingsCredentials = DesktopCredentialsView(configuration: configuration)
+    settingsCredentials.flutterView = root // A registrar's legacy primary view must not win.
+    settingsCredentials.flutterViewForWindow = { [weak settingsWindow, weak settingsRoot] window in
+      window === settingsWindow ? settingsRoot : nil
+    }
+    settingsRoot.addSubview(settingsCredentials)
+    let primaryResponder = host.firstResponder
+    _ = edit(settingsCredentials, settingsCredentials.password, "fixture-secondary-password")
+    settingsCredentials.blur()
+    precondition(settingsWindow.firstResponder === settingsRoot,
+      "Native fields must return focus to their actual Flutter window")
+    precondition(host.firstResponder === primaryResponder,
+      "Secondary native field traversal must not touch the main window")
+    precondition(!settingsWindow.isVisible && !settingsWindow.isKeyWindow)
+    settingsCredentials.dispose()
+
     for key in ["backgroundColor", "textColor", "borderColor", "accentColor"] {
       var invalid = args; invalid[key] = -1
       precondition(DesktopCredentialsConfiguration(invalid) == nil)

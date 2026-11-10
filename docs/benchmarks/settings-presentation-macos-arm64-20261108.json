@@ -1,0 +1,236 @@
+{
+  "recordedAtUtc": "2026-11-08T21:25:36.392197Z",
+  "platform": "macOS arm64 / Flutter 3.47.2",
+  "sourceSha256": {
+    "apps/bloat/lib/platform/macos_app_windows.dart": "2f71e8e8fabd71d742bce2bdc03981390345c3b3975fd2fe2698d6becc38db0c",
+    "apps/bloat/macos/Runner/AppWindowHost.swift": "4735fcab49be38efd25c6b6ee28cdeb096736b7b85e952b6c11edcf7d18d591f",
+    "apps/bloat/lib/dev/windowing_probe.dart": "ded3d364aed6d3515b06ad8eadde7e896276eba41c719819d1574fafbbb1f6ff"
+  },
+  "cause": "Flutter automatically shows a new regular window before Bloat binds, positions, styles or populates it.",
+  "change": "Conceal this engine's new secondary windows during synchronous native creation; mount and lay out Settings, then reveal once its rendered IOSurface-backed content is attached. Initial presentation checks at screen refresh cadence with a monotonic two-second failure deadline; existing windows skip this wait and user quit remains independent.",
+  "failedBefore": {
+    "evidence": ".tools/app-windows/20261108T211039Z/result.json",
+    "initialBindAlpha": 1.0,
+    "firstBuildAlpha": 1.0,
+    "testScope": "Concealment temporarily disabled; otherwise same acceptance instrumentation and build/layout barrier."
+  },
+  "passedAfter": [
+    {
+      "foreground": false,
+      "evidence": ".tools/app-windows/20261108T212142Z/result.json",
+      "runs": [
+        {
+          "mode": "normal",
+          "passed": true,
+          "settingsInitialBindAlpha": 0.0,
+          "visibleBeforeConcealment": false,
+          "settingsRevealedAlpha": 1.0,
+          "settingsFirstBuildCount": 10,
+          "everyFirstBuildConcealed": true,
+          "positionedBeforeReveal": true,
+          "resizeKeepsWindowVisible": true,
+          "hiddenMainOpenRevealed": true,
+          "everyRevealHasRenderedContent": true,
+          "revealReadiness": {
+            "3": true,
+            "2": true,
+            "11": true,
+            "4": true,
+            "6": true,
+            "5": true,
+            "8": true,
+            "7": true,
+            "9": true
+          },
+          "renderFailureCleanedUpWithMainHidden": true,
+          "heldPresentationRemainedConcealed": true,
+          "idleCloseHideMs": [
+            3.944500000216067,
+            4.882708308286965,
+            22.217208286747336
+          ],
+          "frameworkErrors": []
+        },
+        {
+          "mode": "stalled_dart",
+          "passed": true,
+          "settingsInitialBindAlpha": 0.0,
+          "visibleBeforeConcealment": false,
+          "settingsRevealedAlpha": 1.0,
+          "settingsFirstBuildCount": 10,
+          "everyFirstBuildConcealed": true,
+          "positionedBeforeReveal": true,
+          "resizeKeepsWindowVisible": true,
+          "hiddenMainOpenRevealed": true,
+          "everyRevealHasRenderedContent": true,
+          "revealReadiness": {
+            "9": true,
+            "5": true,
+            "8": true,
+            "3": true,
+            "6": true,
+            "11": true,
+            "4": true,
+            "7": true,
+            "2": true
+          },
+          "renderFailureCleanedUpWithMainHidden": true,
+          "heldPresentationRemainedConcealed": true,
+          "idleCloseHideMs": [
+            5.0923333037644625,
+            4.332583281211555,
+            7.457916624844074
+          ],
+          "frameworkErrors": []
+        },
+        {
+          "mode": "stalled_main",
+          "passed": true,
+          "settingsInitialBindAlpha": 0.0,
+          "visibleBeforeConcealment": false,
+          "settingsRevealedAlpha": 1.0,
+          "settingsFirstBuildCount": 10,
+          "everyFirstBuildConcealed": true,
+          "positionedBeforeReveal": true,
+          "resizeKeepsWindowVisible": true,
+          "hiddenMainOpenRevealed": true,
+          "everyRevealHasRenderedContent": true,
+          "revealReadiness": {
+            "3": true,
+            "5": true,
+            "4": true,
+            "8": true,
+            "6": true,
+            "7": true,
+            "9": true,
+            "2": true,
+            "11": true
+          },
+          "renderFailureCleanedUpWithMainHidden": true,
+          "heldPresentationRemainedConcealed": true,
+          "idleCloseHideMs": [
+            4.10033343359828,
+            20.06658329628408,
+            4.687458276748657
+          ],
+          "frameworkErrors": []
+        }
+      ]
+    },
+    {
+      "foreground": true,
+      "evidence": ".tools/app-windows/20261108T212326Z/result.json",
+      "runs": [
+        {
+          "mode": "normal",
+          "passed": true,
+          "settingsInitialBindAlpha": 0.0,
+          "visibleBeforeConcealment": false,
+          "settingsRevealedAlpha": 1.0,
+          "settingsFirstBuildCount": 10,
+          "everyFirstBuildConcealed": true,
+          "positionedBeforeReveal": true,
+          "resizeKeepsWindowVisible": true,
+          "hiddenMainOpenRevealed": true,
+          "everyRevealHasRenderedContent": true,
+          "revealReadiness": {
+            "5": true,
+            "9": true,
+            "4": true,
+            "8": true,
+            "11": true,
+            "7": true,
+            "2": true,
+            "3": true,
+            "6": true
+          },
+          "renderFailureCleanedUpWithMainHidden": true,
+          "heldPresentationRemainedConcealed": true,
+          "idleCloseHideMs": [
+            8.50708328653127,
+            14.326750067993999,
+            5.893499939702451
+          ],
+          "frameworkErrors": []
+        },
+        {
+          "mode": "stalled_dart",
+          "passed": true,
+          "settingsInitialBindAlpha": 0.0,
+          "visibleBeforeConcealment": false,
+          "settingsRevealedAlpha": 1.0,
+          "settingsFirstBuildCount": 10,
+          "everyFirstBuildConcealed": true,
+          "positionedBeforeReveal": true,
+          "resizeKeepsWindowVisible": true,
+          "hiddenMainOpenRevealed": true,
+          "everyRevealHasRenderedContent": true,
+          "revealReadiness": {
+            "7": true,
+            "3": true,
+            "5": true,
+            "6": true,
+            "2": true,
+            "4": true,
+            "9": true,
+            "11": true,
+            "8": true
+          },
+          "renderFailureCleanedUpWithMainHidden": true,
+          "heldPresentationRemainedConcealed": true,
+          "idleCloseHideMs": [
+            7.301541743800044,
+            11.080083320848644,
+            26.8392083235085
+          ],
+          "frameworkErrors": []
+        },
+        {
+          "mode": "stalled_main",
+          "passed": true,
+          "settingsInitialBindAlpha": 0.0,
+          "visibleBeforeConcealment": false,
+          "settingsRevealedAlpha": 1.0,
+          "settingsFirstBuildCount": 10,
+          "everyFirstBuildConcealed": true,
+          "positionedBeforeReveal": true,
+          "resizeKeepsWindowVisible": true,
+          "hiddenMainOpenRevealed": true,
+          "everyRevealHasRenderedContent": true,
+          "revealReadiness": {
+            "5": true,
+            "11": true,
+            "2": true,
+            "7": true,
+            "6": true,
+            "4": true,
+            "3": true,
+            "8": true,
+            "9": true
+          },
+          "renderFailureCleanedUpWithMainHidden": true,
+          "heldPresentationRemainedConcealed": true,
+          "idleCloseHideMs": [
+            11.74587500281632,
+            13.209708384238183,
+            10.75500005390495
+          ],
+          "frameworkErrors": []
+        }
+      ]
+    }
+  ],
+  "additionalValidation": {
+    "settingsWidgetTests": 27,
+    "flutterAnalyze": "clean",
+    "independentCodeReview": "no blocking findings",
+    "signedReleaseBuildAndAudit": "passed; native source hashes, signature and fixture exclusion verified",
+    "releaseBuildEvidence": ".tools/settings-presentation-release-build.log",
+    "releaseMainSha256": "54e780646e2127f477fc6583db9d1cf6db29ce31f07f427f1d37741dd1f2ab58"
+  },
+  "limits": [
+    "Native geometry and opacity are observed directly; display scanout is not measured.",
+    "Readiness uses public view/layer properties and the pinned renderer's IOSurface-backed surface layout; revalidate this adapter on Flutter upgrades.",
+    "Fixtures use synthetic data and do not open production credentials."
+  ]
+}

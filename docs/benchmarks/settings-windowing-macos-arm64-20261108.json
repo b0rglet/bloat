@@ -1,0 +1,58 @@
+{
+  "date": "2026-11-08",
+  "base_commit": "fdfc7f35a4a502871aa63c84b1a9822cf59242b5",
+  "source_state": "Uncommitted Settings implementation on top of base_commit",
+  "environment": "macOS ARM64, Flutter 3.47.2 stable, Xcode.app",
+  "production_scope": "Native Settings menu and Cmd+, open a single main-window Settings dialog with Appearance and Accounts. Account selection is independent of chat navigation. Existing credential, notification and quit ownership is retained.",
+  "checks": {
+    "flutter_analyze": "passed",
+    "flutter_test": {"passed": 778, "failed": 0},
+    "native_menu": "Passed real AppDelegate dispatch using the title, shortcut and action from MainMenu.xib; synthetic Cmd+, dispatch, declined requests, minimized-window restoration and quit race guards. No Dart engine or production account was opened.",
+    "native_quit_windows": "passed",
+    "native_quit_deadline": "passed, including stalled Dart/native main thread, repeated quit, explicit reopen, system termination and pending-system/user-quit cases",
+    "visual_review": "Appearance and Accounts reviewed at 1180x780 and 760x560, including the bottom of the smaller scrolling Appearance section",
+    "release_build": "passed",
+    "release_audit": {
+      "native_abi": 19,
+      "native_source_and_hash_verification": "passed",
+      "bundled_license_and_source_verification": "passed",
+      "signature_and_hardened_runtime": "passed",
+      "fixture_entrypoints_absent": true,
+      "main_sha256": "a5d662ea8fae4a6112fa1c5421c80a24b3d0eb3bef0c94ea58d94a27cdd53934"
+    }
+  },
+  "review_fixes": [
+    "Defer Settings edits until an initial legacy workspace migration completes, preserving saved column widths and account-qualified Space selection.",
+    "Restore Escape dismissal after consolidating Appearance into a nondismissible-by-background-click dialog; retain busy account-operation guards."
+  ],
+  "isolated_prototype": {
+    "local_directory": ".tools/windowing-prototype",
+    "production_integration": false,
+    "engine_count": 1,
+    "gate": "Prototype-only override of Flutter's internal mutable isWindowingEnabled flag before binding initialization; stable tooling rejects the reserved feature dart-define. No installed SDK, channel or global configuration changes.",
+    "passed": [
+      "Distinct native main and Settings windows use the same retained Flutter engine",
+      "Twenty native Settings menu action invocations reuse one Settings view",
+      "Both widget trees render updates from the same in-memory preference owner",
+      "Closing and reopening Settings preserves main and preferences",
+      "Closing and reopening main preserves Settings and preferences",
+      "All three runs exit successfully with no Flutter framework errors"
+    ],
+    "quit_presentation_source_sha256": "84c50e8017d47f53061c1e2dfd2c6c242cb29d9cda2c1284108713a2a1940e04",
+    "quit_deadline_ms": 200,
+    "observed_process_exit_ms": {
+      "normal": 16.180992126464844,
+      "stalled_dart": 207.1990966796875,
+      "stalled_native_main_thread": 206.60901069641113
+    },
+    "timing_scope": "Debug prototype; parent-process observation relative to native timestamp immediately before the production requestUserQuit method, including scheduling and pipe-delivery overhead. Bloat's quit implementation was copied unchanged.",
+    "confirmed_integration_requirement": "The real engine registrar returned nil for both view and viewController while two native windows existed. desktop_services currently binds its host through these properties; adoption requires explicit per-window binding while retaining a single account/session/notification owner."
+  },
+  "limits": [
+    "Prototype windows stayed inactive with prohibited activation and forced frames for rendering checks. Native makeKey was refused, so actual per-window focus transitions were not validated.",
+    "No production plugins, accounts, Matrix sessions, credential fields, Passwords, AutoFill or Touch ID were exercised in the prototype.",
+    "Physical menu/keyboard interaction and Windows multi-window runtime acceptance remain untested.",
+    "The prototype and local evidence are ignored working artifacts, not production entrypoints or a claim of production multi-window readiness.",
+    "No Rust, native ABI, native lock or production Flutter feature-gate changes were made."
+  ]
+}

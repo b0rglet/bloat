@@ -82,6 +82,7 @@ final class DesktopCredentialsView: NSView, NSTextFieldDelegate {
   private var closeObserver: NSObjectProtocol?
   private weak var observedWindow: NSWindow?
   weak var flutterView: NSView?
+  var flutterViewForWindow: ((NSWindow) -> NSView?)?
   var sendEvent: ((String, [String: Any]) -> Void)?
   var onDispose: (() -> Void)?
   // Retain the transport for precisely the lifetime of the platform view.
@@ -209,7 +210,8 @@ final class DesktopCredentialsView: NSView, NSTextFieldDelegate {
   func blur() {
     guard username.currentEditor() != nil || password.currentEditor() != nil else { return }
     _ = read()
-    if let view = flutterView, view.window === window { window?.makeFirstResponder(view) }
+    let root = window.flatMap { flutterViewForWindow?($0) } ?? flutterView
+    if let view = root, view.window === window { window?.makeFirstResponder(view) }
     else { window?.makeFirstResponder(nil) }
     reportFocus(nil)
   }

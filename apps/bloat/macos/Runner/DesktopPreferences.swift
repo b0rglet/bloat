@@ -3,8 +3,8 @@ import FlutterMacOS
 
 // Bloat's persisted preferences remain app policy; OS mechanics live in the plugin.
 final class DesktopPreferences {
-  init(controller: FlutterViewController) {
-    let channel = FlutterMethodChannel(name: "dev.slopbot.bloat/desktop", binaryMessenger: controller.engine.binaryMessenger)
+  init(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "dev.slopbot.bloat/desktop", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
       let defaults = UserDefaults.standard
       switch call.method {

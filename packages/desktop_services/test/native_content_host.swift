@@ -2,7 +2,7 @@ import Cocoa
 
 @main struct ContentHostTests {
   static func main() {
-    _ = NSApplication.shared
+    NSApplication.shared.setActivationPolicy(.prohibited)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
       styleMask: [.titled], backing: .buffered, defer: true)
     weak var weakOriginal: NSViewController?
@@ -40,7 +40,36 @@ import Cocoa
     window.contentViewController = nested
     precondition(binding.window === window)
     precondition(binding.rootController === nested)
+
+    let secondary = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 400, height: 300),
+      styleMask: [.titled], backing: .buffered, defer: true)
+    let secondaryController = NSViewController()
+    secondaryController.view = NSView(frame: nested.view.bounds)
+    secondary.contentViewController = secondaryController
+    let registry = DesktopWindowRegistry()
+    precondition(registry.bind(viewId: 7, window: window, view: nested.view, primary: true))
+    precondition(registry.bind(viewId: 12, window: secondary, view: secondaryController.view, primary: false))
+    precondition(registry.primaryViewId == 7 && registry.primary?.window === window)
+    precondition(registry.binding(for: 12)?.window === secondary)
+    precondition(registry.view(in: secondary) === secondaryController.view)
+    precondition(!registry.bind(viewId: 13, window: secondary, view: secondaryController.view, primary: false),
+      "One window must not acquire two view identities")
+    precondition(!registry.bind(viewId: 14, window: secondary, view: nested.view, primary: true),
+      "A root from another window must not replace the primary binding")
+    precondition(registry.primary?.window === window)
+    secondary.contentViewController = nil
+    precondition(registry.binding(for: 12)?.window == nil, "Detached windows become unavailable")
+    precondition(registry.unbind(viewId: 12) === secondary,
+      "Cleanup retains the original weak anchor even after its view has detached")
+    precondition(registry.primary?.window === window && registry.windows.count == 1,
+      "Closing Settings must preserve main-window targeting")
+    secondary.contentViewController = nested
+    precondition(registry.binding(for: 7)?.window == nil,
+      "Registered services must not follow their root into a different window")
+    precondition(registry.unbind(viewId: 7) === window)
+    precondition(registry.primary == nil && registry.windows.isEmpty)
+    secondary.contentViewController = nil
     window.contentViewController = nil
-    print("Native content host: controller retention and restoration passed.")
+    print("Native content host: retention, restoration and registered window isolation passed.")
   }
 }

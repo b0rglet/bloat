@@ -1,0 +1,119 @@
+{
+  "recordedAtUtc": "2026-11-08T18:55:10.594617Z",
+  "baseCommit": "c81f823a212ace1fb5fc53ed82a8d0d80dd1e526",
+  "workingTree": "Uncommitted implementation; exact tested production/fixture source hashes below.",
+  "sourceSha256": {
+    "apps/bloat/macos/Runner/AppDelegate.swift": "74526036c496d6986e46de89deb283cf3d64bcee4421c78944941ac6877b3933",
+    "apps/bloat/macos/Runner/AppWindowHost.swift": "126a71ba3f4d72d71230d37a1db4b5a427cd4180e0f9fcb849e517bce96b4907",
+    "apps/bloat/macos/Runner/MainFlutterWindow.swift": "137fd00fe306c42f2e6190608a6c82177dd8a4428d06423fecc992a52f534701",
+    "apps/bloat/macos/Runner/AppQuitPresentation.swift": "6fa6af4509fdc456dc2637037c0f23da2ed7a26787bc97b3feb07f9ed8054278",
+    "apps/bloat/lib/platform/macos_app_windows.dart": "ab84450ca4f7a14a944d1f0de09705895b25ed8fb0c17d893865391cb80d8767",
+    "apps/bloat/lib/dev/windowing_probe.dart": "3529f825d92ce44a7adaf04e0b2314808b98845f87cd0fe03366b72a4d39ce00",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift": "adecd11c07381bf748d9330403590ce3f072a16f658dc6b04c43edeedd83f581",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopCredentialsFactory.swift": "1f46081f82baafb9c1bdf5859032923838fbe476ddf9896ebb112df975bb9f87",
+    "packages/desktop_services/lib/src/credential_fields.dart": "4af4b4ca4804181fcc908981f9c1b572fa590a4073fb1766d9bd86f0e06b1ad4"
+  },
+  "flutter": {
+    "version": "3.47.2",
+    "channel": "stable",
+    "frameworkRevision": "d3b14c876900e553bc736ca19295fc09e3853e8e",
+    "engineRevision": "a804b261645ef8c13eb3d5c44a5c2fb0340c5539"
+  },
+  "platform": "macOS arm64",
+  "command": "dart tool/test_app_windows.dart --foreground",
+  "localEvidence": ".tools/app-windows/20261108T185129Z/result.json",
+  "localBuildLog": ".tools/app-windows/20261108T185129Z/build.log",
+  "localRestorationLog": ".tools/app-windows/20261108T185129Z/restore.log",
+  "initialHeadlessEvidence": ".tools/app-windows/20261108T184948Z/result.json",
+  "headlessScope": "The first headless run validated real native credential attachment and quit. Its main-window minimum was corrected before the foreground run recorded here.",
+  "checks": {
+    "main_constraints": true,
+    "main_native_credentials": true,
+    "settings_opened_from_native_menu": true,
+    "settings_native_credentials": true,
+    "settings_singleton": true,
+    "shared_preference": true,
+    "settings_constraints": true,
+    "both_real_credential_views": true,
+    "settings_focus": true,
+    "scoped_native_typing": true,
+    "main_focus": true,
+    "real_view_focus_events": true,
+    "native_settings_close": true,
+    "reopen_credentials_0": true,
+    "reopen_credentials_1": true,
+    "reopen_credentials_2": true,
+    "main_close_hides_without_disposal": true,
+    "dock_reopen_keeps_owner": true,
+    "foreground": true,
+    "no_framework_errors": true
+  },
+  "credentialScope": "Actual production DesktopCredentialFields/native text editors in main and Settings; only in-memory synthetic credentials. Typing in Settings did not change main. No accounts, Matrix sessions or OS credential storage access.",
+  "focusScope": "Brief real AppKit key-window transitions, scoped plugin focus reports, and Flutter didChangeViewFocus events validated for Settings and main.",
+  "mainContentMinimum": {
+    "width": 760,
+    "height": 560
+  },
+  "settingsContentMinimum": {
+    "width": 480,
+    "height": 420
+  },
+  "settingsReopenCyclesPerRun": 3,
+  "quit": {
+    "nativeDeadlineMs": 200,
+    "observedExitBudgetMs": 300,
+    "samples": [
+      {
+        "mode": "normal",
+        "exitCode": 0,
+        "observedQuitMs": 38.162946701049805,
+        "passed": true
+      },
+      {
+        "mode": "stalled_dart",
+        "exitCode": 0,
+        "observedQuitMs": 213.84477615356445,
+        "passed": true
+      },
+      {
+        "mode": "stalled_main",
+        "exitCode": 0,
+        "observedQuitMs": 211.64989471435547,
+        "passed": true
+      }
+    ],
+    "measurement": "Native wall-clock timestamp immediately before the real AppDelegate user-quit action to parent-observed process exit; includes scheduling and observation overhead.",
+    "helperProcess": false
+  },
+  "normalDebugRestored": true,
+  "restorationAudit": {
+    "abi": 19,
+    "nativeLoaderMatchesLockedSource": true,
+    "nativeCodeMatchesLockedSource": true,
+    "nativeSectionsMatchLockedSource": true
+  },
+  "previousFrontmostApplicationRestored": true,
+  "frameworkErrors": [],
+  "additionalValidation": {
+    "flutterAnalyze": "No issues found",
+    "fullAppTestsPassed": 786,
+    "subsequentWindowRegressionTestsPassed": 8,
+    "headlessToolingTestsPassed": 235,
+    "legacyReleaseEnginesAndCredentialFields": "Passed; normal Release restored afterward",
+    "legacyReleaseEvidence": ".tools/multiwindow-legacy-engines-release.log",
+    "releaseAudit": "Native source hash, signature, licenses, production window startup and fixture exclusion passed",
+    "releaseWindowTestHooksAbsent": true,
+    "fullAppEvidence": ".tools/multiwindow-app-tests-correct-cwd.log",
+    "toolingEvidence": ".tools/multiwindow-tooling.log"
+  },
+  "diagnostics": {
+    "frameTimeClampMessages": 6,
+    "note": "Flutter emitted frame-time clamp diagnostics during forced-frame acceptance; no framework exception or failed assertion resulted. This synthetic probe explicitly forces frames for inactive-window assertions."
+  },
+  "limits": [
+    "Apple Passwords selection, AutoFill credential-provider behavior and Touch ID were not tested.",
+    "This is a local Debug runtime record; Release build/signature/license audit and legacy fixture runtime are recorded separately.",
+    "Experimental Flutter window APIs are isolated in the platform adapter and tested here on Flutter 3.47.2; revalidate on SDK upgrades."
+  ],
+  "complete": true
+}

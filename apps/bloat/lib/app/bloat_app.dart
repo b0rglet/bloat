@@ -2,13 +2,17 @@ import '../core/appearance.dart';
 import 'glass_widgets.dart';
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/services.dart';
 
 import 'native_widgets.dart';
 import 'quit_coordinator.dart';
 import 'connected_account.dart';
 import 'conversation_route_observer.dart';
+import 'settings_panel.dart';
+import 'app_windows.dart';
+import 'preferences_writer.dart';
 
 import '../core/chat_backend.dart';
 import '../core/account_backend.dart';
@@ -23,6 +27,8 @@ import '../core/notification_router.dart';
 import '../features/auth/login_screen.dart';
 import '../features/about/licenses_panel.dart';
 import '../platform/about_menu.dart';
+import '../platform/settings_menu.dart';
+import '../platform/desktop_shortcuts.dart';
 import '../platform/account_registry.dart';
 import '../platform/app_preferences.dart';
 import '../platform/session_vault.dart';
@@ -42,6 +48,7 @@ class BloatApp extends StatefulWidget {
     this.browserAttempt,
     this.desktopServices = const DesktopServices(),
     this.quitPresentation = const QuitPresentation(),
+    this.windows,
   });
   final ChatBackend? initialBackend;
   final List<ChatBackend> initialBackends;
@@ -52,6 +59,7 @@ class BloatApp extends StatefulWidget {
   final BrowserLoginAttempt Function()? browserAttempt;
   final DesktopServices desktopServices;
   final QuitPresentation quitPresentation;
+  final AppWindows? windows;
 
   @override
   State<BloatApp> createState() => _BloatAppState();
@@ -92,13 +100,8 @@ class _BloatAppState extends State<BloatApp> {
         grouped: _navigation.grouped,
         space: _navigation.selectedSpace,
       );
-  String? _preferenceSignature;
   bool _addingAccount = false;
   AppPreferences? _preferences;
-  AppPreferences? _pendingPreferences;
-  Future<void>? _savingPreferences;
-  Timer? _preferenceTimer;
-  String? _preferenceWarning;
   bool get _persistPreferences =>
       widget.preferencesStore != null ||
       widget.initialBackend == null &&
@@ -108,14 +111,22 @@ class _BloatAppState extends State<BloatApp> {
           !const bool.fromEnvironment('BLOAT_PREVIEW');
   late final _preferenceStore =
       widget.preferencesStore ?? AppPreferencesStore();
+  late final _preferenceWriter = PreferencesWriter(_preferenceStore);
+  String? get _preferenceWarning => _preferenceWriter.warning;
   ChatController? _dropOwner;
   bool _restoring = true;
   String? _restoreError;
   Future<void> Function()? _logoutCleanup;
   bool _retryingLogoutCleanup = false;
   AppearancePreferences _appearance = const AppearancePreferences();
+  final _settingsAppearance = ValueNotifier(const AppearancePreferences());
+  final _settingsBlocked = ValueNotifier(false);
   late final AppLifecycleListener _lifecycle;
   final _navigator = GlobalKey<NavigatorState>();
+  final _settingsNavigator = GlobalKey<NavigatorState>();
+  final _settingsPanel = GlobalKey<SettingsPanelState>();
+  SettingsSection _settingsSection = SettingsSection.appearance;
+  String? _settingsAccountId;
   late final _routes = ConversationRouteObserver(_syncRouteVisibility);
   ChatController? _coveredController;
   VoidCallback? _revealRoute;
@@ -132,6 +143,136 @@ class _BloatAppState extends State<BloatApp> {
   bool _aboutOpen = false;
   VoidCallback? _revealAbout;
   final _aboutMenu = AboutMenu();
+  final _settingsMenu = SettingsMenu();
+  bool _settingsOpen = false;
+
+  bool _requestSettings({SettingsSection? section, String? accountId}) {
+    final context = _navigator.currentContext;
+    // Never replace preferences that are still loading or could not be read.
+    if (!mounted ||
+        _exitPending ||
+        _restartAfterQuit ||
+        _restoring ||
+        _restoreError != null ||
+        (_persistPreferences &&
+            _preferences == null &&
+            _savedAccounts.isNotEmpty) ||
+        context == null) {
+      return false;
+    }
+    if (widget.windows case final windows?) {
+      final panel = _settingsPanel.currentState;
+      if (section != null) {
+        final targetAccount = section == SettingsSection.accounts
+            ? accountId ?? _activeId
+            : accountId;
+        if (panel?.requestSection(section, targetAccount) ?? true) {
+          // Retain accepted requests before the first frame and through a
+          // queued close/reopen. Busy or child-route refusals are not deferred.
+          setState(() {
+            _settingsSection = section;
+            _settingsAccountId =
+                targetAccount ??
+                panel?.selectedAccountId ??
+                _settingsAccountId ??
+                _activeId;
+          });
+        }
+      } else if (panel != null) {
+        _settingsSection = panel.selectedSection;
+        _settingsAccountId = panel.selectedAccountId;
+      }
+      unawaited(_showSettingsWindow(windows));
+      return true;
+    }
+    if (_settingsOpen) return true;
+    _settingsOpen = true;
+    unawaited(
+      _showSettings(
+        context,
+        section ?? SettingsSection.appearance,
+        accountId ?? _activeId,
+      ),
+    );
+    return true;
+  }
+
+  Future<void> _showSettingsWindow(AppWindows windows) async {
+    try {
+      await windows.showSettings();
+    } catch (_) {
+      if (!mounted || _exitPending) return;
+      // The native host itself may be unavailable; don't turn an open failure
+      // into an unhandled error while trying to present its notice.
+      await windows.showMain().catchError((Object _) {});
+      final context = _navigator.currentContext;
+      if (context != null && context.mounted) {
+        showBloatNotice(
+          context,
+          'Could not open the Settings window. Try again.',
+        );
+      }
+    }
+  }
+
+  Future<void> _closeSettingsWindow() async {
+    if (!mounted || _exitPending) return;
+    final navigator = _settingsNavigator.currentState;
+    // Native close/Cmd+W first dismisses an account's child dialog, respecting
+    // its PopScope. It must not discard an in-flight security operation.
+    if (navigator?.canPop() == true) {
+      await navigator!.maybePop();
+      return;
+    }
+    final panel = _settingsPanel.currentState;
+    if (panel?.canDismiss != true) return;
+    _settingsSection = panel!.selectedSection;
+    _settingsAccountId = panel.selectedAccountId;
+    await widget.windows?.closeSettings();
+  }
+
+  void _windowsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _showSettings(
+    BuildContext context,
+    SettingsSection section,
+    String? accountId,
+  ) async {
+    try {
+      await showBloatDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => ValueListenableBuilder<bool>(
+          valueListenable: _settingsBlocked,
+          builder: (_, blocked, child) => ExcludeFocus(
+            excluding: blocked,
+            child: AbsorbPointer(absorbing: blocked, child: child),
+          ),
+          child: SettingsPanel(
+            appearance: _settingsAppearance,
+            onAppearanceChanged: _setAppearance,
+            navigation: _navigation,
+            notificationsForAccount: (id) => _accounts[id]?.notifications,
+            initialSection: section,
+            initialAccountId: accountId,
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted && context.mounted && !_exitPending) {
+        showBloatNotice(context, 'Could not open settings. Try again.');
+      }
+    } finally {
+      _settingsOpen = false;
+    }
+  }
+
+  void _setExitPending(bool value) {
+    _exitPending = value;
+    _settingsBlocked.value = value;
+  }
 
   bool _requestAbout() {
     final context = _navigator.currentContext;
@@ -157,7 +298,7 @@ class _BloatAppState extends State<BloatApp> {
       return _exitDuringRestoration();
     }
     _quitIntent = QuitIntent();
-    setState(() => _exitPending = true);
+    setState(() => _setExitPending(true));
     var committed = false;
     return _exiting = _exit()
         .then((response) {
@@ -173,7 +314,7 @@ class _BloatAppState extends State<BloatApp> {
           // blocked until the engine closes instead of rebuilding that owner.
           if (mounted && !committed && !_restartAfterQuit) {
             setState(() {
-              _exitPending = false;
+              _setExitPending(false);
               _reopening = false;
               _attachPendingBackend();
             });
@@ -275,7 +416,7 @@ class _BloatAppState extends State<BloatApp> {
     if (!mounted || _exitApproved) return;
     setState(() {
       _restartAfterQuit = false;
-      _exitPending = false;
+      _setExitPending(false);
       _reopening = false;
       if (_restoreError == null) _attachPendingBackend();
     });
@@ -334,10 +475,14 @@ class _BloatAppState extends State<BloatApp> {
   @override
   void initState() {
     super.initState();
+    _preferenceWriter.addListener(_preferencesChanged);
+    widget.windows?.addListener(_windowsChanged);
+    widget.windows?.onCloseSettings = _closeSettingsWindow;
     _syncWindowAppearance();
     _lifecycle = AppLifecycleListener(onExitRequested: _requestExit);
     widget.quitPresentation.attach(_reopenDuringQuit);
     _aboutMenu.attach(_requestAbout);
+    _settingsMenu.attach(_requestSettings);
     _notificationRouter = NotificationRouter(
       desktop: widget.desktopServices,
       activateAccount: (id) async {
@@ -399,6 +544,7 @@ class _BloatAppState extends State<BloatApp> {
     final migratingPreferences = _preferences == null;
     _preferences ??= AppPreferences.fromWorkspace(controller.workspace);
     _appearance = _preferences!.appearance;
+    _settingsAppearance.value = _appearance;
     _syncViews(select: select || _activeId == null ? id : null);
     if (migratingPreferences && controller.workspace.selectedSpaceId != null) {
       _updatingAccounts = true;
@@ -623,6 +769,7 @@ class _BloatAppState extends State<BloatApp> {
         if (_preferences case final preferences?) {
           _preferredRestoreAccount = preferences.selectedAccountId;
           _appearance = preferences.appearance;
+          _settingsAppearance.value = _appearance;
           _updatingAccounts = true;
           _navigation.setGrouped(preferences.grouped);
           _updatingAccounts = false;
@@ -839,9 +986,15 @@ class _BloatAppState extends State<BloatApp> {
     _closePendingBackend();
     widget.quitPresentation.dispose();
     _aboutMenu.dispose();
+    _settingsMenu.dispose();
+    _settingsAppearance.dispose();
+    _settingsBlocked.dispose();
+    widget.windows?.removeListener(_windowsChanged);
+    widget.windows?.dispose();
     _unbindAttachmentDrops();
     _lifecycle.dispose();
-    _preferenceTimer?.cancel();
+    _preferenceWriter.removeListener(_preferencesChanged);
+    _preferenceWriter.dispose();
     _revealRoute?.call();
     _navigation.removeListener(_navigationChanged);
     _navigation.dispose();
@@ -879,7 +1032,9 @@ class _BloatAppState extends State<BloatApp> {
   }
 
   void _setAppearance(AppearancePreferences value) {
+    if (_exitPending || _restoring || _restoreError != null) return;
     setState(() => _appearance = value);
+    _settingsAppearance.value = value;
     _preferences = (_preferences ?? const AppPreferences()).copyWith(
       appearance: value,
     );
@@ -911,46 +1066,16 @@ class _BloatAppState extends State<BloatApp> {
       selectedSpaceAccountId: _navigation.selectedSpace?.accountId,
       selectedSpaceId: _navigation.selectedSpace?.spaceId,
     );
-    final signature = jsonEncode(next.toJson());
-    if (signature == _preferenceSignature) return;
-    _preferenceSignature = signature;
     _preferences = next;
     if (!_persistPreferences) return;
-    _pendingPreferences = next;
-    _preferenceTimer ??= Timer(const Duration(milliseconds: 200), () {
-      _preferenceTimer = null;
-      unawaited(_flushPreferences().catchError((Object _) {}));
-    });
+    _preferenceWriter.schedule(next);
   }
 
-  Future<void> _flushPreferences() async {
-    if (!_persistPreferences) return;
-    _preferenceTimer?.cancel();
-    _preferenceTimer = null;
-    if (_savingPreferences != null) return _savingPreferences;
-    return _savingPreferences = _savePreferences().whenComplete(
-      () => _savingPreferences = null,
-    );
-  }
+  Future<void> _flushPreferences() =>
+      _persistPreferences ? _preferenceWriter.flush() : Future.value();
 
-  Future<void> _savePreferences() async {
-    while (_pendingPreferences != null) {
-      final next = _pendingPreferences!;
-      try {
-        await _preferenceStore.write(next);
-        if (identical(_pendingPreferences, next)) _pendingPreferences = null;
-        if (mounted && _preferenceWarning != null) {
-          setState(() => _preferenceWarning = null);
-        }
-      } catch (error) {
-        if (mounted) {
-          setState(
-            () => _preferenceWarning = 'App settings could not be saved. Check secure storage and retry.',
-          );
-        }
-        rethrow;
-      }
-    }
+  void _preferencesChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _addAccount() async {
@@ -1001,10 +1126,15 @@ class _BloatAppState extends State<BloatApp> {
   void _syncWindowAppearance() {
     final theme = bloatGlassTheme(_appearance);
     unawaited(
-      widget.desktopServices.setWindowAppearance(
-        dark: theme.isDark,
-        backgroundArgb: theme.palette.material.toARGB32(),
-      ),
+      (widget.windows?.setAppearance(
+                dark: theme.isDark,
+                backgroundArgb: theme.palette.material.toARGB32(),
+              ) ??
+              widget.desktopServices.setWindowAppearance(
+                dark: theme.isDark,
+                backgroundArgb: theme.palette.material.toARGB32(),
+              ))
+          .catchError((Object _) {}),
     );
   }
 
@@ -1129,7 +1259,7 @@ class _BloatAppState extends State<BloatApp> {
   @override
   Widget build(BuildContext context) {
     final glass = bloatGlassTheme(_appearance);
-    return BloatApplication(
+    final main = BloatApplication(
       title: 'Bloat',
       navigatorKey: _navigator,
       navigatorObservers: [_routes],
@@ -1138,42 +1268,35 @@ class _BloatAppState extends State<BloatApp> {
         preferences: _appearance,
         glass: glass,
       ),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          disableAnimations:
-              _appearance.reduceMotion ||
-              MediaQuery.disableAnimationsOf(context),
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            child!,
-            if (_preferenceWarning != null && !_exitPending)
-              Align(
-                alignment: Alignment.topCenter,
-                child: SafeArea(
-                  child: BloatTextButton(
-                    onPressed: () => unawaited(
-                      _flushPreferences().catchError((Object _) {}),
+      builder: (context, child) => CallbackShortcuts(
+        bindings: {desktopShortcut(LogicalKeyboardKey.comma): _requestSettings},
+        child: MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations:
+                _appearance.reduceMotion ||
+                MediaQuery.disableAnimationsOf(context),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              child!,
+              if (_preferenceWarning != null && !_exitPending)
+                _preferenceNotice(),
+              if (_reopening)
+                const CupertinoPageScaffold(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CupertinoActivityIndicator(),
+                        SizedBox(height: 12),
+                        Text('Finishing an earlier save…'),
+                      ],
                     ),
-                    child: Text('$_preferenceWarning Tap to retry.'),
                   ),
                 ),
-              ),
-            if (_reopening)
-              const CupertinoPageScaffold(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CupertinoActivityIndicator(),
-                      SizedBox(height: 12),
-                      Text('Finishing an earlier save…'),
-                    ],
-                  ),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
       home: ExcludeFocus(
@@ -1222,6 +1345,8 @@ class _BloatAppState extends State<BloatApp> {
                   usernameWidth: _preferences?.usernameWidth,
                   onLayoutChanged: _setLayout,
                   onAbout: _requestAbout,
+                  onSettings: (section, accountId) =>
+                      _requestSettings(section: section, accountId: accountId),
                   notifications: _notifications,
                   reads: _active?.reads,
                   onLogout: _logout,
@@ -1246,5 +1371,68 @@ class _BloatAppState extends State<BloatApp> {
         ),
       ),
     );
+    final windows = widget.windows;
+    if (windows == null) return main;
+    return windows.buildWindows(
+      main: main,
+      settings: BloatApplication(
+        title: 'Bloat Settings',
+        navigatorKey: _settingsNavigator,
+        theme: bloatTheme(
+          glass.brightness,
+          preferences: _appearance,
+          glass: glass,
+        ),
+        builder: (context, child) => CallbackShortcuts(
+          bindings: {
+            desktopShortcut(LogicalKeyboardKey.comma): _requestSettings,
+          },
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations:
+                  _appearance.reduceMotion ||
+                  MediaQuery.disableAnimationsOf(context),
+            ),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _settingsBlocked,
+              builder: (_, blocked, child) => ExcludeFocus(
+                excluding: blocked,
+                child: AbsorbPointer(absorbing: blocked, child: child),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  if (_preferenceWarning != null && !_exitPending)
+                    _preferenceNotice(),
+                ],
+              ),
+            ),
+          ),
+        ),
+        home: SettingsPanel(
+          key: _settingsPanel,
+          standalone: true,
+          onDismiss: () => unawaited(_closeSettingsWindow()),
+          appearance: _settingsAppearance,
+          onAppearanceChanged: _setAppearance,
+          navigation: _navigation,
+          notificationsForAccount: (id) => _accounts[id]?.notifications,
+          initialSection: _settingsSection,
+          initialAccountId: _settingsAccountId,
+        ),
+      ),
+    );
   }
+
+  Widget _preferenceNotice() => Align(
+    alignment: Alignment.topCenter,
+    child: SafeArea(
+      child: BloatTextButton(
+        onPressed: () =>
+            unawaited(_flushPreferences().catchError((Object _) {})),
+        child: Text('$_preferenceWarning Tap to retry.'),
+      ),
+    ),
+  );
 }

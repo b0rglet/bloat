@@ -5,12 +5,16 @@ import 'package:test/test.dart';
 import 'desktop_build.dart';
 import 'desktop_engine_test.dart';
 import 'lib/build_tools.dart';
+import 'lib/launcher_arguments.dart';
+import 'lib/native_windows.dart';
+import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';
 
 class LauncherTools extends BuildTools {
   LauncherTools({required super.root, this.failure});
   final String? failure;
   final calls = <List<String>>[];
+  final environments = <Map<String, String>?>[];
   Future<void> checked(List<String> command) async {
     await expectLater(
       withDesktopBuildLock(() async {}, root: root),
@@ -34,6 +38,7 @@ class LauncherTools extends BuildTools {
     Map<String, String>? environment,
     bool quiet = false,
   }) async {
+    environments.add(environment);
     await checked(command);
     return ProcessResult(0, 0, '', '');
   }
@@ -72,11 +77,19 @@ Future<(ProcessResult, List<String>)> runLauncher({
       'lib/managed_process.dart',
       'lib/process_group.dart',
       'lib/macos_artifact.dart',
+      'lib/native_windows.dart',
       'lib/tool_runtime.dart',
     ]) {
       await File('${repoRoot.path}/tool/$name').copy('${root.path}/tool/$name');
     }
     final bin = await Directory('${root.path}/bin').create();
+    for (final mode in ['Debug', 'Profile', 'Release']) {
+      final plist = File(
+        '${root.path}/apps/bloat/build/macos/Build/Products/$mode/Bloat.app/Contents/Info.plist',
+      );
+      await plist.parent.create(recursive: true);
+      await writePlist(plist, {'BloatMultiWindow': false});
+    }
     final scripts = {
       'uname': '#!/bin/sh\necho $hostPlatform\n',
       'flutter': '#!/bin/sh\necho "flutter \$*" >> "\$BLOAT_LAUNCH_LOG"\n[ "\$1" != build ] || [ "\$BLOAT_LAUNCH_FAIL" != build ]\n',
@@ -240,13 +253,43 @@ void main() {
         '--target=lib/main.dart',
         '--dart-define=EXAMPLE=a b',
       ]);
-      expect(tools.calls[2].sublist(0, 3), [
+      expect(tools.environments.first?[nativeWindowsBuildSetting], 'YES');
+      expect(tools.calls[3].sublist(0, 3), [
         'dart',
         'tool/package_alpha.dart',
         '--audit-app',
       ]);
       expect(tools.calls.last, contains('--use-application-binary'));
       await withDesktopBuildLock(() async {}, root: root);
+    },
+  );
+  test(
+    'custom fixture targets retain implicit startup and signature verification',
+    () async {
+      final root = await Directory.systemTemp.createTemp('bloat-target-test-');
+      addTearDown(() => root.delete(recursive: true));
+      for (final target in [
+        ['--target=lib/dev/retention_probe.dart'],
+        ['-t', 'integration_test/bridge_smoke_test.dart'],
+      ]) {
+        final tools = LauncherTools(root: root);
+        expect(await launchMacos(
+          MacosLaunchArguments.parse(['--release', ...target]),
+          tools: tools,
+        ), 0);
+        expect(tools.environments.first?[nativeWindowsBuildSetting], 'NO');
+        expect(
+          tools.calls[1],
+          containsAllInOrder(['BloatMultiWindow', '-bool', 'false']),
+        );
+        expect(tools.calls[3].take(4), [
+          'codesign',
+          '--verify',
+          '--deep',
+          '--strict',
+        ]);
+        expect(tools.calls.last, contains('--use-application-binary'));
+      }
     },
   );
   test(

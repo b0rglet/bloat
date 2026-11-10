@@ -41,9 +41,25 @@ Future<void> _show(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('settings shortcut works before selecting a room or text field', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1180, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(BloatApp(initialBackend: _KeyboardBackend()));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(_primary);
+    await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(_primary);
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: _platforms);
   for (final (key, title) in [
     (LogicalKeyboardKey.keyF, 'Search messages'),
-    (LogicalKeyboardKey.comma, 'Account settings'),
+    (LogicalKeyboardKey.comma, 'Settings'),
     (LogicalKeyboardKey.keyL, 'Open a Matrix message link'),
   ]) {
     testWidgets('primary ${key.keyLabel} opens $title from the composer', (

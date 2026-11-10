@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'build_tools.dart';
+import 'native_windows.dart';
 import 'tool_runtime.dart';
 
 enum MacosArtifactKind { application, fixture }
@@ -12,6 +13,7 @@ Future<String> buildMacosArtifact(
   BuildTools tools, {
   required String mode,
   required MacosArtifactKind kind,
+  bool? nativeWindows,
   List<String> arguments = const [],
   Map<String, String>? environment,
   Directory? sourceRoot,
@@ -24,6 +26,15 @@ Future<String> buildMacosArtifact(
   if (sourceRoot != null && kind != MacosArtifactKind.fixture) {
     throw const ToolFailure('Alternate source roots are only for fixtures.');
   }
+  if (nativeWindows != null && kind != MacosArtifactKind.fixture) {
+    throw const ToolFailure('Native window overrides are only for fixtures.');
+  }
+  final enableWindows =
+      kind == MacosArtifactKind.application || nativeWindows == true;
+  final buildEnvironment = {
+    ...(environment ?? Platform.environment),
+    nativeWindowsBuildSetting: enableWindows ? 'YES' : 'NO',
+  };
   final application = Directory(
     '${(sourceRoot ?? tools.root).path}/apps/bloat',
   );
@@ -32,15 +43,26 @@ Future<String> buildMacosArtifact(
       '${application.path}/build/macos/Build/Products/$product/Bloat.app';
   final build = ['flutter', 'build', 'macos', '--$mode', ...arguments];
   if (buildLog == null) {
-    await tools.run(build, cwd: application, environment: environment);
+    await tools.run(build, cwd: application, environment: buildEnvironment);
   } else {
     await tools.logged(
       build,
       buildLog,
       cwd: application,
-      environment: environment,
+      environment: buildEnvironment,
     );
   }
+  // Explicitly stamp shared products before signing. This also supports old
+  // source checkouts used by upgrade fixtures and avoids retaining fixture mode
+  // when the normal application is restored over the same build directory.
+  await tools.run([
+    '/usr/bin/plutil',
+    '-replace',
+    'BloatMultiWindow',
+    '-bool',
+    '$enableWindows',
+    '$app/Contents/Info.plist',
+  ], environment: environment);
   await tools.run([
     'bash',
     'tool/finalize_macos_app.sh',

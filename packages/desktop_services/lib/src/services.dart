@@ -25,7 +25,12 @@ final _events = _eventChannel.receiveBroadcastStream().expand<DesktopEvent>((
 ) {
   final event = raw as Map;
   return switch (event['type']) {
-    'focus' => [DesktopFocusChanged(event['focused'] as bool)],
+    'focus' => [
+      DesktopFocusChanged(
+        event['focused'] as bool,
+        viewId: event['viewId'] as int?,
+      ),
+    ],
     'actionsAvailable' => [
       NotificationActionsAvailable(newAction: event['newAction'] != false),
     ],
@@ -72,19 +77,48 @@ Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {
   }
 }
 
+Future<T?> _invokeForView<T>(
+  int? viewId,
+  String method, [
+  Map<String, Object?>? args,
+]) {
+  if (viewId == null) return _invoke<T>(method, args);
+  if (viewId < 0) {
+    throw const DesktopException(
+      DesktopErrorCode.invalidInput,
+      'Invalid desktop view identifier.',
+    );
+  }
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+    throw const DesktopException(
+      DesktopErrorCode.unsupported,
+      'Explicit desktop windows are not supported on this platform.',
+    );
+  }
+  return _invoke<T>(method, {...?args, 'viewId': viewId});
+}
+
 class DesktopServices {
-  const DesktopServices();
+  /// [viewId] selects a macOS window registered by the native host. Omit it for
+  /// the primary window. Notifications and protected storage remain per engine.
+  const DesktopServices({this.viewId});
+  final int? viewId;
   DesktopNotifications get notifications => const DesktopNotifications._();
-  DesktopWindow get window => const DesktopWindow._();
-  DesktopAuthentication get authentication => const DesktopAuthentication._();
-  DesktopFiles get files => const DesktopFiles._();
+  DesktopWindow get window => DesktopWindow._(viewId);
+  DesktopAuthentication get authentication => DesktopAuthentication._(viewId);
+  DesktopFiles get files => DesktopFiles._(viewId);
   DesktopStorage get storage => const DesktopStorage._();
-  Stream<DesktopEvent> get events =>
-      _supported ? _events : const Stream.empty();
+  Stream<DesktopEvent> get events => !_supported
+      ? const Stream.empty()
+      : _events.where(
+          (event) => event is DesktopFocusChanged
+              ? event.viewId == viewId
+              : viewId == null,
+        );
   Future<DesktopCapabilities> capabilities() async {
     if (!_supported) return const DesktopCapabilities();
     try {
-      final value = (await _invoke<Map>('capabilities'))!;
+      final value = (await _invokeForView<Map>(viewId, 'capabilities'))!;
       return DesktopCapabilities(
         notifications: value['notifications'] == true,
         window: value['window'] == true,
@@ -101,6 +135,12 @@ class DesktopServices {
 
   /// Terminal for this engine. Cancel subscriptions before disposing.
   Future<void> dispose() async {
+    if (viewId != null) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'Only the primary desktop services may dispose the engine services.',
+      );
+    }
     await _invoke<void>('dispose');
     _configuration = _NotificationRevision(0);
     _scopeConfigurations.clear();
@@ -237,9 +277,10 @@ class DesktopNotifications {
 }
 
 class DesktopWindow {
-  const DesktopWindow._();
+  const DesktopWindow._(this._viewId);
+  final int? _viewId;
   Future<WindowState> state() async {
-    final value = (await _invoke<Map>('window.state'))!;
+    final value = (await _invokeForView<Map>(_viewId, 'window.state'))!;
     return WindowState(
       focused: value['focused'] as bool,
       visible: value['visible'] as bool,
@@ -259,18 +300,19 @@ class DesktopWindow {
         'Window backgrounds must be opaque ARGB colors.',
       );
     }
-    return _invoke<void>('window.appearance', {
+    return _invokeForView<void>(_viewId, 'window.appearance', {
       'dark': dark,
       'backgroundArgb': backgroundArgb,
     });
   }
 
-  Future<void> show() => _invoke<void>('window.show');
-  Future<void> close() => _invoke<void>('window.close');
+  Future<void> show() => _invokeForView<void>(_viewId, 'window.show');
+  Future<void> close() => _invokeForView<void>(_viewId, 'window.close');
 }
 
 class DesktopAuthentication {
-  const DesktopAuthentication._();
+  const DesktopAuthentication._(this._viewId);
+  final int? _viewId;
   Future<Uri> authenticate({required Uri url, required Uri callback}) async {
     if (!(url.scheme == 'https' ||
             url.scheme == 'http' &&
@@ -282,7 +324,7 @@ class DesktopAuthentication {
       );
     }
     final result = Uri.parse(
-      (await _invoke<String>('authentication.start', {
+      (await _invokeForView<String>(_viewId, 'authentication.start', {
         'url': url.toString(),
         'callback': callback.toString(),
       }))!,
@@ -298,11 +340,13 @@ class DesktopAuthentication {
     return result;
   }
 
-  Future<void> cancel() => _invoke<void>('authentication.cancel');
+  Future<void> cancel() =>
+      _invokeForView<void>(_viewId, 'authentication.cancel');
 }
 
 class DesktopFiles {
-  const DesktopFiles._();
+  const DesktopFiles._(this._viewId);
+  final int? _viewId;
 
   /// Null disables drops. Change the revision whenever their destination changes.
   Future<void> setDropContext(DesktopDropContext? value) {
@@ -312,7 +356,7 @@ class DesktopFiles {
         'Invalid file drop context.',
       );
     }
-    return _invoke<void>('files.dropContext', {
+    return _invokeForView<void>(_viewId, 'files.dropContext', {
       'context': value == null
           ? null
           : {'context': value.context, 'epoch': value.epoch},
@@ -320,10 +364,12 @@ class DesktopFiles {
   }
 
   /// Cancellation throws DesktopException(cancelled); absent clipboard files return an empty list.
-  Future<List<DesktopFile>> pick() async =>
-      DesktopFile.decodeSelection((await _invoke<List>('files.pick'))!);
-  Future<List<DesktopFile>> paste() async =>
-      DesktopFile.decodeSelection((await _invoke<List>('files.paste'))!);
+  Future<List<DesktopFile>> pick() async => DesktopFile.decodeSelection(
+    (await _invokeForView<List>(_viewId, 'files.pick'))!,
+  );
+  Future<List<DesktopFile>> paste() async => DesktopFile.decodeSelection(
+    (await _invokeForView<List>(_viewId, 'files.paste'))!,
+  );
 
   /// False means the user cancelled the save dialog.
   Future<bool> save(String name, Uint8List bytes) async {
@@ -335,6 +381,9 @@ class DesktopFiles {
         'Invalid or oversized file export.',
       );
     }
-    return (await _invoke<bool>('files.save', {'name': name, 'bytes': bytes}))!;
+    return (await _invokeForView<bool>(_viewId, 'files.save', {
+      'name': name,
+      'bytes': bytes,
+    }))!;
   }
 }

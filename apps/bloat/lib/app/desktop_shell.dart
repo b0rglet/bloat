@@ -3,6 +3,7 @@ import '../platform/desktop_shortcuts.dart';
 import '../features/account/device_verification_notice.dart';
 import '../core/room_directory_backend.dart';
 import 'appearance_panel.dart';
+import 'settings_panel.dart';
 import '../features/search/cached_search_dialog.dart';
 import '../core/appearance.dart';
 import 'glass_widgets.dart';
@@ -41,6 +42,7 @@ class DesktopShell extends StatefulWidget {
     this.appearance = const AppearancePreferences(),
     this.onAppearanceChanged,
     this.onAbout,
+    this.onSettings,
     this.navigation,
     this.onAddAccount,
     this.onLogoutAccount,
@@ -59,6 +61,7 @@ class DesktopShell extends StatefulWidget {
   final AppearancePreferences appearance;
   final ValueChanged<AppearancePreferences>? onAppearanceChanged;
   final VoidCallback? onAbout;
+  final void Function(SettingsSection section, String? accountId)? onSettings;
   final AccountNavigation? navigation;
   final VoidCallback? onAddAccount;
   final Future<void> Function(String accountId)? onLogoutAccount;
@@ -228,6 +231,10 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   Future<void> _appearanceSettings() async {
+    if (widget.onSettings case final open?) {
+      open(SettingsSection.appearance, null);
+      return;
+    }
     final reveal = widget.controller.obscureConversation();
     try {
       await showBloatDialog<void>(
@@ -247,6 +254,10 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   Future<void> _accountSettings([String? accountId]) async {
+    if (widget.onSettings case final open?) {
+      open(SettingsSection.accounts, accountId);
+      return;
+    }
     final controller = accountId == null
         ? widget.controller
         : widget.navigation?.account(accountId)?.controller;
@@ -543,7 +554,8 @@ class _DesktopShellState extends State<DesktopShell> {
       desktopShortcut(LogicalKeyboardKey.keyL): _openMessageLink,
       desktopShortcut(LogicalKeyboardKey.keyK): _switchRoom,
       desktopShortcut(LogicalKeyboardKey.keyN): _newDirectMessage,
-      desktopShortcut(LogicalKeyboardKey.comma): _accountSettings,
+      if (widget.onSettings == null)
+        desktopShortcut(LogicalKeyboardKey.comma): _accountSettings,
     },
     child: CupertinoPageScaffold(
       child: Column(
@@ -565,7 +577,9 @@ class _DesktopShellState extends State<DesktopShell> {
             valueListenable: widget.controller.readWarning,
             builder: (_, warning, _) => _notice(
               warning,
-              onRetry: widget.reads?.canRetry == true ? widget.reads!.retry : null,
+              onRetry: widget.reads?.canRetry == true
+                  ? widget.reads!.retry
+                  : null,
             ),
           ),
           if (widget.controller.backend is AccountBackend)

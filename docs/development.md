@@ -86,6 +86,62 @@ stays the same.
 
 ## Multiple accounts
 
+The macOS **Bloat → Settings…** menu and **⌘,** open one separate Settings window;
+Windows uses **Ctrl+,** and an in-app panel. The sidebar's Appearance and Account settings
+controls select the matching section. Appearance is available on the sign-in
+screen after saved preferences load. A legacy account's encrypted workspace must
+finish its initial preference migration before Settings permits changes, so an
+early edit cannot replace its saved layout. The account selected in Settings is
+independent of the conversation being viewed. Sensitive account operations block
+switching or dismissing Settings until they finish.
+
+On macOS, the main and Settings windows share one Flutter engine and one account
+owner, with separate navigators. Closing Settings destroys its view; closing the
+chat window hides it and preserves its conversation, draft and scroll state.
+Cmd+W closes the key window. Native services bind explicitly to each Flutter view;
+notification and read-tracking focus belongs to the main window. Appearance
+changes update both windows. Removing an account also dismisses its outstanding
+Settings dialogs, so they cannot outlive their account owner.
+
+Flutter's experimental windowing imports and feature activation are isolated in
+`apps/bloat/lib/platform/macos_app_windows.dart`, tested against Flutter 3.47.2
+(framework `d3b14c8769`). The adapter also avoids that version's factory bugs in
+minimum-size forwarding and controller registration. Production uses a retained
+headless engine and `runWidget`/`ViewCollection`; legacy test entrypoints retain
+their implicit view. This changes neither the installed SDK nor the native build
+lock. Recheck native window creation, focus, close/reopen and credential fields
+when updating Flutter. The process-wide 200 ms user-quit deadline still applies
+from either window; no background helper is created.
+The [dated Settings and windowing checks](benchmarks/settings-windowing-macos-arm64-20261108.json)
+record the original native menu tests and isolated shared-engine prototype.
+The [integrated window checks](benchmarks/settings-windows-macos-arm64-20261108.json)
+record the production host, plugin and adapter acceptance on that dated checkout;
+they do not replace validation after subsequent changes. Run
+`dart tool/test_app_windows.dart` to repeat it with synthetic credentials and no
+account storage. Add `--foreground` for a brief native focus/typing check; it
+restores the prior frontmost app afterward. Both modes restore and audit the
+normal Debug build. System Passwords/Touch ID unlocking still needs a manual
+check; these probes do not open a real password vault.
+Settings hides immediately before Flutter teardown. Native close requests
+schedule a Dart event before entering the shared close
+path; a microtask alone can wait for unrelated activity in Flutter 3.47.
+The [idle native-close regression](benchmarks/settings-idle-close-macos-arm64-20261108.json)
+requests close from a delayed native callback while Dart is idle, repeating
+Settings close/reopen and main-window hiding without polling or forcing frames
+during the measured interval.
+Settings also stays transparent during native construction, positioning and
+its first Flutter layout. Flutter 3.47's constructor shows windows immediately;
+the native host conceals new secondary windows before that happens, then the
+adapter requests presentation after layout. The native host reveals the window
+once Flutter's rendered surface is attached, checking at the display's refresh
+cadence during this first show only. A two-second rendering failure closes the
+unpresented window and leaves opening Settings retryable. User quit remains
+independent of presentation. Once presented, Settings uses the fast native-close
+path. The [presentation checks](benchmarks/settings-presentation-macos-arm64-20261108.json)
+cover initial concealment, first-build
+opacity, rendered content at reveal, final position, resize, and render-failure
+cleanup and reopening with the main window hidden.
+
 Click **Add account** (the person-plus button at the bottom of the sidebar) to
 sign in to another account. Each signed-in account retains its own
 backend/controller, encrypted Matrix store, drafts and read state while the
@@ -802,9 +858,14 @@ On this Mac, prefix Flutter native build/integration commands with:
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-(cd apps/bloat && flutter test integration_test/bridge_smoke_test.dart -d macos)
+(cd apps/bloat && FLUTTER_XCODE_BLOAT_MULTI_WINDOW=NO flutter test integration_test/bridge_smoke_test.dart -d macos)
 (cd apps/bloat && flutter build macos --debug)
 ```
+
+The `NO` override gives older `runApp` integration fixtures an implicit view.
+Repository launch tools apply it automatically to these fixtures and restore
+the normal application's multi-window startup afterward. Do not export the
+override for normal app launches.
 
 The integration smoke test loads the library bundled inside the macOS app and
 calls the asynchronous Rust API, checks typed native errors, and performs a

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'lib/tool_runtime.dart';
+import 'lib/plist.dart';
 
 const _stages = [
   'prepare',
@@ -73,6 +74,8 @@ class _ProfileFixture {
       'lib/managed_process.dart',
       'lib/desktop_acceptance.dart',
       'lib/macos_artifact.dart',
+      'lib/native_windows.dart',
+      'lib/plist.dart',
       'lib/process_group.dart',
       'lib/tool_runtime.dart',
     ]) {
@@ -91,6 +94,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'tool/lib/tool_runtime.dart';
+import 'tool/lib/plist.dart';
 
 Future<void> main(List<String> arguments) async {
   final environment = Platform.environment;
@@ -109,6 +113,12 @@ Future<void> main(List<String> arguments) async {
   if (command == 'flutter') {
     stage = args.first == '--version' ? 'prepare' : args.first == 'drive' ? 'drive'
       : args.contains('--profile') ? 'profile-build' : 'debug-build';
+    if (args.first == 'build') {
+      final mode = args.contains('--profile') ? 'Profile' : 'Debug';
+      final plist = File('$root/apps/bloat/build/macos/Build/Products/$mode/Bloat.app/Contents/Info.plist');
+      await plist.parent.create(recursive: true);
+      await writePlist(plist, {'BloatMultiWindow': false});
+    }
   } else {
     final mode = args.last.contains('/Profile/') ? 'profile' : 'debug';
     stage = '$mode-${command == 'bash' ? 'finalize' : 'audit'}';
@@ -138,6 +148,7 @@ Future<void> main(List<String> arguments) async {
     'prior_alive': priorAlive,
     'developer': environment['DEVELOPER_DIR'],
     'arm64': environment['FLUTTER_MACOS_ARM64_ONLY'],
+    'native_windows': environment['FLUTTER_XCODE_BLOAT_MULTI_WINDOW'],
     'output': environment['BLOAT_PROFILE_OUTPUT'],
   })}\n', mode: FileMode.append);
   if (!locked) exit(97);
@@ -264,6 +275,7 @@ void main() {
           ),
         );
         final drive = calls[1];
+        expect(drive['native_windows'], 'NO');
         expect(drive['arguments'], [
           'drive',
           '-d',
@@ -286,12 +298,21 @@ void main() {
           );
         }
         for (final index in [2, 5]) {
+          expect(calls[index]['native_windows'], 'YES');
           expect(calls[index]['arguments'], [
             'build',
             'macos',
             index == 2 ? '--profile' : '--debug',
             '--target=lib/main.dart',
           ]);
+        }
+        for (final mode in ['Profile', 'Debug']) {
+          final metadata = await readPlist(
+            File(
+              '$checkout/apps/bloat/build/macos/Build/Products/$mode/Bloat.app/Contents/Info.plist',
+            ),
+          );
+          expect(metadata['BloatMultiWindow'], isTrue);
         }
         final output = calls.first['output'] as String;
         expect(output, startsWith('$checkout/.tools/performance/'));
@@ -305,7 +326,9 @@ void main() {
           final stage = _stages[index];
           expect(result.stdout, contains('$stage-out'));
           expect(result.stderr, contains('$stage-err'));
-          final log = await File('$output/command-$index.log').readAsString();
+          final logIndex = index + (index >= 3 ? 1 : 0) + (index >= 6 ? 1 : 0);
+          final log = await File('$output/command-$logIndex.log')
+              .readAsString();
           expect(log, contains('$stage-out'));
           expect(log, contains('$stage-err'));
         }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'native_windows.dart';
 import 'managed_process.dart';
 import 'tool_runtime.dart' as runtime;
 
@@ -18,7 +19,7 @@ class BuildTools {
   }) => runtime.runChecked(
     command,
     cwd: cwd ?? root,
-    environment: environment,
+    environment: nativeWindowBuildEnvironment(command, environment),
     quiet: quiet,
   );
 
@@ -27,6 +28,7 @@ class BuildTools {
     Directory? cwd,
     Map<String, String>? environment,
   }) async {
+    environment = nativeWindowBuildEnvironment(command, environment);
     final value = await runtime.captureResult(
       command,
       cwd: cwd ?? root,
@@ -45,7 +47,11 @@ class BuildTools {
     List<String> command, {
     Directory? cwd,
     Map<String, String>? environment,
-  }) => runtime.capture(command, cwd: cwd ?? root, environment: environment);
+  }) => runtime.capture(
+    command,
+    cwd: cwd ?? root,
+    environment: nativeWindowBuildEnvironment(command, environment),
+  );
 
   Future<int> launch(
     List<String> command, {
@@ -57,7 +63,7 @@ class BuildTools {
       command,
       directory: (cwd ?? root).path,
       groupWrapper: '${runtime.repoRoot.path}/tool/lib/process_group.dart',
-      environment: environment,
+      environment: nativeWindowBuildEnvironment(command, environment),
       mode: ProcessStartMode.inheritStdio,
     );
     try {
@@ -86,7 +92,7 @@ class BuildTools {
         command,
         directory: (cwd ?? root).path,
         groupWrapper: '${runtime.repoRoot.path}/tool/lib/process_group.dart',
-        environment: environment,
+        environment: nativeWindowBuildEnvironment(command, environment),
       );
       var pendingWrite = Future<void>.value();
       Future<void> pipe(Stream<List<int>> stream, IOSink output) async {

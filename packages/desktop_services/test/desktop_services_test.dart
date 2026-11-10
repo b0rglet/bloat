@@ -297,6 +297,120 @@ void main() {
     }
   });
 
+  test('explicit windows route local services while notification and storage stay shared', () async {
+    const settings = DesktopServices(viewId: 42);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return switch (call.method) {
+        'capabilities' => {
+          'window': true,
+          'files': true,
+          'authentication': true,
+        },
+        'window.state' => {'focused': true, 'visible': true},
+        'files.pick' || 'files.paste' => [],
+        'files.save' => true,
+        'authentication.start' => 'private-app:/auth/callback?code=fixture',
+        _ => null,
+      };
+    });
+    expect((await settings.capabilities()).window, isTrue);
+    expect((await settings.window.state()).focused, isTrue);
+    await settings.window.show();
+    await settings.window.setAppearance(dark: true, backgroundArgb: 0xff101010);
+    await settings.files.pick();
+    await settings.files.paste();
+    await settings.files.save('fixture.txt', Uint8List.fromList([1]));
+    await settings.authentication.authenticate(
+      url: Uri.parse('https://example.invalid'),
+      callback: Uri.parse('private-app:/auth/callback'),
+    );
+    await settings.authentication.cancel();
+    await settings.window.close();
+    expect(
+      calls.map((call) => (call.arguments as Map)['viewId']),
+      everyElement(42),
+    );
+    calls.clear();
+    await settings.notifications.setBadge(2);
+    await settings.storage.read('fixture');
+    expect(
+      calls.every((call) => !(call.arguments as Map).containsKey('viewId')),
+      isTrue,
+    );
+    await expectLater(
+      settings.dispose(),
+      throwsA(error(DesktopErrorCode.invalidInput)),
+    );
+    expect(calls.where((call) => call.method == 'dispose'), isEmpty);
+  });
+
+  test(
+    'unavailable explicit views never silently fall back to the primary window',
+    () async {
+      const settings = DesktopServices(viewId: 42);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        throw PlatformException(
+          code: 'notReady',
+          message: 'The desktop window is not registered.',
+        );
+      });
+      await expectLater(
+        settings.window.state(),
+        throwsA(error(DesktopErrorCode.notReady)),
+      );
+      expect((calls.single.arguments as Map)['viewId'], 42);
+      calls.clear();
+      expect(
+        () => const DesktopServices(viewId: -1).window.show(),
+        throwsA(error(DesktopErrorCode.invalidInput)),
+      );
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      expect(
+        () => settings.window.show(),
+        throwsA(error(DesktopErrorCode.unsupported)),
+      );
+      expect((await settings.capabilities()).window, isFalse);
+      expect(calls, isEmpty);
+    },
+  );
+
+  test(
+    'registered window focus is isolated from primary notification events',
+    () async {
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      final primary = <DesktopEvent>[], secondary = <DesktopEvent>[];
+      final first = desktop.events.listen(primary.add);
+      final second = const DesktopServices(viewId: 42).events
+          .listen(secondary.add);
+      await Future<void>.delayed(Duration.zero);
+      for (final event in [
+        {'type': 'focus', 'focused': false},
+        {'type': 'focus', 'viewId': 42, 'focused': true},
+        {'type': 'focus', 'viewId': 91, 'focused': true},
+        {'type': 'actionsAvailable'},
+      ]) {
+        ui.channelBuffers.push(
+          events.name,
+          const StandardMethodCodec().encodeSuccessEnvelope(event),
+          (_) {},
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(primary.map((event) => event.runtimeType), [
+        DesktopFocusChanged,
+        NotificationActionsAvailable,
+      ]);
+      expect((primary.first as DesktopFocusChanged).focused, isFalse);
+      expect(secondary, hasLength(1));
+      expect((secondary.single as DesktopFocusChanged).viewId, 42);
+      expect((secondary.single as DesktopFocusChanged).focused, isTrue);
+      await first.cancel();
+      await second.cancel();
+    },
+  );
+
   test(
     'an implicit scope cannot change between batches of one viewed clear',
     () async {

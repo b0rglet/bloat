@@ -163,8 +163,11 @@ sealed class DesktopEvent {
 }
 
 class DesktopFocusChanged extends DesktopEvent {
-  const DesktopFocusChanged(this.focused);
+  const DesktopFocusChanged(this.focused, {this.viewId});
   final bool focused;
+
+  /// Null identifies the engine's default primary window.
+  final int? viewId;
 }
 
 class NotificationActionsAvailable extends DesktopEvent {

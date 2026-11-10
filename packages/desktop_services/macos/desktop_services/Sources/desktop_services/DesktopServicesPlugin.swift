@@ -12,7 +12,9 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private let gate: NotificationGate
   private let seenHistory: NotificationSeenHistory
   private let keys: [String: String]
-  private let windowBinding: DesktopWindowBinding
+  private let implicitWindowBinding: DesktopWindowBinding
+  private let windowRegistry = DesktopWindowRegistry()
+  private var windowBinding: DesktopWindowBinding { windowRegistry.primary ?? implicitWindowBinding }
   private var window: NSWindow? { windowBinding.window }
   private weak var eventChannel: FlutterEventChannel?
   private var sink: FlutterEventSink?
@@ -23,9 +25,11 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private var container: AttachmentDropView?
   private weak var contentHost: DesktopContentHost?
   private var callbacks: [UUID: FlutterResult] = [:]
+  private var callbackWindows: [UUID: Int64] = [:]
   private var browser: ASWebAuthenticationSession?
   private var browserReply: FlutterResult?
   private var browserID: UUID?
+  private var browserWindow: NSWindow?
   private var disposed = false
   private var responses = 0
   #if DEBUG
@@ -39,7 +43,8 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = DesktopServicesPlugin(view: registrar.viewController?.view ?? registrar.view)
-    let credentialsFactory = DesktopCredentialsFactory(messenger: registrar.messenger, flutterView: instance.windowBinding.view)
+    let credentialsFactory = DesktopCredentialsFactory(messenger: registrar.messenger, flutterView: instance.windowBinding.view,
+      resolveFlutterView: { [weak instance] window in instance?.flutterView(in: window) })
     instance.credentialsFactory = credentialsFactory
     registrar.register(credentialsFactory, withId: DesktopCredentialsFactory.viewType)
     let channel = FlutterMethodChannel(name: "dev.slopbot.desktop_services/methods", binaryMessenger: registrar.messenger)
@@ -55,7 +60,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   }
 
   init(view: NSView?) {
-    windowBinding = DesktopWindowBinding(view: view)
+    implicitWindowBinding = DesktopWindowBinding(view: view)
     files = DesktopFilesNative(window: view?.window)
     let namespace = Bundle.main.object(forInfoDictionaryKey: "DesktopServicesNotificationNamespace") as? String ?? "desktop_services.notifications"
     seenHistory = NotificationSeenHistory(defaults: .standard, namespace: namespace)
@@ -78,11 +83,74 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
         DispatchQueue.main.async { [weak self] in
           guard let self = self, !self.disposed else { return }
           self.attachWindow()
-          let focused = self.focused
-          self.gate.updateFocus(focused)
-          self.sink?(["type":"focus", "focused":focused])
+          self.publishFocus()
         }
       })
+    }
+  }
+
+  private func flutterController(in controller: NSViewController?) -> FlutterViewController? {
+    guard let controller = controller else { return nil }
+    if let flutter = controller as? FlutterViewController { return flutter }
+    for child in controller.children {
+      if let flutter = flutterController(in: child) { return flutter }
+    }
+    return nil
+  }
+  private func flutterView(in window: NSWindow) -> NSView? {
+    windowRegistry.view(in: window) ?? flutterController(in: window.contentViewController)?.view
+  }
+
+  /// The embedding host validates engine ownership before registering its SDK-created window.
+  @discardableResult public func bindWindow(viewId: Int64, window: NSWindow, primary: Bool = false) -> Bool {
+    guard !disposed, let view = flutterController(in: window.contentViewController)?.view else { return false }
+    let previous = windowRegistry.binding(for: viewId)?.hostWindow
+    let oldPrimary = self.window
+    let hadPrimary = windowRegistry.primaryViewId != nil || oldPrimary != nil
+    guard windowRegistry.bind(viewId: viewId, window: window, view: view, primary: primary) else { return false }
+    if let previous = previous, previous !== window { cancelWindowWork(viewId: viewId, window: previous) }
+    if oldPrimary !== self.window {
+      detachDropHost(from: oldPrimary)
+      // Initial registration can follow Dart's first destination update.
+      // Only moving an established primary invalidates that destination.
+      if hadPrimary { dropGate.bind(nil) }
+    }
+    attachWindow(); publishFocus()
+    return true
+  }
+
+  public func unbindWindow(viewId: Int64) {
+    let oldPrimary = window
+    let registered = windowRegistry.unbind(viewId: viewId)
+    cancelWindowWork(viewId: viewId, window: registered)
+    sink?(["type":"focus", "viewId":viewId, "focused":false])
+    if oldPrimary !== window { detachDropHost(from: oldPrimary); dropGate.bind(nil) }
+    attachWindow(); publishFocus()
+  }
+
+  private func cancelWindowWork(viewId: Int64, window: NSWindow?) {
+    let ids = callbackWindows.filter { $0.value == viewId }.map { $0.key }
+    for id in ids {
+      callbackWindows.removeValue(forKey: id)
+      callbacks.removeValue(forKey: id)?(error("cancelled", "The desktop window was closed."))
+    }
+    if let window = window {
+      files.cancel(in: window)
+      if browserWindow === window { cancelBrowser() }
+    }
+  }
+
+  private func detachDropHost(from window: NSWindow?) {
+    container?.receiveFiles = nil; container?.acceptsFiles = nil
+    if let window = window { contentHost?.restore(in: window) }
+    contentHost = nil; container = nil
+  }
+
+  private func publishFocus() {
+    gate.updateFocus(focused)
+    sink?(["type":"focus", "focused":focused])
+    for (id, window) in windowRegistry.windows {
+      sink?(["type":"focus", "viewId":id, "focused":isFocused(window)])
     }
   }
 
@@ -114,7 +182,8 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     }
     container = wrapper
   }
-  private var focused: Bool { NSApp.isActive && window?.isKeyWindow == true && window?.isVisible == true && window?.isMiniaturized == false }
+  private func isFocused(_ window: NSWindow?) -> Bool { NSApp.isActive && window?.isKeyWindow == true && window?.isVisible == true && window?.isMiniaturized == false }
+  private var focused: Bool { isFocused(window) }
   private func action(_ info: [AnyHashable: Any]) -> DesktopAction? {
     guard let scope = info[keys["scope"] ?? "scope"] as? String,
       let target = info[keys["target"] ?? "target"] as? String else { return nil }
@@ -133,7 +202,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   }
   public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
     guard !disposed else { return FlutterError(code: "notReady", message: "Desktop engine detached.", details: nil) }
-    sink = events; events(["type":"focus", "focused":focused])
+    sink = events; publishFocus()
     if !gate.actions.isEmpty { events(["type":"actionsAvailable", "newAction":false]) }
     return nil
   }
@@ -147,17 +216,33 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     let id = UUID(); callbacks[id] = result
     let reply: FlutterResult = { [weak self] value in
       guard let callback = self?.callbacks.removeValue(forKey: id) else { return }
+      self?.callbackWindows.removeValue(forKey: id)
       callback(value)
     }
     let args = call.arguments as? [String: Any] ?? [:]
+    let usesWindow = call.method == "capabilities" || ["window.", "files.", "authentication."].contains { call.method.hasPrefix($0) }
+    var targetWindow = window
+    var targetViewId = windowRegistry.primaryViewId
+    if let raw = args["viewId"] {
+      guard usesWindow, let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+        number.int64Value >= 0, number.doubleValue == Double(number.int64Value) else {
+        reply(error("invalidInput", "Invalid desktop view identifier.")); return
+      }
+      targetViewId = number.int64Value
+      guard let registered = windowRegistry.binding(for: number.int64Value)?.window else {
+        reply(error("notReady", "The desktop window is not registered.")); return
+      }
+      targetWindow = registered
+    }
+    if usesWindow, let targetViewId = targetViewId { callbackWindows[id] = targetViewId }
     if call.method.hasPrefix("notifications.") && !ownNotifications() {
       reply(error("notReady", "Another engine owns process notification delivery.")); return
     }
     switch call.method {
-    case "capabilities": reply(["notifications":ownNotifications(), "window":window != nil, "files":window != nil, "authentication":window != nil])
-    case "window.state": reply(["focused":focused, "visible":window?.isVisible ?? false])
+    case "capabilities": reply(["notifications":ownNotifications(), "window":targetWindow != nil, "files":targetWindow != nil, "authentication":targetWindow != nil])
+    case "window.state": reply(["focused":isFocused(targetWindow), "visible":targetWindow?.isVisible ?? false])
     case "window.appearance":
-      guard let window = window else { reply(error("notReady", "A host window is required.")); return }
+      guard let window = targetWindow else { reply(error("notReady", "A host window is required.")); return }
       guard let dark = args["dark"] as? Bool, let number = args["backgroundArgb"] as? NSNumber,
         number.doubleValue >= 0, number.doubleValue <= 4294967295,
         number.doubleValue.rounded() == number.doubleValue,
@@ -170,11 +255,13 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
         green: CGFloat((color >> 8) & 255) / 255, blue: CGFloat(color & 255) / 255, alpha: 1)
       reply(nil)
     case "window.show":
-      guard window != nil else { reply(error("notReady", "A host window is required.")); return }
-      showWindow(); reply(nil)
+      guard let window = targetWindow else { reply(error("notReady", "A host window is required.")); return }
+      showWindow(window); reply(nil)
     case "window.close":
-      guard let window = window else { reply(error("notReady", "A host window is required.")); return }
-      window.performClose(nil); reply(nil)
+      guard let window = targetWindow else { reply(error("notReady", "A host window is required.")); return }
+      // Closing may synchronously unbind this view and cancel its outstanding work.
+      // Acknowledge the close request before the host's lifecycle callback runs.
+      reply(nil); window.performClose(nil)
     case "notifications.settings": settings(reply)
     case "notifications.requestAuthorization":
       center.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] _, error in DispatchQueue.main.async {
@@ -231,6 +318,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       } else { NSApp.dockTile.badgeLabel = nil }
       reply(nil)
     case "files.dropContext":
+      guard targetWindow === window else { reply(error("unsupported", "File drops belong to the primary window.")); return }
       if args["context"] == nil || args["context"] is NSNull {
         dropGate.bind(nil); reply(nil); return
       }
@@ -238,11 +326,13 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
         reply(error("invalidInput", "Invalid file drop context.")); return
       }
       dropGate.bind(context); reply(nil)
-    case "files.pick": files.pick(reply)
+    case "files.pick": files.pick(reply, in: targetWindow)
     case "files.paste": files.paste(reply)
-    case "files.save": files.save(args, result: reply)
-    case "authentication.start": authenticate(args, reply)
-    case "authentication.cancel": cancelBrowser(); reply(nil)
+    case "files.save": files.save(args, in: targetWindow, result: reply)
+    case "authentication.start": authenticate(args, in: targetWindow, reply)
+    case "authentication.cancel":
+      guard browser == nil || browserWindow === targetWindow else { reply(error("notReady", "Another window owns browser authentication.")); return }
+      cancelBrowser(); reply(nil)
     #if DEBUG
     case "testHoldResponse":
       guard acceptsTesting, heldResponse == nil else { reply(FlutterMethodNotImplemented); return }
@@ -431,24 +521,28 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     guard gate.enqueue(action) else { return false }
     sink?(["type":"actionsAvailable", "newAction":true]); showWindow(); return true
   }
-  private func showWindow() { window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
-  public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window ?? NSWindow() }
+  private func showWindow(_ target: NSWindow? = nil) {
+    let selected = target ?? window
+    if selected?.isMiniaturized == true { selected?.deminiaturize(nil) }
+    selected?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+  }
+  public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { browserWindow ?? NSWindow() }
   private func cancelBrowser() {
-    browserID = nil; browser?.cancel(); browser = nil
+    browserID = nil; browser?.cancel(); browser = nil; browserWindow = nil
     browserReply?(error("cancelled", "Browser authentication was cancelled.")); browserReply = nil
   }
-  private func authenticate(_ args: [String: Any], _ reply: @escaping FlutterResult) {
-    guard window != nil else { reply(error("notReady", "A visible host window is required.")); return }
+  private func authenticate(_ args: [String: Any], in target: NSWindow?, _ reply: @escaping FlutterResult) {
+    guard let window = target else { reply(error("notReady", "A visible host window is required.")); return }
     guard browser == nil else { reply(error("notReady", "Browser authentication is already active.")); return }
     guard let value = args["url"] as? String, let url = URL(string: value),
       url.scheme == "https" || url.scheme == "http" && ["127.0.0.1", "localhost", "::1"].contains(url.host ?? ""),
       let callback = args["callback"] as? String, let route = URLComponents(string: callback), let scheme = route.scheme else {
       reply(error("invalidInput", "A secure URL and registered callback are required.")); return
     }
-    let id = UUID(); browserID = id; browserReply = reply
+    let id = UUID(); browserID = id; browserReply = reply; browserWindow = window
     let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callback, _ in DispatchQueue.main.async {
       guard let self = self, self.browserID == id else { return }
-      self.browserID = nil; self.browser = nil
+      self.browserID = nil; self.browser = nil; self.browserWindow = nil
       let result = self.browserReply; self.browserReply = nil
       guard let callback = callback, let actual = URLComponents(url: callback, resolvingAgainstBaseURL: false) else {
         result?(self.error("cancelled", "Browser authentication was cancelled.")); return
@@ -459,7 +553,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       result?(callback.absoluteString)
     }}
     session.presentationContextProvider = self; browser = session
-    if !session.start() { browser = nil; browserID = nil; browserReply = nil; reply(error("failed", "The OS could not start browser authentication.")) }
+    if !session.start() { browser = nil; browserID = nil; browserReply = nil; browserWindow = nil; reply(error("failed", "The OS could not start browser authentication.")) }
   }
 
   public func handleWillTerminate(_ notification: Notification) { dispose() }
@@ -476,7 +570,8 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     container = nil
     if center.delegate === self { center.delegate = nil }
     if Self.notificationOwner === self { Self.notificationOwner = nil }
-    let outstanding = Array(callbacks.values); callbacks.removeAll()
+    windowRegistry.removeAll()
+    let outstanding = Array(callbacks.values); callbacks.removeAll(); callbackWindows.removeAll()
     for reply in outstanding { reply(error("cancelled", "Desktop engine detached.")) }
   }
   deinit {

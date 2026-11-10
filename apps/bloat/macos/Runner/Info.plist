@@ -28,6 +28,8 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>BloatMultiWindow</key>
+	<string>$(BLOAT_MULTI_WINDOW)</string>
 	<key>DesktopServicesNotificationNamespace</key><string>notification</string>
 	<key>DesktopServicesNotificationRoutingKeys</key>
 	<dict><key>scope</key><string>account</string><key>target</key><string>room</string><key>marker</key><string>event</string></dict>

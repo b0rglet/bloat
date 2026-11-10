@@ -34,3 +34,4 @@ fi
 dart tool/test_quit_windows.dart
 dart tool/test_quit_deadline.dart
 dart tool/test_app_process_owner.dart
+dart tool/test_app_menus.dart

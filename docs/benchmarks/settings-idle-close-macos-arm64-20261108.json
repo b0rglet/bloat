@@ -1,0 +1,118 @@
+{
+  "recordedAtUtc": "2026-11-08T20:46:41.849748Z",
+  "platform": "macOS arm64 / Flutter 3.47.2",
+  "sourceSha256": {
+    "apps/bloat/lib/platform/macos_app_windows.dart": "688cb66c05d5bdc7c2e153b15a25295d3b5df179a0020a60198f0927e388bc25",
+    "apps/bloat/macos/Runner/AppWindowHost.swift": "b87b9f7b0a43b8170a83f5237e6c74487ea5daf5530456162f7cf28d175a0f4c",
+    "apps/bloat/lib/dev/windowing_probe.dart": "159b6dbdcc7cf60579e270be89c19f4a93829d5d72757c302de482f53d3a0d1d",
+    "tool/test_app_windows.dart": "4a6f293ff72e0759c5d1bfa9a1c5e09b8473aadd058d912e3d2e6e4730a362fb"
+  },
+  "cause": "Native AppKit close enters Dart through an isolate-local FFI callback without the usual microtask flush. The queued Future.then close could wait for unrelated Flutter activity.",
+  "change": "Schedule a Dart timer event before the guarded close callback; discard callbacks after their controller is destroyed. No save, network, or shutdown wait was added.",
+  "failedBefore": {
+    "evidence": ".tools/app-windows/20261108T204225Z/result.json",
+    "channelDrivenCloseHideMs": 117.16700007673353,
+    "idleNativeCloseHideMs": 1479.584666667506,
+    "frameworkErrors": []
+  },
+  "testMethod": "Complete the platform reply, invoke native performClose 500ms later, then leave Dart idle until a 2s watchdog. Record native request-to-orderOut timing without polling or forcing frames during that interval. Repeat three Settings close/reopen cycles and main close.",
+  "passedAfter": [
+    {
+      "foreground": false,
+      "evidence": ".tools/app-windows/20261108T204338Z/result.json",
+      "runs": [
+        {
+          "mode": "normal",
+          "passed": true,
+          "settingsIdleNativeCloseHideMs": [
+            2.0452915923669934,
+            11.023250059224665,
+            1.964041730388999
+          ],
+          "mainIdleNativeCloseHideMs": 3.7626250414177775,
+          "slowDisposalCloseHideMs": 14.5980833331123,
+          "frameworkErrors": []
+        },
+        {
+          "mode": "stalled_dart",
+          "passed": true,
+          "settingsIdleNativeCloseHideMs": [
+            2.058666665107012,
+            6.334875011816621,
+            3.2090001041069627
+          ],
+          "mainIdleNativeCloseHideMs": 4.664041684009135,
+          "slowDisposalCloseHideMs": 10.925458278506994,
+          "frameworkErrors": []
+        },
+        {
+          "mode": "stalled_main",
+          "passed": true,
+          "settingsIdleNativeCloseHideMs": [
+            11.687583406455815,
+            28.232833254151046,
+            3.4796249819919467
+          ],
+          "mainIdleNativeCloseHideMs": 3.8494582986459136,
+          "slowDisposalCloseHideMs": 12.201291625387967,
+          "frameworkErrors": []
+        }
+      ]
+    },
+    {
+      "foreground": true,
+      "evidence": ".tools/app-windows/20261108T204507Z/result.json",
+      "runs": [
+        {
+          "mode": "normal",
+          "passed": true,
+          "settingsIdleNativeCloseHideMs": [
+            18.97800003644079,
+            4.883499932475388,
+            11.474791681393981
+          ],
+          "mainIdleNativeCloseHideMs": 4.478083224967122,
+          "slowDisposalCloseHideMs": 2.5037917075678706,
+          "frameworkErrors": []
+        },
+        {
+          "mode": "stalled_dart",
+          "passed": true,
+          "settingsIdleNativeCloseHideMs": [
+            8.190999971702695,
+            13.92345828935504,
+            7.173625053837895
+          ],
+          "mainIdleNativeCloseHideMs": 3.739583306014538,
+          "slowDisposalCloseHideMs": 2.836250001564622,
+          "frameworkErrors": []
+        },
+        {
+          "mode": "stalled_main",
+          "passed": true,
+          "settingsIdleNativeCloseHideMs": [
+            11.359583353623748,
+            7.511958363465965,
+            6.082999985665083
+          ],
+          "mainIdleNativeCloseHideMs": 2.7100833831354976,
+          "slowDisposalCloseHideMs": 2.873333287425339,
+          "frameworkErrors": []
+        }
+      ]
+    }
+  ],
+  "additionalValidation": {
+    "settingsWidgetTests": 27,
+    "flutterAnalyze": "clean",
+    "independentCodeReview": "no blocking findings",
+    "signedReleaseBuildAndAudit": "passed; native source hashes, signature and fixture exclusion verified",
+    "releaseBuildEvidence": ".tools/idle-close-release-build.log",
+    "releaseMainSha256": "358a593f3ae590360a869c4418d3f0e65d6021e0318ff86fcaea4b4b06e6a581"
+  },
+  "limits": [
+    "The native trigger uses AppKit performClose outside a Dart call, not a physical mouse click; it reproduces the idle callback stall before the fix.",
+    "Timings end when the native window reports hidden; display scanout is not measured.",
+    "Native fixtures use synthetic data; no production account or credential operations are exercised."
+  ]
+}

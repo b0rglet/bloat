@@ -8,6 +8,7 @@ import '../fixture_credentials.dart';
 import 'build_tools.dart';
 import 'managed_process.dart';
 import 'macos_artifact.dart';
+import 'native_windows.dart';
 import 'tool_runtime.dart';
 
 String get rootPath => repoRoot.path;
@@ -287,7 +288,9 @@ class OwnedProcess {
     String bundleIdentifier = 'dev.slopbot.bloat',
     bool newSession = false,
   }) async {
-    final values = environment ?? Map<String, String>.of(Platform.environment);
+    final values =
+        nativeWindowBuildEnvironment(args, environment) ??
+        Map<String, String>.of(Platform.environment);
     final safe = credentials
         ? await secureEnvironment(values, bundleIdentifier: bundleIdentifier)
         : values;

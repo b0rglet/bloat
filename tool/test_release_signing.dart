@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 import 'lib/build_tools.dart';
 import 'lib/fixture_entrypoints.dart';
 import 'lib/native_license_sources.dart';
+import 'lib/native_windows.dart';
 import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';
 import 'package_alpha.dart';
@@ -69,6 +70,7 @@ class PackagingTools extends BuildTools {
     bool tee = false,
   }) async {
     await assertLocked();
+    expect(environment?[nativeWindowsBuildSetting], 'YES');
     events.add('build');
     final app = Directory(
       '${root.path}/apps/bloat/build/macos/Build/Products/Release/Bloat.app',
@@ -295,10 +297,52 @@ void main() {
       await writePlist(File('${app.path}/Contents/Info.plist'), {
         'CFBundleIdentifier': identity,
         'CFBundleExecutable': 'Bloat',
+        'BloatMultiWindow': true,
       });
       await writeLicenseAssets();
     });
     tearDown(() => root.delete(recursive: true));
+    test('implicit fixture startup is rejected before native audit', () async {
+      var nativeCalls = 0;
+      for (final mode in [null, false, 'NO', r'$(BLOAT_MULTI_WINDOW)']) {
+        await writePlist(File('${app.path}/Contents/Info.plist'), {
+          'CFBundleIdentifier': identity,
+          'CFBundleExecutable': 'Bloat',
+          'BloatMultiWindow': ?mode,
+        });
+        await expectLater(
+          auditApplication(
+            app,
+            tools: SigningTools(root),
+            nativeAudit: (_) async {
+              nativeCalls++;
+              return nativeReport();
+            },
+          ),
+          throwsA(
+            isA<ToolFailure>().having(
+              (error) => error.message,
+              'message',
+              contains('production native window host'),
+            ),
+          ),
+        );
+      }
+      expect(nativeCalls, 0);
+    });
+    test('Xcode YES startup setting is accepted', () async {
+      await writePlist(File('${app.path}/Contents/Info.plist'), {
+        'CFBundleIdentifier': identity,
+        'CFBundleExecutable': 'Bloat',
+        'BloatMultiWindow': 'YES',
+      });
+      final receipt = await auditApplication(
+        app,
+        tools: SigningTools(root),
+        nativeAudit: (_) async => nativeReport(),
+      );
+      expect(receipt['fixture_entrypoints_absent'], isTrue);
+    });
     test(
       'all known development families are rejected before native audit',
       () async {
@@ -320,6 +364,8 @@ void main() {
           'BLOAT_BROWSER_UI_READY',
           'BLOAT_THREAD_CAPTURE_READY',
           'BLOAT_NOTIFICATION_ACCEPTANCE',
+          'BLOAT_WINDOWING_MODE',
+          'BLOAT_WINDOWS_RESULT',
           'IntegrationTestWidgetsFlutterBinding',
         ]) {
           await framework.writeAsString('compiled fixture $marker');

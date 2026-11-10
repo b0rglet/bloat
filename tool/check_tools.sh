@@ -9,6 +9,7 @@ exec dart test --reporter expanded \
   tool/test_build_tools.dart \
   tool/test_process_ownership.dart \
   tool/test_macos_artifact.dart \
+  tool/test_native_windows.dart \
   tool/test_profile_macos.dart \
   tool/test_desktop_command.dart \
   tool/test_campaign.dart \

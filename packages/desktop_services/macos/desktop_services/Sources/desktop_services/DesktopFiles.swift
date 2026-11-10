@@ -8,7 +8,13 @@ final class DesktopFilesNative {
   static let maximumBytes = 16 * 1024 * 1024
   weak var window: NSWindow?
   private var activePanel: NSSavePanel?
-  func dispose() { activePanel?.cancel(nil); activePanel = nil; dropped = nil }
+  private weak var panelWindow: NSWindow?
+  func dispose() { activePanel?.cancel(nil); activePanel = nil; panelWindow = nil; dropped = nil }
+  func cancel(in window: NSWindow) {
+    guard panelWindow === window else { return }
+    let panel = activePanel; activePanel = nil; panelWindow = nil
+    panel?.cancel(nil)
+  }
   var dropped: ((DesktopDropContext, [[String: Any]]) -> Void)?
   init(window: NSWindow?) { self.window = window }
 
@@ -43,16 +49,17 @@ final class DesktopFilesNative {
     case .failure: result(FlutterError(code: "failed", message: "Could not read the attachment. Choose up to four files, each between 1 byte and 16 MiB.", details: nil))
     }
   }
-  func pick(_ result: @escaping FlutterResult) {
-    guard let window = window else { result(FlutterError(code: "notReady", message: "A host window is required.", details: nil)); return }
+  func pick(_ result: @escaping FlutterResult, in target: NSWindow? = nil) {
+    guard let window = target ?? window else { result(FlutterError(code: "notReady", message: "A host window is required.", details: nil)); return }
     guard activePanel == nil else { result(FlutterError(code: "notReady", message: "A file dialog is already open.", details: nil)); return }
     let panel = NSOpenPanel()
     activePanel = panel
+    panelWindow = window
     panel.canChooseDirectories = false
     panel.allowsMultipleSelection = true
     panel.prompt = "Attach"
     panel.beginSheetModal(for: window) { response in
-      self.activePanel = nil
+      if self.activePanel === panel { self.activePanel = nil; self.panelWindow = nil }
       guard response == .OK else { result(FlutterError(code: "cancelled", message: "File selection was cancelled.", details: nil)); return }
       self.read(panel.urls) { self.reply(result, $0) }
     }
@@ -98,17 +105,18 @@ final class DesktopFilesNative {
       }
     }
   }
-  func save(_ args: [String: Any], result: @escaping FlutterResult) {
-    guard let window = window, let bytes = args["bytes"] as? FlutterStandardTypedData,
+  func save(_ args: [String: Any], in target: NSWindow? = nil, result: @escaping FlutterResult) {
+    guard let window = target ?? window, let bytes = args["bytes"] as? FlutterStandardTypedData,
           !bytes.data.isEmpty, bytes.data.count <= Self.maximumBytes, let name = args["name"] as? String else {
       result(FlutterError(code: "invalidInput", message: "Invalid attachment export.", details: nil)); return
     }
     guard activePanel == nil else { result(FlutterError(code: "notReady", message: "A file dialog is already open.", details: nil)); return }
     let panel = NSSavePanel()
     activePanel = panel
+    panelWindow = window
     panel.nameFieldStringValue = URL(fileURLWithPath: name).lastPathComponent
     panel.beginSheetModal(for: window) { response in
-      self.activePanel = nil
+      if self.activePanel === panel { self.activePanel = nil; self.panelWindow = nil }
       guard response == .OK, let url = panel.url else { result(false); return }
       DispatchQueue.global(qos: .userInitiated).async {
         let granted = url.startAccessingSecurityScopedResource()

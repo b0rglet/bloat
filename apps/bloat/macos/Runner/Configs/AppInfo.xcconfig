@@ -10,5 +10,9 @@ PRODUCT_NAME = Bloat
 // Application identity for sandbox storage, Keychain access and notifications.
 PRODUCT_BUNDLE_IDENTIFIER = dev.slopbot.bloat
 
+// Fixture entrypoints use runApp's implicit view. Tooling overrides this per
+// build through Flutter's FLUTTER_XCODE_BLOAT_MULTI_WINDOW environment setting.
+BLOAT_MULTI_WINDOW = YES
+
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 slopbot9k. MIT licensed.

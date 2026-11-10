@@ -5,12 +5,14 @@ final class DesktopCredentialsFactory: NSObject, FlutterPlatformViewFactory {
   static let viewType = "dev.slopbot.desktop_services/credentials"
   private let messenger: FlutterBinaryMessenger
   private weak var flutterView: NSView?
+  private let resolveFlutterView: ((NSWindow) -> NSView?)?
   private let views = NSHashTable<DesktopCredentialsView>.weakObjects()
   private var disposed = false
 
-  init(messenger: FlutterBinaryMessenger, flutterView: NSView?) {
+  init(messenger: FlutterBinaryMessenger, flutterView: NSView?, resolveFlutterView: ((NSWindow) -> NSView?)? = nil) {
     self.messenger = messenger
     self.flutterView = flutterView
+    self.resolveFlutterView = resolveFlutterView
     super.init()
   }
 
@@ -29,6 +31,7 @@ final class DesktopCredentialsFactory: NSObject, FlutterPlatformViewFactory {
     ])!
     let view = DesktopCredentialsView(configuration: configuration)
     view.flutterView = flutterView
+    view.flutterViewForWindow = resolveFlutterView
     if let (username, password, revision) = DesktopCredentialsView.values(args) {
       view.setValues(username: username, password: password, revision: revision)
     }

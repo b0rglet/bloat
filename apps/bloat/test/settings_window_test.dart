@@ -1,0 +1,757 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:bloat/app/app_windows.dart';
+import 'package:bloat/app/bloat_app.dart';
+import 'package:bloat/app/desktop_shell.dart';
+import 'package:bloat/app/glass_widgets.dart';
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/app/settings_panel.dart';
+import 'package:bloat/core/account_backend.dart';
+import 'package:bloat/core/appearance.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/preview_backend.dart';
+import 'package:bloat/features/account/account_panel.dart';
+import 'package:bloat/platform/app_preferences.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// A real second framework view, following Flutter's own multi-view fixtures.
+// The test engine owns only its implicit native view, so do not send this
+// second view's scene or semantics to that engine surface.
+class _SettingsView extends TestFlutterView {
+  _SettingsView(TestFlutterView main, this.viewId)
+    : super(
+        view: main,
+        platformDispatcher: main.platformDispatcher,
+        display: main.display,
+      ) {
+    devicePixelRatio = 1;
+    physicalSize = const Size(620, 740);
+  }
+
+  @override
+  final int viewId;
+  @override
+  void render(ui.Scene scene, {ui.Size? size}) {}
+  @override
+  void updateSemantics(ui.SemanticsUpdate update) {}
+}
+
+class _Windows extends AppWindows {
+  _Windows(this.main);
+  final TestFlutterView main;
+  _SettingsView? settings;
+  int showCalls = 0, creations = 0, closeCalls = 0;
+  int mainShows = 0;
+  bool mainVisible = true;
+  bool failNextSettings = false, failNextMain = false;
+  Completer<void>? bindGate, hideGate, releaseGate;
+  Future<void> _operations = Future.value();
+  final appearances = <({bool dark, int backgroundArgb})>[];
+
+  @override
+  bool get settingsOpen => settings != null;
+  @override
+  int? get settingsViewId => settings?.viewId;
+  @override
+  Future<void> showMain() async {
+    mainShows++;
+    if (failNextMain) {
+      failNextMain = false;
+      throw PlatformException(code: 'fixture-main-reveal-failed');
+    }
+    mainVisible = true;
+  }
+
+  @override
+  Future<void> hideMain() async => mainVisible = false;
+
+  Future<void> _enqueue(Future<void> Function() action) {
+    final next = _operations.then((_) => action());
+    _operations = next.catchError((Object _) {});
+    return next;
+  }
+
+  @override
+  Future<void> showSettings() => _enqueue(() async {
+    showCalls++;
+    if (failNextSettings) {
+      failNextSettings = false;
+      throw PlatformException(code: 'fixture-window-open-failed');
+    }
+    if (settings != null) return;
+    await bindGate?.future;
+    settings = _SettingsView(main, 100 + creations++);
+    notifyListeners();
+  });
+
+  @override
+  Future<void> closeSettings() => _enqueue(() async {
+    if (settings == null) return;
+    closeCalls++;
+    await hideGate?.future;
+    settings = null;
+    notifyListeners();
+    await releaseGate?.future;
+  });
+
+  @override
+  Future<void> setAppearance({
+    required bool dark,
+    required int backgroundArgb,
+  }) async {
+    appearances.add((dark: dark, backgroundArgb: backgroundArgb));
+  }
+
+  @override
+  Widget buildWindows({required Widget main, required Widget settings}) =>
+      ViewCollection(
+        views: [
+          View(
+            key: const ValueKey('fixture-main-window'),
+            view: this.main,
+            child: main,
+          ),
+          if (this.settings case final view?)
+            View(
+              key: ValueKey(('fixture-settings-window', view.viewId)),
+              view: view,
+              child: settings,
+            ),
+        ],
+      );
+}
+
+class _Account extends PreviewBackend implements AccountBackend {
+  _Account(this.userId);
+  @override
+  final String userId;
+  @override
+  final ValueNotifier<String?> accountWarning = ValueNotifier<String?>(null);
+  Future<SecurityInfo>? nextSecurity;
+  int starts = 0, shutdowns = 0;
+  final recovered = <String>[];
+
+  SecurityInfo get security => SecurityInfo(
+    deviceId: userId,
+    verified: true,
+    recovery: 'enabled',
+    backup: 'enabled',
+    hasIdentity: true,
+  );
+
+  @override
+  Stream<RoomListUpdate> watchRooms() {
+    starts++;
+    return super.watchRooms();
+  }
+
+  @override
+  Future<SecurityInfo> securityStatus() async {
+    final next = nextSecurity;
+    nextSecurity = null;
+    return next == null ? security : await next;
+  }
+
+  @override
+  Future<void> recoverKeys(String key) async => recovered.add(key);
+  @override
+  Future<String> enableRecovery() => throw UnimplementedError();
+  @override
+  Future<VerificationSession> requestVerification() =>
+      throw UnimplementedError();
+  @override
+  Future<void> shutdown() async {
+    shutdowns++;
+    await super.shutdown();
+  }
+}
+
+class _Preferences extends AppPreferencesStore {
+  bool failWrites = false;
+  AppPreferences? saved;
+
+  @override
+  Future<AppPreferences?> read() async => saved;
+
+  @override
+  Future<void> write(AppPreferences value) async {
+    if (failWrites) throw const ChatFailure('Fixture storage unavailable.');
+    saved = value;
+  }
+}
+
+DesktopShell _shell(WidgetTester tester) =>
+    tester.widget<DesktopShell>(find.byType(DesktopShell));
+Finder _insideSettings(Finder matching) =>
+    find.descendant(of: find.byType(SettingsPanel), matching: matching);
+
+SettingsPanelState _panel(WidgetTester tester) =>
+    tester.state<SettingsPanelState>(find.byType(SettingsPanel));
+
+Future<void> _selectSettingsAccount(WidgetTester tester, String id) async {
+  await tester.tap(_insideSettings(find.text('Accounts')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('settings-account')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey('settings-account-$id')));
+  await tester.pumpAndSettle();
+}
+
+Finder _chromeButton(String tooltip) => find.byWidgetPredicate(
+  (widget) => widget is BloatIconButton && widget.tooltip == tooltip,
+);
+
+Future<bool> _nativeSettings(WidgetTester tester) async {
+  ByteData? response;
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    'dev.slopbot.bloat/settings',
+    const StandardMethodCodec().encodeMethodCall(const MethodCall('show')),
+    (value) => response = value,
+  );
+  await tester.pumpAndSettle();
+  return const StandardMethodCodec().decodeEnvelope(response!) as bool;
+}
+
+Future<_Windows> _show(
+  WidgetTester tester,
+  List<_Account> accounts, {
+  AppPreferencesStore? preferences,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1180, 780);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final windows = _Windows(tester.view);
+  addTearDown(() async {
+    await tester.pumpWidget(
+      const ViewCollection(views: []),
+      wrapWithView: false,
+    );
+    await tester.pumpAndSettle();
+    for (final account in accounts) {
+      account.accountWarning.dispose();
+    }
+  });
+  await tester.pumpWidget(
+    BloatApp(
+      initialBackends: accounts,
+      windows: windows,
+      preferencesStore: preferences,
+    ),
+    wrapWithView: false,
+  );
+  await tester.pumpAndSettle();
+  final owner = _shell(tester).controller;
+  await owner.selectRoom(
+    owner.rooms.value.firstWhere((room) => room.name == 'General'),
+  );
+  await tester.pumpAndSettle();
+  return windows;
+}
+
+void main() {
+  testWidgets('generic account settings targets the active chat account', (
+    tester,
+  ) async {
+    final first = _Account('@alice:test'), second = _Account('@bob:test');
+    final windows = await _show(tester, [first, second]);
+    expect(await _nativeSettings(tester), isTrue);
+    await _selectSettingsAccount(tester, second.userId);
+    expect(_panel(tester).selectedAccountId, second.userId);
+    expect(_shell(tester).controller.backend, same(first));
+
+    // This is the real generic sidebar button, which supplies no account ID.
+    await tester.tap(_chromeButton('Account settings'));
+    await tester.pumpAndSettle();
+    expect(_panel(tester).selectedSection, SettingsSection.accounts);
+    expect(
+      tester.widget<AccountContent>(find.byType(AccountContent)).backend,
+      same(first),
+    );
+    _shell(tester).onSettings!(SettingsSection.accounts, second.userId);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<AccountContent>(find.byType(AccountContent)).backend,
+      same(second),
+    );
+    expect(_shell(tester).controller.backend, same(first));
+    expect(windows.creations, 1);
+    expect(first.starts, 1);
+    expect(second.starts, 1);
+  });
+
+  testWidgets(
+    'Cmd+, preserves the live section and account; Appearance is explicit',
+    (tester) async {
+      final first = _Account('@alice:test'), second = _Account('@bob:test');
+      final windows = await _show(tester, [first, second]);
+      expect(await _nativeSettings(tester), isTrue);
+      await _selectSettingsAccount(tester, second.userId);
+      final input = find.byKey(const ValueKey('message-input'));
+      await tester.enterText(input, 'Keep the active account draft');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(_panel(tester).selectedSection, SettingsSection.accounts);
+      expect(_panel(tester).selectedAccountId, second.userId);
+      expect(windows.creations, 1);
+      expect(_shell(tester).controller.backend, same(first));
+      expect(
+        tester.widget<BloatTextField>(input).controller!.text,
+        'Keep the active account draft',
+      );
+
+      await tester.tap(_chromeButton('Appearance'));
+      await tester.pumpAndSettle();
+      expect(_panel(tester).selectedSection, SettingsSection.appearance);
+      expect(_panel(tester).selectedAccountId, second.userId);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.macOS}),
+  );
+
+  testWidgets(
+    'an account request before the Settings first frame is retained',
+    (tester) async {
+      final first = _Account('@alice:test'), second = _Account('@bob:test');
+      final windows = await _show(tester, [first, second]);
+      _shell(tester).onSettings!(SettingsSection.appearance, null);
+      await tester.idle();
+      expect(windows.settingsOpen, isTrue);
+      expect(find.byType(SettingsPanel), findsNothing);
+      _shell(tester).onSettings!(SettingsSection.accounts, second.userId);
+      expect(await _nativeSettings(tester), isTrue);
+      expect(_panel(tester).selectedSection, SettingsSection.accounts);
+      expect(_panel(tester).selectedAccountId, second.userId);
+      expect(windows.creations, 1);
+    },
+  );
+
+  testWidgets(
+    'generic Settings during a pending native bind preserves its target',
+    (tester) async {
+      final first = _Account('@alice:test'), second = _Account('@bob:test');
+      final windows = await _show(tester, [first, second]);
+      final gate = windows.bindGate = Completer<void>();
+      _shell(tester).onSettings!(SettingsSection.accounts, second.userId);
+      await tester.idle();
+      expect(windows.settingsOpen, isFalse);
+      expect(await _nativeSettings(tester), isTrue);
+      expect(find.byType(SettingsPanel), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(_panel(tester).selectedSection, SettingsSection.accounts);
+      expect(_panel(tester).selectedAccountId, second.userId);
+      expect(windows.creations, 1);
+    },
+  );
+
+  for (final beforeUnmount in [false, true]) {
+    testWidgets(
+      'close/reopen retains a request ${beforeUnmount ? 'before' : 'after'} Settings unmount',
+      (tester) async {
+        final first = _Account('@alice:test'), second = _Account('@bob:test');
+        final windows = await _show(tester, [first, second]);
+        expect(await _nativeSettings(tester), isTrue);
+        await _selectSettingsAccount(tester, second.userId);
+        final oldPanel = _panel(tester);
+        final hiding = windows.hideGate = Completer<void>();
+        final releasing = windows.releaseGate = Completer<void>();
+        final closing = windows.onCloseSettings!();
+        await tester.idle();
+        if (beforeUnmount) {
+          _shell(tester).onSettings!(SettingsSection.accounts, first.userId);
+        }
+        hiding.complete();
+        await tester.idle();
+        await tester.pump();
+        expect(find.byType(SettingsPanel), findsNothing);
+        if (!beforeUnmount) {
+          _shell(tester).onSettings!(SettingsSection.accounts, first.userId);
+        }
+        expect(await _nativeSettings(tester), isTrue);
+        releasing.complete();
+        await closing;
+        await tester.pumpAndSettle();
+        expect(_panel(tester), isNot(same(oldPanel)));
+        expect(_panel(tester).selectedSection, SettingsSection.accounts);
+        expect(_panel(tester).selectedAccountId, first.userId);
+        expect(windows.creations, 2);
+        expect(first.starts, 1);
+        expect(second.starts, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final childRoute in [false, true]) {
+    testWidgets(
+      '${childRoute ? 'child route' : 'busy account'} refuses a switch without replaying it on reopen',
+      (tester) async {
+        final first = _Account('@alice:test'), second = _Account('@bob:test');
+        final windows = await _show(tester, [first, second]);
+        expect(await _nativeSettings(tester), isTrue);
+        await _selectSettingsAccount(tester, second.userId);
+        Future<void>? child;
+        Completer<SecurityInfo>? gate;
+        if (childRoute) {
+          child = showBloatDialog<void>(
+            context: tester.element(find.byType(SettingsPanel)),
+            builder: (_) => const BloatDialog(
+              title: Text('Existing account operation'),
+              content: Text('Keep this operation bound to its account.'),
+            ),
+          );
+          await tester.pumpAndSettle();
+        } else {
+          gate = Completer<SecurityInfo>();
+          second.nextSecurity = gate.future;
+          final refresh = _insideSettings(
+            _chromeButton('Refresh security status'),
+          );
+          await tester.ensureVisible(refresh);
+          await tester.tap(refresh);
+          await tester.pump();
+          expect(_panel(tester).canDismiss, isFalse);
+        }
+        _shell(tester).onSettings!(SettingsSection.appearance, first.userId);
+        await tester.pump();
+        expect(_panel(tester).selectedSection, SettingsSection.accounts);
+        expect(_panel(tester).selectedAccountId, second.userId);
+        if (childRoute) {
+          await windows.onCloseSettings!();
+          await tester.pumpAndSettle();
+          await child;
+        } else {
+          gate!.complete(second.security);
+          await tester.pumpAndSettle();
+        }
+        await windows.onCloseSettings!();
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsPanel), findsNothing);
+        expect(await _nativeSettings(tester), isTrue);
+        expect(_panel(tester).selectedSection, SettingsSection.accounts);
+        expect(_panel(tester).selectedAccountId, second.userId);
+        expect(_shell(tester).controller.backend, same(first));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Settings shows and retries its failed preference save', (
+    tester,
+  ) async {
+    final preferences = _Preferences();
+    final windows = await _show(tester, [
+      _Account('@alice:test'),
+    ], preferences: preferences);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(await _nativeSettings(tester), isTrue);
+    await windows.hideMain();
+    preferences.failWrites = true;
+    await tester.tap(_insideSettings(find.text('Orange')));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(_shell(tester).appearance.palette, BloatPalette.orange);
+    expect(preferences.saved!.appearance.palette, isNot(BloatPalette.orange));
+    final settingsView = find.byWidgetPredicate(
+      (widget) =>
+          widget is View && widget.view.viewId == windows.settingsViewId,
+    );
+    final retry = find.descendant(
+      of: settingsView,
+      matching: find.text(
+        'App settings could not be saved. Check secure storage and retry. Tap to retry.',
+      ),
+    );
+    expect(retry, findsOneWidget);
+    preferences.failWrites = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(retry, findsNothing);
+    expect(preferences.saved!.appearance.palette, BloatPalette.orange);
+    expect(windows.mainVisible, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('minimum Settings size keeps sections and Done accessible', (
+    tester,
+  ) async {
+    final windows = await _show(tester, [_Account('@alice:test')]);
+    expect(await _nativeSettings(tester), isTrue);
+    windows.settings!.physicalSize = const Size(480, 420);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final done = find.byKey(const ValueKey('settings-done'));
+    final sections = find.byKey(const ValueKey('settings-section'));
+    expect(done.hitTestable(), findsOneWidget);
+    expect(sections.hitTestable(), findsOneWidget);
+    await tester.ensureVisible(_insideSettings(find.text('Reduce motion')));
+    await tester.pumpAndSettle();
+    expect(done.hitTestable(), findsOneWidget);
+    expect(sections.hitTestable(), findsOneWidget);
+    await tester.tap(_insideSettings(find.text('Accounts')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      _insideSettings(find.text('Restore existing keys')),
+    );
+    await tester.pumpAndSettle();
+    expect(done.hitTestable(), findsOneWidget);
+    expect(sections.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(done);
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPanel), findsNothing);
+  });
+
+  testWidgets('native Settings opens while main stays hidden', (tester) async {
+    final account = _Account('@alice:test');
+    final windows = await _show(tester, [account]);
+    final owner = _shell(tester).controller;
+    final input = find.byKey(const ValueKey('message-input'));
+    await tester.enterText(input, 'Draft in hidden main');
+    await windows.hideMain();
+
+    expect(await _nativeSettings(tester), isTrue);
+    expect(find.byType(SettingsPanel), findsOneWidget);
+    expect(windows.mainVisible, isFalse);
+    expect(windows.mainShows, 0);
+    expect(await _nativeSettings(tester), isTrue);
+    expect(windows.creations, 1);
+    await windows.onCloseSettings!();
+    await tester.pumpAndSettle();
+    expect(windows.mainVisible, isFalse);
+    expect(windows.mainShows, 0);
+
+    await windows.showMain();
+    expect(_shell(tester).controller, same(owner));
+    expect(
+      tester.widget<BloatTextField>(input).controller!.text,
+      'Draft in hidden main',
+    );
+    expect(account.starts, 1);
+    expect(account.shutdowns, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final revealFails in [false, true]) {
+    testWidgets(
+      'failed Settings open permits retry when main reveal ${revealFails ? 'fails' : 'succeeds'}',
+      (tester) async {
+        final account = _Account('@alice:test');
+        final windows = await _show(tester, [account]);
+        final owner = _shell(tester).controller;
+        await windows.hideMain();
+        windows.failNextSettings = true;
+        windows.failNextMain = revealFails;
+
+        expect(await _nativeSettings(tester), isTrue);
+        expect(find.byType(SettingsPanel), findsNothing);
+        expect(windows.mainShows, 1);
+        expect(windows.mainVisible, !revealFails);
+        expect(
+          find.text('Could not open the Settings window. Try again.'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        expect(await _nativeSettings(tester), isTrue);
+        expect(find.byType(SettingsPanel), findsOneWidget);
+        expect(windows.creations, 1);
+        expect(windows.showCalls, 2);
+        expect(windows.mainShows, 1);
+        expect(_shell(tester).controller, same(owner));
+        expect(account.starts, 1);
+        expect(account.shutdowns, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'Settings has its own view and navigator while chat remains live',
+    (tester) async {
+      final first = _Account('@alice:test'), second = _Account('@bob:test');
+      final windows = await _show(tester, [first, second]);
+      final owner = _shell(tester).controller;
+      final navigation = _shell(tester).navigation!;
+      final input = find.byKey(const ValueKey('message-input'));
+      await tester.enterText(input, 'Keep my main-window draft');
+      expect(await _nativeSettings(tester), isTrue);
+      expect(find.byType(BloatApplication), findsNWidgets(2));
+      final mainContext = tester.element(find.byType(DesktopShell));
+      final settingsContext = tester.element(find.byType(SettingsPanel));
+      expect(View.of(mainContext).viewId, tester.view.viewId);
+      expect(View.of(settingsContext).viewId, windows.settingsViewId);
+      expect(
+        Navigator.of(settingsContext),
+        isNot(same(Navigator.of(mainContext))),
+      );
+      expect(owner.conversationObscured.value, isFalse);
+      expect(
+        tester.widget<SettingsPanel>(find.byType(SettingsPanel)).standalone,
+        isTrue,
+      );
+      final panel = tester.state<SettingsPanelState>(
+        find.byType(SettingsPanel),
+      );
+      expect(await _nativeSettings(tester), isTrue);
+      expect(
+        tester.state<SettingsPanelState>(find.byType(SettingsPanel)),
+        same(panel),
+      );
+      expect(windows.creations, 1);
+
+      await tester.tap(_insideSettings(find.text('Accounts')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-account')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('settings-account-${second.userId}')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<AccountContent>(find.byType(AccountContent)).backend,
+        same(second),
+      );
+      expect(navigation.activeAccountId, first.userId);
+      expect(_shell(tester).controller, same(owner));
+      await tester.tap(_insideSettings(find.text('Appearance')));
+      await tester.pumpAndSettle();
+      await tester.tap(_insideSettings(find.text('Orange')));
+      await tester.pumpAndSettle();
+      expect(_shell(tester).appearance.palette, BloatPalette.orange);
+      expect(
+        BloatTheme.of(settingsContext).preferences.palette,
+        BloatPalette.orange,
+      );
+      expect(
+        windows.appearances.last.backgroundArgb,
+        bloatGlassTheme(
+          const AppearancePreferences(palette: BloatPalette.orange),
+        ).palette.material.toARGB32(),
+      );
+
+      await windows.onCloseSettings!();
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsPanel), findsNothing);
+      expect(windows.closeCalls, 1);
+      expect(
+        tester.widget<BloatTextField>(input).controller!.text,
+        'Keep my main-window draft',
+      );
+      expect(owner.conversationObscured.value, isFalse);
+      expect(first.shutdowns, 0);
+      expect(second.shutdowns, 0);
+      expect(await _nativeSettings(tester), isTrue);
+      expect(windows.creations, 2);
+      expect(_shell(tester).controller, same(owner));
+      expect(first.starts, 1);
+      expect(second.starts, 1);
+      expect(
+        tester.widget<BloatTextField>(input).controller!.text,
+        'Keep my main-window draft',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'removing an account from main chat clears its open Settings recovery form',
+    (tester) async {
+      final first = _Account('@alice:test'), second = _Account('@bob:test');
+      final windows = await _show(tester, [first, second]);
+      expect(await _nativeSettings(tester), isTrue);
+      await tester.tap(_insideSettings(find.text('Accounts')));
+      await tester.pumpAndSettle();
+      final restore = _insideSettings(find.text('Restore existing keys'));
+      await tester.ensureVisible(restore);
+      await tester.tap(restore);
+      // AccountContent remains busy beneath its active recovery dialog.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('Restore encryption keys'), findsOneWidget);
+      final recoveryInput = find.byWidgetPredicate(
+        (widget) =>
+            widget is BloatTextField &&
+            widget.label == 'Recovery key or passphrase',
+      );
+      await tester.enterText(recoveryInput, 'fixture-old-account-recovery-key');
+
+      await tester.runAsync(
+        () => _shell(tester).onLogoutAccount!(first.userId),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Restore encryption keys'), findsNothing);
+      expect(find.byType(SettingsPanel), findsOneWidget);
+      expect(
+        tester.widget<AccountContent>(find.byType(AccountContent)).backend,
+        same(second),
+      );
+      expect(first.recovered, isEmpty);
+      expect(second.recovered, isEmpty);
+      expect(windows.closeCalls, 0);
+      expect(_shell(tester).controller.backend, same(second));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'native close handles only the Settings child route and waits for busy account work',
+    (tester) async {
+      final account = _Account('@alice:test');
+      final windows = await _show(tester, [account]);
+      expect(await _nativeSettings(tester), isTrue);
+      final owner = _shell(tester).controller;
+      final nested = showBloatDialog<void>(
+        context: tester.element(find.byType(SettingsPanel)),
+        barrierDismissible: false,
+        builder: (_) => const BloatDialog(
+          title: Text('Settings child dialog'),
+          content: Text('This belongs to the Settings navigator.'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(owner.conversationObscured.value, isFalse);
+      await windows.onCloseSettings!();
+      await tester.pumpAndSettle();
+      await nested;
+      expect(find.text('Settings child dialog'), findsNothing);
+      expect(find.byType(SettingsPanel), findsOneWidget);
+      expect(windows.closeCalls, 0);
+
+      await tester.tap(_insideSettings(find.text('Accounts')));
+      await tester.pumpAndSettle();
+      final gate = Completer<SecurityInfo>();
+      account.nextSecurity = gate.future;
+      final refresh = find.byWidgetPredicate(
+        (widget) =>
+            widget is BloatIconButton &&
+            widget.tooltip == 'Refresh security status',
+      );
+      await tester.ensureVisible(refresh);
+      await tester.tap(refresh);
+      await tester.pump();
+      expect(
+        tester.state<SettingsPanelState>(find.byType(SettingsPanel)).canDismiss,
+        isFalse,
+      );
+      await windows.onCloseSettings!();
+      await tester.pump();
+      expect(find.byType(SettingsPanel), findsOneWidget);
+      expect(windows.closeCalls, 0);
+      gate.complete(account.security);
+      await tester.pumpAndSettle();
+      await windows.onCloseSettings!();
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsPanel), findsNothing);
+      expect(windows.closeCalls, 1);
+      expect(account.shutdowns, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
