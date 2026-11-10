@@ -517,7 +517,10 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
         }
         return;
       }
-      self->Finish(attempt, error, error == LinuxNotificationError::kNone);
+      // Notify accepted this current card. Failed cleanup of its predecessor
+      // does not undo delivery; the retained old card still belongs to later
+      // privacy-clear attempts and cannot route actions.
+      self->Finish(attempt, LinuxNotificationError::kNone, true);
     };
     if (remove) Withdraw(*remove, std::move(complete));
     else complete(LinuxNotificationError::kNone);

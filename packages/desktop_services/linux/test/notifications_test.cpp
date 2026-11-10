@@ -735,6 +735,67 @@ void RunRetiredOwners(const char* address, bool late_notify) {
   g_dbus_connection_close_sync(client, nullptr, nullptr);
 }
 
+void RunFailedReplacementCleanup(const char* address) {
+  Daemon daemon(address);
+  g_autoptr(GDBusConnection) client = Connect(address);
+  int action_wakeups = 0;
+  LinuxNotifications notifications(client, "Synthetic desktop app", "org.example.DesktopFixture",
+      [] { return false; }, [&](bool fresh) { if (fresh) ++action_wakeups; });
+  Ready(notifications);
+  bool bound = false;
+  notifications.Bind("account-a", [&](auto error) {
+    CHECK(error == LinuxNotificationError::kNone); bound = true;
+  });
+  Until([&] { return bound; });
+  std::uint64_t configuration = 0;
+  notifications.Configure(true, false, false, [&](auto error, auto revision) {
+    CHECK(error == LinuxNotificationError::kNone); configuration = revision;
+  });
+  CHECK(configuration != 0);
+  auto post = [&](const char* marker) {
+    bool done = false, posted = false;
+    auto result = LinuxNotificationError::kNotReady;
+    notifications.Post(Post(marker), "Title", "Private preview", false, configuration,
+        [&](auto error, bool accepted) { result = error; posted = accepted; done = true; });
+    Until([&] { return done; });
+    CHECK(result == LinuxNotificationError::kNone && posted);
+    return daemon.posts.back().id;
+  };
+  const auto original = post("original-preview");
+  daemon.fail_close = true;
+  const auto replacement = post("replacement-preview");
+  CHECK(original != replacement && daemon.visible.size() == 2);
+  CHECK(daemon.visible.count(original) && daemon.visible.count(replacement));
+  CHECK(daemon.close_calls == std::vector<guint32>{original});
+
+  // These signals share one sender: observing the replacement action also
+  // establishes that the obsolete card's earlier action has been processed.
+  daemon.Activate(original);
+  daemon.Activate(replacement);
+  Until([&] { return action_wakeups != 0; });
+  const auto actions = notifications.TakeActions();
+  CHECK(action_wakeups == 1 && actions.size() == 1);
+  CHECK(actions.front().marker == "replacement-preview");
+
+  auto clear = [&](LinuxNotificationError expected) {
+    bool done = false;
+    notifications.ClearAll([&](auto error) { CHECK(error == expected); done = true; });
+    Until([&] { return done; });
+  };
+  clear(LinuxNotificationError::kFailed);
+  CHECK(daemon.visible.size() == 2);
+  CHECK(std::count(daemon.close_calls.begin(), daemon.close_calls.end(), original) == 2);
+  CHECK(std::count(daemon.close_calls.begin(), daemon.close_calls.end(), replacement) == 1);
+  daemon.fail_close = false;
+  clear(LinuxNotificationError::kNone);
+  CHECK(daemon.visible.empty());
+  CHECK(std::count(daemon.closed.begin(), daemon.closed.end(), original) == 1);
+  CHECK(std::count(daemon.closed.begin(), daemon.closed.end(), replacement) == 1);
+  notifications.Dispose();
+  Drain();
+  g_dbus_connection_close_sync(client, nullptr, nullptr);
+}
+
 void RunRetiredBackpressure(const char* address) {
   Daemon original(address);
   g_autoptr(GDBusConnection) client = Connect(address);
@@ -788,6 +849,7 @@ int main() {
     RunUnavailable(g_test_dbus_get_bus_address(bus));
     RunBackpressure(g_test_dbus_get_bus_address(bus));
     RunReentrantLifecycle(g_test_dbus_get_bus_address(bus));
+    RunFailedReplacementCleanup(g_test_dbus_get_bus_address(bus));
     RunRetiredOwners(g_test_dbus_get_bus_address(bus), false);
     RunRetiredOwners(g_test_dbus_get_bus_address(bus), true);
     RunRetiredBackpressure(g_test_dbus_get_bus_address(bus));
