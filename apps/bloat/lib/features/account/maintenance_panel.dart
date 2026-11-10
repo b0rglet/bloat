@@ -157,7 +157,12 @@ class _DevicesPanelState extends State<DevicesPanel> {
   Future<void> _refresh() async {
     try {
       final devices = await widget.backend.accountDevices();
-      if (mounted) setState(() => _devices = devices);
+      if (mounted) {
+        setState(() {
+          _devices = devices;
+          _error = null;
+        });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = _message(error));
     }

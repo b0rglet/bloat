@@ -15,7 +15,7 @@ class MaintenanceFake implements MaintenanceBackend {
   final attempts = <RemovalFake>[];
   bool passwordRequired = true;
   bool removed = false;
-  Object? beginError, submitError;
+  Object? beginError, submitError, devicesError;
   Completer<void>? beginGate, submitGate;
   @override
   Future<MediaStorageInfo> mediaStorageUsage() async =>
@@ -27,21 +27,25 @@ class MaintenanceFake implements MaintenanceBackend {
   }
 
   @override
-  Future<List<AccountDeviceInfo>> accountDevices() async => [
-    const AccountDeviceInfo(
-      id: 'CURRENT',
-      name: 'Bloat',
-      current: true,
-      trust: 'verified',
-    ),
-    if (!removed)
+  Future<List<AccountDeviceInfo>> accountDevices() async {
+    if (devicesError case final error?) throw error;
+    return [
       const AccountDeviceInfo(
-        id: 'OTHER',
-        name: 'Other Mac',
-        current: false,
-        trust: 'unverified',
+        id: 'CURRENT',
+        name: 'Bloat',
+        current: true,
+        trust: 'verified',
       ),
-  ];
+      if (!removed)
+        const AccountDeviceInfo(
+          id: 'OTHER',
+          name: 'Other Mac',
+          current: false,
+          trust: 'unverified',
+        ),
+    ];
+  }
+
   @override
   Future<DeviceRemovalAttempt?> beginDeviceRemoval(String id) async {
     begins.add(id);
@@ -123,6 +127,48 @@ Future<void> submitPassword(WidgetTester tester) async {
 }
 
 void main() {
+  for (final firstLoadFails in [false, true]) {
+    testWidgets(
+      'successful device Refresh clears ${firstLoadFails ? 'initial load' : 'refresh'} failure',
+      (tester) async {
+        const failure = ChatFailure('Device list request failed.');
+        final backend = MaintenanceFake()
+          ..devicesError = firstLoadFails ? failure : null;
+        await open(tester, DevicesPanel(backend: backend));
+        if (!firstLoadFails) {
+          expect(find.text('Other Mac'), findsOneWidget);
+          backend.devicesError = failure;
+          await tester.tap(find.text('Refresh'));
+          await frames(tester);
+        }
+        expect(find.text(failure.message), findsOneWidget);
+        expect(
+          find.text('Other Mac'),
+          firstLoadFails ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.text('Device list unavailable'),
+          firstLoadFails ? findsOneWidget : findsNothing,
+        );
+
+        // A new successful response can also change the list (for example,
+        // another client has removed a device). Keep the previous rows only
+        // while the request is failing.
+        backend
+          ..devicesError = null
+          ..removed = true;
+        await tester.tap(find.text('Refresh'));
+        await frames(tester);
+        expect(find.text('Bloat · This device'), findsOneWidget);
+        expect(find.text('Other Mac'), findsNothing);
+        expect(find.text('Device list unavailable'), findsNothing);
+        expect(find.text(failure.message), findsNothing);
+        expect(backend.begins, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'media removal requires confirmation and updates measured usage',
     (tester) async {
