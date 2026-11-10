@@ -23,7 +23,8 @@ class MessageText extends StatefulWidget {
 
 class _MessageTextState extends State<MessageText> {
   static final _links = RegExp(
-    r'https://matrix\.to/#/[^\s<>]+|matrix:[^\s<>]+',
+    r'(?<![\p{L}\p{M}\p{N}_+.-])(?:https://matrix\.to/#/[^\s<>]+|matrix:[^\s<>]+)',
+    unicode: true,
   );
   final _recognizers = <TapGestureRecognizer>[];
   List<InlineSpan>? _spans;

@@ -7,6 +7,95 @@ import 'package:bloat/features/timeline/irc_message_row.dart';
 import 'package:bloat/features/timeline/message_text.dart';
 
 void main() {
+  testWidgets('Matrix link schemes require a token boundary', (tester) async {
+    final rejected = <String>[
+      'automatrix:config',
+      for (final prefix in [
+        'auto',
+        '1',
+        '_',
+        '+',
+        '-',
+        '.',
+        'é',
+        '中',
+        '\u0301',
+        '١',
+        '𝔘',
+      ]) ...['${prefix}matrix:r/test', '${prefix}https://matrix.to/#/!r:test'],
+    ];
+    const matrix = 'matrix:r/example.org';
+    const web = r'https://matrix.to/#/!room:example.org/$event';
+    final body = '${rejected.join(' ')}\n($matrix). $web;';
+    final opened = <String>[];
+    await tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: Center(
+            child: SizedBox(
+              width: 700,
+              child: MessageText(
+                body: body,
+                style: const TextStyle(fontSize: 12),
+                onMessageLink: opened.add,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final paragraph = _messageParagraph(tester);
+    expect(paragraph.text.toPlainText(), body);
+    expect(_messageLinks(paragraph).map((span) => span.text), [matrix, web]);
+    for (final link in [matrix, web]) {
+      final start = body.lastIndexOf(link);
+      final box = paragraph
+          .getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: start + 5),
+          )
+          .first
+          .toRect();
+      await tester.tapAt(paragraph.localToGlobal(box.center));
+    }
+    expect(opened, [matrix, web]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('embedded candidates do not consume the Matrix link cap', (
+    tester,
+  ) async {
+    final rejected = List.generate(40, (i) => 'automatrix:config$i');
+    final valid = List.generate(40, (i) => 'matrix:r/room$i:example.org');
+    final body = [...rejected, ...valid].join(' ');
+    Future<void> show({required bool enabled}) => tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: MessageText(
+            body: body,
+            style: const TextStyle(fontSize: 10),
+            onMessageLink: enabled ? (_) {} : null,
+          ),
+        ),
+      ),
+    );
+    await show(enabled: true);
+    expect(_messageParagraph(tester).text.toPlainText(), body);
+    expect(
+      _messageLinks(_messageParagraph(tester)).map((span) => span.text),
+      valid.take(32),
+    );
+    await show(enabled: false);
+    expect(_messageParagraph(tester).text.toPlainText(), body);
+    expect(_messageLinks(_messageParagraph(tester)), isEmpty);
+    await show(enabled: true);
+    expect(
+      _messageLinks(_messageParagraph(tester)).map((span) => span.text),
+      valid.take(32),
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an available quoted reply opens its original event', (
     tester,
   ) async {
@@ -231,6 +320,22 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+}
+
+RenderParagraph _messageParagraph(WidgetTester tester) => tester.renderObject(
+  find.descendant(
+    of: find.byType(MessageText),
+    matching: find.byType(RichText),
+  ),
+);
+
+List<TextSpan> _messageLinks(RenderParagraph paragraph) {
+  final links = <TextSpan>[];
+  paragraph.text.visitChildren((span) {
+    if (span is TextSpan && span.recognizer != null) links.add(span);
+    return true;
+  });
+  return links;
 }
 
 ChatMessage _quotedMessage() => ChatMessage(
