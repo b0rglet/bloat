@@ -99,12 +99,20 @@ class _AccountContentState extends State<AccountContent> {
   }
 
   Future<void> _refresh() async {
+    final owner = account;
+    final notifications = widget.notifications;
     try {
-      final value = await account?.securityStatus();
-      await widget.notifications?.refresh();
-      if (mounted) setState(() => _security = value);
+      final value = await owner?.securityStatus();
+      if (!mounted) return;
+      setState(() => _security = value);
     } catch (error) {
-      if (mounted) setState(() => _error = _message(error));
+      if (!mounted) return;
+      setState(() => _error = _message(error));
+    }
+    try {
+      await notifications?.refresh();
+    } catch (error) {
+      if (mounted) setState(() => _error ??= _message(error));
     }
   }
 
