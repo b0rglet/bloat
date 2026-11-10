@@ -173,7 +173,7 @@ are those used for the isolated Xvfb check, not a rendering-performance test.
     probe_state=$(mktemp -d "$window_fixture/state-$mode-XXXXXX")
     mkdir -m 700 "$probe_state/data" "$probe_state/config" \
       "$probe_state/cache" "$probe_state/runtime"
-    env DISPLAY="$probe_display" \
+    env GDK_BACKEND=x11 DISPLAY="$probe_display" \
       XDG_DATA_HOME="$probe_state/data" XDG_CONFIG_HOME="$probe_state/config" \
       XDG_CACHE_HOME="$probe_state/cache" XDG_RUNTIME_DIR="$probe_state/runtime" \
       FLUTTER_LINUX_RENDERER=software FLUTTER_ENGINE_SWITCHES=1 \
