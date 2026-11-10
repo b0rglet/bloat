@@ -26,12 +26,14 @@ struct _MyApplication {
   bloat::AppQuitDeadline* quit_deadline;
   gboolean withdrawn;
   gboolean exit_pending;
+  gboolean first_frame_received;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  self->first_frame_received = TRUE;
   if (!self->withdrawn)
     gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
@@ -45,7 +47,7 @@ static void withdraw(MyApplication* self) {
 static void restore(MyApplication* self) {
   if (self->quit_deadline->armed()) return;
   self->withdrawn = FALSE;
-  if (self->window) {
+  if (self->window && self->first_frame_received) {
     gtk_window_deiconify(self->window);
     gtk_window_present(self->window);
   }
@@ -139,6 +141,7 @@ static void my_application_activate(GApplication* application) {
     restore(self);
     return;
   }
+  self->first_frame_received = FALSE;
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   self->window = window;

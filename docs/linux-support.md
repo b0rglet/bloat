@@ -102,6 +102,94 @@ GTK3 development headers and `dbus-daemon`. The test command fails if its requir
 dependencies are unavailable. `bash tool/check.sh --headless` includes these
 suites on macOS/Linux as well as the existing Dart, Rust and other native checks.
 
+## First-frame window regression
+
+[`linux_window_probe.dart`](../apps/bloat/lib/dev/linux_window_probe.dart) holds
+Flutter's first frame while it launches a second copy of the actual GTK runner.
+An acknowledged D-Bus activation checks that the original process keeps the same
+owned X windows hidden. After frame release, exactly one original window must
+map and survive minimize/restore. The `withdrawn` mode renders while hidden,
+then checks the existing reopen/finish exchange. It exercises unarmed quit
+presentation, not the 200 ms user-quit watchdog race.
+
+Build its Flutter-only assets in a temporary package outside this Pub workspace
+with the pinned SDK. This avoids loading Matrix or any account code:
+
+```sh
+bloat_source=$(pwd)
+window_fixture=$(mktemp -d)
+mkdir "$window_fixture/lib"
+cp apps/bloat/lib/dev/linux_window_probe.dart "$window_fixture/lib/main.dart"
+cat > "$window_fixture/pubspec.yaml" <<'EOF'
+name: bloat_linux_window_fixture
+publish_to: none
+environment:
+  sdk: ^3.13.2
+dependencies:
+  flutter:
+    sdk: flutter
+EOF
+(cd "$window_fixture" && FLUTTER_LINUX=true flutter pub get --offline)
+(cd "$window_fixture" && FLUTTER_LINUX=true flutter build bundle --debug \
+  --no-pub --target-platform linux-arm64 -t lib/main.dart --asset-dir "$window_fixture/assets")
+```
+
+On Linux, supply the matching CPU's **debug engine from the same pinned Flutter
+revision**, its `flutter_linux` headers and `icudtl.dat`, plus the Linux native
+source of the `flutter_secure_storage_linux` version in `pubspec.lock`. That
+plugin is registered by the real runner but the probe never calls storage.
+Use `linux-x64` instead of `linux-arm64` when appropriate. The
+[CMake fixture](../apps/bloat/linux/runner/test/window_fixture/CMakeLists.txt)
+builds the current runner, generated registrant and native plugins directly:
+
+```sh
+cmake -S "$bloat_source/apps/bloat/linux/runner/test/window_fixture" \
+  -B "$window_fixture/native" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DFLUTTER_ENGINE=/path/to/matching/linux-debug-engine \
+  -DFLUTTER_ASSETS="$window_fixture/assets" \
+  -DSECURE_STORAGE_SOURCE=/path/to/locked/flutter_secure_storage_linux/linux
+cmake --build "$window_fixture/native" --parallel 1
+```
+
+For a separate build host, copy the assets and preserve the source layout for
+`apps/bloat/linux/runner`, the two generated plugin-registrant files under
+`apps/bloat/linux/flutter`, and `packages/desktop_services/{linux,common}`.
+Set the paths above on the Linux machine. The fixture downloads nothing and
+needs the usual GTK3/GIO/libsecret development packages and a C++20 compiler.
+
+Run under a disposable X11 display and window manager, such as Xvfb/Openbox,
+with `gdbus`, `xdotool`, `dbus-run-session` and `timeout` installed. Each mode
+uses private storage directories and a private bus. Retain the whole-process
+timeout: it also covers engine startup and native exit outside the probe's
+bounded, explicitly terminated child processes. Set `probe_display` explicitly
+to that disposable display before running. The software-renderer settings below
+are those used for the isolated Xvfb check, not a rendering-performance test.
+
+```sh
+(
+  set -eu
+  : "${probe_display:?Set probe_display to the disposable X11 display}"
+  for mode in normal withdrawn; do
+    probe_state=$(mktemp -d "$window_fixture/state-$mode-XXXXXX")
+    mkdir -m 700 "$probe_state/data" "$probe_state/config" \
+      "$probe_state/cache" "$probe_state/runtime"
+    env DISPLAY="$probe_display" \
+      XDG_DATA_HOME="$probe_state/data" XDG_CONFIG_HOME="$probe_state/config" \
+      XDG_CACHE_HOME="$probe_state/cache" XDG_RUNTIME_DIR="$probe_state/runtime" \
+      FLUTTER_LINUX_RENDERER=software FLUTTER_ENGINE_SWITCHES=1 \
+      FLUTTER_ENGINE_SWITCH_1=enable-impeller=false \
+      BLOAT_LINUX_WINDOW_PROBE_MODE="$mode" \
+      dbus-run-session -- timeout --kill-after=5s 120s "$window_fixture/native/bundle/bloat"
+  done
+)
+```
+
+Require exit zero and `BLOAT_LINUX_WINDOWS_RESULT` with `passed: true` for both
+modes. Preserve failure output; a failed fixture precondition is not regression
+evidence. Remove the owned temporary package/state directories afterward. This
+does not establish Wayland, notification-daemon, account or release-packaging
+acceptance, and emulated execution times are not hardware quit measurements.
+
 ## Recorded validation
 
 The [2026-11-10 Darwin protocol record](benchmarks/linux-services-darwin-arm64-20261110.json)
