@@ -8,6 +8,7 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:bloat/core/account_backend.dart';
+import 'package:bloat/core/models.dart';
 import 'package:bloat/features/about/licenses_panel.dart';
 import 'package:bloat/features/account/account_panel.dart';
 
@@ -18,17 +19,30 @@ class TestVerification implements VerificationSession {
   var confirmations = 0;
   final cancellations = <bool>[];
   Completer<void>? cancellationGate;
+  Completer<void>? confirmationGate;
+  Object? cancellationError, confirmationError;
+  bool synchronousCancelFailure = false;
   @override
   Stream<VerificationState> watch() => updates.stream;
   @override
   Future<void> confirm() async {
     confirmations++;
+    await confirmationGate?.future;
+    if (confirmationError != null) throw confirmationError!;
   }
 
   @override
-  Future<void> cancel({bool mismatch = false}) async {
+  Future<void> cancel({bool mismatch = false}) {
     cancellations.add(mismatch);
+    if (synchronousCancelFailure) {
+      throw StateError('Private cancellation error');
+    }
+    return _cancel();
+  }
+
+  Future<void> _cancel() async {
     await cancellationGate?.future;
+    if (cancellationError != null) throw cancellationError!;
   }
 }
 
@@ -39,10 +53,95 @@ const code = VerificationState(
   labels: ['Dog', 'Tree', 'Guitar', 'Rocket', 'Apple', 'Cake', 'Books'],
   decimals: [1234, 5678, 9012],
 );
+
+Future<void> openVerification(
+  WidgetTester tester,
+  TestVerification session,
+) async {
+  addTearDown(() async {
+    final cancel = session.cancellationGate;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
+    final confirm = session.confirmationGate;
+    if (confirm != null && !confirm.isCompleted) confirm.complete();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await session.updates.close();
+  });
+  await tester.pumpWidget(
+    BloatApplication(
+      home: Builder(
+        builder: (context) => BloatTextButton(
+          onPressed: () => showBloatDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => VerificationDialog(session: session),
+          ),
+          child: const Text('Open verification'),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Open verification'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
 void main() {
-  for (final mismatch in [false, true]) {
+  testWidgets('Cancel dismisses locally while cancellation remains pending', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final session = TestVerification()..cancellationGate = gate;
+    await openVerification(tester, session);
+    session.updates.addError(StateError('Private stream failure'));
+    await tester.pump();
+    expect(
+      find.text('Verification disconnected. Cancel and try again.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(gate.isCompleted, isFalse);
+    expect(find.byType(VerificationDialog, skipOffstage: false), findsNothing);
+    expect(find.text('Open verification').hitTestable(), findsOneWidget);
+    expect(session.cancellations, [false]);
+    expect(session.confirmations, 0);
+    gate.completeError(StateError('Private late cancellation error'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Cancel dismisses locally when a disconnected session rejects it',
+    (tester) async {
+      final session = TestVerification()
+        ..cancellationError = StateError('Private cancellation error');
+      await openVerification(tester, session);
+      session.updates.addError(StateError('Private stream failure'));
+      await tester.pump();
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.byType(VerificationDialog, skipOffstage: false),
+        findsNothing,
+      );
+      expect(find.text('Open verification').hitTestable(), findsOneWidget);
+      expect(session.cancellations, [false]);
+      expect(session.confirmations, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final (mismatch, aboutFirst) in [
+    (false, false),
+    (true, false),
+    (false, true),
+    (true, true),
+  ]) {
     testWidgets(
-      '${mismatch ? 'mismatch' : 'cancel'} completion closes verification beneath native About',
+      '${mismatch ? 'mismatch' : 'cancel'} with About ${aboutFirst ? 'already open' : 'opened later'} removes only verification before delivery',
       (tester) async {
         tester.view.physicalSize = const Size(1180, 900);
         tester.view.devicePixelRatio = 1;
@@ -72,9 +171,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         session.updates.add(code);
         await tester.pump();
-        await tester.tap(find.text(mismatch ? 'They don’t match' : 'Cancel'));
-        await tester.pump();
-        expect(session.cancellations, [mismatch]);
+        final action = find.text(mismatch ? 'They don’t match' : 'Cancel');
+        final cancel = tester
+            .widget<BloatTextButton>(
+              find.ancestor(of: action, matching: find.byType(BloatTextButton)),
+            )
+            .onPressed!;
+        if (!aboutFirst) {
+          await tester.tap(action);
+          await tester.pump();
+        }
 
         ByteData? reply;
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
@@ -87,14 +193,20 @@ void main() {
         await tester.pump();
         expect(const StandardMethodCodec().decodeEnvelope(reply!), isTrue);
         expect(find.byType(LicensesPanel), findsOneWidget);
-        gate.complete();
+        if (aboutFirst) cancel();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
+        expect(gate.isCompleted, isFalse);
         expect(find.byType(LicensesPanel), findsOneWidget);
         expect(
           find.byType(VerificationDialog, skipOffstage: false),
           findsNothing,
         );
+        expect(session.cancellations, [mismatch]);
+        expect(session.confirmations, 0);
+        gate.completeError(StateError('Private late cancellation error'));
+        await tester.pump();
+        expect(find.byType(LicensesPanel), findsOneWidget);
         final controller = tester
             .widget<DesktopShell>(
               find.byType(DesktopShell, skipOffstage: false),
@@ -104,6 +216,152 @@ void main() {
         Navigator.of(tester.element(find.byType(LicensesPanel))).pop();
         await tester.pumpAndSettle();
         expect(controller.conversationObscured.value, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final mismatch in [false, true]) {
+    testWidgets(
+      '${mismatch ? 'Mismatch' : 'Cancel'} closes even if cancellation throws synchronously',
+      (tester) async {
+        final session = TestVerification()..synchronousCancelFailure = true;
+        await openVerification(tester, session);
+        session.updates.add(code);
+        await tester.pump();
+        await tester.tap(find.text(mismatch ? 'They don’t match' : 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(VerificationDialog, skipOffstage: false),
+          findsNothing,
+        );
+        expect(session.cancellations, [mismatch]);
+        expect(session.confirmations, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'stale cancellation and confirmation callbacks cannot restart a dismissed flow',
+    (tester) async {
+      final gate = Completer<void>();
+      final session = TestVerification()..cancellationGate = gate;
+      await openVerification(tester, session);
+      session.updates.add(code);
+      await tester.pump();
+      final cancel = tester
+          .widget<BloatTextButton>(
+            find.ancestor(
+              of: find.text('They don’t match'),
+              matching: find.byType(BloatTextButton),
+            ),
+          )
+          .onPressed!;
+      final confirm = tester
+          .widget<BloatButton>(
+            find.ancestor(
+              of: find.text('They match'),
+              matching: find.byType(BloatButton),
+            ),
+          )
+          .onPressed!;
+      cancel();
+      cancel();
+      confirm();
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(VerificationDialog, skipOffstage: false),
+        findsNothing,
+      );
+      cancel();
+      confirm();
+      gate.complete();
+      await tester.pump();
+      expect(session.cancellations, [true]);
+      expect(session.confirmations, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final completed in [false, true]) {
+    testWidgets(
+      'disposal ${completed ? 'preserves completed verification' : 'still cancels an abandoned flow'}',
+      (tester) async {
+        final session = TestVerification()..synchronousCancelFailure = true;
+        await openVerification(tester, session);
+        if (completed) {
+          session.updates.add(const VerificationState(stage: 'done'));
+          await tester.pump();
+        }
+        expect(session.updates.hasListener, isTrue);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        expect(session.updates.hasListener, isFalse);
+        expect(session.cancellations, completed ? isEmpty : [false]);
+        expect(session.confirmations, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final safeError in [false, true]) {
+    testWidgets(
+      'confirmation ${safeError ? 'mapped' : 'unexpected'} failure stays visible and can be retried',
+      (tester) async {
+        final gate = Completer<void>();
+        final session = TestVerification()..confirmationGate = gate;
+        await openVerification(tester, session);
+        session.updates.add(code);
+        await tester.pump();
+        await tester.tap(find.text('They match'));
+        await tester.pump();
+        final cancel = tester.widget<BloatTextButton>(
+          find.ancestor(
+            of: find.text('Cancel'),
+            matching: find.byType(BloatTextButton),
+          ),
+        );
+        expect(cancel.onPressed, isNull);
+        expect(find.byType(VerificationDialog), findsOneWidget);
+        expect(find.text('Device verified'), findsNothing);
+        gate.completeError(
+          safeError
+              ? const ChatFailure('Could not send your confirmation.')
+              : StateError('Private confirmation error'),
+        );
+        await tester.pump();
+        expect(
+          find.text(
+            safeError
+                ? 'Could not send your confirmation.'
+                : 'Could not complete verification. Try again.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Private confirmation'), findsNothing);
+        expect(find.byType(VerificationDialog), findsOneWidget);
+        expect(find.text('Device verified'), findsNothing);
+        expect(session.cancellations, isEmpty);
+        session.confirmationGate = null;
+        await tester.tap(find.text('They match'));
+        await tester.pump();
+        expect(session.confirmations, 2);
+        expect(
+          find.text('Waiting for confirmation on your other device…'),
+          findsOneWidget,
+        );
+        expect(find.text('Device verified'), findsNothing);
+        session.updates.add(const VerificationState(stage: 'done'));
+        await tester.pump();
+        expect(find.text('Device verified'), findsOneWidget);
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(VerificationDialog, skipOffstage: false),
+          findsNothing,
+        );
+        expect(session.cancellations, isEmpty);
         expect(tester.takeException(), isNull);
       },
     );
@@ -158,7 +416,7 @@ void main() {
     await tester.tap(find.text('They don’t match'));
     await tester.pumpAndSettle();
     expect(session.confirmations, 0);
-    expect(session.cancellations, contains(true));
+    expect(session.cancellations, [true]);
     expect(find.text('Verify this device'), findsNothing);
     await session.updates.close();
   });

@@ -619,6 +619,7 @@ class _VerificationDialogState extends State<VerificationDialog> {
   StreamSubscription<VerificationState>? _subscription;
   String? _error;
   bool _busy = false;
+  bool _cancellationStarted = false;
   @override
   void initState() {
     super.initState();
@@ -639,31 +640,46 @@ class _VerificationDialogState extends State<VerificationDialog> {
   @override
   void dispose() {
     unawaited(_subscription?.cancel());
-    if (_state.stage != 'done') {
-      unawaited(widget.session.cancel().catchError((Object _) {}));
+    if (_state.stage != 'done' && !_cancellationStarted) {
+      unawaited(
+        Future<void>.sync(() => widget.session.cancel())
+            .catchError((Object _) {}),
+      );
     }
     super.dispose();
   }
 
-  Future<void> _act(
-    Future<void> Function() action, {
-    bool close = false,
-  }) async {
+  void _cancel({bool mismatch = false}) {
+    if (!mounted || _busy) return;
     final navigator = Navigator.of(context);
     final route = ModalRoute.of(context);
+    setState(() {
+      _busy = true;
+      _cancellationStarted = true;
+    });
+    // Ending this local flow never waits for the other device or homeserver.
+    // The SDK owns cancellation; a failed delivery does not verify the device.
+    unawaited(
+      Future<void>.sync(() => widget.session.cancel(mismatch: mismatch))
+          .catchError((Object _) {}),
+    );
+    if (route != null && route.isActive) {
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }
+  }
+
+  Future<void> _act(Future<void> Function() action) async {
+    if (!mounted || _busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await action();
-      if (mounted && close && route != null && route.isActive) {
-        if (route.isCurrent) {
-          navigator.pop();
-        } else {
-          navigator.removeRoute(route);
-        }
-      }
     } catch (error) {
       if (mounted) {
         setState(
@@ -758,19 +774,12 @@ class _VerificationDialogState extends State<VerificationDialog> {
           )
         else ...[
           BloatTextButton(
-            onPressed: _busy
-                ? null
-                : () => _act(() => widget.session.cancel(), close: true),
+            onPressed: _busy ? null : _cancel,
             child: const Text('Cancel'),
           ),
           if (_state.stage == 'compare') ...[
             BloatTextButton(
-              onPressed: _busy
-                  ? null
-                  : () => _act(
-                      () => widget.session.cancel(mismatch: true),
-                      close: true,
-                    ),
+              onPressed: _busy ? null : () => _cancel(mismatch: true),
               child: const Text('They don’t match'),
             ),
             BloatButton(
