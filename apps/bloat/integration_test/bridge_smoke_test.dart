@@ -22,6 +22,7 @@ Future<void> desktopCredentialsProbe() async {
   final controller = os.DesktopCredentialFieldsController();
   var passed = false;
   var stage = 'create';
+  String? failureType;
   try {
     runApp(
       CupertinoApp(
@@ -74,13 +75,15 @@ Future<void> desktopCredentialsProbe() async {
     stage = 'focus-flutter';
     outside.requestFocus();
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    final seeded = await relay.invokeMethod<bool>('seedAndFocus');
     stage = 'focus-native';
+    final seeded = await relay.invokeMethod<bool>('seedAndFocus');
     if (seeded != true) {
       throw StateError('Native credential controls were absent.');
     }
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    final focused = await relay.invokeMethod<bool>('checkFocus');
+    if (await relay.invokeMethod<bool>('checkFocus') != true) {
+      throw StateError('Native credential editing did not start.');
+    }
     stage = 'authentication-inactive';
     await relay.invokeMethod<bool>('lifecycle', {'state': 'inactive'});
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -100,10 +103,9 @@ Future<void> desktopCredentialsProbe() async {
       'Inline fixture Dart: authentication lifecycle preserved editing',
     );
     // The native fixture changed both fields without sending any change event.
-    final snapshot = await controller.read();
     stage = 'read';
+    final snapshot = await controller.read();
     final valuesMatch =
-        focused == true &&
         snapshot.username == 'native-fixture-user' &&
         snapshot.password == 'native-fixture-password' &&
         username.text == snapshot.username &&
@@ -150,12 +152,21 @@ Future<void> desktopCredentialsProbe() async {
     }
     stage = 'complete';
     passed = true;
+  } catch (error) {
+    // Native exits after done; retain the type and stage without field values
+    // or arbitrary platform error details that could disappear on process exit.
+    failureType = error.runtimeType.toString();
+    rethrow;
   } finally {
     controller.dispose();
     outside.dispose();
     username.dispose();
     password.dispose();
-    await relay.invokeMethod<void>('done', {'passed': passed, 'stage': stage});
+    await relay.invokeMethod<void>('done', {
+      'passed': passed,
+      'stage': stage,
+      'failureType': failureType,
+    });
   }
 }
 

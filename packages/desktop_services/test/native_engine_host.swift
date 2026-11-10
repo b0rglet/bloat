@@ -74,6 +74,9 @@ final class EngineTestDelegate: FlutterAppDelegate {
     primary?.shutDownEngine(); primary = nil
     let project = FlutterDartProject(precompiledDartBundle: Bundle(path: Bundle.main.privateFrameworksPath! + "/App.framework"))
     let engine = FlutterEngine(name: "desktop-credentials", project: project, allowHeadlessExecution: true)
+    // This non-key fixture drives lifecycle explicitly. Real host occlusion
+    // events must not replace its simulated resumed state with inactive.
+    removeApplicationLifecycleDelegate(engine)
     primary = engine
     guard engine.run(withEntrypoint: "desktopCredentialsProbe") else { finish(false); return }
     let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
@@ -138,6 +141,9 @@ final class EngineTestDelegate: FlutterAppDelegate {
         let stage = (call.arguments as? [String: Any])?["stage"] as? String ?? "unknown"
         let passed = (call.arguments as? [String: Any])?["passed"] as? Bool == true && stage == "complete"
         print("Inline fixture completion: \(stage)")
+        if let failure = (call.arguments as? [String: Any])?["failureType"] as? String {
+          print("Inline fixture failure type: \(failure)")
+        }
         if !passed {
           print("Inline fixture host: visible=\(host.isVisible), key=\(host.isKeyWindow), occlusion=\(host.occlusionState.rawValue)")
           func dump(_ view: NSView, depth: Int = 0) {
