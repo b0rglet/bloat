@@ -10,6 +10,11 @@ PRODUCT_NAME = Bloat
 // Application identity for sandbox storage, Keychain access and notifications.
 PRODUCT_BUNDLE_IDENTIFIER = dev.slopbot.bloat
 
+// Local public fingerprint only; the signing key remains in OS Keychain.
+BLOAT_LOCAL_SIGNING_IDENTITY = -
+#include? "LocalSigning.xcconfig"
+CODE_SIGN_IDENTITY = $(BLOAT_LOCAL_SIGNING_IDENTITY)
+
 // Fixture entrypoints use runApp's implicit view. Tooling overrides this per
 // build through Flutter's FLUTTER_XCODE_BLOAT_MULTI_WINDOW environment setting.
 BLOAT_MULTI_WINDOW = YES

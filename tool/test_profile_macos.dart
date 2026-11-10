@@ -74,6 +74,7 @@ class _ProfileFixture {
       'lib/managed_process.dart',
       'lib/desktop_acceptance.dart',
       'lib/macos_artifact.dart',
+      'lib/macos_signing.dart',
       'lib/native_windows.dart',
       'lib/plist.dart',
       'lib/process_group.dart',

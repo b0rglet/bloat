@@ -77,6 +77,7 @@ Future<(ProcessResult, List<String>)> runLauncher({
       'lib/managed_process.dart',
       'lib/process_group.dart',
       'lib/macos_artifact.dart',
+      'lib/macos_signing.dart',
       'lib/native_windows.dart',
       'lib/tool_runtime.dart',
     ]) {

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'build_tools.dart';
+import 'macos_signing.dart';
 import 'native_windows.dart';
 import 'tool_runtime.dart';
 
@@ -31,8 +32,12 @@ Future<String> buildMacosArtifact(
   }
   final enableWindows =
       kind == MacosArtifactKind.application || nativeWindows == true;
+  final signer = kind == MacosArtifactKind.fixture
+      ? '-'
+      : await localSigningIdentity(tools.root);
+  final signedEnvironment = signingEnvironment(environment, identity: signer);
   final buildEnvironment = {
-    ...(environment ?? Platform.environment),
+    ...signedEnvironment,
     nativeWindowsBuildSetting: enableWindows ? 'YES' : 'NO',
   };
   final application = Directory(
@@ -62,12 +67,15 @@ Future<String> buildMacosArtifact(
     '-bool',
     '$enableWindows',
     '$app/Contents/Info.plist',
-  ], environment: environment);
+  ], environment: signedEnvironment);
   await tools.run([
     'bash',
     'tool/finalize_macos_app.sh',
     app,
-  ], environment: environment);
+  ], environment: signedEnvironment);
+  if (signer != null && signer != '-') {
+    await verifyLocalSigner(tools, app, signer);
+  }
   final audit = kind == MacosArtifactKind.fixture
       ? ['codesign', '--verify', '--deep', '--strict', app]
       : [

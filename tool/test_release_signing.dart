@@ -87,7 +87,9 @@ class PackagingTools extends BuildTools {
     bool quiet = false,
   }) async {
     await assertLocked();
-    if (command[1] == '-c') {
+    if (command.first == 'bash') {
+      events.add('finalize');
+    } else if (command[1] == '-c') {
       events.add('archive');
       await File(command.last).writeAsString('mock archive');
     } else {
@@ -512,6 +514,7 @@ void main() {
         final result = await TestPackager(tools).package();
         expect(tools.events, [
           'build',
+          'finalize',
           'audit',
           'copy',
           'audit',

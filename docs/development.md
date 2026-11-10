@@ -122,8 +122,12 @@ account storage. Add `--foreground` for a brief native focus/typing check; it
 restores the prior frontmost app afterward. Both modes restore and audit the
 normal Debug build. System Passwords/Touch ID unlocking still needs a manual
 check; these probes do not open a real password vault.
-Settings hides immediately before Flutter teardown. Native close requests
-schedule a Dart event before entering the shared close
+The [November 8 close latency and secure storage record](benchmarks/settings-close-storage-macos-arm64-20261108.json)
+documents Settings hiding before teardown, the single Keychain vault,
+and stable signing across Debug and Release rebuilds for its recorded source hashes.
+That first close test
+ran inside a platform message and missed an idle native-callback delay. Native
+close requests now schedule a Dart event before entering the shared close
 path; a microtask alone can wait for unrelated activity in Flutter 3.47.
 The [idle native-close regression](benchmarks/settings-idle-close-macos-arm64-20261108.json)
 requests close from a delayed native callback while Dart is idle, repeating
@@ -439,7 +443,8 @@ next packaging run. It refuses to replace a running alpha or unrecognized slot.
 It leaves account data and Keychain namespaces alone. The local archive is
 `.tools/alpha/Bloat-macos-arm64.zip` with a SHA-256 receipt; no upload, GitHub action,
 notarization or automatic update is performed. Development signatures may need
-normal macOS Keychain approval after a binary changes. The completed results are
+normal macOS Keychain approval after a binary changes when using ad-hoc signing.
+The completed results are
 in the [November 1 private alpha record](benchmarks/private-alpha-hardening-macos-arm64-20261101.json).
 The audit compares native instructions, constants, initial data and zero-fill
 declarations with the source artifact whose full hash matches `dnix.lock`, while
@@ -648,10 +653,49 @@ The shared macOS Runner scheme runs `tool/finalize_macos_app.sh` after a build.
 An incremental Flutter target change can otherwise leave the outer app seal
 referencing an older embedded framework signature. The helper verifies every
 nested framework before refreshing a stale outer seal, preserves entitlements
-and signing metadata, and verifies the complete bundle strictly. Ad-hoc builds
-omit a timestamp; configured signing identities request one. This does not
+and signing identity, and verifies the complete bundle strictly. It refuses to
+replace a certificate signature with an ad-hoc signature. Ad-hoc and local
+self-signed builds omit a timestamp. This does not
 replace source/hash verification of the Matrix native asset or establish a
 signed/notarized distribution build.
+
+For local builds that should retain Keychain approval across rebuilds, run
+`dart tool/setup_macos_signing.dart` once, then rebuild Bloat. The helper creates
+or reuses a non-extractable Code Signing key in OS Keychain, with a self-signed
+certificate. It changes no certificate trust settings and exports no private
+key. Only the public certificate fingerprint is written to the ignored
+`.tools/macos-signing-identity` and
+`apps/bloat/macos/Runner/Configs/LocalSigning.xcconfig`. The Xcode include also
+covers direct `flutter run`/`flutter build` launches and retains the signer if
+the `.tools` cache is cleaned. Conflicting public fingerprints fail clearly.
+Setup disables Keychain interaction and fails if the required identity cannot be
+accessed. If Keychain is locked, unlock it locally before retrying.
+Repository fixture launchers
+explicitly retain ad-hoc signing, and normal build restoration uses the configured
+identity again.
+
+On the first certificate-signed build, macOS may ask to let `codesign` use
+“Bloat Local Development Signing.” Approve that development-key request locally
+with **Always Allow**. It is separate from the application's credential vault;
+never put the Mac login password into repository tooling or chat.
+
+The signed app's designated requirement binds `dev.slopbot.bloat` to that exact
+certificate, so changing app code does not change its Keychain identity. This
+avoids rebuild-driven approval changes; it does not bypass a locked Keychain or
+other macOS access policies. The new
+namespace vault does not import the prototype's earlier per-item records; sign
+in again to create the new protected item. Changing the certificate later may
+require approval for that one item.
+The alpha audit checks the actual certificate and requirement before accepting
+the private prototype's existing library-validation exception. Missing or invalid
+configured identities fail the build; they do not fall back to ad-hoc signing.
+This local certificate is not a Developer ID or notarized distribution identity.
+After setup, `dart tool/test_macos_finalizer.dart` validates real certificate
+preservation after a plist edit and rejects an ad-hoc downgrade using a
+disposable app bundle that is never launched. This explicit test uses the
+configured signing key and may trigger its macOS approval prompt.
+Apple describes this use of self-signed identities in
+[TN2206](https://developer.apple.com/library/archive/technotes/tn2206/).
 
 For fixture conversations without an account or any network access:
 

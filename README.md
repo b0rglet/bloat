@@ -54,8 +54,13 @@ runtime acceptance limits. Intel macOS still needs native hash generation.
 
 ```sh
 flutter pub get --enforce-lockfile
+dart tool/setup_macos_signing.dart
 bash tool/run.sh -d macos
 ```
+
+Configure local signing once for this checkout. It keeps a stable app identity
+across rebuilds to avoid repeated Keychain approvals; macOS may still require
+initial approval. See [local signing](docs/development.md#toolchains-and-running).
 
 Project tooling is Dart-only; do not execute Python or create fixture Python
 environments. `bash tool/check_tools.sh` runs the headless tooling regressions.

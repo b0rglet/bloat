@@ -1,0 +1,69 @@
+{
+  "recordedAtUtc": "2026-11-08T20:30:15.974063Z",
+  "platform": "macOS arm64 / Flutter 3.47.2",
+  "sourceSha256": {
+    "apps/bloat/lib/platform/macos_app_windows.dart": "ca1dea3395e1295e0f9279d0a6892d5b313da3f90c473b4d5f322d3c316cf9a9",
+    "apps/bloat/lib/platform/secure_app_storage.dart": "16701cdd956d80e2a008f099d85efbe6b8b8d2cda4ce5d6836df5ca9ba7446e8",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopStorage.swift": "dc63a2e85fb5a73d679ef31a86eb934c41e8961e694aea17a248bec800a31c9e",
+    "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift": "1642cdffdc15caa99b85c98f9ef57c197957cd16ee13d52edc34b5959702a638",
+    "tool/macos_local_signing.swift": "55a217229f398a0b26be6f758842ca93ac8a0f464b25be0d88e616cabad8f9eb",
+    "tool/setup_macos_signing.dart": "c6c5908ad01df58d9629b9507c8a20d40dc3ed776e497d2160765258eef1bfd4",
+    "tool/lib/macos_signing.dart": "cd7e8677fcb8cf5cb3bb791a55eb1688cecd6b9edbf774462ae55199e27a1e38",
+    "tool/finalize_macos_app.sh": "46cf577cbfef132fde4752d9a2f9e2e0e20d11eac462f09ea877c6fe1a39d676"
+  },
+  "settingsClose": {
+    "behavior": "Hide native presentation after close approval, before Flutter teardown; busy/security guards retained.",
+    "deliberatelyBlockedDisposalMs": 350,
+    "samples": [
+      {
+        "mode": "normal",
+        "nativeCloseToHideMs": 102.72366658318788
+      },
+      {
+        "mode": "stalled_dart",
+        "nativeCloseToHideMs": 102.41291660349816
+      },
+      {
+        "mode": "stalled_main",
+        "nativeCloseToHideMs": 101.98083333671093
+      }
+    ],
+    "hiddenMainCloseReopen": "passed without externally forcing frames",
+    "evidence": ".tools/app-windows/20261108T195329Z/result.json"
+  },
+  "storage": {
+    "physicalLayout": "One protected Keychain item per application bundle and opaque scope; logical key/value records stay inside it.",
+    "legacyImport": false,
+    "plaintextCredentialFiles": false,
+    "failedUpdatesPreserveExistingItem": true,
+    "crossProcessLock": "Nonblocking exclusive lock; conflicts fail closed.",
+    "nativeEvidence": ".tools/native-storage-tests.log",
+    "signingIdentityEvidence": ".tools/local-signing-tests/latest.log",
+    "ownership": "Fresh creation, relaunch/rebuilt-owner reads, unrelated-signer denial, nonextractable signing key and failure cleanup passed with isolated synthetic records."
+  },
+  "validation": {
+    "appTests": 796,
+    "pluginDartTests": 34,
+    "headlessToolingTests": 246,
+    "macosBridgeIntegrationTests": 6,
+    "flutterAnalyze": "clean",
+    "nativeHeadlessSuite": "passed",
+    "debugAndRelease": "restored normal multi-window applications; same certificate-bound designated requirement; signature/native hash audits passed",
+    "releaseLicenseAudit": "passed",
+    "certificateRestampingRegression": "passed, including rejection of ad-hoc downgrade"
+  },
+  "evidence": [
+    ".tools/close-vault-app-tests.log",
+    ".tools/close-vault-tooling-tests.log",
+    ".tools/close-vault-bridge.log",
+    ".tools/close-vault-signed-build.log",
+    ".tools/native-desktop-suite.log",
+    ".tools/close-vault-analyze.log"
+  ],
+  "limits": [
+    "Native close was invoked inside a platform-message handler; these timings did not cover a native close while Dart was idle. A later idle-native regression reproduced a delay and replaced that coverage.",
+    "No real account credentials were read or migrated during acceptance.",
+    "The development signing key needed a first-use codesign approval, handled locally by the user; subsequent signing passed without another prompt.",
+    "Apple Passwords/Touch ID login autofill was not exercised."
+  ]
+}

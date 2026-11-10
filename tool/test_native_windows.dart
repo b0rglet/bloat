@@ -78,7 +78,13 @@ void main() {
     test('implicit fixture startup for ${command.join(' ')}', () {
       final original = {'UNCHANGED': 'value'};
       final actual = nativeWindowBuildEnvironment(command, original)!;
-      expect(actual, {...original, nativeWindowsBuildSetting: 'NO'});
+      expect(actual, {
+        ...original,
+        nativeWindowsBuildSetting: 'NO',
+        'BLOAT_CODE_SIGN_IDENTITY': '-',
+        'FLUTTER_XCODE_BLOAT_LOCAL_SIGNING_IDENTITY': '-',
+        'FLUTTER_XCODE_CODE_SIGN_IDENTITY': '-',
+      });
       expect(original, {'UNCHANGED': 'value'});
       expect(
         nativeWindowBuildEnvironment(command, {

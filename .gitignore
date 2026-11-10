@@ -132,3 +132,6 @@ id_ed25519
 # A Pub workspace owns the sole lockfile at the repository root.
 apps/**/pubspec.lock
 packages/**/pubspec.lock
+.tools/macos-signing-identity
+apps/bloat/macos/Runner/Configs/LocalSigning.xcconfig
+apps/bloat/macos/Runner/Configs/LocalSigning.xcconfig.tmp

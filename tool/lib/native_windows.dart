@@ -81,5 +81,10 @@ Map<String, String>? nativeWindowBuildEnvironment(
   if (!fixture) return environment;
   final values = {...(environment ?? Platform.environment)};
   values.putIfAbsent(nativeWindowsBuildSetting, () => 'NO');
+  // A configured development identity belongs to normal app builds. Synthetic
+  // targets stay ad hoc even when the local Xcode include selects that signer.
+  values['BLOAT_CODE_SIGN_IDENTITY'] = '-';
+  values['FLUTTER_XCODE_BLOAT_LOCAL_SIGNING_IDENTITY'] = '-';
+  values['FLUTTER_XCODE_CODE_SIGN_IDENTITY'] = '-';
   return values;
 }

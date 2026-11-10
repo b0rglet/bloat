@@ -5,6 +5,7 @@ import '../packages/bloat_matrix/tool/audit_bundle.dart' as native;
 import 'alpha_install.dart';
 import 'lib/build_tools.dart';
 import 'lib/fixture_entrypoints.dart';
+import 'lib/macos_signing.dart';
 import 'lib/native_license_artifacts.dart';
 import 'lib/native_windows.dart';
 import 'lib/plist.dart';
@@ -14,8 +15,9 @@ const identity = 'dev.slopbot.bloat';
 
 Map<String, bool> releaseSigningPolicy(
   String signing,
-  Map<String, dynamic> entitlements,
-) {
+  Map<String, dynamic> entitlements, {
+  bool verifiedLocalSigner = false,
+}) {
   if (!RegExp(r'flags=0x[0-9a-f]+\([^)]*\bruntime\b').hasMatch(signing)) {
     throw const ToolFailure('Release must enable the hardened runtime.');
   }
@@ -44,16 +46,21 @@ Map<String, bool> releaseSigningPolicy(
   final exception = enabled(
     entitlements['com.apple.security.cs.disable-library-validation'],
   );
-  if (exception && !signing.contains('Signature=adhoc')) {
+  if (exception &&
+      !signing.contains('Signature=adhoc') &&
+      !verifiedLocalSigner) {
     throw const ToolFailure(
-      'The library-validation exception is permitted only for the private ad-hoc prototype.',
+      'The library-validation exception requires ad-hoc signing or the verified configured local certificate.',
     );
   }
   return {
     'hardened_runtime_verified': true,
     'debugger_access_absent': true,
     'library_validation_enabled': !exception,
-    'local_adhoc_library_validation_exception': exception,
+    'local_adhoc_library_validation_exception':
+        exception && signing.contains('Signature=adhoc'),
+    'local_certificate_library_validation_exception':
+        exception && verifiedLocalSigner,
   };
 }
 
@@ -77,9 +84,14 @@ Future<Map<String, dynamic>> auditApplication(
     ':-',
     app.path,
   ]);
+  final localSigner = await localSigningIdentity(tools.root);
+  if (localSigner != null) {
+    await verifyLocalSigner(tools, app.path, localSigner);
+  }
   final policy = releaseSigningPolicy(
     signing.stderr as String,
     parsePlist(entitlements.stdout as String),
+    verifiedLocalSigner: localSigner != null,
   );
   final metadata = await readPlist(File('${app.path}/Contents/Info.plist'));
   if (metadata['CFBundleIdentifier'] != identity ||
@@ -163,8 +175,9 @@ class AlphaPackager {
     return tools.locked(
       () => withFileLock(File('${destination.path}/package.lock'), () async {
         await recover(destination.path);
+        final signer = await localSigningIdentity(tools.root);
         final environment = {
-          ...Platform.environment,
+          ...signingEnvironment(Platform.environment, identity: signer),
           'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
           'FLUTTER_MACOS_ARM64_ONLY': 'true',
           nativeWindowsBuildSetting: 'YES',
@@ -178,6 +191,11 @@ class AlphaPackager {
         final source = Directory(
           '${tools.root.path}/apps/bloat/build/macos/Build/Products/Release/Bloat.app',
         );
+        await tools.run([
+          'bash',
+          'tool/finalize_macos_app.sh',
+          source.path,
+        ], environment: environment);
         await audit(source);
         final staged = await destination.createTemp('.stage-');
         var keepStaged = false;
