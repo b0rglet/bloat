@@ -46,6 +46,128 @@ void Write(const std::filesystem::path& path, const StoreBytes& bytes) {
   output.close();
   Check(!output.fail(), "fixture write failed");
 }
+void LegacyAbsence(const std::filesystem::path& root) {
+  const auto directory = root / L"absence-vault";
+  WindowsStoreBackend backend(directory.wstring());
+  backend.ClaimPrimaryInstance();
+  ProtectedStore store(backend);
+  constexpr auto receipt = "desktop_services.legacy-dpapi.v1";
+  store.Put("untouched", "synthetic-existing-record");
+  const auto vault = directory / L"vault.v1";
+  const auto committed = Bytes(vault);
+  const auto missing = root / L"missing-legacy.dat";
+  const auto unchanged = [&] {
+    Check(!store.Get(receipt) && Bytes(vault) == committed,
+          "failed legacy lookup recorded absence or changed the vault");
+  };
+  const std::vector<std::wstring> invalid{
+      L"", L"relative.dat", L"C:relative.dat", L"\\\\.\\NUL",
+      L"\\\\server", L"\\\\server\\share", L"\\\\?\\GLOBALROOT\\Device\\legacy.dat",
+      missing.wstring() + L":stream", (root / L"*.dat").wstring(),
+      missing.wstring() + std::wstring(1, L'\0') + L"suffix"};
+  for (const auto& path : invalid) {
+    Fails([&] { backend.MigrateLegacy(path); }, StoreError::kInvalid);
+    unchanged();
+  }
+  // Read/lookup failures are not proof of absence, and preserve both stores.
+  const auto legacy = root / L"unreadable-legacy.dat";
+  const StoreBytes original{1, 2, 3, 4};
+  Write(legacy, original);
+  {
+    FileHandle locked;
+    locked.Reset(CreateFileW(legacy.c_str(), GENERIC_READ, 0, nullptr,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    Check(locked.value != INVALID_HANDLE_VALUE, "legacy fixture lock failed");
+    Fails([&] { backend.MigrateLegacy(legacy.wstring()); }, StoreError::kUnavailable);
+    unchanged();
+  }
+  Check(Bytes(legacy) == original, "locked legacy file was changed");
+  {
+    Descriptor before, denied;
+    PACL old_acl = nullptr;
+    Check(GetNamedSecurityInfoW(const_cast<wchar_t*>(legacy.c_str()),
+          SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &old_acl,
+          nullptr, &before.value) == ERROR_SUCCESS, "legacy fixture DACL read failed");
+    SECURITY_DESCRIPTOR_CONTROL control{};
+    DWORD revision = 0;
+    Check(GetSecurityDescriptorControl(before.value, &control, &revision),
+          "legacy fixture DACL control failed");
+    struct RestoreAcl {
+      const std::filesystem::path& path;
+      PACL acl;
+      SECURITY_INFORMATION protection;
+      ~RestoreAcl() {
+        SetNamedSecurityInfoW(const_cast<wchar_t*>(path.c_str()), SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | protection, nullptr, nullptr, acl, nullptr);
+      }
+    } restore{legacy, old_acl, control & SE_DACL_PROTECTED
+                  ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION};
+    Check(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+              L"D:P(D;;FR;;;WD)(A;;FA;;;WD)", SDDL_REVISION_1,
+              &denied.value, nullptr), "legacy fixture deny descriptor failed");
+    PACL denied_acl = nullptr;
+    BOOL present = FALSE, defaulted = FALSE;
+    Check(GetSecurityDescriptorDacl(denied.value, &present, &denied_acl, &defaulted),
+          "legacy fixture deny DACL failed");
+    Check(SetNamedSecurityInfoW(const_cast<wchar_t*>(legacy.c_str()), SE_FILE_OBJECT,
+              DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+              nullptr, nullptr, denied_acl, nullptr) == ERROR_SUCCESS,
+          "legacy fixture access denial failed");
+    Fails([&] { backend.MigrateLegacy(legacy.wstring()); }, StoreError::kUnavailable);
+    unchanged();
+  }
+  Check(Bytes(legacy) == original, "denied legacy file was changed");
+  std::filesystem::remove(legacy);
+
+  backend.MigrateLegacy(missing.wstring());
+  Check(store.Get(receipt) == "absent" &&
+            store.Get("untouched") == "synthetic-existing-record",
+        "missing legacy file did not record absence safely");
+  store.Erase(receipt);
+  backend.MigrateLegacy((root / L"missing-directory" / L"legacy.dat").wstring());
+  Check(store.Get(receipt) == "absent", "missing legacy directory was not absent");
+  store.Erase(receipt);
+  backend.MigrateLegacy(L"\\\\?\\" + missing.wstring());
+  Check(store.Get(receipt) == "absent", "extended drive path lost absence handling");
+
+  // No drive mappings or network shares are created. An unused drive whose
+  // Win32 lookup reports absence directly exercises the pre-eligibility path.
+  const DWORD drives = GetLogicalDrives();
+  Check(drives != 0, "legacy fixture drive enumeration failed");
+  bool checked_nonfixed_absence = false;
+  for (int i = 25; i >= 0; --i) {
+    if (drives & (1UL << i)) continue;
+    const std::wstring drive{static_cast<wchar_t>(L'A' + i), L':', L'\\'};
+    const auto candidate = drive + L"bloat-legacy-fixture\\missing.dat";
+    if (GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
+    const auto error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) continue;
+    Check(GetDriveTypeW(drive.c_str()) != DRIVE_FIXED,
+          "unused drive unexpectedly supports the local-store policy");
+    store.Erase(receipt);
+    backend.MigrateLegacy(candidate);
+    Check(store.Get(receipt) == "absent", "missing non-fixed legacy path blocked startup");
+    checked_nonfixed_absence = true;
+    break;
+  }
+  if (!checked_nonfixed_absence)
+    std::cout << "No unused drive reported a missing path; non-fixed absence case skipped.\n";
+
+  // An absent receipt must still prevent later credential resurrection.
+  StoreBytes encrypted;
+  {
+    const auto lease = backend.Acquire();
+    const std::string json = "{\"legacy.account\":\"synthetic-reappeared-token\"}";
+    encrypted = backend.Protect(StoreBytes(json.begin(), json.end()));
+  }
+  Write(missing, encrypted);
+  Fails([&] { backend.MigrateLegacy(missing.wstring()); }, StoreError::kCorrupt);
+  Check(Bytes(missing) == encrypted && store.Get(receipt) == "absent" &&
+            !store.Get("legacy.account"), "absent receipt permitted credential resurrection");
+  // The optional lookup does not relax the actual vault's storage policy.
+  Fails([&] { WindowsStoreBackend rejected(L"\\\\server\\share\\vault"); },
+        StoreError::kInvalid);
+}
 }  // namespace
 
 int main() {
@@ -64,6 +186,7 @@ int main() {
       ProtectedStore store(backend);
       Fails([&] { store.Get("account"); }, StoreError::kNotOwner);
       backend.ClaimPrimaryInstance();
+      LegacyAbsence(root);
       Check(!store.Get("account"), "fresh vault is not empty");
       store.Put("account", "synthetic-native-session");
       store.Put("archive", "synthetic-native-key");

@@ -40,6 +40,48 @@ struct LocalMemory {
 };
 [[noreturn]] void Unavailable() { throw StoreFailure(StoreError::kUnavailable); }
 
+std::wstring LegacyPath(std::wstring path) {
+  if (path.empty() || path.size() > 32700 ||
+      path.find(L'\0') != std::wstring::npos)
+    throw StoreFailure(StoreError::kInvalid);
+  if (path.compare(0, 8, L"\\\\?\\UNC\\") == 0)
+    path = L"\\\\" + path.substr(8);
+  else if (path.compare(0, 4, L"\\\\?\\") == 0)
+    path.erase(0, 4);
+  const bool drive = path.size() > 3 &&
+      ((path[0] >= L'A' && path[0] <= L'Z') ||
+       (path[0] >= L'a' && path[0] <= L'z')) && path[1] == L':' &&
+      (path[2] == L'\\' || path[2] == L'/');
+  if (!drive) {
+    if (path.compare(0, 2, L"\\\\") != 0)
+      throw StoreFailure(StoreError::kInvalid);
+    const auto server = path.find(L'\\', 2);
+    const auto share = server == std::wstring::npos
+        ? std::wstring::npos : path.find(L'\\', server + 1);
+    if (server == std::wstring::npos || server <= 2 ||
+        share == std::wstring::npos || share <= server + 1 ||
+        share + 1 >= path.size() || path.substr(2, server - 2) == L".")
+      throw StoreFailure(StoreError::kInvalid);
+  }
+  // Device namespaces, streams or malformed names must not become an absence
+  // receipt. Ordinary absolute drive and UNC paths can be probed without
+  // deciding whether an existing file would be eligible for import.
+  if (path.back() == L'\\' || path.back() == L'/' ||
+      path.find_first_of(L"<>\"|?*:", drive ? 2 : 0) != std::wstring::npos)
+    throw StoreFailure(StoreError::kInvalid);
+  for (const auto character : path)
+    if (character < 32) throw StoreFailure(StoreError::kInvalid);
+  // Keep the previous extended-length path support without imposing the
+  // vault's drive eligibility on this read-only existence check.
+  const DWORD size = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+  if (size == 0 || size > 32700) Unavailable();
+  std::vector<wchar_t> buffer(size);
+  const DWORD written = GetFullPathNameW(path.c_str(), size, buffer.data(), nullptr);
+  if (written == 0 || written >= size) Unavailable();
+  const std::wstring resolved(buffer.data(), written);
+  return drive ? L"\\\\?\\" + resolved : L"\\\\?\\UNC\\" + resolved.substr(2);
+}
+
 std::wstring LocalDirectory(std::wstring path) {
   if (path.size() > 32700 || path.find(L'\0') != std::wstring::npos) {
     throw StoreFailure(StoreError::kInvalid);
@@ -315,7 +357,16 @@ void WindowsStoreBackend::MigrateLegacy(const std::wstring& path) {
   ProtectedStore store(*this);
   constexpr auto key = "desktop_services.legacy-dpapi.v1";
   const auto receipt = store.Get(key);
-  Handle file(CreateFileW(LocalDirectory(path).c_str(), GENERIC_READ | DELETE | READ_CONTROL, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+  const auto source = LegacyPath(path);
+  // Roaming AppData may be redirected even on a fresh install. Its absence
+  // needs no local/fixed-drive eligibility; importing an existing file does.
+  if (GetFileAttributesW(source.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    const auto error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) Unavailable();
+    if (!receipt) store.Import({}, key, "absent");
+    return;
+  }
+  Handle file(CreateFileW(LocalDirectory(source).c_str(), GENERIC_READ | DELETE | READ_CONTROL, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
   if (!file.valid()) {
     const auto error = GetLastError();
     if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) Unavailable();
