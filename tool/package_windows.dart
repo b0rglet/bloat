@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import 'lib/native_license_artifacts.dart';
+import 'lib/fixture_entrypoints.dart';
 
 class WindowsPackageFailure implements Exception {
   const WindowsPackageFailure(this.message);
@@ -291,6 +292,9 @@ Future<Map<String, Object>> auditWindowsBundle(
       if (inspectWindowsAot(bytes) != (architecture == 'arm64' ? 183 : 62)) {
         _fail('Mixed architecture in the Flutter AOT snapshot.');
       }
+      if (containsFixtureEntrypoint(bytes)) {
+        _fail('A fixture entry point is present in the Windows release.');
+      }
     } else if (lower.endsWith('.dll') || lower.endsWith('.exe')) {
       final image = inspectWindowsImage(bytes);
       if (image.machine != machine) _fail('Mixed architecture in $relative.');
@@ -346,6 +350,7 @@ Future<Map<String, Object>> auditWindowsBundle(
     'files': files,
     'imports': images,
     'native_license_assets': licenses,
+    'fixture_entrypoints_absent': true,
     'runtime_executed': false,
     'authenticode_verified': false,
   };

@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import 'lib/build_tools.dart';
+import 'lib/fixture_entrypoints.dart';
 import 'lib/native_license_sources.dart';
 import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';

@@ -4,46 +4,12 @@ import 'dart:io';
 import '../packages/bloat_matrix/tool/audit_bundle.dart' as native;
 import 'alpha_install.dart';
 import 'lib/build_tools.dart';
+import 'lib/fixture_entrypoints.dart';
 import 'lib/native_license_artifacts.dart';
 import 'lib/plist.dart';
 import 'lib/tool_runtime.dart';
 
 const identity = 'dev.slopbot.bloat';
-const fixtureMarkers = [
-  'BLOAT_RETENTION_',
-  'BLOAT_SLEEP_',
-  'BLOAT_HISTORY_',
-  'BLOAT_NOTIFICATION_LIFECYCLE',
-  'BLOAT_NOTIFICATION_LOCK_SCREEN',
-  'BLOAT_GROWTH_',
-  'BLOAT_ALPHA_UPGRADE_',
-  'BLOAT_STARTUP_',
-  'BLOAT_IDLE_',
-  'BLOAT_SCALE_',
-  'BLOAT_UI_PREVIEW_',
-  'BLOAT_TEST_',
-  'BLOAT_PROFILE_',
-  'BLOAT_BROWSER_UI_READY',
-  'BLOAT_THREAD_',
-  'BLOAT_NOTIFICATION_ACCEPTANCE',
-  'dev.slopbot.bloat/quit_probe',
-  'BLOAT_MACOS_QUIT_',
-  'IntegrationTestWidgetsFlutterBinding',
-];
-
-bool containsBytes(List<int> bytes, List<int> target) {
-  for (var i = 0; i <= bytes.length - target.length; i++) {
-    var matches = true;
-    for (var j = 0; j < target.length; j++) {
-      if (bytes[i + j] != target[j]) {
-        matches = false;
-        break;
-      }
-    }
-    if (matches) return true;
-  }
-  return false;
-}
 
 Map<String, bool> releaseSigningPolicy(
   String signing,
@@ -125,9 +91,7 @@ Future<Map<String, dynamic>> auditApplication(
     '${app.path}/Contents/Frameworks/App.framework/Versions/A/App',
   );
   final mainBytes = await framework.readAsBytes();
-  if (fixtureMarkers.any(
-    (marker) => containsBytes(mainBytes, utf8.encode(marker)),
-  )) {
+  if (containsFixtureEntrypoint(mainBytes)) {
     throw const ToolFailure('A fixture entry point is present in the alpha.');
   }
   final audited =

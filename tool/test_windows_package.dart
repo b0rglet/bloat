@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import 'lib/native_license_sources.dart';
+import 'lib/fixture_entrypoints.dart';
 import 'package_windows.dart';
 
 Uint8List image({int machine = 0x8664, String? dependency}) {
@@ -54,6 +55,21 @@ Uint8List aot({int machine = 62}) {
 }
 
 void main() {
+  test('fixture detection preserves complete raw binary marker boundaries', () {
+    for (final marker in fixtureMarkers) {
+      final bytes = utf8.encode(marker);
+      expect(containsFixtureEntrypoint(bytes), isTrue);
+      expect(containsFixtureEntrypoint([...bytes, 0, 0xff]), isTrue);
+      expect(containsFixtureEntrypoint([0xff, 0, ...bytes]), isTrue);
+    }
+    for (final bytes in [
+      <int>[],
+      [0xff, 0xfe, 0],
+      utf8.encode('normal Bloat application BLOAT_SYNC_READY BLOAT_SCALE'),
+    ]) {
+      expect(containsFixtureEntrypoint(bytes), isFalse);
+    }
+  });
   test('Windows paths reject traversal, device names and ambiguous names', () {
     for (final name in [
       '../escape',
@@ -243,6 +259,90 @@ void main() {
     });
     for (final arch in ['x86_64', 'arm64']) {
       test(
+        '$arch rejects every known fixture family in a valid AOT image',
+        () async {
+          final peMachine = arch == 'arm64' ? 0xaa64 : 0x8664;
+          final aotMachine = arch == 'arm64' ? 183 : 62;
+          for (final name in [
+            'bloat.exe',
+            'bloat_core.dll',
+            'flutter_windows.dll',
+          ]) {
+            await File('${root.path}/$name')
+                .writeAsBytes(image(machine: peMachine));
+          }
+          final triple = arch == 'arm64'
+              ? 'aarch64-pc-windows-msvc'
+              : 'x86_64-pc-windows-msvc';
+          lock['files'] = {
+            '$triple/bloat_core.dll': sha256
+                .convert(image(machine: peMachine))
+                .toString(),
+          };
+          for (final marker in fixtureMarkers) {
+            final bytes = aot(machine: aotMachine);
+            bytes.setAll(128, utf8.encode(marker));
+            await File('${root.path}/data/app.so').writeAsBytes(bytes);
+            await expectLater(
+              audit(arch),
+              throwsA(
+                isA<WindowsPackageFailure>().having(
+                  (error) => error.message,
+                  'message',
+                  contains('fixture entry point'),
+                ),
+              ),
+              reason: '$arch: $marker',
+            );
+          }
+          final ordinary = aot(machine: aotMachine)
+            ..setAll(128, [
+              0xff,
+              ...utf8.encode('BLOAT_SYNC_READY BLOAT_SCALE'),
+              0xfe,
+            ]);
+          await File('${root.path}/data/app.so').writeAsBytes(ordinary);
+          // Documentation/assets may mention fixtures; only the compiled Dart
+          // application image determines which entrypoint will execute.
+          await File('${root.path}/data/flutter_assets/development-notes.txt')
+              .writeAsString(fixtureMarkers.join('\n'));
+          expect((await audit(arch))['fixture_entrypoints_absent'], isTrue);
+        },
+      );
+    }
+    test(
+      'packaging a fixture entrypoint never creates a distributable',
+      () async {
+        final bytes = aot()..setAll(128, utf8.encode('BLOAT_SCALE_PREPARED'));
+        await File('${root.path}/data/app.so').writeAsBytes(bytes);
+        final parent = await Directory.systemTemp.createTemp(
+          'bloat-fixture-package-',
+        );
+        addTearDown(() => parent.delete(recursive: true));
+        final output = Directory('${parent.path}/candidate');
+        await expectLater(
+          createWindowsPackage(
+            bundle: root,
+            architecture: 'x86_64',
+            lock: lock,
+            repositoryRoot: repositoryRoot,
+            installer: Directory('tool/windows'),
+            output: output,
+          ),
+          throwsA(
+            isA<WindowsPackageFailure>().having(
+              (error) => error.message,
+              'message',
+              contains('fixture entry point'),
+            ),
+          ),
+        );
+        expect(await output.exists(), isFalse);
+        expect(await parent.list().isEmpty, isTrue);
+      },
+    );
+    for (final arch in ['x86_64', 'arm64']) {
+      test(
         '$arch archive contains a complete verifiable installation receipt',
         () async {
           if (arch == 'arm64') {
@@ -275,6 +375,7 @@ void main() {
             installer: Directory('tool/windows'),
             output: output,
           );
+          expect(report['fixture_entrypoints_absent'], isTrue);
           final bytes = await File('${output.path}/bloat-windows-$arch.zip')
               .readAsBytes();
           expect(sha256.convert(bytes).toString(), report['archive_sha256']);
