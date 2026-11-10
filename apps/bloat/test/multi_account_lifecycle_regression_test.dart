@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/app/connected_account.dart';
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/account_backend.dart';
+import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/workspace.dart';
@@ -40,10 +42,19 @@ class _Backend extends WorkspaceTestBackend {
 class _Preferences extends AppPreferencesStore {
   _Preferences(this.saved);
   AppPreferences saved;
+  Future<AppPreferences?>? nextRead;
+  int reads = 0, writes = 0;
   @override
-  Future<AppPreferences?> read() async => saved;
+  Future<AppPreferences?> read() async {
+    reads++;
+    final pending = nextRead;
+    nextRead = null;
+    return pending == null ? saved : await pending;
+  }
+
   @override
   Future<void> write(AppPreferences value) async {
+    writes++;
     saved = value;
   }
 }
@@ -106,6 +117,7 @@ class _QuitBackend extends _Backend implements CheckedShutdownBackend {
 
 class _Presentation extends QuitPresentation {
   VoidCallback? reopen;
+  bool userInitiated = false;
   @override
   void attach(VoidCallback onReopen) => reopen = onReopen;
   @override
@@ -113,7 +125,7 @@ class _Presentation extends QuitPresentation {
   @override
   Future<void> begin() async {}
   @override
-  Future<bool> isUserInitiated() async => false;
+  Future<bool> isUserInitiated() async => userInitiated;
   @override
   Future<void> finish() async {}
 }
@@ -272,11 +284,12 @@ void main() {
       _prepare(tester);
       final first = _Backend('@a:test'), later = _Backend('@b:test');
       final gate = Completer<ChatBackend?>();
+      final preferences = _Preferences(
+        AppPreferences(selectedAccountId: later.userId),
+      );
       await tester.pumpWidget(
         BloatApp(
-          preferencesStore: _Preferences(
-            AppPreferences(selectedAccountId: later.userId),
-          ),
+          preferencesStore: preferences,
           loadAccounts: () async => [
             AccountRestoreRequest(
               id: first.userId,
@@ -305,6 +318,8 @@ void main() {
         same(first),
         reason: 'User deliberately opened a room in this account while restoration was still pending',
       );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(preferences.saved.selectedAccountId, first.userId);
     },
   );
 
@@ -452,11 +467,15 @@ void main() {
       final first = _Backend('@a:test', draft: 'Restored draft'),
           later = _Backend('@b:test');
       final gate = Completer<ChatBackend?>();
+      final preferences = _Preferences(
+        AppPreferences(selectedAccountId: later.userId),
+      );
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete(null);
+      });
       await tester.pumpWidget(
         BloatApp(
-          preferencesStore: _Preferences(
-            AppPreferences(selectedAccountId: later.userId),
-          ),
+          preferencesStore: preferences,
           loadAccounts: () async => [
             AccountRestoreRequest(
               id: first.userId,
@@ -481,9 +500,344 @@ void main() {
             .text,
         'Restored draft',
       );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(gate.isCompleted, isFalse);
+      expect(preferences.saved.selectedAccountId, later.userId);
+      final shell = _shell(tester);
+      shell.onAppearanceChanged!(
+        shell.appearance.copyWith(palette: BloatPalette.orange),
+      );
+      shell.onLayoutChanged!(sidebarWidth: 320, usernameWidth: 185);
+      shell.navigation!.setGrouped(false);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(preferences.saved.appearance.palette, BloatPalette.orange);
+      expect(preferences.saved.sidebarWidth, 320);
+      expect(preferences.saved.usernameWidth, 185);
+      expect(preferences.saved.grouped, isFalse);
+      expect(preferences.saved.selectedAccountId, later.userId);
       gate.complete(later);
       await tester.pumpAndSettle();
       expect(_shell(tester).controller.backend, same(later));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(preferences.saved.selectedAccountId, later.userId);
+    },
+  );
+
+  for (final intent in ['none', 'account', 'room', 'composer']) {
+    testWidgets(
+      'quit saves $intent account intent without waiting for a preferred restore',
+      (tester) async {
+        _prepare(tester);
+        final first = _Backend('@a:test'), later = _Backend('@b:test');
+        final gate = Completer<ChatBackend?>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete(null);
+        });
+        final preferences = _Preferences(
+          AppPreferences(selectedAccountId: later.userId),
+        );
+        await tester.pumpWidget(
+          BloatApp(
+            preferencesStore: preferences,
+            quitPresentation: _Presentation()..userInitiated = true,
+            loadAccounts: () async => [
+              AccountRestoreRequest(
+                id: first.userId,
+                userId: first.userId,
+                restore: () async => first,
+              ),
+              AccountRestoreRequest(
+                id: later.userId,
+                userId: later.userId,
+                restore: () => gate.future,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(_shell(tester).controller.backend, same(first));
+        expect(preferences.saved.selectedAccountId, later.userId);
+        switch (intent) {
+          case 'account':
+            _shell(tester).navigation!.selectAccount(first.userId);
+          case 'room':
+            await _shell(tester).navigation!
+                .openRoom((accountId: first.userId, roomId: secondRoom.id));
+          case 'composer':
+            await tester.enterText(
+              find.byKey(const ValueKey('message-input')),
+              'Stay in A',
+            );
+        }
+        await tester.runAsync(() async {
+          expect(
+            await tester.binding.handleRequestAppExit().timeout(
+              const Duration(milliseconds: 300),
+            ),
+            AppExitResponse.exit,
+          );
+        });
+        expect(gate.isCompleted, isFalse);
+        expect(
+          preferences.saved.selectedAccountId,
+          intent == 'none' ? later.userId : first.userId,
+        );
+      },
+    );
+  }
+
+  for (final outcome in ['missing', 'null', 'failure']) {
+    testWidgets('a $outcome preferred account saves the ready fallback', (
+      tester,
+    ) async {
+      _prepare(tester);
+      final first = _Backend('@a:test');
+      const preferred = '@b:test';
+      final gate = Completer<ChatBackend?>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete(null);
+      });
+      final preferences = _Preferences(
+        const AppPreferences(selectedAccountId: preferred),
+      );
+      await tester.pumpWidget(
+        BloatApp(
+          preferencesStore: preferences,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => first,
+            ),
+            if (outcome != 'missing')
+              AccountRestoreRequest(
+                id: preferred,
+                userId: preferred,
+                restore: () => gate.future,
+              ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.backend, same(first));
+      if (outcome == 'failure') {
+        gate.completeError(const ChatFailure('Synthetic restore failure'));
+      } else {
+        gate.complete(null);
+      }
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(_shell(tester).controller.backend, same(first));
+      expect(preferences.saved.selectedAccountId, first.userId);
+    });
+  }
+
+  testWidgets(
+    'quit does not save a catalog choice while all restores are held',
+    (tester) async {
+      _prepare(tester);
+      final gate = Completer<ChatBackend?>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete(null);
+      });
+      final preferences = _Preferences(
+        const AppPreferences(selectedAccountId: '@b:test'),
+      );
+      await tester.pumpWidget(
+        BloatApp(
+          preferencesStore: preferences,
+          quitPresentation: _Presentation()..userInitiated = true,
+          loadAccounts: () async => [
+            for (final id in ['@a:test', '@b:test'])
+              AccountRestoreRequest(
+                id: id,
+                userId: id,
+                restore: () => gate.future,
+              ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(DesktopShell), findsNothing);
+      expect(preferences.writes, 0);
+      await tester.runAsync(() async {
+        expect(
+          await tester.binding.handleRequestAppExit().timeout(
+            const Duration(milliseconds: 300),
+          ),
+          AppExitResponse.exit,
+        );
+      });
+      expect(gate.isCompleted, isFalse);
+      expect(preferences.saved.selectedAccountId, '@b:test');
+      expect(preferences.writes, 0);
+    },
+  );
+
+  testWidgets(
+    'failed restores do not save a catalog choice before any chat is ready',
+    (tester) async {
+      _prepare(tester);
+      final first = Completer<ChatBackend?>();
+      addTearDown(() {
+        if (!first.isCompleted) first.complete(null);
+      });
+      final preferences = _Preferences(
+        const AppPreferences(selectedAccountId: '@b:test'),
+      );
+      await tester.pumpWidget(
+        BloatApp(
+          preferencesStore: preferences,
+          quitPresentation: _Presentation()..userInitiated = true,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: '@a:test',
+              userId: '@a:test',
+              restore: () => first.future,
+            ),
+            AccountRestoreRequest(
+              id: '@b:test',
+              userId: '@b:test',
+              restore: () async => throw const ChatFailure('Preferred failed'),
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(DesktopShell), findsNothing);
+      expect(preferences.saved.selectedAccountId, '@b:test');
+      expect(preferences.writes, 0);
+      first.completeError(const ChatFailure('Fallback failed'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(preferences.writes, 0);
+      await tester.runAsync(() async {
+        expect(
+          await tester.binding.handleRequestAppExit().timeout(
+            const Duration(milliseconds: 300),
+          ),
+          AppExitResponse.exit,
+        );
+      });
+      expect(preferences.saved.selectedAccountId, '@b:test');
+      expect(preferences.writes, 0);
+    },
+  );
+
+  for (final readFails in [false, true]) {
+    testWidgets(
+      'quit cannot overwrite preferences after a ${readFails ? 'failed' : 'held'} reopen read',
+      (tester) async {
+        _prepare(tester);
+        final backend = _QuitBackend('@a:test')..failCleanup = false;
+        backend.cleanupGate.complete();
+        final preferences = _Preferences(const AppPreferences());
+        final presentation = _Presentation();
+        final read = Completer<AppPreferences?>();
+        addTearDown(() {
+          if (!read.isCompleted) read.complete(null);
+        });
+        await tester.pumpWidget(
+          BloatApp(
+            initialBackend: backend,
+            preferencesStore: preferences,
+            quitPresentation: presentation,
+            loadAccounts: () async => [],
+          ),
+        );
+        await tester.pumpAndSettle();
+        preferences.nextRead = read.future;
+        final exiting = tester.binding.handleRequestAppExit();
+        await tester.pump();
+        presentation.reopen!();
+        backend.commitGate.complete();
+        await _advance(tester);
+        expect(await exiting, AppExitResponse.cancel);
+        expect(preferences.reads, 1);
+        if (readFails) {
+          read.completeError(
+            const ChatFailure('Synthetic saved preferences unavailable'),
+          );
+          await _advance(tester);
+          expect(
+            find.text('Synthetic saved preferences unavailable'),
+            findsOneWidget,
+          );
+        }
+        final before = preferences.saved.toJson(), writes = preferences.writes;
+        presentation.userInitiated = true;
+        await tester.runAsync(() async {
+          expect(
+            await tester.binding.handleRequestAppExit().timeout(
+              const Duration(milliseconds: 300),
+            ),
+            AppExitResponse.exit,
+          );
+        });
+        expect(preferences.saved.toJson(), before);
+        expect(preferences.writes, writes);
+      },
+    );
+  }
+
+  testWidgets(
+    'a null preference read on reopen clears the previous preferred account',
+    (tester) async {
+      _prepare(tester);
+      final first = _Backend('@a:test');
+      final selected = _QuitBackend('@b:test')..failCleanup = false;
+      selected.cleanupGate.complete();
+      final restoredFirst = _Backend(first.userId);
+      final restoredSelected = _Backend(selected.userId);
+      final gate = Completer<ChatBackend?>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete(null);
+      });
+      final preferences = _Preferences(
+        AppPreferences(selectedAccountId: selected.userId),
+      );
+      final presentation = _Presentation();
+      var loads = 0;
+      await tester.pumpWidget(
+        BloatApp(
+          preferencesStore: preferences,
+          quitPresentation: presentation,
+          loadAccounts: () async {
+            final initial = loads++ == 0;
+            return [
+              AccountRestoreRequest(
+                id: first.userId,
+                userId: first.userId,
+                restore: () async => initial ? first : restoredFirst,
+              ),
+              AccountRestoreRequest(
+                id: selected.userId,
+                userId: selected.userId,
+                restore: () async => initial ? selected : await gate.future,
+              ),
+            ];
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.backend, same(selected));
+      preferences.nextRead = Future.value(null);
+      final exiting = tester.binding.handleRequestAppExit();
+      await tester.pump();
+      presentation.reopen!();
+      selected.commitGate.complete();
+      await _advance(tester);
+      expect(await exiting, AppExitResponse.cancel);
+      expect(loads, 2);
+      gate.complete(restoredSelected);
+      await _advance(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(_shell(tester).controller.backend, same(restoredFirst));
+      expect(preferences.saved.selectedAccountId, first.userId);
     },
   );
 
@@ -550,11 +904,12 @@ void main() {
       _prepare(tester);
       final first = _Backend('@a:test'), later = _Backend('@b:test');
       final gate = Completer<ChatBackend?>();
+      final preferences = _Preferences(
+        AppPreferences(selectedAccountId: later.userId),
+      );
       await tester.pumpWidget(
         BloatApp(
-          preferencesStore: _Preferences(
-            AppPreferences(selectedAccountId: later.userId),
-          ),
+          preferencesStore: preferences,
           loadAccounts: () async => [
             AccountRestoreRequest(
               id: first.userId,
@@ -589,6 +944,8 @@ void main() {
         tester.widget<BloatTextField>(input).controller!.text,
         'Keep typing in A',
       );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(preferences.saved.selectedAccountId, first.userId);
     },
   );
 }

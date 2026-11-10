@@ -310,6 +310,11 @@ class _BloatAppState extends State<BloatApp> {
       // closing. System requests retain the checked restoration transition.
       return _exitDuringRestoration();
     }
+    // Room navigation and composer edits may not change the account-list
+    // snapshot. Capture that explicit choice before quit blocks new writes.
+    if (_accounts.isNotEmpty && !_restoring && _restoreError == null) {
+      _queuePreferences();
+    }
     _quitIntent = QuitIntent();
     setState(() => _setExitPending(true));
     var committed = false;
@@ -779,8 +784,8 @@ class _BloatAppState extends State<BloatApp> {
       }
       if (_persistPreferences) {
         _preferences = await _preferenceStore.read();
+        _preferredRestoreAccount = _preferences?.selectedAccountId;
         if (_preferences case final preferences?) {
-          _preferredRestoreAccount = preferences.selectedAccountId;
           _appearance = preferences.appearance;
           _settingsAppearance.value = _appearance;
           _updatingAccounts = true;
@@ -902,7 +907,15 @@ class _BloatAppState extends State<BloatApp> {
           : 'Could not open this account. Its local data has been preserved.';
     } finally {
       _openingAccounts.remove(request.id);
-      if (mounted && !_exitApproved) setState(_syncViews);
+      if (mounted && !_exitApproved) {
+        setState(_syncViews);
+        if (request.id == _preferredRestoreAccount &&
+            _accounts.isNotEmpty &&
+            !_restoring &&
+            _restoreError == null) {
+          _queuePreferences();
+        }
+      }
     }
   }
 
@@ -1073,9 +1086,15 @@ class _BloatAppState extends State<BloatApp> {
 
   void _queuePreferences() {
     if (_preferences == null || _exitPending) return;
+    final preferred = _preferredRestoreAccount;
+    final keepPreferred =
+        preferred != null &&
+        _openingAccounts.contains(preferred) &&
+        !_hasInteracted;
     final next = _preferences!.copyWith(
       grouped: _navigation.grouped,
-      selectedAccountId: _activeId,
+      // The first ready chat is provisional while the saved choice opens.
+      selectedAccountId: keepPreferred ? preferred : _activeId,
       selectedSpaceAccountId: _navigation.selectedSpace?.accountId,
       selectedSpaceId: _navigation.selectedSpace?.spaceId,
     );
