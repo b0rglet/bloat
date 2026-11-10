@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bloat/platform/session_persistence.dart';
 import 'package:bloat/platform/session_vault.dart';
@@ -38,7 +39,7 @@ void main() {
     await tester.pump();
     await expectLater(writer.close(), throwsA(isA<ChatFailure>()));
     expect(writer.account.sessionJson, 'initial');
-    expect(writer.warning.value, contains('Keychain'));
+    expect(writer.warning.value, contains('could not be saved securely'));
     vault.locked = false;
     writer.update(account('newest rotation'));
     await tester.pump(const Duration(seconds: 11));
@@ -90,21 +91,51 @@ void main() {
       expect(vault.writes, ['first']);
     },
   );
-  testWidgets('Keychain failure stays visible and retries the latest token', (
-    tester,
-  ) async {
-    final vault = TestVault()..locked = true;
-    final writer = SessionPersistence(account('initial'), vault);
-    writer.update(account('refresh'));
-    await tester.pump();
-    expect(writer.warning.value, contains('Keychain'));
-    expect(writer.account.sessionJson, 'initial');
-    vault.locked = false;
-    await tester.pump(const Duration(seconds: 11));
-    expect(writer.warning.value, isNull);
-    expect(vault.writes, ['refresh']);
-    await writer.close();
-    writer.update(account('after logout'));
-    expect(vault.writes, ['refresh']);
-  });
+  testWidgets(
+    'Secure-storage failure stays visible and retries the latest token',
+    (tester) async {
+      final vault = TestVault()..locked = true;
+      final writer = SessionPersistence(account('initial'), vault);
+      writer.update(account('refresh'));
+      await tester.pump();
+      expect(writer.warning.value, contains('could not be saved securely'));
+      expect(writer.account.sessionJson, 'initial');
+      vault.locked = false;
+      await tester.pump(const Duration(seconds: 11));
+      expect(writer.warning.value, isNull);
+      expect(vault.writes, ['refresh']);
+      await writer.close();
+      writer.update(account('after logout'));
+      expect(vault.writes, ['refresh']);
+    },
+  );
+
+  for (final (platform, recovery) in [
+    (TargetPlatform.macOS, 'Unlock macOS Keychain'),
+    (TargetPlatform.windows, 'Check your Windows sign-in and disk access'),
+    (TargetPlatform.linux, 'Unlock your desktop credential store'),
+  ]) {
+    testWidgets('$platform secure-write failure offers relevant recovery', (
+      tester,
+    ) async {
+      final vault = TestVault()..locked = true;
+      final writer = SessionPersistence(account('initial'), vault);
+      writer.update(account('refresh'));
+      await tester.pump();
+      expect(writer.warning.value, contains(recovery));
+      await expectLater(
+        writer.flushChecked(),
+        throwsA(
+          isA<ChatFailure>().having(
+            (e) => e.message,
+            'recovery',
+            contains(recovery),
+          ),
+        ),
+      );
+      vault.locked = false;
+      await writer.close();
+      expect(vault.writes, ['refresh']);
+    }, variant: TargetPlatformVariant({platform}));
+  }
 }

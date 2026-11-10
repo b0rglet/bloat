@@ -3,22 +3,40 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// OS-protected records only; callers own record formats and account policy.
+/// macOS groups this namespace in one Keychain item, so authorizing Bloat does
+/// not require separate approvals for preferences, sessions and account lists.
 class SecureAppStorage {
-  const SecureAppStorage();
+  const SecureAppStorage({this.namespace = 'bloat'});
+  final String namespace;
 
-  // Private macOS builds use the login keychain without a provisioning profile.
+  // Recovery owners use the provider's identity to separate protected stores.
+  // Reopening a namespace must retain that identity without caching its data.
+  static final _namespaces = <String, SecureAppStorage>{};
+  static SecureAppStorage forNamespace(String namespace) => _namespaces
+      .putIfAbsent(namespace, () => SecureAppStorage(namespace: namespace));
+
+  // Retained for other platforms; macOS uses the native atomic namespace vault.
   static const _storage = FlutterSecureStorage(
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
   static const _desktop = os.DesktopServices();
   bool get _windows =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  bool get _macos => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
-  Future<String?> read(String key) =>
-      _windows ? _desktop.storage.read(key) : _storage.read(key: key);
-  Future<void> write(String key, String value) => _windows
+  Future<String?> read(String key) => _macos
+      ? _desktop.storage.read(key, scope: namespace)
+      : _windows
+      ? _desktop.storage.read(key)
+      : _storage.read(key: key);
+  Future<void> write(String key, String value) => _macos
+      ? _desktop.storage.write(key, value, scope: namespace)
+      : _windows
       ? _desktop.storage.write(key, value)
       : _storage.write(key: key, value: value);
-  Future<void> delete(String key) =>
-      _windows ? _desktop.storage.delete(key) : _storage.delete(key: key);
+  Future<void> delete(String key) => _macos
+      ? _desktop.storage.delete(key, scope: namespace)
+      : _windows
+      ? _desktop.storage.delete(key)
+      : _storage.delete(key: key);
 }

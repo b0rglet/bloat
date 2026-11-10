@@ -74,7 +74,14 @@ if (capabilities.notifications) {
 ```
 
 Separate typed services are available at `notifications`, `window`,
-`authentication`, `files` and Windows `storage`. `DesktopException` distinguishes unsupported,
+`authentication`, `files` and protected `storage`. On macOS, an optional opaque
+storage `scope` groups records into one Keychain item; its serialized native
+record operations preserve unrelated keys and never delete an item after a
+failed update. A process-wide queue serializes calls; competing processes receive
+retryable `notReady` while another holds the vault lock. Bloat chooses its
+application/fixture namespace. Windows keeps
+its existing unscoped DPAPI store; explicit scopes are rejected there.
+`DesktopException` distinguishes unsupported,
 denied, cancelled, not-ready, invalid-input and failed operations. Picker
 cancellation throws `cancelled`, an empty clipboard selection is an empty list,
 and save-dialog cancellation returns `false`. A missing implementation is never

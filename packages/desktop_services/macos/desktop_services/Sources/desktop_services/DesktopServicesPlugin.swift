@@ -20,6 +20,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private var sink: FlutterEventSink?
   private var observers: [NSObjectProtocol] = []
   private var files: DesktopFilesNative
+  private let storage = DesktopStorageNative()
   private var credentialsFactory: DesktopCredentialsFactory?
   private let dropGate = DesktopDropGate()
   private var container: AttachmentDropView?
@@ -239,6 +240,15 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       reply(error("notReady", "Another engine owns process notification delivery.")); return
     }
     switch call.method {
+    case "storage.read", "storage.write", "storage.delete":
+      storage.perform(call.method, arguments: args) { outcome in
+        switch outcome {
+        case .success(let value): reply(value)
+        case .failure(let failure):
+          reply(FlutterError(code: failure.code, message: failure.message,
+            details: failure.status.map { ["status": $0] }))
+        }
+      }
     case "capabilities": reply(["notifications":ownNotifications(), "window":targetWindow != nil, "files":targetWindow != nil, "authentication":targetWindow != nil])
     case "window.state": reply(["focused":isFocused(targetWindow), "visible":targetWindow?.isVisible ?? false])
     case "window.appearance":
@@ -560,6 +570,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   public func dispose() {
     guard !disposed else { return }
     disposed = true; sink?(FlutterEndOfEventStream); sink = nil
+    storage.dispose()
     #if DEBUG
     heldResponse = nil; holdNextResponse = false
     #endif
@@ -575,6 +586,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     for reply in outstanding { reply(error("cancelled", "Desktop engine detached.")) }
   }
   deinit {
+    storage.dispose()
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     browser?.cancel()
     credentialsFactory?.dispose()

@@ -100,9 +100,14 @@ class AppPreferences {
 }
 
 class AppPreferencesStore {
-  const AppPreferencesStore({this.namespace = 'bloat'});
+  const AppPreferencesStore({
+    this.namespace = 'bloat',
+    SecureAppStorage? storage,
+  }) : _providedStorage = storage;
   final String namespace;
-  static const _storage = SecureAppStorage();
+  final SecureAppStorage? _providedStorage;
+  SecureAppStorage get _storage =>
+      _providedStorage ?? SecureAppStorage.forNamespace(namespace);
   String get _key => '$namespace.preferences.v1';
 
   /// Null means the app should migrate appearance/layout from its old workspace.

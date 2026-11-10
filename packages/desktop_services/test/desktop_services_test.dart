@@ -297,6 +297,41 @@ void main() {
     }
   });
 
+  test('macOS secure records pass an opaque scope independently of window identity', () async {
+    const window = DesktopServices(viewId: 42);
+    await window.storage.read('account', scope: 'synthetic-owner');
+    await window.storage.write(
+      'preferences',
+      'synthetic-value',
+      scope: 'synthetic-owner',
+    );
+    await window.storage.delete('account', scope: 'synthetic-owner');
+    expect(calls.map((call) => call.method), [
+      'storage.read',
+      'storage.write',
+      'storage.delete',
+    ]);
+    expect(calls.map((call) => call.arguments), [
+      {'key': 'account', 'scope': 'synthetic-owner'},
+      {
+        'key': 'preferences',
+        'scope': 'synthetic-owner',
+        'value': 'synthetic-value',
+      },
+      {'key': 'account', 'scope': 'synthetic-owner'},
+    ]);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    calls.clear();
+    for (final invoke in [
+      () => desktop.storage.read('record', scope: 'owner'),
+      () => desktop.storage.write('record', 'value', scope: 'owner'),
+      () => desktop.storage.delete('record', scope: 'owner'),
+    ]) {
+      expect(invoke, throwsA(error(DesktopErrorCode.unsupported)));
+    }
+    expect(calls, isEmpty);
+  });
+
   test('explicit windows route local services while notification and storage stay shared', () async {
     const settings = DesktopServices(viewId: 42);
     messenger.setMockMethodCallHandler(channel, (call) async {

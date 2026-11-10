@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'session_vault.dart';
+import 'secure_storage_help.dart';
 import '../core/models.dart';
 
-// OAuth refreshes rotate tokens. Serialize keychain writes so an older token
-// cannot overwrite a newer one, and retain the latest value if Keychain is locked.
+// OAuth refreshes rotate tokens. Serialize secure writes so an older token
+// cannot overwrite a newer one, and retain the latest if storage is unavailable.
 class SessionPersistence {
   SessionPersistence(this.account, this.vault);
   StoredAccount account;
@@ -47,9 +48,8 @@ class SessionPersistence {
         if (!_closed) warning.value = null;
       } catch (_) {
         if (_closed) return;
-        warning.value = defaultTargetPlatform == TargetPlatform.windows
-            ? 'Your refreshed session could not be saved to Windows secure storage. Check disk access and keep Bloat open while it retries.'
-            : 'Your refreshed session could not be saved to Keychain. Unlock Keychain and keep Bloat open while it retries.';
+        warning.value =
+            'Your refreshed session could not be saved securely. $secureStorageRecovery and keep Bloat open while it retries.';
         _retry = Timer(const Duration(seconds: 10), () => unawaited(flush()));
         return;
       }
@@ -60,9 +60,7 @@ class SessionPersistence {
     await flush();
     if (_pending != null) {
       throw ChatFailure(
-        defaultTargetPlatform == TargetPlatform.windows
-            ? 'The refreshed session has not been saved to Windows secure storage. Check disk access and retry before quitting.'
-            : 'The refreshed session has not been saved to Keychain. Unlock Keychain and retry before quitting.',
+        'The refreshed session has not been saved securely. $secureStorageRecovery and retry before quitting.',
       );
     }
   }

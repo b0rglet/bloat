@@ -160,11 +160,13 @@ The quick switcher spans accounts, and cached message search offers explicit
 account scopes, including all accounts.
 
 The app's [account registry](../apps/bloat/lib/platform/account_registry.dart)
-migrates the original single-account credential record into separately protected
-account records without replacing the Matrix device or encrypted store. Its
-protected journal recovers interrupted catalog changes. Credentials and store
-secrets remain in OS credential storage. Explicit fixture injection uses isolated
-test storage; production has no plaintext fallback.
+keeps account records and a protected journal for interrupted catalog changes.
+On macOS, sessions, catalog, notification preferences and appearance share one
+Keychain item per application namespace. Native atomic record mutations preserve
+the other records in that item. Fixture namespaces remain isolated; Windows
+retains its existing DPAPI vault. The old per-item macOS records are not imported
+or read: local prototype accounts must sign in again. Credentials and store
+secrets remain in OS credential storage, with no plaintext fallback.
 
 Live-account sign-out uses the existing server logout path. A failed account's
 **Remove saved sign-in** action removes its local credentials while retaining its

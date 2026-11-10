@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/secure_storage.dart';
+
 StoredAccount account(String id, String user, {String token = 'initial'}) =>
     StoredAccount(
       storeId: id * 32,
@@ -24,7 +26,6 @@ StoredAccount account(String id, String user, {String token = 'initial'}) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const namespace = 'registry-test';
-  const registry = AccountRegistry(namespace: namespace);
   const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
   const windows = MethodChannel('dev.slopbot.desktop_services/methods');
   final messenger =
@@ -34,17 +35,14 @@ void main() {
   var mutation = 0, failAt = 0;
   var failAfterCommit = false;
 
-  Future<Object?> handler(MethodCall call) async {
-    final args = call.arguments as Map;
-    final key = args['key'] as String;
-    final method = call.method.replaceFirst('storage.', '');
+  Future<String?> handler(String method, String key, String? value) async {
     if (method == 'read') return values[key];
     mutation++;
     final fail = mutation == failAt;
     if (fail && !failAfterCommit) throw PlatformException(code: 'fixture');
     switch (method) {
       case 'write':
-        values[key] = args['value'] as String;
+        values[key] = value!;
       case 'delete':
         values.remove(key);
       default:
@@ -54,8 +52,13 @@ void main() {
     return null;
   }
 
+  final registry = AccountRegistry(
+    namespace: namespace,
+    storage: CallbackSecureAppStorage(handler),
+  );
+
   SessionVault vault(StoredAccount value) =>
-      SessionVault.forAccount(value.storeId, namespace: namespace);
+      registry.vaultForAccount(value.storeId);
   String credential(StoredAccount value) =>
       '$namespace.account.${value.storeId}.v1';
 
@@ -64,8 +67,19 @@ void main() {
     mutation = failAt = 0;
     failAfterCommit = false;
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    messenger.setMockMethodCallHandler(channel, handler);
-    messenger.setMockMethodCallHandler(windows, handler);
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async =>
+          throw StateError('Unexpected legacy secure-storage provider'),
+    );
+    messenger.setMockMethodCallHandler(windows, (call) {
+      final args = call.arguments as Map;
+      return handler(
+        call.method.replaceFirst('storage.', ''),
+        args['key'] as String,
+        args['value'] as String?,
+      );
+    });
   });
   tearDown(() {
     messenger.setMockMethodCallHandler(channel, null);
@@ -259,13 +273,15 @@ void main() {
 
   test('Windows registry uses only the private OS vault', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    const registry = AccountRegistry(namespace: namespace);
     messenger.setMockMethodCallHandler(
       channel,
       (_) async => throw StateError('Wrong provider'),
     );
     await registry.register(alice);
-    expect((await vault(alice).read())?.deviceId, alice.deviceId);
-    await vault(alice).delete();
+    final vault = registry.vaultForAccount(alice.storeId);
+    expect((await vault.read())?.deviceId, alice.deviceId);
+    await vault.delete();
     expect(await registry.list(), isEmpty);
   });
 

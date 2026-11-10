@@ -71,6 +71,7 @@ Future<void> runEngines(
         'NotificationGate.swift',
         'DesktopDropGate.swift',
         'DesktopFiles.swift',
+        'DesktopStorage.swift',
         'DesktopCredentialsView.swift',
         'DesktopCredentialsFactory.swift',
         'DesktopContentHost.swift',

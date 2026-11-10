@@ -43,16 +43,16 @@ class DuplicateAccountFailure extends ChatFailure {
       );
 }
 
-/// A recoverable catalog of independently stored OS-protected credentials.
+/// A recoverable catalog of credential records in OS-protected storage.
 /// The journal is also OS-protected: a failed write may have committed, so
 /// recover it before publishing the catalog or performing another mutation.
 class AccountRegistry {
-  const AccountRegistry({
-    this.namespace = 'bloat',
-    this.storage = const SecureAppStorage(),
-  });
+  const AccountRegistry({this.namespace = 'bloat', SecureAppStorage? storage})
+    : _providedStorage = storage;
   final String namespace;
-  final SecureAppStorage storage;
+  final SecureAppStorage? _providedStorage;
+  SecureAppStorage get storage =>
+      _providedStorage ?? SecureAppStorage.forNamespace(namespace);
   SecureAppStorage get _storage => storage;
   static final _transactions = <String, Future<void>>{};
   String get _catalogKey => '$namespace.accounts.v1';

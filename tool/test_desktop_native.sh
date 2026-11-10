@@ -9,6 +9,10 @@ bloat_native_headless="${1:-}"
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 mkdir -p .tools/desktop-services
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopStorage.swift \
+  packages/desktop_services/test/native_storage.swift -o .tools/desktop-services/test-storage
+.tools/desktop-services/test-storage
+
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/NotificationGate.swift \
   packages/desktop_services/test/native_gate.swift -o .tools/desktop-services/test-gate
 .tools/desktop-services/test-gate

@@ -187,8 +187,8 @@ Future<void> main() async {
       if (backend != null || await vault.read() != null) {
         throw StateError('Manual sign-out restored an account.');
       }
-      if (await _storage.read(
-            key: '${vault.namespace}.archived-store.$storeId',
+      if (await vault.storage.read(
+            '${vault.namespace}.archived-store.$storeId',
           ) ==
           null) {
         throw StateError('Interrupted sign-out lost the local store key.');

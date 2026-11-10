@@ -11,6 +11,7 @@ import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
 import '../platform/session_vault.dart';
 import '../platform/account_registry.dart';
 import '../platform/session_persistence.dart';
+import '../platform/secure_storage_help.dart';
 import '../platform/logout_intent.dart';
 import '../platform/desktop_services.dart';
 import '../platform/workspace_store.dart';
@@ -145,9 +146,8 @@ class NativeBackend
             generation != _recordGeneration) {
           return;
         }
-        _persistence.warning.value = Platform.isWindows
-            ? 'Session updates could not be saved. Keep Bloat open and check your connection and Windows secure storage.'
-            : 'Session updates could not be saved. Keep Bloat open and check your connection and Keychain.';
+        _persistence.warning.value =
+            'Session updates could not be saved. $secureStorageRecovery and check your connection.';
       },
     );
   }

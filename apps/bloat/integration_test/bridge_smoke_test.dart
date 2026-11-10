@@ -341,6 +341,7 @@ void main() {
   testWidgets('OS credential storage retains and removes a disposable probe', (
     tester,
   ) async {
-    await const SessionVault().checkAvailable();
+    await SessionVault(namespace: 'bloat.bridge-smoke.${secureRandomHex(16)}')
+        .checkAvailable();
   });
 }

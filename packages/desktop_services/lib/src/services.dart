@@ -151,12 +151,30 @@ class DesktopServices {
 /// Opaque OS-protected records. Account formats and retention belong to the app.
 class DesktopStorage {
   const DesktopStorage._();
-  Future<String?> read(String key) =>
-      _invoke<String>('storage.read', {'key': key});
-  Future<void> write(String key, String value) =>
-      _invoke<void>('storage.write', {'key': key, 'value': value});
-  Future<void> delete(String key) =>
-      _invoke<void>('storage.delete', {'key': key});
+
+  /// macOS stores all opaque records within [scope] in one protected Keychain
+  /// item. Native serialization keeps each record mutation atomic. Windows
+  /// retains its existing application vault and accepts unscoped calls only.
+  Map<String, Object?> _arguments(String key, String? scope) {
+    if (scope != null &&
+        (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS)) {
+      throw const DesktopException(
+        DesktopErrorCode.unsupported,
+        'Scoped secure storage is only supported on macOS.',
+      );
+    }
+    return {'key': key, 'scope': ?scope};
+  }
+
+  Future<String?> read(String key, {String? scope}) =>
+      _invoke<String>('storage.read', _arguments(key, scope));
+  Future<void> write(String key, String value, {String? scope}) =>
+      _invoke<void>('storage.write', {
+        ..._arguments(key, scope),
+        'value': value,
+      });
+  Future<void> delete(String key, {String? scope}) =>
+      _invoke<void>('storage.delete', _arguments(key, scope));
 }
 
 class DesktopNotifications {

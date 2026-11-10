@@ -2,32 +2,27 @@ import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/workspace.dart';
 import 'package:bloat/platform/app_preferences.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/secure_storage.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  const store = AppPreferencesStore(namespace: 'preferences-test');
   String? saved;
   var fail = false;
+  final store = AppPreferencesStore(
+    namespace: 'preferences-test',
+    storage: CallbackSecureAppStorage((method, key, value) async {
+      if (fail) throw PlatformException(code: 'fixture');
+      if (method == 'read') return saved;
+      saved = value;
+      return null;
+    }),
+  );
   setUp(() {
     saved = null;
     fail = false;
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (fail) throw PlatformException(code: 'fixture');
-      if (call.method == 'read') return saved;
-      saved = (call.arguments as Map)['value'] as String;
-      return null;
-    });
-  });
-  tearDown(() {
-    messenger.setMockMethodCallHandler(channel, null);
-    debugDefaultTargetPlatformOverride = null;
   });
 
   test(
