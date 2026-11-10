@@ -706,7 +706,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                         widget.controller.roomActions,
                       ]),
                       builder: (context, _) {
-                        final query = _search.text.toLowerCase();
+                        final query = _search.text.trim().toLowerCase();
                         final rooms =
                             (widget.navigation?.visibleRooms.map(
                                       (entry) => entry.room,
