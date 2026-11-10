@@ -16,6 +16,7 @@ class MaintenanceFake implements MaintenanceBackend {
   bool passwordRequired = true;
   bool removed = false;
   Object? beginError, submitError, devicesError;
+  Future<List<AccountDeviceInfo>>? nextDevices;
   Completer<void>? beginGate, submitGate;
   @override
   Future<MediaStorageInfo> mediaStorageUsage() async =>
@@ -28,6 +29,9 @@ class MaintenanceFake implements MaintenanceBackend {
 
   @override
   Future<List<AccountDeviceInfo>> accountDevices() async {
+    final pending = nextDevices;
+    nextDevices = null;
+    if (pending != null) return await pending;
     if (devicesError case final error?) throw error;
     return [
       const AccountDeviceInfo(
@@ -127,6 +131,131 @@ Future<void> submitPassword(WidgetTester tester) async {
 }
 
 void main() {
+  const staleDevice = AccountDeviceInfo(
+    id: 'STALE',
+    name: 'Old snapshot',
+    current: false,
+    trust: 'unverified',
+  );
+  const latestDevice = AccountDeviceInfo(
+    id: 'LATEST',
+    name: 'Latest snapshot',
+    current: false,
+    trust: 'unverified',
+  );
+  const oldFailure = ChatFailure('Old request failed.');
+  const latestFailure = ChatFailure('Latest request failed.');
+  for (final oldFails in [false, true]) {
+    for (final oldFirst in [false, true]) {
+      testWidgets(
+        'older refresh ${oldFails ? 'failure' : 'success'} ${oldFirst ? 'before' : 'after'} newer ${oldFails ? 'success' : 'failure'} is ignored',
+        (tester) async {
+          final backend = MaintenanceFake();
+          await open(tester, DevicesPanel(backend: backend));
+          final old = Completer<List<AccountDeviceInfo>>();
+          final latest = Completer<List<AccountDeviceInfo>>();
+          addTearDown(() {
+            if (!old.isCompleted) old.complete([]);
+            if (!latest.isCompleted) latest.complete([]);
+          });
+          backend.nextDevices = old.future;
+          await tester.tap(find.text('Refresh'));
+          await frames(tester);
+          backend.nextDevices = latest.future;
+          await tester.tap(find.text('Refresh'));
+          await frames(tester);
+          expect(
+            tester
+                .widget<BloatTextButton>(
+                  find.widgetWithText(BloatTextButton, 'Done'),
+                )
+                .onPressed,
+            isNotNull,
+          );
+          void finishOld() => oldFails
+              ? old.completeError(oldFailure)
+              : old.complete([staleDevice]);
+          void finishLatest() => oldFails
+              ? latest.complete([latestDevice])
+              : latest.completeError(latestFailure);
+          if (oldFirst) {
+            finishOld();
+            await frames(tester);
+            expect(find.text('Other Mac'), findsOneWidget);
+            expect(find.text('Old snapshot'), findsNothing);
+            expect(find.text(oldFailure.message), findsNothing);
+            finishLatest();
+          } else {
+            finishLatest();
+            await frames(tester);
+            finishOld();
+          }
+          await frames(tester);
+          expect(find.text('Old snapshot'), findsNothing);
+          expect(find.text(oldFailure.message), findsNothing);
+          expect(
+            find.text('Latest snapshot'),
+            oldFails ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.text(latestFailure.message),
+            oldFails ? findsNothing : findsOneWidget,
+          );
+          expect(
+            find.text('Other Mac'),
+            oldFails ? findsNothing : findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  for (final oldFails in [false, true]) {
+    for (final duringRemoval in [false, true]) {
+      testWidgets(
+        'pre-removal refresh ${oldFails ? 'failure' : 'success'} ${duringRemoval ? 'during' : 'after'} removal is ignored',
+        (tester) async {
+          final backend = MaintenanceFake()..passwordRequired = false;
+          final previous = await backend.accountDevices();
+          await open(tester, DevicesPanel(backend: backend));
+          final old = Completer<List<AccountDeviceInfo>>();
+          addTearDown(() {
+            if (!old.isCompleted) old.complete([]);
+          });
+          backend.nextDevices = old.future;
+          await tester.tap(find.text('Refresh'));
+          await frames(tester);
+          final removal = duringRemoval ? Completer<void>() : null;
+          addTearDown(() {
+            if (removal != null && !removal.isCompleted) removal.complete();
+          });
+          backend.beginGate = removal;
+          await beginRemoval(tester);
+          expect(backend.begins, ['OTHER']);
+          if (!duringRemoval) expect(find.text('Other Mac'), findsNothing);
+          if (oldFails) {
+            old.completeError(oldFailure);
+          } else {
+            old.complete([...previous, staleDevice]);
+          }
+          await frames(tester);
+          expect(find.text('Old snapshot'), findsNothing);
+          expect(find.text(oldFailure.message), findsNothing);
+          if (duringRemoval) {
+            expect(find.text('Other Mac'), findsOneWidget);
+            removal!.complete();
+            await frames(tester);
+          }
+          expect(find.text('Other Mac'), findsNothing);
+          expect(find.text('Bloat · This device'), findsOneWidget);
+          expect(backend.removed, isTrue);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   for (final firstLoadFails in [false, true]) {
     testWidgets(
       'successful device Refresh clears ${firstLoadFails ? 'initial load' : 'refresh'} failure',

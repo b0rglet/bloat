@@ -139,6 +139,7 @@ class DevicesPanel extends StatefulWidget {
 class _DevicesPanelState extends State<DevicesPanel> {
   List<AccountDeviceInfo>? _devices;
   String? _error;
+  int _refreshGeneration = 0;
   bool _busy = false, _waitingForInput = false;
   DeviceRemovalAttempt? _removalAttempt;
   @override
@@ -155,16 +156,19 @@ class _DevicesPanelState extends State<DevicesPanel> {
   }
 
   Future<void> _refresh() async {
+    final generation = ++_refreshGeneration;
     try {
       final devices = await widget.backend.accountDevices();
-      if (mounted) {
+      if (mounted && generation == _refreshGeneration) {
         setState(() {
           _devices = devices;
           _error = null;
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = _message(error));
+      if (mounted && generation == _refreshGeneration) {
+        setState(() => _error = _message(error));
+      }
     }
   }
 
@@ -173,6 +177,8 @@ class _DevicesPanelState extends State<DevicesPanel> {
     // Reserve the flow before confirmation so another click cannot start a
     // second prompt and overwrite the attempt owned by this panel.
     setState(() {
+      // A list requested before removal cannot describe its result.
+      _refreshGeneration++;
       _busy = true;
       _waitingForInput = true;
       _error = null;
