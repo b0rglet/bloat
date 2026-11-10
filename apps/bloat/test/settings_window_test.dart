@@ -13,6 +13,7 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/features/account/account_panel.dart';
 import 'package:bloat/platform/app_preferences.dart';
+import 'package:bloat/platform/quit_presentation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -183,6 +184,13 @@ class _Preferences extends AppPreferencesStore {
   }
 }
 
+class _QuitPresentation extends QuitPresentation {
+  final decision = Completer<bool>();
+
+  @override
+  Future<bool> isUserInitiated() => decision.future;
+}
+
 DesktopShell _shell(WidgetTester tester) =>
     tester.widget<DesktopShell>(find.byType(DesktopShell));
 Finder _insideSettings(Finder matching) =>
@@ -219,6 +227,7 @@ Future<_Windows> _show(
   WidgetTester tester,
   List<_Account> accounts, {
   AppPreferencesStore? preferences,
+  QuitPresentation quitPresentation = const QuitPresentation(),
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1180, 780);
@@ -240,6 +249,7 @@ Future<_Windows> _show(
       initialBackends: accounts,
       windows: windows,
       preferencesStore: preferences,
+      quitPresentation: quitPresentation,
     ),
     wrapWithView: false,
   );
@@ -568,6 +578,117 @@ void main() {
         expect(account.starts, 1);
         expect(account.shutdowns, 0);
         expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final keyboard in [false, true]) {
+    testWidgets(
+      'rejected Settings ${keyboard ? 'Escape' : 'Done'} close preserves the view and permits retry',
+      (tester) async {
+        final first = _Account('@alice:test'), second = _Account('@bob:test');
+        final windows = await _show(tester, [first, second]);
+        expect(await _nativeSettings(tester), isTrue);
+        await _selectSettingsAccount(tester, second.userId);
+        final panel = _panel(tester);
+        final viewId = windows.settingsViewId;
+        final settingsView = find.byWidgetPredicate(
+          (widget) => widget is View && widget.view.viewId == viewId,
+        );
+        final gate = windows.hideGate = Completer<void>();
+
+        Future<void> close() async {
+          if (keyboard) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } else {
+            await tester.tap(find.byKey(const ValueKey('settings-done')));
+          }
+          await tester.pump();
+        }
+
+        await close();
+        expect(windows.closeCalls, 1);
+        expect(windows.settingsOpen, isTrue);
+        gate.completeError(PlatformException(code: 'fixture-close-failed'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(windows.settingsViewId, viewId);
+        expect(_panel(tester), same(panel));
+        expect(panel.selectedSection, SettingsSection.accounts);
+        expect(panel.selectedAccountId, second.userId);
+        expect(
+          find.descendant(
+            of: settingsView,
+            matching: find.text(
+              'Could not close the Settings window. Try again.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(_shell(tester).controller.backend, same(first));
+        expect(windows.mainShows, 0);
+
+        windows.hideGate = null;
+        if (!keyboard) {
+          // The standard notice overlaps the footer and has its own close X.
+          await tester.tap(
+            find.descendant(
+              of: settingsView,
+              matching: find.byIcon(CupertinoIcons.xmark),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        await close();
+        await tester.pumpAndSettle();
+        expect(windows.closeCalls, 2);
+        expect(windows.settingsOpen, isFalse);
+        expect(find.byType(SettingsPanel), findsNothing);
+        expect(
+          find.text('Could not close the Settings window. Try again.'),
+          findsNothing,
+        );
+        expect(first.shutdowns, 0);
+        expect(second.shutdowns, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final quitting in [false, true]) {
+    testWidgets(
+      'rejected Settings close after ${quitting ? 'quit begins' : 'app disposal'} has no late notice',
+      (tester) async {
+        final presentation = _QuitPresentation();
+        final windows = await _show(tester, [
+          _Account('@alice:test'),
+        ], quitPresentation: presentation);
+        expect(await _nativeSettings(tester), isTrue);
+        final gate = windows.hideGate = Completer<void>();
+        await tester.tap(find.byKey(const ValueKey('settings-done')));
+        await tester.pump();
+        expect(windows.closeCalls, 1);
+        Future<ui.AppExitResponse>? exit;
+        if (quitting) {
+          exit = tester.binding.handleRequestAppExit();
+          await tester.pump();
+          expect(find.byType(SettingsPanel), findsOneWidget);
+        } else {
+          await tester.pumpWidget(
+            const ViewCollection(views: []),
+            wrapWithView: false,
+          );
+        }
+        gate.completeError(PlatformException(code: 'fixture-close-failed'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text('Could not close the Settings window. Try again.'),
+          findsNothing,
+        );
+        presentation.decision.complete(true);
+        await tester.pumpAndSettle();
+        if (exit != null) expect(await exit, ui.AppExitResponse.exit);
       },
     );
   }

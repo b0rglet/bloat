@@ -228,7 +228,20 @@ class _BloatAppState extends State<BloatApp> {
     if (panel?.canDismiss != true) return;
     _settingsSection = panel!.selectedSection;
     _settingsAccountId = panel.selectedAccountId;
-    await widget.windows?.closeSettings();
+    try {
+      await widget.windows?.closeSettings();
+    } catch (_) {
+      if (!mounted ||
+          _exitPending ||
+          !panel.mounted ||
+          widget.windows?.settingsOpen != true) {
+        return;
+      }
+      showBloatNotice(
+        panel.context,
+        'Could not close the Settings window. Try again.',
+      );
+    }
   }
 
   void _windowsChanged() {
