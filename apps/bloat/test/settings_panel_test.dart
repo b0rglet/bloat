@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bloat/app/appearance_panel.dart';
 import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/app/settings_panel.dart';
@@ -49,6 +50,7 @@ class _Fixture {
   late final secondController = ChatController(second);
   final navigation = AccountNavigation();
   final appearance = ValueNotifier(const AppearancePreferences());
+  final appearanceUnavailable = ValueNotifier<String?>(null);
   final panelKey = GlobalKey<SettingsPanelState>();
   final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -77,6 +79,7 @@ class _Fixture {
       await tester.pumpWidget(const SizedBox.shrink());
       navigation.dispose();
       appearance.dispose();
+      appearanceUnavailable.dispose();
       await firstController.dispose();
       await secondController.dispose();
       first.accountWarning.dispose();
@@ -85,6 +88,7 @@ class _Fixture {
     Widget panel() => SettingsPanel(
       key: panelKey,
       appearance: appearance,
+      appearanceUnavailable: appearanceUnavailable,
       onAppearanceChanged: (value) => appearance.value = value,
       navigation: navigation,
       notificationsForAccount: (_) => null,
@@ -144,6 +148,38 @@ Future<void> _refresh(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'unavailable appearance removes controls and rejects a stale grouping callback',
+    (tester) async {
+      final fixture = _Fixture();
+      await fixture.open(tester, section: SettingsSection.appearance);
+      final previous = tester.widget<AppearanceContent>(
+        find.byType(AppearanceContent),
+      );
+      fixture.appearanceUnavailable.value =
+          'Saved preferences are unavailable.';
+      // An input already queued before the rebuild cannot change shared state.
+      previous.onGroupingChanged!(false);
+      expect(fixture.navigation.grouped, isTrue);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppearanceContent), findsNothing);
+      expect(find.text('Saved preferences are unavailable.'), findsOneWidget);
+      expect(_done(tester).onPressed, isNotNull);
+      fixture.appearance.value = const AppearancePreferences(
+        palette: BloatPalette.orange,
+      );
+      fixture.appearanceUnavailable.value = null;
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<AppearanceContent>(find.byType(AppearanceContent))
+            .preferences
+            .palette,
+        BloatPalette.orange,
+      );
+    },
+  );
+
   for (final standalone in [false, true]) {
     testWidgets(
       'account removal clears child forms and preserves ${standalone ? 'standalone' : 'dialog'} Settings',

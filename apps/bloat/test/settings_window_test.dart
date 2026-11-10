@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:bloat/app/app_windows.dart';
+import 'package:bloat/app/appearance_panel.dart';
 import 'package:bloat/app/bloat_app.dart';
+import 'package:bloat/app/connected_account.dart';
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/app/native_widgets.dart';
@@ -173,15 +175,106 @@ class _Account extends PreviewBackend implements AccountBackend {
 class _Preferences extends AppPreferencesStore {
   bool failWrites = false;
   AppPreferences? saved;
+  Future<AppPreferences?> Function()? nextRead;
+  int writes = 0;
 
   @override
-  Future<AppPreferences?> read() async => saved;
+  Future<AppPreferences?> read() async {
+    final read = nextRead;
+    nextRead = null;
+    return read == null ? saved : await read();
+  }
 
   @override
   Future<void> write(AppPreferences value) async {
     if (failWrites) throw const ChatFailure('Fixture storage unavailable.');
+    writes++;
     saved = value;
   }
+}
+
+class _RestoringAccount extends _Account implements CheckedShutdownBackend {
+  _RestoringAccount(super.userId);
+  final commit = Completer<void>();
+  @override
+  Future<void> prepareShutdownChecked() async {}
+  @override
+  Future<void> commitShutdown() => commit.future;
+  @override
+  Future<void> cancelShutdown() async {}
+}
+
+class _ReopenPresentation extends QuitPresentation {
+  VoidCallback? reopen;
+  @override
+  void attach(VoidCallback onReopen) => reopen = onReopen;
+  @override
+  void dispose() => reopen = null;
+  @override
+  Future<bool> isUserInitiated() async => false;
+  @override
+  Future<void> begin() async {}
+  @override
+  Future<void> finish() async {}
+}
+
+Future<void> _advanceRestore(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  }
+}
+
+Future<void> _failReopen(
+  WidgetTester tester,
+  _RestoringAccount account,
+  _Preferences preferences,
+  _ReopenPresentation presentation,
+) async {
+  preferences.nextRead = () async =>
+      throw const ChatFailure('Saved preferences could not be opened.');
+  final exiting = tester.binding.handleRequestAppExit();
+  await tester.pump();
+  presentation.reopen!();
+  account.commit.complete();
+  await _advanceRestore(tester);
+  expect(await exiting, ui.AppExitResponse.cancel);
+}
+
+Future<_Windows?> _showRestoringSettings(
+  WidgetTester tester, {
+  required bool native,
+  required _RestoringAccount account,
+  required _Preferences preferences,
+  required _ReopenPresentation presentation,
+  required Future<List<AccountRestoreRequest>> Function() loadAccounts,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1180, 780);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final windows = native ? _Windows(tester.view) : null;
+  addTearDown(() async {
+    await tester.pumpWidget(
+      native ? const ViewCollection(views: []) : const SizedBox(),
+      wrapWithView: !native,
+    );
+    await tester.pumpAndSettle();
+    account.accountWarning.dispose();
+  });
+  await tester.pumpWidget(
+    BloatApp(
+      initialBackend: account,
+      windows: windows,
+      preferencesStore: preferences,
+      quitPresentation: presentation,
+      loadAccounts: loadAccounts,
+    ),
+    wrapWithView: !native,
+  );
+  await tester.pumpAndSettle();
+  expect(await _nativeSettings(tester), isTrue);
+  return windows;
 }
 
 class _QuitPresentation extends QuitPresentation {
@@ -263,6 +356,209 @@ Future<_Windows> _show(
 }
 
 void main() {
+  for (final native in [false, true]) {
+    testWidgets(
+      'retained ${native ? 'window' : 'dialog'} Settings cannot edit after failed reopen',
+      (tester) async {
+        final account = _RestoringAccount('@alice:test');
+        final preferences = _Preferences();
+        final presentation = _ReopenPresentation();
+        await _showRestoringSettings(
+          tester,
+          native: native,
+          account: account,
+          preferences: preferences,
+          presentation: presentation,
+          loadAccounts: () async => [],
+        );
+        final panel = _panel(tester);
+        await _failReopen(tester, account, preferences, presentation);
+        expect(_panel(tester), same(panel));
+        expect(
+          find.text('Saved preferences could not be opened.'),
+          findsOneWidget,
+        );
+        expect(find.byType(AppearanceContent), findsNothing);
+        expect(
+          tester
+              .widget<BloatButton>(find.byKey(const ValueKey('settings-done')))
+              .onPressed,
+          isNotNull,
+        );
+        final writes = preferences.writes;
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(preferences.writes, writes);
+        if (native) {
+          await tester.tap(find.byKey(const ValueKey('settings-done')));
+        } else {
+          // Quit temporarily excluded this retained route from focus. Focus
+          // an available control again before exercising its Escape shortcut.
+          await tester.tap(_insideSettings(find.text('Appearance')));
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsPanel), findsNothing);
+        const loaded = AppPreferences(
+          appearance: AppearancePreferences(palette: BloatPalette.orange),
+        );
+        preferences.nextRead = () async => loaded;
+        await tester.tap(find.text('Retry'));
+        await _advanceRestore(tester);
+        expect(await _nativeSettings(tester), isTrue);
+        expect(
+          tester
+              .widget<AppearanceContent>(find.byType(AppearanceContent))
+              .preferences
+              .palette,
+          BloatPalette.orange,
+        );
+        await tester.tap(_insideSettings(find.text('Green')));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(preferences.saved!.appearance.palette, BloatPalette.green);
+      },
+    );
+  }
+
+  testWidgets(
+    'retained Settings waits for retry preferences before allowing edits',
+    (tester) async {
+      final account = _RestoringAccount('@alice:test');
+      final replacement = _Account(account.userId),
+          second = _Account('@bob:test');
+      addTearDown(() {
+        replacement.accountWarning.dispose();
+        second.accountWarning.dispose();
+      });
+      final preferences = _Preferences();
+      final presentation = _ReopenPresentation();
+      await _showRestoringSettings(
+        tester,
+        native: true,
+        account: account,
+        preferences: preferences,
+        presentation: presentation,
+        loadAccounts: () async => [
+          for (final backend in [replacement, second])
+            AccountRestoreRequest(
+              id: backend.userId,
+              userId: backend.userId,
+              restore: () async => backend,
+            ),
+        ],
+      );
+      final panel = _panel(tester);
+      await _failReopen(tester, account, preferences, presentation);
+      final gate = Completer<AppPreferences?>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete(null);
+      });
+      preferences.nextRead = () => gate.future;
+      final writes = preferences.writes;
+      await tester.tap(find.text('Retry'));
+      await _advanceRestore(tester);
+      expect(_panel(tester), same(panel));
+      expect(find.byType(AppearanceContent), findsNothing);
+      expect(
+        _insideSettings(find.textContaining('Opening saved preferences')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<BloatButton>(find.byKey(const ValueKey('settings-done')))
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(_insideSettings(find.text('Accounts')));
+      await tester.pump();
+      expect(_panel(tester).selectedSection, SettingsSection.accounts);
+      await tester.tap(_insideSettings(find.text('Appearance')));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(preferences.writes, writes);
+      const loaded = AppPreferences(
+        appearance: AppearancePreferences(
+          palette: BloatPalette.orange,
+          messageTextSize: 17,
+        ),
+        grouped: false,
+      );
+      gate.complete(loaded);
+      await _advanceRestore(tester);
+      await tester.pumpAndSettle();
+      final content = tester.widget<AppearanceContent>(
+        find.byType(AppearanceContent),
+      );
+      expect(content.preferences.palette, BloatPalette.orange);
+      expect(content.preferences.messageTextSize, 17);
+      expect(content.groupedConversations, isFalse);
+      expect(_panel(tester), same(panel));
+      expect(_shell(tester).appearance.palette, BloatPalette.orange);
+      await tester.tap(_insideSettings(find.text('Green')));
+      await tester.tap(_insideSettings(find.text('Grouped by account')));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(preferences.saved!.appearance.palette, BloatPalette.green);
+      expect(preferences.saved!.grouped, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final restores in [false, true]) {
+    testWidgets(
+      'absent preferences keep Settings unavailable until saved accounts ${restores ? 'restore' : 'are removed'}',
+      (tester) async {
+        final account = _RestoringAccount('@alice:test');
+        final replacement = _Account(account.userId);
+        addTearDown(replacement.accountWarning.dispose);
+        final preferences = _Preferences();
+        final presentation = _ReopenPresentation();
+        final gate = Completer<_Account?>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete(null);
+        });
+        await _showRestoringSettings(
+          tester,
+          native: true,
+          account: account,
+          preferences: preferences,
+          presentation: presentation,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: account.userId,
+              userId: account.userId,
+              restore: () => gate.future,
+            ),
+          ],
+        );
+        await _failReopen(tester, account, preferences, presentation);
+        preferences.nextRead = () async => null;
+        final writes = preferences.writes;
+        await tester.tap(find.text('Retry'));
+        await _advanceRestore(tester);
+        expect(find.byType(AppearanceContent), findsNothing);
+        expect(
+          _insideSettings(find.textContaining('after a saved account opens')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<BloatButton>(find.byKey(const ValueKey('settings-done')))
+              .onPressed,
+          isNotNull,
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(preferences.writes, writes);
+        gate.complete(restores ? replacement : null);
+        await _advanceRestore(tester);
+        await tester.pumpAndSettle();
+        expect(find.byType(AppearanceContent), findsOneWidget);
+        await tester.tap(_insideSettings(find.text('Orange')));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(preferences.saved!.appearance.palette, BloatPalette.orange);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('generic account settings targets the active chat account', (
     tester,
   ) async {

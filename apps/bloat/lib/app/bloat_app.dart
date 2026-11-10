@@ -120,6 +120,7 @@ class _BloatAppState extends State<BloatApp> {
   bool _retryingLogoutCleanup = false;
   AppearancePreferences _appearance = const AppearancePreferences();
   final _settingsAppearance = ValueNotifier(const AppearancePreferences());
+  final _settingsAppearanceUnavailable = ValueNotifier<String?>(null);
   final _settingsBlocked = ValueNotifier(false);
   late final AppLifecycleListener _lifecycle;
   final _navigator = GlobalKey<NavigatorState>();
@@ -146,17 +147,32 @@ class _BloatAppState extends State<BloatApp> {
   final _settingsMenu = SettingsMenu();
   bool _settingsOpen = false;
 
+  String? get _appearanceUnavailable {
+    if (_restoreError != null) {
+      return 'Appearance settings are unavailable until your saved preferences can be opened. Close Settings and retry in the main Bloat window.';
+    }
+    if (_restoring) {
+      return 'Opening saved preferences… Appearance settings will be available when loading finishes.';
+    }
+    if (_persistPreferences &&
+        _preferences == null &&
+        _savedAccounts.isNotEmpty) {
+      return 'Appearance settings will be available after a saved account opens. Check the account in the main Bloat window.';
+    }
+    return null;
+  }
+
+  void _syncSettingsAvailability() {
+    _settingsAppearanceUnavailable.value = _appearanceUnavailable;
+  }
+
   bool _requestSettings({SettingsSection? section, String? accountId}) {
     final context = _navigator.currentContext;
     // Never replace preferences that are still loading or could not be read.
     if (!mounted ||
         _exitPending ||
         _restartAfterQuit ||
-        _restoring ||
-        _restoreError != null ||
-        (_persistPreferences &&
-            _preferences == null &&
-            _savedAccounts.isNotEmpty) ||
+        _appearanceUnavailable != null ||
         context == null) {
       return false;
     }
@@ -265,6 +281,7 @@ class _BloatAppState extends State<BloatApp> {
           ),
           child: SettingsPanel(
             appearance: _settingsAppearance,
+            appearanceUnavailable: _settingsAppearanceUnavailable,
             onAppearanceChanged: _setAppearance,
             navigation: _navigation,
             notificationsForAccount: (id) => _accounts[id]?.notifications,
@@ -578,6 +595,7 @@ class _BloatAppState extends State<BloatApp> {
     controller.start();
     _restoring = false;
     _restoreError = null;
+    _syncSettingsAvailability();
     _queuePreferences();
   }
 
@@ -690,6 +708,7 @@ class _BloatAppState extends State<BloatApp> {
             .catchError((Object _) {}),
       );
     }
+    _syncSettingsAvailability();
   }
 
   void _activate(String? id, {bool userInitiated = false}) {
@@ -763,6 +782,7 @@ class _BloatAppState extends State<BloatApp> {
     setState(() {
       _restoring = true;
       _restoreError = null;
+      _syncSettingsAvailability();
     });
     try {
       await _finishQuitCleanup();
@@ -859,6 +879,8 @@ class _BloatAppState extends State<BloatApp> {
           }
         });
       }
+    } finally {
+      if (mounted) _syncSettingsAvailability();
     }
   }
 
@@ -998,6 +1020,7 @@ class _BloatAppState extends State<BloatApp> {
         setState(() {
           _logoutCleanup = null;
           _restoreError = null;
+          _syncSettingsAvailability();
         });
       }
     } catch (_) {
@@ -1014,6 +1037,7 @@ class _BloatAppState extends State<BloatApp> {
     _aboutMenu.dispose();
     _settingsMenu.dispose();
     _settingsAppearance.dispose();
+    _settingsAppearanceUnavailable.dispose();
     _settingsBlocked.dispose();
     widget.windows?.removeListener(_windowsChanged);
     widget.windows?.dispose();
@@ -1058,7 +1082,7 @@ class _BloatAppState extends State<BloatApp> {
   }
 
   void _setAppearance(AppearancePreferences value) {
-    if (_exitPending || _restoring || _restoreError != null) return;
+    if (_exitPending || _appearanceUnavailable != null) return;
     setState(() => _appearance = value);
     _settingsAppearance.value = value;
     _preferences = (_preferences ?? const AppPreferences()).copyWith(
@@ -1447,6 +1471,7 @@ class _BloatAppState extends State<BloatApp> {
           standalone: true,
           onDismiss: () => unawaited(_closeSettingsWindow()),
           appearance: _settingsAppearance,
+          appearanceUnavailable: _settingsAppearanceUnavailable,
           onAppearanceChanged: _setAppearance,
           navigation: _navigation,
           notificationsForAccount: (id) => _accounts[id]?.notifications,

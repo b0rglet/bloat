@@ -19,6 +19,7 @@ class SettingsPanel extends StatefulWidget {
   const SettingsPanel({
     super.key,
     required this.appearance,
+    required this.appearanceUnavailable,
     required this.onAppearanceChanged,
     required this.navigation,
     required this.notificationsForAccount,
@@ -30,6 +31,7 @@ class SettingsPanel extends StatefulWidget {
   });
 
   final ValueListenable<AppearancePreferences> appearance;
+  final ValueListenable<String?> appearanceUnavailable;
   final ValueChanged<AppearancePreferences> onAppearanceChanged;
   final AccountNavigation navigation;
   final NotificationCoordinator? Function(String id) notificationsForAccount;
@@ -316,16 +318,26 @@ class SettingsPanelState extends State<SettingsPanel> {
         child: SingleChildScrollView(
           key: ValueKey((_section, _accountId)),
           child: _section == SettingsSection.appearance
-              ? ValueListenableBuilder<AppearancePreferences>(
-                  valueListenable: widget.appearance,
-                  builder: (_, preferences, _) => AppearanceContent(
-                    preferences: preferences,
-                    onChanged: widget.onAppearanceChanged,
-                    groupedConversations: widget.navigation.grouped,
-                    onGroupingChanged: widget.navigation.multiple
-                        ? widget.navigation.setGrouped
-                        : null,
-                  ),
+              ? ValueListenableBuilder<String?>(
+                  valueListenable: widget.appearanceUnavailable,
+                  builder: (_, reason, _) => reason != null
+                      ? Text(reason)
+                      : ValueListenableBuilder<AppearancePreferences>(
+                          valueListenable: widget.appearance,
+                          builder: (_, preferences, _) => AppearanceContent(
+                            preferences: preferences,
+                            onChanged: widget.onAppearanceChanged,
+                            groupedConversations: widget.navigation.grouped,
+                            onGroupingChanged: widget.navigation.multiple
+                                ? (value) {
+                                    if (widget.appearanceUnavailable.value ==
+                                        null) {
+                                      widget.navigation.setGrouped(value);
+                                    }
+                                  }
+                                : null,
+                          ),
+                        ),
                 )
               : _accountControls(),
         ),
