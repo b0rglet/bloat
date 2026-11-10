@@ -38,6 +38,28 @@ int main() {
   }
   assert(failed);
   assert(XmlText("a<&\"'\n>") == "a&lt;&amp;&quot;&apos;\n&gt;");
+  assert(XmlText("IRC \x02" "bold\x02 and ESC\x1b with <markup>") ==
+         "IRC bold and ESC with &lt;markup&gt;");
+  for (unsigned char control = 0; control < 32; ++control) {
+    const auto text = std::string("before") + static_cast<char>(control) + "after";
+    const bool legal = control == '\t' || control == '\n' || control == '\r';
+    assert(XmlText(text) == (legal ? text : "beforeafter"));
+  }
+  assert(XmlText("\xef\xbf\xbe<&\xef\xbf\xbf") == "&lt;&amp;");
+  const std::string unicode =
+      "caf\xc3\xa9 \xe6\xa3\x80\xe9\xaa\x8c \xf0\x9f\x9a\x80 "
+      "\xef\xbf\xbd \xef\xbb\xbf \xf0\x9f\xbf\xbe \x7f\xc2\x85";
+  assert(XmlText(unicode) == unicode);
+  assert(XmlText("\tline one\r\nline two\t") == "\tline one\r\nline two\t");
+  assert(XmlText(std::string(8192, 'x')) == std::string(8192, 'x'));
+  assert(XmlText(std::string(8192, '\x1b')).empty());
+  failed = false;
+  try {
+    XmlText(std::string(8193, '\x1b'));
+  } catch (const StoreFailure& error) {
+    failed = error.code() == StoreError::kLimit;
+  }
+  assert(failed);
   Activation action{
       ActivationKind::kNotification, "scope", "target", "marker", {}};
   auto parsed = ParseActivationArgument(ActivationArgument(action));

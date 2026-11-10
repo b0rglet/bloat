@@ -202,7 +202,19 @@ std::optional<Activation> ParseActivationArgument(const std::string& value) {
 std::string XmlText(const std::string& value) {
   if (value.size() > 8192) throw StoreFailure(StoreError::kLimit);
   std::string out;
-  for (const unsigned char c : value) switch (c) {
+  for (std::size_t at = 0; at < value.size(); ++at) {
+    const auto c = static_cast<unsigned char>(value[at]);
+    // Toast previews contain user text. Omit XML 1.0-forbidden characters
+    // instead of losing an otherwise valid notification after admission.
+    if (c < 32 && c != '\t' && c != '\n' && c != '\r') continue;
+    // Native input already validates UTF-8. Only these two valid BMP code
+    // points need filtering beyond C0 controls; retain all other Unicode.
+    if (c == 0xef && (value.compare(at, 3, "\xef\xbf\xbe") == 0 ||
+                      value.compare(at, 3, "\xef\xbf\xbf") == 0)) {
+      at += 2;
+      continue;
+    }
+    switch (c) {
       case '&':
         out += "&amp;";
         break;
@@ -219,10 +231,9 @@ std::string XmlText(const std::string& value) {
         out += "&apos;";
         break;
       default:
-        if (c < 32 && c != 9 && c != 10 && c != 13)
-          throw StoreFailure(StoreError::kInvalid);
         out += static_cast<char>(c);
     }
+  }
   return out;
 }
 }  // namespace desktop_services
