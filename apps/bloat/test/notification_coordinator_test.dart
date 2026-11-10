@@ -77,7 +77,7 @@ void main() {
     String id, {
     String? room,
     String sender = '@someone:test',
-    Duration age = Duration.zero,
+    DateTime? timestamp,
     bool highlighted = false,
     String? body = 'hello',
   }) => IncomingMessageNotification(
@@ -86,7 +86,7 @@ void main() {
     roomName: 'First',
     senderId: sender,
     senderName: 'Someone',
-    timestamp: now.subtract(age),
+    timestamp: timestamp ?? now,
     body: body,
     noisy: true,
     highlighted: highlighted,
@@ -95,11 +95,7 @@ void main() {
     backend = NotificationTestBackend();
     controller = ChatController(backend);
     desktop = TestDesktop();
-    coordinator = NotificationCoordinator(
-      controller,
-      desktop: desktop,
-      now: () => now,
-    );
+    coordinator = NotificationCoordinator(controller, desktop: desktop);
   });
   tearDown(() async {
     await coordinator.dispose();
@@ -140,24 +136,39 @@ void main() {
     },
   );
 
-  testWidgets(
-    'coalesces a burst per room and drops duplicate, own, and stale events',
-    (tester) async {
+  testWidgets('coalesces a burst per room and drops duplicate and own events', (
+    tester,
+  ) async {
+    await coordinator.start();
+    backend.incoming.add(message('self', sender: backend.userId));
+    backend.incoming.add(message('1'));
+    backend.incoming.add(message('1'));
+    backend.incoming.add(message('2'));
+    backend.incoming.add(message('3', room: secondRoom.id));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(desktop.delivered.map((value) => value['event']), ['2', '3']);
+    expect(desktop.delivered.first['account'], 'account-a');
+    backend.incoming.add(message('2'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(desktop.delivered.length, 2);
+  });
+
+  for (final (label, timestamp) in [
+    ('old', DateTime.utc(2000)),
+    ('future', DateTime.utc(2100)),
+  ]) {
+    testWidgets('delivers an admitted event with a $label display timestamp', (
+      tester,
+    ) async {
       await coordinator.start();
-      backend.incoming.add(message('old', age: const Duration(minutes: 5)));
-      backend.incoming.add(message('self', sender: backend.userId));
-      backend.incoming.add(message('1'));
-      backend.incoming.add(message('1'));
-      backend.incoming.add(message('2'));
-      backend.incoming.add(message('3', room: secondRoom.id));
+      backend.incoming.add(message(label, timestamp: timestamp));
+      // Drain this event's own bucket. A later event must not mask a drop by
+      // replacing its preview during coalescing.
       await tester.pump(const Duration(milliseconds: 400));
-      expect(desktop.delivered.map((value) => value['event']), ['2', '3']);
-      expect(desktop.delivered.first['account'], 'account-a');
-      backend.incoming.add(message('2'));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(desktop.delivered.length, 2);
-    },
-  );
+      expect(desktop.delivered.map((value) => value['event']), [label]);
+      expect(desktop.delivered.single['account'], 'account-a');
+    });
+  }
 
   testWidgets(
     'selected room is quiet only while focused at the visible live end',

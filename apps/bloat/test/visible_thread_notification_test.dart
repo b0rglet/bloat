@@ -170,11 +170,7 @@ void main() {
       backend = _NotificationPaneBackend();
       controller = ChatController(backend)..start();
       desktop = TestDesktop();
-      notifications = NotificationCoordinator(
-        controller,
-        desktop: desktop,
-        now: () => now,
-      );
+      notifications = NotificationCoordinator(controller, desktop: desktop);
       try {
         await notifications.start();
         await controller.selectRoom(firstRoom);
@@ -495,7 +491,6 @@ void main() {
       final singleNotifications = NotificationCoordinator(
         single,
         desktop: singleDesktop,
-        now: () => now,
       );
       try {
         await singleNotifications.start();

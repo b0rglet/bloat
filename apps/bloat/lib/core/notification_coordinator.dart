@@ -12,11 +12,9 @@ class NotificationCoordinator {
   NotificationCoordinator(
     this.controller, {
     this.desktop = const DesktopServices(),
-    DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  });
   final ChatController controller;
   final DesktopServices desktop;
-  final DateTime Function() _now;
   final status = ValueNotifier(const DesktopStatus());
   final notice = ValueNotifier<String?>(null);
   final _seen = <String>{};
@@ -220,12 +218,11 @@ class NotificationCoordinator {
     while (_seen.length > 512) {
       _seen.remove(_seen.first);
     }
-    final age = _now().difference(event.timestamp);
+    // The core filters sync backlog using server metadata. Display timestamps
+    // must not drop live events when this computer's clock differs.
     if (_departedRooms.contains(event.roomId) ||
         _mutedRooms.contains(event.roomId) ||
         event.senderId == controller.backend.userId ||
-        age > const Duration(minutes: 2) ||
-        age < const Duration(minutes: -1) ||
         !status.value.preferences.enabled ||
         !status.value.authorized ||
         (status.value.preferences.mentionsOnly && !event.highlighted) ||

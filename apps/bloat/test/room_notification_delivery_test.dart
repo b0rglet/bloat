@@ -54,11 +54,7 @@ void main() {
     backend = NotificationTestBackend();
     controller = ChatController(backend);
     desktop = TestDesktop();
-    coordinator = NotificationCoordinator(
-      controller,
-      desktop: desktop,
-      now: () => now,
-    );
+    coordinator = NotificationCoordinator(controller, desktop: desktop);
   });
   Future<void> start() async {
     controller.start();

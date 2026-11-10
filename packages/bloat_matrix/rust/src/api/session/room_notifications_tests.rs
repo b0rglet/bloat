@@ -3,8 +3,9 @@ use super::*;
 use matrix_sdk::{
     authentication::{SessionTokens, matrix::MatrixSession},
     config::RequestConfig,
-    ruma::{api::MatrixVersion, push::Ruleset},
+    ruma::{api::MatrixVersion, device_id, push::Ruleset, room_id, serde::Raw, user_id},
 };
+use matrix_sdk_crypto::OlmMachine;
 use serde_json::{Value, json};
 use std::{io::Write, net::TcpListener, sync::Mutex as StdMutex};
 
@@ -16,6 +17,7 @@ struct State {
     writes: Vec<(String, String)>,
     reject_writes: bool,
     syncs: u32,
+    events: Vec<Value>,
 }
 
 struct Server {
@@ -36,6 +38,7 @@ impl Server {
             writes: Vec::new(),
             reject_writes: false,
             syncs: 0,
+            events: Vec::new(),
         }));
         let stopping = stop.clone();
         let shared = state.clone();
@@ -80,11 +83,15 @@ impl Server {
                                     {"type":"m.room.encryption","state_key":"","sender":USER,"event_id":"$encryption","origin_server_ts":3,"content":{"algorithm":"m.megolm.v1.aes-sha2"}}
                                 ]},
                                 "summary":{"m.joined_member_count":3},
-                                "timeline":{"events":[],"limited":false},
+                                "timeline":{"events":std::mem::take(&mut state.events),"limited":false},
                                 "ephemeral":{"events":[]},"account_data":{"events":[]}
                             }}}
                         }),
                     )
+                } else if path.ends_with("/keys/upload") {
+                    (200, json!({"one_time_key_counts":{"signed_curve25519":50}}))
+                } else if path.ends_with("/keys/query") {
+                    (200, json!({"device_keys":{},"failures":{}}))
                 } else if path.contains("/pushrules/") {
                     state.writes.push((method.to_owned(), path.to_owned()));
                     if state.reject_writes {
@@ -317,5 +324,161 @@ async fn unknown_notification_rules_or_encryption_are_not_projected_as_unmuted()
             .unwrap_err()
             .retryable
     );
+    session.shutdown().await;
+}
+
+fn notification_event(id: &str, timestamp: i64, age: Option<i64>) -> Value {
+    let mut event = json!({
+        "type":"m.room.message", "event_id":id, "sender":"@author:localhost",
+        "origin_server_ts":timestamp, "content":{"msgtype":"m.text","body":id}
+    });
+    if let Some(age) = age {
+        event["unsigned"] = json!({"age":age});
+    }
+    event
+}
+
+async fn initial_notification_sync(session: &ChatSession) {
+    // Exercise the production owner: callbacks from the first SDK sync must
+    // finish while notifications_ready is false, then the owner enables it.
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        session.sync_rooms(|update| std::future::ready(update.status != SyncStatus::Online)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(session.notifications_ready.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn notification_freshness_uses_server_age_after_initial_sync() {
+    let server = Server::new(Some(rules(false)));
+    let session = server.session().await;
+    let mut notifications = session.notifications.subscribe();
+    server.state.lock().unwrap().events = vec![
+        notification_event("$initial-without-age", 1, None),
+        notification_event("$initial-fresh", 1, Some(0)),
+    ];
+    initial_notification_sync(&session).await;
+    assert!(matches!(
+        notifications.try_recv(),
+        Err(broadcast::error::TryRecvError::Empty)
+    ));
+
+    let mut expected = Vec::new();
+    let mut events = Vec::new();
+    // Deliberately distant origin timestamps model either direction of clock
+    // disagreement without changing this machine's clock.
+    for (clock, timestamp) in [("past", 1), ("future", 4_102_444_800_000)] {
+        for (case, age) in [
+            ("missing", None),
+            ("negative", Some(-1)),
+            ("zero", Some(0)),
+            ("before", Some(119_999)),
+            ("boundary", Some(120_000)),
+            ("stale", Some(120_001)),
+        ] {
+            let id = format!("${clock}-{case}");
+            events.push(notification_event(&id, timestamp, age));
+            if case != "stale" {
+                expected.push((id, timestamp));
+            }
+        }
+    }
+    server.state.lock().unwrap().events = events;
+    server.sync(&session).await;
+    for (id, timestamp) in expected {
+        let notification = notifications.try_recv().unwrap();
+        assert_eq!(notification.event_id, id);
+        assert_eq!(notification.timestamp_ms, timestamp);
+        assert_eq!(notification.body.as_deref(), Some(id.as_str()));
+    }
+    assert!(matches!(
+        notifications.try_recv(),
+        Err(broadcast::error::TryRecvError::Empty)
+    ));
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn encrypted_notification_freshness_survives_sdk_decryption() {
+    let mut push_rules = rules(false);
+    for rule in push_rules["underride"].as_array_mut().unwrap() {
+        if rule["rule_id"] == ".m.rule.encrypted" {
+            rule["enabled"] = json!(true);
+        }
+    }
+    let server = Server::new(Some(push_rules));
+    let session = server.session().await;
+    initial_notification_sync(&session).await;
+    let mut notifications = session.notifications.subscribe();
+    let machine = OlmMachine::new(user_id!("@author:localhost"), device_id!("AUTHOR")).await;
+    machine
+        .share_room_key(
+            room_id!("!notifications:localhost"),
+            std::iter::empty(),
+            matrix_sdk_crypto::EncryptionSettings::default(),
+        )
+        .await
+        .unwrap();
+
+    for decrypted in [false, true] {
+        if decrypted {
+            let keys = machine.store().export_room_keys(|_| true).await.unwrap();
+            let export =
+                matrix_sdk_crypto::encrypt_room_key_export(&keys, "synthetic-fixture", 1).unwrap();
+            let mut file = tempfile::NamedTempFile::new().unwrap();
+            file.write_all(export.as_bytes()).unwrap();
+            let imported = session
+                .client
+                .encryption()
+                .import_room_keys(file.path().to_owned(), "synthetic-fixture")
+                .await
+                .unwrap();
+            assert!(imported.imported_count > 0);
+        }
+        let mut expected = Vec::new();
+        let mut events = Vec::new();
+        for (case, timestamp, age) in [
+            ("fresh", 1, Some(0)),
+            ("missing", 4_102_444_800_000, None),
+            ("negative", 1, Some(-1)),
+            ("stale", 4_102_444_800_000, Some(120_001)),
+        ] {
+            let id = format!("$encrypted-{decrypted}-{case}");
+            let mut event = notification_event(&id, timestamp, age);
+            let content = Raw::new(&event["content"]).unwrap().cast_unchecked();
+            let encrypted = machine
+                .encrypt_room_event_raw(
+                    room_id!("!notifications:localhost"),
+                    "m.room.message",
+                    &content,
+                )
+                .await
+                .unwrap();
+            event["type"] = json!("m.room.encrypted");
+            event["content"] = serde_json::to_value(encrypted.content).unwrap();
+            events.push(event);
+            if case != "stale" {
+                expected.push((id, timestamp));
+            }
+        }
+        server.state.lock().unwrap().events = events;
+        server.sync(&session).await;
+        for (id, timestamp) in expected {
+            let notification = notifications.try_recv().unwrap();
+            assert_eq!(notification.event_id, id);
+            assert_eq!(notification.timestamp_ms, timestamp);
+            assert_eq!(
+                notification.body.as_deref(),
+                decrypted.then_some(id.as_str())
+            );
+        }
+        assert!(matches!(
+            notifications.try_recv(),
+            Err(broadcast::error::TryRecvError::Empty)
+        ));
+    }
     session.shutdown().await;
 }

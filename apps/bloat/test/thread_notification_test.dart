@@ -62,11 +62,7 @@ void main() {
     backend = NotificationTestBackend();
     controller = ChatController(backend);
     desktop = TestDesktop();
-    notifications = NotificationCoordinator(
-      controller,
-      desktop: desktop,
-      now: () => now,
-    );
+    notifications = NotificationCoordinator(controller, desktop: desktop);
   });
   tearDown(() async {
     await notifications.dispose();

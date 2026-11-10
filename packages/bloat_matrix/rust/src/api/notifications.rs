@@ -1,9 +1,6 @@
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::{SystemTime, UNIX_EPOCH},
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
 use matrix_sdk::{
@@ -112,12 +109,13 @@ pub(super) async fn install(
                     return;
                 }
                 let timestamp = json["origin_server_ts"].as_i64().unwrap_or(0);
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis() as i64;
-                // Notifications from initial sync and old reconnect backlogs must not storm the desktop.
-                if timestamp < now - 120_000 || timestamp > now + 60_000 {
+                // Initial sync is gated above. Use the homeserver's age for
+                // reconnect backlogs so local clock drift cannot silence new
+                // messages; missing or negative server ages remain admissible.
+                if json["unsigned"]["age"]
+                    .as_i64()
+                    .is_some_and(|age| age > 120_000)
+                {
                     return;
                 }
                 let Some(preview) = notification_preview(&json) else {
