@@ -101,7 +101,11 @@ void main() {
             vault: UnusedVault(),
             storageRoot: root.path,
           ),
-          throwsA(isA<ChatFailure>()),
+          throwsA(
+            isA<ChatFailure>()
+                .having((error) => error.kind, 'kind', ChatFailureKind.network)
+                .having((error) => error.retryable, 'retryable', isTrue),
+          ),
         );
         final accounts = Directory('${root.path}/accounts');
         expect(await accounts.list().toList(), isEmpty);
