@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/chat_controller.dart';
+import 'package:bloat/core/models.dart';
 import 'package:bloat/core/read_coordinator.dart';
 import 'package:bloat/core/read_state.dart';
 import 'package:bloat/core/room_management_backend.dart';
@@ -78,6 +79,7 @@ class _Fixture {
       ),
     );
     controller = ChatController(backend)..start();
+    controller.connection.value = ConnectionStatus.online;
     coordinator = ReadCoordinator(controller, desktop: desktop);
   }
 

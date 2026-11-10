@@ -1,0 +1,274 @@
+// Read errors through the real ABI and an owned loopback homeserver fixture.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bloat_matrix/bloat_matrix.dart';
+import 'package:test/test.dart';
+
+const _room = '!read:localhost';
+const _user = '@fixture:localhost';
+const _event = r'$read-event';
+
+enum _Operation { room, thread, unread }
+
+class _Fixture {
+  _Fixture(this.server, this.directory);
+  final HttpServer server;
+  final Directory directory;
+  late final ChatSession session;
+  final stopped = Completer<void>();
+  final writes = <({String path, Map<String, dynamic> body})>[];
+  int status = HttpStatus.forbidden;
+  String code = 'M_FORBIDDEN';
+  int syncs = 0;
+
+  static Future<_Fixture> open() async {
+    final fixture = _Fixture(
+      await HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+      await Directory.systemTemp.createTemp('bloat-read-errors-'),
+    );
+    fixture.server.listen((request) => unawaited(fixture.respond(request)));
+    var createdSession = false;
+    try {
+      fixture.session = await ChatSession.login(
+        homeserver: 'http://127.0.0.1:${fixture.server.port}',
+        username: 'fixture',
+        password: 'synthetic-password',
+        dataPath: fixture.directory.path,
+        storeSecret: 'synthetic-read-store-secret-at-least-32-bytes',
+      ).timeout(const Duration(seconds: 10));
+      createdSession = true;
+      await fixture.session
+          .watchRooms()
+          .firstWhere((update) => update.rooms.any((room) => room.id == _room))
+          .timeout(const Duration(seconds: 10));
+      await fixture.session
+          .watchTimeline(roomId: _room, subscriptionId: 1)
+          .firstWhere(
+            (update) => update.messages.any((item) => item.eventId == _event),
+          )
+          .timeout(const Duration(seconds: 10));
+      await fixture.session.closeTimeline(subscriptionId: 1);
+      return fixture;
+    } catch (_) {
+      if (createdSession) {
+        await fixture.close();
+      } else {
+        fixture.stopped.complete();
+        await fixture.server.close(force: true);
+        await fixture.directory.delete(recursive: true);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> respond(HttpRequest request) async {
+    try {
+      final path = request.uri.path;
+      var responseStatus = HttpStatus.notFound;
+      Object body = {'errcode': 'M_NOT_FOUND', 'error': 'fixture data absent'};
+      if (path.endsWith('/versions')) {
+        responseStatus = HttpStatus.ok;
+        body = {
+          'versions': ['v1.15'],
+        };
+      } else if (path.endsWith('/login')) {
+        await request.drain<void>();
+        responseStatus = HttpStatus.ok;
+        body = {
+          'user_id': _user,
+          'device_id': 'FIXTURE',
+          'access_token': 'synthetic-read-token',
+        };
+      } else if (path.endsWith('/sync')) {
+        if (syncs++ > 0) await stopped.future;
+        responseStatus = HttpStatus.ok;
+        body = {
+          'next_batch': 's1',
+          'rooms': {
+            'join': {
+              _room: {
+                'state': {
+                  'events': [
+                    {
+                      'type': 'm.room.create',
+                      'state_key': '',
+                      'sender': _user,
+                      'event_id': r'$create',
+                      'origin_server_ts': 1,
+                      'content': {'creator': _user, 'room_version': '10'},
+                    },
+                    {
+                      'type': 'm.room.member',
+                      'state_key': _user,
+                      'sender': _user,
+                      'event_id': r'$join',
+                      'origin_server_ts': 2,
+                      'content': {'membership': 'join'},
+                    },
+                  ],
+                },
+                'timeline': {
+                  'limited': false,
+                  'events': [
+                    {
+                      'type': 'm.room.message',
+                      'sender': '@other:localhost',
+                      'event_id': _event,
+                      'origin_server_ts': 3,
+                      'content': {'msgtype': 'm.text', 'body': 'fixture'},
+                    },
+                  ],
+                },
+                'ephemeral': {'events': <Object>[]},
+                'account_data': {'events': <Object>[]},
+              },
+            },
+          },
+        };
+      } else if (path.endsWith('/keys/upload')) {
+        await request.drain<void>();
+        responseStatus = HttpStatus.ok;
+        body = {
+          'one_time_key_counts': {'signed_curve25519': 50},
+        };
+      } else if (path.endsWith('/keys/query')) {
+        await request.drain<void>();
+        responseStatus = HttpStatus.ok;
+        body = {
+          'device_keys': <String, Object>{},
+          'failures': <String, Object>{},
+        };
+      } else if (path.endsWith('/read_markers') ||
+          path.contains('/receipt/') ||
+          (request.method == 'PUT' &&
+              path.endsWith('/account_data/m.marked_unread'))) {
+        final input = jsonDecode(
+          await utf8.decoder.bind(request).join(),
+        ) as Map<String, dynamic>;
+        writes.add((path: path, body: input));
+        responseStatus = status;
+        body = status == HttpStatus.ok
+            ? <String, Object>{}
+            : {'errcode': code, 'error': 'private-server-detail'};
+      }
+      request.response
+        ..statusCode = responseStatus
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode(body));
+      await request.response.close();
+    } catch (_) {
+      // Cancelling sync and shutting down may close its pending connection.
+      try {
+        await request.response.close();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> run(_Operation operation) async {
+    switch (operation) {
+      case _Operation.room:
+        await session.advanceReadState(
+          roomId: _room,
+          seenEventId: _event,
+          fullyReadEventId: _event,
+        );
+      case _Operation.thread:
+        await session.markThreadRead(
+          roomId: _room,
+          rootEventId: r'$root',
+          eventId: _event,
+          public: false,
+        );
+      case _Operation.unread:
+        await session.setRoomUnread(roomId: _room, unread: true);
+    }
+  }
+
+  Future<void> close() async {
+    stopped.complete();
+    try {
+      await session.shutdown().timeout(const Duration(seconds: 5));
+    } finally {
+      session.dispose();
+      await server.close(force: true);
+      await directory.delete(recursive: true);
+    }
+  }
+}
+
+Matcher _error(CoreErrorKind kind, bool retryable) => throwsA(
+  isA<CoreError>()
+      .having((error) => error.kind, 'kind', kind)
+      .having((error) => error.retryable, 'retryable', retryable)
+      .having(
+        (error) => error.message,
+        'sanitized message',
+        isNot(contains('private-server-detail')),
+      ),
+);
+
+void main() {
+  late _Fixture fixture;
+  setUp(() async {
+    fixture = await _Fixture.open();
+    addTearDown(fixture.close);
+  });
+
+  for (final operation in _Operation.values) {
+    test(
+      '${operation.name} permanent rejection crosses ABI and explicit retry works',
+      () async {
+        await expectLater(
+          fixture.run(operation),
+          _error(CoreErrorKind.roomUnavailable, false),
+        );
+        expect(fixture.writes, hasLength(1));
+        final request = fixture.writes.single;
+        switch (operation) {
+          case _Operation.room:
+            expect(request.path, endsWith('/read_markers'));
+            expect(request.body['m.read.private'], _event);
+            expect(request.body['m.fully_read'], _event);
+          case _Operation.thread:
+            expect(request.path, contains('/receipt/m.read.private/'));
+            expect(request.body['thread_id'], r'$root');
+          case _Operation.unread:
+            expect(request.path, endsWith('/account_data/m.marked_unread'));
+            expect(request.body['unread'], isTrue);
+        }
+        fixture.status = HttpStatus.ok;
+        await fixture.run(operation);
+        expect(fixture.writes, hasLength(2));
+      },
+    );
+  }
+
+  test('expired access token crosses ABI as terminal session error', () async {
+    fixture
+      ..status = HttpStatus.unauthorized
+      ..code = 'M_UNKNOWN_TOKEN';
+    await expectLater(
+      fixture.run(_Operation.room),
+      _error(CoreErrorKind.sessionExpired, false),
+    );
+    expect(fixture.writes, hasLength(1));
+  });
+
+  test(
+    'transient HTTP status takes precedence over the Matrix error code',
+    () async {
+      fixture
+        ..status = HttpStatus.serviceUnavailable
+        // The SDK does not internally retry M_UNRECOGNIZED. Our adapter still
+        // preserves the transient status for the application's later retry.
+        ..code = 'M_UNRECOGNIZED';
+      await expectLater(
+        fixture.run(_Operation.unread),
+        _error(CoreErrorKind.network, true),
+      );
+      expect(fixture.writes, hasLength(1));
+    },
+  );
+}

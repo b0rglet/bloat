@@ -35,6 +35,8 @@ mod login_tests;
 #[cfg(test)]
 mod process_tests;
 #[cfg(test)]
+mod read_state_tests;
+#[cfg(test)]
 mod room_leave_tests;
 #[cfg(test)]
 mod room_notifications_tests;

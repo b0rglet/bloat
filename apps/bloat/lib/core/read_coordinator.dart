@@ -13,6 +13,20 @@ class _Exposure {
   Timer? timer;
 }
 
+typedef _RoomReadRequest = ({
+  String room,
+  String seen,
+  String? fullyRead,
+  bool share,
+});
+typedef _ThreadReadRequest = ({
+  String room,
+  String root,
+  String seen,
+  bool share,
+});
+typedef _ReminderRequest = ({String room, bool unread});
+
 /// Visibility and focus drive local progress. Network retries do not gate it.
 class ReadCoordinator {
   ReadCoordinator(
@@ -67,16 +81,28 @@ class ReadCoordinator {
     _paneReads?.resume();
     _viewChanged();
     _queueSend();
+    // An in-flight rejection can settle while quit has paused presentation.
+    // Restore its action on cancelled quit without replacing a different error.
+    if ((_sessionFailure != null || _blocked.isNotEmpty) &&
+        (controller.readWarning.value == null ||
+            controller.readWarning.value == _syncWarning)) {
+      _publishWarning();
+    }
   }
 
   bool _storageLimited = false;
   int _retrySeconds = 1;
+  final _blocked = <Object, ChatFailure>{};
+  ChatFailure? _sessionFailure;
+  String? _syncWarning;
+  ConnectionStatus? _lastConnection;
   ReadStateBackend? get source => controller.backend is ReadStateBackend
       ? controller.backend as ReadStateBackend
       : null;
 
   Future<void> start() async {
     if (source == null) return;
+    _lastConnection = controller.connection.value;
     if (sendUpdates) {
       controller.threadPanel.addListener(_paneChanged);
       _paneChanged();
@@ -284,18 +310,123 @@ class ReadCoordinator {
   }
 
   void _connectionChanged() {
+    final connection = controller.connection.value;
+    if (connection == _lastConnection) return;
+    _lastConnection = connection;
+    _sendTimer?.cancel();
+    _sendTimer = null;
+    if (connection == ConnectionStatus.online) {
+      _retrySeconds = 1;
+      _queueSend();
+    }
+  }
+
+  /// Retry retained progress after the user has corrected an account/server issue.
+  void retry() {
+    if (_disposed) return;
+    _blocked.clear();
+    _sessionFailure = null;
     _sendTimer?.cancel();
     _sendTimer = null;
     _retrySeconds = 1;
+    _publishWarning();
     _queueSend();
   }
 
+  bool get canRetry =>
+      !_disposed &&
+      (_sessionFailure != null || _blocked.isNotEmpty) &&
+      controller.readWarning.value == _syncWarning;
+
+  bool get _canSend =>
+      sendUpdates &&
+      !_inactive &&
+      _sessionFailure == null &&
+      controller.connection.value == ConnectionStatus.online;
+
+  _RoomReadRequest? _roomRequest(String room, RoomReadProgress p) =>
+      p.pending && p.seen != null && p.reminder != true
+      ? (
+          room: room,
+          seen: p.seen!,
+          fullyRead: p.fullyRead,
+          share: controller.shareReadReceipts.value,
+        )
+      : null;
+
+  _ReminderRequest? _reminderRequest(String room, RoomReadProgress p) =>
+      p.reminderPending && p.reminder != null
+      ? (room: room, unread: p.reminder!)
+      : null;
+
+  _ThreadReadRequest _threadRequest(ThreadReadPosition p) => (
+    room: p.roomId,
+    root: p.rootEventId,
+    seen: p.eventId,
+    share: controller.shareReadReceipts.value,
+  );
+
+  Iterable<Object> _pendingRequests() sync* {
+    if (controller.backend is ThreadBackend) {
+      for (final p in controller.threadReads.value.values) {
+        yield _threadRequest(p);
+      }
+    }
+    for (final entry in controller.reads.progress.entries) {
+      if (_roomRequest(entry.key, entry.value) case final request?) {
+        yield request;
+      }
+      if (_reminderRequest(entry.key, entry.value) case final request?) {
+        yield request;
+      }
+    }
+  }
+
+  bool _eligible(Object? request) =>
+      request != null && !_blocked.containsKey(request);
+
+  bool _hasEligibleWork() {
+    if (_blocked.isEmpty) return _pendingRequests().isNotEmpty;
+    final pending = _pendingRequests().toSet();
+    final blockedCount = _blocked.length;
+    // Store only failures for current pending work, never every rejected frontier.
+    _blocked.removeWhere((request, _) => !pending.contains(request));
+    if (_blocked.length != blockedCount) _publishWarning();
+    return pending.any(_eligible);
+  }
+
+  void _publishWarning({bool retryableFailure = false}) {
+    final previous = _syncWarning;
+    final failure = _sessionFailure ?? _blocked.values.firstOrNull;
+    _syncWarning = controller.workspaceWarning.value != null
+        ? 'Read progress could not be saved. Keep Bloat open while storage retries.'
+        : controller.readCapacityWarning ??
+              (failure != null
+                  ? 'Read progress is saved locally. ${failure.message}'
+                  : retryableFailure
+                  ? 'Read progress is saved locally and waiting to sync.'
+                  : null);
+    // The controller also reports stream failures here. Clear only our warning;
+    // a receipt success must not dismiss an unrelated connection error.
+    if (_syncWarning != null || controller.readWarning.value == previous) {
+      controller.readWarning.value = _syncWarning;
+    }
+  }
+
+  bool _recordFailure(Object request, Object error) {
+    if (error is! ChatFailure || error.retryable) return true;
+    _blocked[request] = error;
+    if (error.kind == ChatFailureKind.sessionExpired ||
+        error.kind == ChatFailureKind.authentication) {
+      _sessionFailure = error;
+    }
+    return false;
+  }
+
   void _queueSend() {
-    if (!sendUpdates || _inactive || _sending || _sendTimer != null) return;
-    if (controller.threadReads.value.isEmpty &&
-        !controller.reads.progress.values.any(
-          (p) => p.pending && p.reminder != true || p.reminderPending,
-        )) {
+    if (!sendUpdates || _inactive || _sending) return;
+    final pending = _hasEligibleWork();
+    if (!_canSend || _sendTimer != null || !pending) {
       return;
     }
     // Throttle, rather than debounce: continuous arrivals cannot postpone a
@@ -317,94 +448,89 @@ class ReadCoordinator {
   }
 
   Future<void> _send() async {
-    if (_inactive || _sending || source == null) return;
+    if (!_canSend || _sending || source == null || !_hasEligibleWork()) return;
     _sending = true;
-    var failed = false;
+    var retryableFailure = false;
     try {
       if (controller.backend is ThreadBackend) {
         for (final entry in controller.threadReads.value.entries) {
-          await controller.flushLocalState();
-          if (_inactive) return;
-          if (controller.workspaceWarning.value != null) {
-            throw StateError('Thread read progress is waiting for storage.');
-          }
           final position = entry.value;
+          if (!_eligible(_threadRequest(position))) continue;
+          if (!await _persist()) return;
+          final request = _threadRequest(position);
+          if (!_eligible(request)) continue;
           try {
             final sharingRevision = controller.readReceiptSharingRevision;
             await (controller.backend as ThreadBackend).markThreadRead(
-              position.roomId,
-              position.rootEventId,
-              position.eventId,
-              controller.shareReadReceipts.value,
+              request.room,
+              request.root,
+              request.seen,
+              request.share,
             );
             if (_inactive) return;
             if (sharingRevision == controller.readReceiptSharingRevision) {
               controller.acknowledgeThreadRead(entry.key, position);
             }
-          } catch (_) {
-            failed = true;
+          } catch (error) {
+            retryableFailure =
+                _recordFailure(request, error) || retryableFailure;
           }
+          if (!_canSend) return;
         }
       }
       for (final entry in controller.reads.progress.entries) {
-        if (_inactive) return;
-        final p = entry.value;
-        if ((!p.pending || p.reminder == true) && !p.reminderPending) continue;
-        // Persist before the request so abrupt termination cannot lose an
-        // offline frontier merely because its network request was in flight.
-        await controller.flushLocalState();
-        if (controller.workspaceWarning.value != null) {
-          throw StateError('Local read progress is waiting for storage.');
+        if (!_canSend) return;
+        var p = entry.value;
+        final reminder = _reminderRequest(entry.key, p);
+        if (_eligible(reminder)) {
+          if (!await _persist()) return;
+          try {
+            await source!.setRoomUnread(reminder!.room, reminder.unread);
+            if (_inactive) return;
+            controller.reads.acknowledge(entry.key, p, read: false);
+          } catch (error) {
+            retryableFailure =
+                _recordFailure(reminder!, error) || retryableFailure;
+          }
+          if (!_canSend) return;
+          // A reminder acknowledgement replaces progress; newer local work may
+          // also have arrived while it was in flight. Never acknowledge it as p.
+          final current = controller.reads.forRoom(entry.key);
+          if (current == null) continue;
+          p = current;
         }
-        if (_inactive) return;
+        if (!_eligible(_roomRequest(entry.key, p))) continue;
+        if (!await _persist()) return;
+        final request = _roomRequest(entry.key, p)!;
+        if (!_eligible(request)) continue;
         try {
-          if (p.reminderPending && p.reminder != null) {
-            await source!.setRoomUnread(entry.key, p.reminder!);
-            if (_inactive) return;
-          }
-          var readAcknowledged = false;
-          if (p.pending && p.seen != null && p.reminder != true) {
-            final sharingRevision = controller.readReceiptSharingRevision;
-            await source!.advanceReadState(
-              entry.key,
-              p.seen!,
-              p.fullyRead,
-              controller.shareReadReceipts.value,
-            );
-            if (_inactive) return;
-            readAcknowledged =
-                sharingRevision == controller.readReceiptSharingRevision;
-          }
+          final sharingRevision = controller.readReceiptSharingRevision;
+          await source!.advanceReadState(
+            request.room,
+            request.seen,
+            request.fullyRead,
+            request.share,
+          );
+          if (_inactive) return;
           controller.reads.acknowledge(
             entry.key,
             p,
-            read: readAcknowledged,
-            reminder: p.reminderPending,
+            read: sharingRevision == controller.readReceiptSharingRevision,
+            reminder: false,
           );
-        } catch (_) {
-          failed = true;
+        } catch (error) {
+          retryableFailure = _recordFailure(request, error) || retryableFailure;
         }
       }
-      if (!_inactive) {
-        controller.readWarning.value =
-            controller.readCapacityWarning ??
-            (failed
-                ? 'Read progress is saved locally and waiting to sync.'
-                : null);
-      }
-      if (!failed) _retrySeconds = 1;
     } catch (_) {
-      failed = true;
-      if (!_inactive) {
-        controller.readWarning.value = controller.workspaceWarning.value == null
-            ? controller.readCapacityWarning ??
-                  'Read progress is saved locally and waiting to sync.'
-            : 'Read progress could not be saved. Keep Bloat open while storage retries.';
-      }
+      retryableFailure = true;
     } finally {
       _sending = false;
       if (!_inactive) {
-        if (failed) {
+        final pending = _hasEligibleWork();
+        _publishWarning(retryableFailure: retryableFailure);
+        if (!retryableFailure) _retrySeconds = 1;
+        if (retryableFailure && _canSend && pending) {
           _sendTimer = Timer(Duration(seconds: _retrySeconds), () {
             _sendTimer = null;
             unawaited(_send());
@@ -415,6 +541,16 @@ class ReadCoordinator {
         }
       }
     }
+  }
+
+  Future<bool> _persist() async {
+    // Persist before each request so termination cannot lose an offline frontier.
+    await controller.flushLocalState();
+    if (!_canSend) return false;
+    if (controller.workspaceWarning.value != null) {
+      throw StateError('Local read progress is waiting for storage.');
+    }
+    return true;
   }
 
   Future<void> dispose() async {

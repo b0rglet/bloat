@@ -267,13 +267,7 @@ impl ChatSession {
             event,
         )
         .await
-        .map_err(|_| {
-            CoreError::new(
-                CoreErrorKind::Network,
-                "Could not update this thread's read position.",
-                true,
-            )
-        })?;
+        .map_err(|error| super::errors::read_state_error(&error))?;
         Ok(())
     }
 }

@@ -1,11 +1,14 @@
 //! Translate SDK failures without exposing response bodies, credentials or paths.
-use matrix_sdk::{ClientBuildError, Error, HttpError, ruma::api::error::ErrorKind};
+use matrix_sdk::{
+    ClientBuildError, Error, HttpError, RefreshTokenError, ruma::api::error::ErrorKind,
+};
 
 use super::types::{CoreError, CoreErrorKind};
 
 pub(super) fn http_is_retryable(error: &HttpError) -> bool {
     match error {
-        HttpError::Cached(error) => http_is_retryable(error),
+        HttpError::Cached(error)
+        | HttpError::RefreshToken(RefreshTokenError::MatrixAuth(error)) => http_is_retryable(error),
         HttpError::Reqwest(error) => {
             !error.is_builder() && !error.is_redirect() && !error.is_decode()
         }
@@ -14,8 +17,105 @@ pub(super) fn http_is_retryable(error: &HttpError) -> bool {
                 || error.status_code.is_server_error()
                 || matches!(error.error_kind(), Some(ErrorKind::LimitExceeded(_)))
         }),
+        HttpError::RefreshToken(RefreshTokenError::OAuth(error)) => {
+            use matrix_sdk::authentication::oauth::error::{
+                HttpClientError, OAuthError, RequestTokenError,
+            };
+            match error.as_ref() {
+                OAuthError::RefreshToken(RequestTokenError::Request(HttpClientError::Reqwest(
+                    error,
+                ))) => !error.is_builder() && !error.is_redirect() && !error.is_decode(),
+                OAuthError::RefreshToken(RequestTokenError::Request(HttpClientError::Io(_))) => {
+                    true
+                }
+                OAuthError::RefreshToken(RequestTokenError::ServerResponse(response)) => {
+                    matches!(
+                        response.error().as_ref(),
+                        "server_error" | "temporarily_unavailable"
+                    )
+                }
+                _ => false,
+            }
+        }
         _ => false,
     }
+}
+
+/// Room receipts, thread receipts and unread markers share the same retry policy.
+pub(super) fn read_state_error(error: &Error) -> CoreError {
+    if matches!(error, Error::Timeout)
+        || matches!(error, Error::Http(error) if http_is_retryable(error))
+    {
+        return CoreError::new(
+            CoreErrorKind::Network,
+            "Read progress could not be synced. It will be retried.",
+            true,
+        );
+    }
+    // A temporary HTTP failure takes precedence over an authentication code in
+    // its body. Only definite credential rejection expires the saved session.
+    if matches!(error, Error::AuthenticationRequired)
+        || super::session::session_token_is_invalid(error)
+    {
+        return CoreError::new(
+            CoreErrorKind::SessionExpired,
+            "Your session has expired. Sign in again to sync read progress.",
+            false,
+        );
+    }
+    if let Error::Http(error) = error {
+        let mut response = error.as_ref();
+        while let HttpError::Cached(inner) = response {
+            response = inner;
+        }
+        // A nonterminal refresh failure belongs to account authentication, not
+        // this room. Preserve retrying it without expiring the saved session.
+        if matches!(response, HttpError::RefreshToken(_)) {
+            return CoreError::new(
+                CoreErrorKind::Network,
+                "Read progress is waiting for session authentication. It will be retried.",
+                true,
+            );
+        }
+        if let Some(response) = response.as_client_api_error() {
+            if matches!(response.status_code.as_u16(), 403 | 404) {
+                return read_room_unavailable();
+            }
+            if matches!(
+                response.error_kind(),
+                Some(ErrorKind::InvalidParam | ErrorKind::BadJson | ErrorKind::NotJson)
+            ) {
+                return CoreError::invalid("The homeserver rejected the read-progress request.");
+            }
+        }
+        return CoreError::new(
+            CoreErrorKind::Network,
+            "The homeserver could not accept read progress. Try again after resolving the server or account error.",
+            false,
+        );
+    }
+    if matches!(error, Error::WrongRoomState(_)) {
+        return read_room_unavailable();
+    }
+    let malformed = matches!(error, Error::SerdeJson(_))
+        || matches!(error, Error::StateStore(error) if matches!(error.as_ref(), matrix_sdk::StoreError::Json(_)));
+    CoreError::new(
+        CoreErrorKind::Storage,
+        if malformed {
+            "The room's stored read data is invalid. Check local account storage before trying again."
+        } else {
+            "Read progress could not be loaded or saved locally. It will be retried."
+        },
+        !malformed,
+    )
+}
+
+fn read_room_unavailable() -> CoreError {
+    CoreError::new(
+        CoreErrorKind::RoomUnavailable,
+        "The homeserver denied read updates for this room, or the room is no longer available.",
+        false,
+    )
 }
 
 pub(super) fn password_login_error(error: &Error) -> CoreError {

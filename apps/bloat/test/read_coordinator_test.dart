@@ -44,14 +44,14 @@ class ReadTestBackend extends ControlledBackend
   ) async {
     calls.add((roomId, seenEventId, fullyReadEventId, sharePublic));
     await gate?.future;
-    if (fail) throw const ChatFailure('Offline fixture');
+    if (fail) throw const ChatFailure('Offline fixture', retryable: true);
     return RoomChange(revision: ++revision, room: current);
   }
 
   @override
   Future<RoomChange> setRoomUnread(String roomId, bool unread) async {
     calls.add((roomId, null, null, unread));
-    if (fail) throw const ChatFailure('Offline fixture');
+    if (fail) throw const ChatFailure('Offline fixture', retryable: true);
     return RoomChange(revision: ++revision, room: current);
   }
 }

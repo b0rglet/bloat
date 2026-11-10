@@ -182,6 +182,7 @@ void main() {
     () async {
       final backend = FreshReadViews()..offline = false;
       final main = ChatController(backend)..start();
+      main.connection.value = ConnectionStatus.online;
       final desktop = TestDesktop()
         ..current = const DesktopStatus(permission: 'denied', focused: true);
       final reads = ReadCoordinator(main, desktop: desktop);

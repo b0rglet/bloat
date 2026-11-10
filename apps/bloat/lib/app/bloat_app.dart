@@ -1223,6 +1223,7 @@ class _BloatAppState extends State<BloatApp> {
                   onLayoutChanged: _setLayout,
                   onAbout: _requestAbout,
                   notifications: _notifications,
+                  reads: _active?.reads,
                   onLogout: _logout,
                   appearance: _appearance,
                   onAppearanceChanged: _setAppearance,

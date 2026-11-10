@@ -267,6 +267,7 @@ void main() {
       final restoredBackend = ThreadReadsFixture(initialWorkspace: saved)
         ..offline = false;
       final restored = ChatController(restoredBackend);
+      restored.connection.value = ConnectionStatus.online;
       final desktop = TestDesktop();
       final coordinator = ReadCoordinator(restored, desktop: desktop);
       try {
@@ -558,6 +559,7 @@ void main() {
       );
       controller.recordThreadRead('!new:test', r'$root', r'$seen');
       final warning = controller.readWarning.value;
+      controller.connection.value = ConnectionStatus.online;
       await coordinator.start();
       await tester.pump(const Duration(milliseconds: 200));
       expect(backend.threadCalls, hasLength(maxThreadReads));

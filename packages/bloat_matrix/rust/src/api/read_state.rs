@@ -1,6 +1,6 @@
 //! SDK-owned receipt ordering. The application supplies positions it viewed;
 //! the SDK decides whether each receipt would advance its existing frontier.
-use super::{session::ChatSession, types::*};
+use super::{errors::read_state_error, session::ChatSession, types::*};
 use matrix_sdk::{
     Room, RoomState,
     room::Receipts,
@@ -31,16 +31,12 @@ pub(super) async fn initial_anchor(room: &Room) -> Result<Option<String>, CoreEr
                 CoreError::new(
                     CoreErrorKind::Storage,
                     "The room's read anchor could not be read.",
-                    true,
+                    false,
                 )
             })
         }
         Ok(_) => Ok(None),
-        Err(_) => Err(CoreError::new(
-            CoreErrorKind::Storage,
-            "The room's read anchor could not be loaded.",
-            true,
-        )),
+        Err(error) => Err(read_state_error(&error)),
     }
 }
 
@@ -103,12 +99,15 @@ pub(super) fn read_context<'a>(
     (anchor, first.is_some() && next == first)
 }
 
-fn network_error() -> CoreError {
-    CoreError::new(
-        CoreErrorKind::Network,
-        "Read progress could not be synced. It will be retried.",
-        true,
-    )
+pub(super) fn read_timeline_error(error: matrix_sdk_ui::timeline::Error) -> CoreError {
+    match error {
+        matrix_sdk_ui::timeline::Error::Sdk(error) => read_state_error(&error),
+        _ => CoreError::new(
+            CoreErrorKind::Storage,
+            "The room's local read history could not be loaded. It will be retried.",
+            true,
+        ),
+    }
 }
 
 impl ChatSession {
@@ -178,7 +177,7 @@ impl ChatSession {
                     .track_read_marker_and_receipts(TimelineReadReceiptTracking::AllEvents)
                     .build()
                     .await
-                    .map_err(|_| network_error())?,
+                    .map_err(read_timeline_error)?,
             )
         };
         let mut receipts = Receipts::new()
@@ -190,7 +189,7 @@ impl ChatSession {
         timeline
             .send_multiple_receipts(receipts)
             .await
-            .map_err(|_| network_error())?;
+            .map_err(|error| read_state_error(&error))?;
         Ok(self.publish_read_change(&room).await)
     }
 
@@ -204,7 +203,7 @@ impl ChatSession {
         let room = self.room(&room_id)?;
         room.set_account_data(MarkedUnreadEventContent::new(unread))
             .await
-            .map_err(|_| network_error())?;
+            .map_err(|error| read_state_error(&error))?;
         Ok(self.publish_read_change(&room).await)
     }
 }

@@ -20,6 +20,7 @@ import '../core/account_navigation.dart';
 import '../core/models.dart';
 import '../core/account_backend.dart';
 import '../core/notification_coordinator.dart';
+import '../core/read_coordinator.dart';
 import '../features/account/account_panel.dart';
 import '../features/about/licenses_panel.dart';
 import '../features/rooms/room_sidebar.dart';
@@ -36,6 +37,7 @@ class DesktopShell extends StatefulWidget {
     required this.onLogout,
     required this.onToggleTheme,
     this.notifications,
+    this.reads,
     this.appearance = const AppearancePreferences(),
     this.onAppearanceChanged,
     this.onAbout,
@@ -53,6 +55,7 @@ class DesktopShell extends StatefulWidget {
   final Future<void> Function() onLogout;
   final VoidCallback onToggleTheme;
   final NotificationCoordinator? notifications;
+  final ReadCoordinator? reads;
   final AppearancePreferences appearance;
   final ValueChanged<AppearancePreferences>? onAppearanceChanged;
   final VoidCallback? onAbout;
@@ -365,11 +368,23 @@ class _DesktopShellState extends State<DesktopShell> {
     }
   }
 
-  Widget _notice(String? text) => text == null
+  Widget _notice(String? text, {VoidCallback? onRetry}) => text == null
       ? const SizedBox.shrink()
       : ColoredBox(
           color: BloatTheme.of(context).colors.errorSurface,
-          child: Padding(padding: const EdgeInsets.all(12), child: Text(text)),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(child: Text(text)),
+                if (onRetry != null)
+                  BloatTextButton(
+                    onPressed: onRetry,
+                    child: const Text('Retry syncing'),
+                  ),
+              ],
+            ),
+          ),
         );
 
   Widget _conversationBody(BuildContext context) {
@@ -548,7 +563,10 @@ class _DesktopShellState extends State<DesktopShell> {
 
           ValueListenableBuilder<String?>(
             valueListenable: widget.controller.readWarning,
-            builder: (_, warning, _) => _notice(warning),
+            builder: (_, warning, _) => _notice(
+              warning,
+              onRetry: widget.reads?.canRetry == true ? widget.reads!.retry : null,
+            ),
           ),
           if (widget.controller.backend is AccountBackend)
             ValueListenableBuilder<String?>(

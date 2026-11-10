@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bloat/core/chat_controller.dart';
+import 'package:bloat/core/models.dart';
 import 'package:bloat/core/read_coordinator.dart';
 import 'package:bloat/core/read_state.dart';
 import 'package:bloat/core/workspace.dart';
@@ -77,6 +78,7 @@ void main() {
           ),
         );
         final controller = _CountingController(backend);
+        controller.connection.value = ConnectionStatus.online;
         final desktop = TestDesktop();
         final coordinator = ReadCoordinator(controller, desktop: desktop);
         addTearDown(() async {

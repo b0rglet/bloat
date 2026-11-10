@@ -34,7 +34,7 @@ class ThreadReadsFixture extends ReadTestBackend implements ThreadBackend {
     bool public,
   ) async {
     threadCalls.add((roomId, root, event, public));
-    if (offline) throw const ChatFailure('Offline');
+    if (offline) throw const ChatFailure('Offline', retryable: true);
   }
 }
 
