@@ -14,6 +14,7 @@ exec dart test --reporter expanded \
   tool/test_campaign.dart \
   tool/test_oauth_browser.dart \
   tool/test_tuwunel_build.dart \
+  tool/test_setup_keycloak.dart \
   tool/test_dart_tooling.dart \
   tool/test_oauth_probe.dart \
   tool/test_native_browser_policy.dart \
