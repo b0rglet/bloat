@@ -23,6 +23,42 @@ StoredAccount account(String id, String user, {String token = 'initial'}) =>
       }),
     );
 
+class _AvailabilityProbe {
+  _AvailabilityProbe(Map<String, String> saved) : values = Map.of(saved);
+
+  static const namespace = 'registry-probe-test';
+  final Map<String, String> values;
+  final calls = <(String, String)>[];
+  Object? writeError, readError, deleteError;
+  bool missingRead = false;
+  late final registry = AccountRegistry(
+    namespace: namespace,
+    storage: CallbackSecureAppStorage(_handle),
+  );
+
+  Future<String?> _handle(String method, String key, String? value) async {
+    if (method == 'read' && !key.startsWith('$namespace.storage-check.')) {
+      return values[key];
+    }
+    calls.add((method, key));
+    switch (method) {
+      case 'write':
+        if (writeError case final error?) throw error;
+        values[key] = value!;
+        return null;
+      case 'read':
+        if (readError case final error?) throw error;
+        return missingRead ? null : values[key];
+      case 'delete':
+        if (deleteError case final error?) throw error;
+        values.remove(key);
+        return null;
+      default:
+        throw StateError('Unexpected probe operation');
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const namespace = 'registry-test';
@@ -61,6 +97,12 @@ void main() {
       registry.vaultForAccount(value.storeId);
   String credential(StoredAccount value) =>
       '$namespace.account.${value.storeId}.v1';
+  Map<String, String> probeCanaries() => {
+    '${_AvailabilityProbe.namespace}.account.${alice.storeId}.v1': alice
+        .encode(),
+    '${_AvailabilityProbe.namespace}.notifications.${alice.storeId}.v1':
+        '{"enabled":true}',
+  };
 
   setUp(() {
     values = {};
@@ -86,6 +128,119 @@ void main() {
     messenger.setMockMethodCallHandler(windows, null);
     debugDefaultTargetPlatformOverride = null;
   });
+
+  for (final mismatch in [false, true]) {
+    test(
+      'availability probe cleans up after ${mismatch ? 'mismatched' : 'rejected'} read',
+      () async {
+        final saved = probeCanaries();
+        final probe = _AvailabilityProbe(saved)
+          ..missingRead = mismatch
+          ..readError = mismatch
+              ? null
+              : PlatformException(code: 'fixture-read-failed');
+        await expectLater(
+          probe.registry.checkAvailable(),
+          throwsA(
+            isA<ChatFailure>()
+                .having((error) => error.kind, 'kind', ChatFailureKind.storage)
+                .having((error) => error.retryable, 'retryable', isTrue),
+          ),
+        );
+        expect(probe.values, saved);
+        expect(probe.calls.map((call) => call.$1), ['write', 'read', 'delete']);
+        expect(probe.calls.map((call) => call.$2).toSet(), hasLength(1));
+      },
+    );
+  }
+
+  test(
+    'availability probe verifies once and deletes only its own record',
+    () async {
+      final saved = probeCanaries();
+      final probe = _AvailabilityProbe(saved);
+      await probe.registry.checkAvailable();
+      expect(probe.values, saved);
+      expect(probe.calls.map((call) => call.$1), ['write', 'read', 'delete']);
+      expect(probe.calls.map((call) => call.$2).toSet(), hasLength(1));
+    },
+  );
+
+  test(
+    'availability probe reports failed cleanup after a successful read',
+    () async {
+      final saved = probeCanaries();
+      final probe = _AvailabilityProbe(saved)
+        ..deleteError = PlatformException(code: 'fixture-delete-failed');
+      await expectLater(
+        probe.registry.checkAvailable(),
+        throwsA(
+          isA<ChatFailure>()
+              .having((error) => error.kind, 'kind', ChatFailureKind.storage)
+              .having((error) => error.retryable, 'retryable', isTrue),
+        ),
+      );
+      expect(probe.calls.map((call) => call.$1), ['write', 'read', 'delete']);
+      expect(probe.calls.map((call) => call.$2).toSet(), hasLength(1));
+      final probeKey = probe.calls.first.$2;
+      expect(probe.values[probeKey], isNotNull);
+      expect(Map.of(probe.values)..remove(probeKey), saved);
+    },
+  );
+
+  test(
+    'availability probe preserves the read failure when cleanup also fails',
+    () async {
+      const primary = ChatFailure(
+        'Synthetic verification failure',
+        kind: ChatFailureKind.storage,
+        retryable: true,
+      );
+      final saved = probeCanaries();
+      final probe = _AvailabilityProbe(saved)
+        ..readError = primary
+        ..deleteError = PlatformException(code: 'fixture-delete-failed');
+      await expectLater(
+        probe.registry.checkAvailable(),
+        throwsA(same(primary)),
+      );
+      expect(probe.calls.map((call) => call.$1), ['write', 'read', 'delete']);
+      expect(probe.calls.map((call) => call.$2).toSet(), hasLength(1));
+      final probeKey = probe.calls.first.$2;
+      expect(probe.values[probeKey], isNotNull);
+      expect(Map.of(probe.values)..remove(probeKey), saved);
+
+      // A locked provider could not delete the earlier record. A later check
+      // must still finish and clean up its own new record without hiding that.
+      final afterFailure = Map.of(probe.values);
+      probe.readError = probe.deleteError = null;
+      probe.calls.clear();
+      await probe.registry.checkAvailable();
+      expect(probe.values, afterFailure);
+      expect(probe.calls.map((call) => call.$1), ['write', 'read', 'delete']);
+      expect(probe.calls.map((call) => call.$2).toSet(), hasLength(1));
+      expect(probe.calls.first.$2, isNot(probeKey));
+    },
+  );
+
+  test(
+    'availability probe leaves existing records alone when its write fails',
+    () async {
+      final saved = probeCanaries();
+      final probe = _AvailabilityProbe(saved)
+        ..writeError = PlatformException(code: 'fixture-write-failed');
+      await expectLater(
+        probe.registry.checkAvailable(),
+        throwsA(
+          isA<ChatFailure>()
+              .having((error) => error.kind, 'kind', ChatFailureKind.storage)
+              .having((error) => error.retryable, 'retryable', isTrue),
+        ),
+      );
+      expect(probe.calls.map((call) => call.$1), ['write']);
+      expect(probe.values, saved);
+    },
+  );
 
   for (final after in [false, true]) {
     for (var step = 1; step <= 5; step++) {

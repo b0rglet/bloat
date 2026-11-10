@@ -70,8 +70,19 @@ class AccountRegistry {
     final probe = secureRandomHex(16),
         key = '$namespace.storage-check.${secureRandomHex(16)}';
     await _storage.write(key, probe);
-    if (await _storage.read(key) != probe) throw const FormatException();
-    await _deletePresent(key);
+    var verified = false;
+    try {
+      if (await _storage.read(key) != probe) throw const FormatException();
+      verified = true;
+    } finally {
+      try {
+        await _storage.delete(key);
+      } catch (_) {
+        // Preserve a failed verification if cleanup also fails. A failed
+        // deletion after successful verification is itself a storage failure.
+        if (verified) rethrow;
+      }
+    }
   });
 
   Future<T> _transaction<T>(Future<T> Function() action) async {
