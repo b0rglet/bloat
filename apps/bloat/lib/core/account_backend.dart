@@ -41,6 +41,12 @@ abstract interface class AccountBackend {
   Future<String> enableRecovery();
 }
 
+/// Verifies another Matrix user's identity without changing this account's
+/// self-device verification and recovery flow.
+abstract interface class UserVerificationBackend {
+  Future<VerificationSession> requestUserVerification(String userId);
+}
+
 class IncomingMessageNotification {
   const IncomingMessageNotification({
     this.authenticity = MessageAuthenticity.unknown,

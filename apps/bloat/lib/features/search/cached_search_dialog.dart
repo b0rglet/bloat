@@ -8,6 +8,8 @@ import '../../app/glass_widgets.dart';
 import '../../app/message_warning_icon.dart';
 import '../../app/symbols.dart';
 import '../../core/chat_controller.dart';
+import '../../core/chat_backend.dart';
+import '../account/user_verification.dart';
 import '../../core/account_navigation.dart';
 import '../../core/maintenance_backend.dart';
 import '../../core/models.dart';
@@ -26,6 +28,7 @@ Future<void> showCachedSearch(
       context: context,
       builder: (_) => CachedSearchDialog(
         backend: backend as CachedSearchBackend,
+        controller: controller,
         room: controller.timeline.value.room,
         navigation: navigation,
         accountId: navigation?.accounts
@@ -70,11 +73,13 @@ class CachedSearchDialog extends StatefulWidget {
     this.room,
     this.navigation,
     this.accountId,
+    this.controller,
   });
   final CachedSearchBackend backend;
   final ChatRoom? room;
   final AccountNavigation? navigation;
   final String? accountId;
+  final ChatController? controller;
   @override
   State<CachedSearchDialog> createState() => _CachedSearchDialogState();
 }
@@ -372,6 +377,15 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                       final accountId = _allAccounts
                           ? _resultAccounts[index]
                           : _accountId;
+                      final owner = widget.navigation == null
+                          ? widget.controller
+                          : widget.navigation?.account(accountId)?.controller;
+                      final securityBackend =
+                          owner?.accountBackend ??
+                          (widget.navigation == null &&
+                                  widget.backend is ChatBackend
+                              ? widget.backend as ChatBackend
+                              : null);
                       return GlassButton(
                         borderRadius: BorderRadius.circular(6),
                         style: GlassButtonStyle.plain,
@@ -408,7 +422,17 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                                   if (match.authenticity.warning
                                       case final warning?) ...[
                                     const SizedBox(width: 4),
-                                    MessageWarningIcon(message: warning),
+                                    MessageWarningIcon(
+                                      message: warning,
+                                      onPressed: () =>
+                                          showMessageSecurityDetails(
+                                            context,
+                                            authenticity: match.authenticity,
+                                            senderId: match.senderId,
+                                            backend: securityBackend,
+                                            controller: owner,
+                                          ),
+                                    ),
                                   ],
                                 ],
                               ),

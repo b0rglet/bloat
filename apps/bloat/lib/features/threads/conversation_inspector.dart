@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../../core/media_backend.dart';
 import '../../core/media_history.dart';
 import '../media/media_history_view.dart';
+import '../account/user_verification.dart';
 import '../../core/room_directory_backend.dart';
 import '../../core/thread_backend.dart';
 import '../rooms/room_dialogs.dart';
@@ -147,6 +148,7 @@ class _ConversationInspectorState extends State<ConversationInspector> {
                                   ConversationInspectorPage.members =>
                                     controller.backend is RoomDirectoryBackend
                                         ? RoomDirectoryDialog(
+                                            controller: controller,
                                             backend:
                                                 controller.backend
                                                     as RoomDirectoryBackend,
@@ -245,6 +247,13 @@ class _SharedMedia extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final (pane, message) = items[index];
                       return MediaHistoryTile(
+                        onShowSecurityDetails: () => showMessageSecurityDetails(
+                          context,
+                          authenticity: message.authenticity,
+                          senderId: message.senderId,
+                          backend: pane.accountBackend,
+                          controller: pane,
+                        ),
                         key: ValueKey(message.eventId ?? message.id),
                         message: message,
                         load: pane.backend is MediaBackend

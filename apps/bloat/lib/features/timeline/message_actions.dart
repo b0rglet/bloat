@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
+import '../account/user_verification.dart';
 
 /// Context actions stay outside the IRC columns. The button occupies the
 /// existing right gutter; pointer scrolling and text selection remain native.
@@ -119,6 +120,8 @@ class _MessageActionsState extends State<MessageActions> {
         ? message.threadReplyCount
         : visibleReplies;
     final entries = <BloatMenuEntry<String>>[
+      if (canVerifyUser(controller.accountBackend, message.senderId))
+        const BloatMenuItem(value: 'verify-user', child: Text('Verify user…')),
       if (message.kind == MessageKind.text)
         const BloatMenuItem(value: 'copy', child: Text('Copy text')),
       if (_canOpenThread)
@@ -197,6 +200,12 @@ class _MessageActionsState extends State<MessageActions> {
       if (!mounted || action == null) return;
       if (action == 'copy') {
         await Clipboard.setData(ClipboardData(text: message.body));
+      } else if (action == 'verify-user') {
+        await showUserVerification(
+          context,
+          backend: controller.accountBackend,
+          userId: message.senderId,
+        );
       } else if (action == 'thread') {
         final targetRoom = controller.rooms.value
             .where((r) => r.id == room)

@@ -772,6 +772,18 @@ and drafts exist only in memory.
   number comparison, cancellation/mismatch, existing secret-storage key/passphrase
   recovery, and guarded recovery setup on a verified device. There is no automatic
   identity reset. New recovery keys require a saved-key acknowledgement.
+- Message menus and the Members list offer **Verify user** for another person.
+  Requests identify both the local account and the other person's full Matrix ID;
+  incoming requests require explicit acceptance and matching-code confirmation.
+  The local device and its signing keys must be ready first. Click a message's
+  warning icon for its security explanation and verification/account actions.
+  Verifying an identity does not by itself prove the original source of restored
+  or forwarded encryption keys. The SDK can also retain the earlier trust status
+  of existing message keys, so some warnings remain after verification.
+  `dart tool/test_user_verification.dart` exercises the public native API with
+  disposable signed accounts, rejection, mismatch cancellation, successful
+  two-user SAS, fresh-session message trust and backup-only restored-history
+  provenance. It does not access Keychain.
 - Encrypted sending requires a verified device. Recover existing keys, verify
   with another device, or set up recovery in Account settings. The SDK shares
   new room keys only with devices signed by their owner's cross-signing identity;

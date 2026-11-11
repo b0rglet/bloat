@@ -24,6 +24,7 @@ class AttachmentView extends StatefulWidget {
   }) : attribution = null,
        timestampLabel = null,
        warning = null,
+       onShowSecurityDetails = null,
        onShowMessage = null;
 
   /// Compact file presentation for the room inspector, sharing the same bounded
@@ -37,6 +38,7 @@ class AttachmentView extends StatefulWidget {
     this.timestampLabel,
     this.warning,
     this.onShowMessage,
+    this.onShowSecurityDetails,
     this.desktop = const DesktopServices(),
     this.autoPreview = false,
   });
@@ -47,6 +49,7 @@ class AttachmentView extends StatefulWidget {
   final bool autoPreview;
   final String? attribution, timestampLabel, warning;
   final VoidCallback? onShowMessage;
+  final VoidCallback? onShowSecurityDetails;
   @override
   State<AttachmentView> createState() => _AttachmentViewState();
 }
@@ -394,7 +397,10 @@ class _AttachmentViewState extends State<AttachmentView> {
                       ),
                       if (widget.warning case final warning?) ...[
                         const SizedBox(width: 4),
-                        MessageWarningIcon(message: warning),
+                        MessageWarningIcon(
+                          message: warning,
+                          onPressed: widget.onShowSecurityDetails,
+                        ),
                       ],
                     ],
                   ),

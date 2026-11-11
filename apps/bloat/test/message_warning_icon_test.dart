@@ -4,6 +4,7 @@ import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/timeline/irc_message_row.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/glass_finders.dart';
@@ -19,6 +20,49 @@ ChatMessage message(String id, MessageAuthenticity authenticity) => ChatMessage(
 );
 
 void main() {
+  testWidgets(
+    'warning is a keyboard action with message-specific security details',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(
+          BloatApplication(
+            home: CupertinoPageScaffold(
+              child: MessageRow(
+                message: message('clear', MessageAuthenticity.sentInClear),
+                usernameColumnWidth: 144,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final warning = find.bySemanticsLabel(
+          MessageAuthenticity.sentInClear.warning!,
+        );
+        expect(
+          tester.getSemantics(warning),
+          matchesSemantics(
+            label: MessageAuthenticity.sentInClear.warning!,
+            isButton: true,
+            hasTapAction: true,
+          ),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(find.text('Message security'), findsOneWidget);
+        expect(find.text('Sender: @alice:test'), findsOneWidget);
+        expect(
+          find.textContaining('will not encrypt the message'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
   testWidgets('warning details appear on hover and remain accessible', (
     tester,
   ) async {
@@ -63,6 +107,54 @@ void main() {
     } finally {
       await mouse.removePointer();
       semantics.dispose();
+    }
+  });
+
+  testWidgets('keyboard activation clears the hovered warning tooltip', (
+    tester,
+  ) async {
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(1, 1));
+    try {
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: MessageRow(
+                message: message(
+                  'hover-keyboard',
+                  MessageAuthenticity.sentInClear,
+                ),
+                usernameColumnWidth: 144,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await mouse.moveTo(tester.getCenter(find.byType(MessageWarningIcon)));
+      await tester.pump(const Duration(milliseconds: 600));
+      final warning = MessageAuthenticity.sentInClear.warning!;
+      expect(find.text(warning), findsOneWidget);
+
+      // Keep the pointer stationary: opening the route via keyboard must not
+      // depend on another pointer-down event to remove the old hover overlay.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(find.text('Message security'), findsOneWidget);
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text('Sender: @alice:test'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await mouse.moveTo(const Offset(1, 1));
+      await tester.pumpAndSettle();
+      expect(find.text(warning), findsNothing);
+    } finally {
+      await mouse.removePointer();
     }
   });
 
@@ -168,7 +260,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MessageWarningIcon), findsNWidgets(2));
     expect(
-      findGlassTooltip('Sender identity has not been verified'),
+      findGlassTooltip('Sender identity was not verified for this message'),
       findsOneWidget,
     );
     final quote = find.byKey(const ValueKey('reply-preview-reply'));

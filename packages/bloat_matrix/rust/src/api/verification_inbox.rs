@@ -3,23 +3,153 @@ use super::{
 };
 use crate::ffi::StreamSink;
 use matrix_sdk::{
-    Client,
-    encryption::verification::VerificationRequest,
-    ruma::events::key::verification::{
-        VerificationMethod, request::ToDeviceKeyVerificationRequestEvent,
+    Client, Room, RoomState,
+    encryption::verification::{VerificationRequest, VerificationRequestState},
+    ruma::{
+        DeviceId, RoomId, UserId,
+        events::{
+            key::verification::{VerificationMethod, request::ToDeviceKeyVerificationRequestEvent},
+            room::{
+                member::MembershipState,
+                message::{MessageType, OriginalSyncRoomMessageEvent},
+            },
+        },
     },
 };
 use std::{
     collections::BTreeMap,
-    sync::{Arc, atomic::AtomicBool},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, Notify};
 
 struct Pending {
+    key: RequestKey,
     request: RuntimeValue<VerificationRequest>,
     offer: VerificationOffer,
     received: Instant,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct RequestKey {
+    user: String,
+    room: Option<String>,
+    flow: String,
+}
+impl RequestKey {
+    fn for_request(request: &VerificationRequest) -> Self {
+        Self::new(
+            request.other_user_id(),
+            request.room_id(),
+            request.flow_id(),
+        )
+    }
+    fn new(user: &UserId, room: Option<&RoomId>, flow: &str) -> Self {
+        Self {
+            user: user.to_string(),
+            room: room.map(ToString::to_string),
+            flow: flow.to_owned(),
+        }
+    }
+    fn matches_event(&self, sender: &UserId, room: Option<&RoomId>, flow: &str) -> bool {
+        self.user == sender.as_str()
+            && self.room.as_deref() == room.map(RoomId::as_str)
+            && self.flow == flow
+    }
+}
+
+static NEXT_OFFER: AtomicU64 = AtomicU64::new(1);
+fn next_offer_id() -> Option<String> {
+    NEXT_OFFER
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .ok()
+        .map(|id| format!("verification-{id}"))
+}
+
+fn offered_device(request: &VerificationRequest) -> Option<matrix_sdk::ruma::OwnedDeviceId> {
+    if !active_incoming(
+        request.we_started(),
+        request.is_passive(),
+        request.is_done(),
+        request.is_cancelled(),
+    ) {
+        return None;
+    }
+    match request.state() {
+        VerificationRequestState::Requested {
+            their_methods,
+            other_device_data,
+        } if their_methods.contains(&VerificationMethod::SasV1)
+            && other_device_data.user_id() == request.other_user_id() =>
+        {
+            Some(other_device_data.device_id().to_owned())
+        }
+        _ => None,
+    }
+}
+
+fn active_incoming(started: bool, passive: bool, done: bool, cancelled: bool) -> bool {
+    !started && !passive && !done && !cancelled
+}
+
+fn live_offer(age: Duration, eligible: bool) -> bool {
+    age < Duration::from_secs(600) && eligible
+}
+
+fn addressed_to_us(own: Option<&UserId>, recipient: &UserId, sender: &UserId) -> bool {
+    own == Some(recipient) && own != Some(sender)
+}
+
+fn scope_matches(
+    own: Option<&UserId>,
+    request_own: &UserId,
+    other: &UserId,
+    room: Option<&RoomId>,
+    joined: bool,
+) -> bool {
+    own == Some(request_own)
+        && if request_own == other {
+            room.is_none()
+        } else {
+            room.is_some() && joined
+        }
+}
+
+fn device_matches(offered: Option<&DeviceId>, event_device: &DeviceId) -> bool {
+    offered == Some(event_device)
+}
+
+fn joined_scope(state: RoomState, membership: Option<&MembershipState>) -> bool {
+    state == RoomState::Joined && membership == Some(&MembershipState::Join)
+}
+
+async fn valid_scope(client: &Client, request: &VerificationRequest) -> bool {
+    if offered_device(request).is_none() {
+        return false;
+    }
+    let joined = if let Some(room) = request.room_id().and_then(|id| client.get_room(id)) {
+        joined_sender(&room, request.other_user_id()).await
+    } else {
+        false
+    };
+    scope_matches(
+        client.user_id(),
+        request.own_user_id(),
+        request.other_user_id(),
+        request.room_id(),
+        joined,
+    )
+}
+
+async fn joined_sender(room: &Room, sender: &UserId) -> bool {
+    let member = room.get_member_no_sync(sender).await.ok().flatten();
+    joined_scope(
+        room.state(),
+        member.as_ref().map(|member| member.membership()),
+    )
 }
 
 // Acceptance advances the SDK request before its network send completes. The
@@ -64,52 +194,106 @@ impl VerificationInbox {
                     else {
                         return;
                     };
-                    if !request.is_self_verification()
-                        || request.is_passive()
-                        || request.is_cancelled()
-                        || request.is_done()
+                    inbox
+                        .insert(
+                            &client,
+                            request,
+                            (&event.sender, None, event.content.transaction_id.as_str()),
+                            &event.content.from_device,
+                        )
+                        .await;
+                }
+            },
+        );
+        let weak = Arc::downgrade(&inbox);
+        client.add_event_handler(
+            move |event: OriginalSyncRoomMessageEvent, room: Room, client: Client| {
+                let weak = weak.clone();
+                async move {
+                    let Some(inbox) = weak.upgrade() else { return };
+                    let MessageType::VerificationRequest(content) = &event.content.msgtype else {
+                        return;
+                    };
+                    if !addressed_to_us(client.user_id(), &content.to, &event.sender)
+                        || !joined_sender(&room, &event.sender).await
                     {
                         return;
                     }
-                    let id = request.flow_id().to_owned();
-                    let offer = VerificationOffer {
-                        id: id.clone(),
-                        user_id: event.sender.to_string(),
-                        device_id: event.content.from_device.to_string(),
+                    let Some(request) = client
+                        .encryption()
+                        .get_verification_request(&event.sender, event.event_id.as_str())
+                        .await
+                    else {
+                        return;
                     };
-                    let mut pending = inbox.pending.lock().await;
-                    let removed = if pending.len() >= 8 && !pending.contains_key(&id) {
-                        let oldest = pending
-                            .iter()
-                            .min_by_key(|(_, p)| p.received)
-                            .map(|(id, _)| id.clone());
-                        oldest.and_then(|id| pending.remove(&id))
-                    } else {
-                        None
-                    };
-                    pending.entry(id).or_insert_with(|| Pending {
-                        request: RuntimeValue::new(request),
-                        offer,
-                        received: Instant::now(),
-                    });
-                    drop(pending);
-                    inbox.changed.notify_waiters();
-                    if let Some(removed) = removed {
-                        let _ = removed.request.cancel().await;
-                    }
+                    inbox
+                        .insert(
+                            &client,
+                            request,
+                            (&event.sender, Some(room.room_id()), event.event_id.as_str()),
+                            &content.from_device,
+                        )
+                        .await;
                 }
             },
         );
         inbox
     }
+    async fn insert(
+        &self,
+        client: &Client,
+        request: VerificationRequest,
+        event_scope: (&UserId, Option<&RoomId>, &str),
+        device: &DeviceId,
+    ) {
+        let (sender, room, flow) = event_scope;
+        let key = RequestKey::for_request(&request);
+        if !key.matches_event(sender, room, flow)
+            || !device_matches(offered_device(&request).as_deref(), device)
+            || !valid_scope(client, &request).await
+        {
+            return;
+        }
+        let mut pending = self.pending.lock().await;
+        pending
+            .retain(|_, p| live_offer(p.received.elapsed(), offered_device(&p.request).is_some()));
+        if pending.values().any(|p| p.key == key) {
+            return;
+        }
+        let Some(id) = next_offer_id() else { return };
+        let removed = if pending.len() >= 8 {
+            let oldest = pending
+                .iter()
+                .min_by_key(|(_, p)| p.received)
+                .map(|(id, _)| id.clone());
+            oldest.and_then(|id| pending.remove(&id))
+        } else {
+            None
+        };
+        let offer = VerificationOffer {
+            id: id.clone(),
+            user_id: request.other_user_id().to_string(),
+            device_id: device.to_string(),
+        };
+        pending.insert(
+            id,
+            Pending {
+                key,
+                request: RuntimeValue::new(request),
+                offer,
+                received: Instant::now(),
+            },
+        );
+        drop(pending);
+        self.changed.notify_waiters();
+        if let Some(removed) = removed {
+            let _ = tokio::time::timeout(Duration::from_secs(2), removed.request.cancel()).await;
+        }
+    }
     pub(super) async fn offers(&self) -> Vec<VerificationOffer> {
         let mut pending = self.pending.lock().await;
-        pending.retain(|_, p| {
-            p.received.elapsed() < Duration::from_secs(600)
-                && !p.request.is_done()
-                && !p.request.is_cancelled()
-                && !p.request.is_passive()
-        });
+        pending
+            .retain(|_, p| live_offer(p.received.elapsed(), offered_device(&p.request).is_some()));
         pending.values().map(|p| p.offer.clone()).collect()
     }
 }
@@ -149,6 +333,22 @@ impl ChatSession {
     ) -> Result<DeviceVerification, CoreError> {
         self.ensure_open()?;
         let _ = self.verification_inbox.offers().await;
+        let request = self
+            .verification_inbox
+            .pending
+            .lock()
+            .await
+            .get(&id)
+            .map(|pending| pending.request.clone())
+            .ok_or_else(unavailable)?;
+        if !request.is_self_verification() {
+            self.ensure_user_verification_ready().await?;
+        }
+        if !valid_scope(&self.client, &request).await {
+            self.verification_inbox.pending.lock().await.remove(&id);
+            self.verification_inbox.changed.notify_waiters();
+            return Err(unavailable());
+        }
         let pending = self
             .verification_inbox
             .pending
@@ -157,6 +357,12 @@ impl ChatSession {
             .remove(&id)
             .ok_or_else(unavailable)?;
         self.verification_inbox.changed.notify_waiters();
+        if !live_offer(
+            pending.received.elapsed(),
+            offered_device(&pending.request).is_some(),
+        ) {
+            return Err(unavailable());
+        }
         let mut attempt = AcceptanceAttempt {
             request: Some(pending.request.clone()),
             runtime: tokio::runtime::Handle::current(),
@@ -174,6 +380,7 @@ impl ChatSession {
             })?;
         attempt.request.take();
         Ok(DeviceVerification {
+            client: RuntimeValue::new(self.client.clone()),
             request: pending.request,
             sas: Mutex::new(None),
             confirmed: AtomicBool::new(false),
@@ -188,5 +395,90 @@ impl ChatSession {
             pending.request.cancel().await.map_err(|_| unavailable())?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use matrix_sdk::ruma::{device_id, room_id, user_id};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn untrusted_transaction_ids_cannot_alias_another_sender_or_room() {
+        let alice = user_id!("@alice:example.org");
+        let bob = user_id!("@bob:example.org");
+        let room = room_id!("!one:example.org");
+        let other_room = room_id!("!two:example.org");
+        let keys = [
+            RequestKey::new(alice, None, "chosen-flow"),
+            RequestKey::new(bob, None, "chosen-flow"),
+            RequestKey::new(alice, Some(room), "chosen-flow"),
+            RequestKey::new(alice, Some(other_room), "chosen-flow"),
+        ];
+        assert_eq!(keys.iter().collect::<BTreeSet<_>>().len(), 4);
+        let key = &keys[2];
+        assert!(key.matches_event(alice, Some(room), "chosen-flow"));
+        assert!(!key.matches_event(bob, Some(room), "chosen-flow"));
+        assert!(!key.matches_event(alice, Some(other_room), "chosen-flow"));
+        assert!(!key.matches_event(alice, None, "chosen-flow"));
+        assert!(!key.matches_event(alice, Some(room), "other-flow"));
+        let ids: BTreeSet<_> = (0..100).map(|_| next_offer_id().unwrap()).collect();
+        assert_eq!(ids.len(), 100);
+        assert!(!ids.contains("chosen-flow"));
+    }
+
+    #[test]
+    fn only_current_addressed_member_requests_with_the_sdk_device_are_eligible() {
+        let own = user_id!("@alice:example.org");
+        let peer = user_id!("@bob:example.org");
+        let foreign = user_id!("@eve:example.org");
+        let room = Some(room_id!("!one:example.org"));
+        assert!(addressed_to_us(Some(own), own, peer));
+        assert!(!addressed_to_us(Some(own), foreign, peer));
+        assert!(!addressed_to_us(Some(own), own, own));
+        assert!(!addressed_to_us(None, own, peer));
+        assert!(scope_matches(Some(own), own, peer, room, true));
+        assert!(!scope_matches(Some(own), foreign, peer, room, true));
+        assert!(!scope_matches(Some(own), own, peer, None, true));
+        assert!(!scope_matches(Some(own), own, peer, room, false));
+        assert!(scope_matches(Some(own), own, own, None, false));
+        assert!(!scope_matches(Some(own), own, own, room, true));
+        assert!(device_matches(
+            Some(device_id!("SDK_DEVICE")),
+            device_id!("SDK_DEVICE")
+        ));
+        assert!(!device_matches(
+            Some(device_id!("SDK_DEVICE")),
+            device_id!("FORGED_DEVICE")
+        ));
+        assert!(!device_matches(None, device_id!("SDK_DEVICE")));
+        assert!(joined_scope(
+            RoomState::Joined,
+            Some(&MembershipState::Join)
+        ));
+        for state in [RoomState::Invited, RoomState::Left, RoomState::Knocked] {
+            assert!(!joined_scope(state, Some(&MembershipState::Join)));
+        }
+        for membership in [
+            None,
+            Some(MembershipState::Invite),
+            Some(MembershipState::Leave),
+            Some(MembershipState::Ban),
+        ] {
+            assert!(!joined_scope(RoomState::Joined, membership.as_ref()));
+        }
+        assert!(active_incoming(false, false, false, false));
+        for flags in [
+            (true, false, false, false),
+            (false, true, false, false),
+            (false, false, true, false),
+            (false, false, false, true),
+        ] {
+            assert!(!active_incoming(flags.0, flags.1, flags.2, flags.3));
+        }
+        assert!(live_offer(Duration::from_secs(599), true));
+        assert!(!live_offer(Duration::from_secs(600), true));
+        assert!(!live_offer(Duration::ZERO, false));
     }
 }

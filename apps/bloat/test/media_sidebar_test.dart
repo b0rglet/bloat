@@ -243,9 +243,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Sender identity has not been verified'), findsNothing);
       expect(
-        findGlassTooltip('Sender identity has not been verified'),
+        find.text('Sender identity was not verified for this message'),
+        findsNothing,
+      );
+      expect(
+        findGlassTooltip('Sender identity was not verified for this message'),
         findsWidgets,
       );
       final before = tester.getRect(findGlassTooltip('Earlier'));

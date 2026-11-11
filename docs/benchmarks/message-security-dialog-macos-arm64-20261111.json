@@ -1,0 +1,57 @@
+{
+  "base_commit": "f02f8ffd6f435713a0c77698e94aed71d205d13d",
+  "scope": "Message-security dialog layout and navigation follow-up to user verification.",
+  "confirmed_layout_issue": "At 480x420 and double-size text, the old three-action footer occupied about 153 logical pixels and left the explanation below the initial scroll viewport.",
+  "changes": [
+    "Opaque Glass surface scoped to this dialog.",
+    "Warning and explanation first, with full selectable identities in a subdued block.",
+    "Navigation actions inside the scrollable content; only Done remains fixed in the footer.",
+    "One explicit Cupertino scrollbar with a persistent thumb and fixed gutter; platform scroll physics preserved.",
+    "Verification and account settings replace the explanation in the same route, preserving captured account scope and the outer read-obscuring hold."
+  ],
+  "checks": {
+    "focused_layout_tests": {
+      "passed": 7,
+      "exit_code": 0,
+      "coverage": [
+        "dark/light themes",
+        "normal/narrow windows and double-size text",
+        "long full Matrix IDs",
+        "stable geometry across rebuilds",
+        "single scrollbar and no backdrop filter",
+        "scrollable actions and fixed Done",
+        "same-route navigation"
+      ]
+    },
+    "verification_regression_tests": {
+      "passed": 33,
+      "exit_code": 0
+    },
+    "full_app_tests": {
+      "passed": 1098,
+      "exit_code": 0,
+      "command": "cd apps/bloat && flutter test --no-pub --concurrency=2 --reporter expanded"
+    },
+    "workspace_flutter_analyze": {
+      "exit_code": 0,
+      "result": "No issues found"
+    },
+    "changed_dart_format": "passed",
+    "macos_release": {
+      "exit_code": 0,
+      "command": "dart tool/package_alpha.dart",
+      "signed_bundle_audits": "passed",
+      "native_abi": 20,
+      "native_lock_release": "43f3998b663d",
+      "archive_sha256": "d3e57427042d4d39868fe9fa96fc416c72e04b190e325f791c0bc898fa56ab8e",
+      "archive_bytes": 33768765
+    }
+  },
+  "visual_inspection": "Before and after Flutter renders using real macOS fonts were inspected at normal and double-size text in dark/light themes.",
+  "limits": [
+    "Temporal flicker was not reproduced; the confirmed issue was layout and modal stacking. Hover followed by keyboard activation passed without production tooltip changes.",
+    "No Rust, native ABI or Glass toolkit implementation changed. Native and crypto checks are recorded in user-verification-macos-arm64-20261111.json.",
+    "The signed app was not launched by the agent or tested against real account storage."
+  ],
+  "recorded_at_utc": "2026-11-11 18:44:14 UTC"
+}

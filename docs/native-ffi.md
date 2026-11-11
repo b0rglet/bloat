@@ -142,6 +142,16 @@ Numeric resource IDs name sessions, browser flows, and verifications. Explicit
 cleanup runs inside the owning Tokio runtime. Async jobs retain their Dart
 owner; disposing an owner also cancels its outstanding jobs.
 
+`ChatSession.requestUserVerification(userId)` starts SDK-owned SAS verification
+with another joined-room member. It uses the same verification handle and
+stream as self-device verification, but requires the local account's verified
+identity and signing keys. Incoming offers carry opaque identifiers bound to
+the SDK request's sender, room and flow; acceptance rechecks their scope.
+Other-user completion requires SDK identity trust, not just matching device
+codes. These account operations are unavailable on timeline-only handles.
+The [user-verification validation record](benchmarks/user-verification-macos-arm64-20261111.json)
+records two-user SAS, restored-history provenance, lifecycle tests and native builds.
+
 A single-result call completes from one native port message. Streams permit
 four unacknowledged buffers. Pausing postpones decoding and acknowledgement;
 cancelling releases pending buffers and waits for a terminal message after

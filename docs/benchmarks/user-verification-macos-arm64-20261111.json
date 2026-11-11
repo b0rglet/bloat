@@ -1,0 +1,139 @@
+{
+  "base_commit": "f02f8ffd6f435713a0c77698e94aed71d205d13d",
+  "branch": "master",
+  "scope": "Other-user SAS verification, account-scoped incoming requests and actionable message-security explanations.",
+  "native_abi": 20,
+  "native_lock": {
+    "release": "43f3998b663d",
+    "date": "2026-11-11",
+    "files": {
+      "aarch64-apple-darwin/libbloat_core.dylib": "d3bb49a44cb39453a6299ea8d791e6a3ac189fa08c2d0c00da9195d499c536cc",
+      "x86_64-pc-windows-msvc/bloat_core.dll": "30cc861843163e249c68554c833adb05c8ea6134bc49cd772d619fa68a28160d",
+      "aarch64-pc-windows-msvc/bloat_core.dll": "e3be009bedf4fd98cc308c60b0b2e3fba2c5a99efd6cf1eee6a3c3eea75976c8",
+      "x86_64-unknown-linux-gnu/libbloat_core.so": "1a928e8ce5042f4701351d4757220df0f5ed2d4bd37f20139a08f9d5c6b05e0f",
+      "aarch64-unknown-linux-gnu/libbloat_core.so": "f3da1ac7aaa123f24ca82e52ab238f203534a3a14582a93530353c63d5dc9ca5"
+    }
+  },
+  "native_source_fingerprint": "747ca2fee0acc6ef529da1a8e5260e2585adfdf9b221109d43aa6f336b54ed09",
+  "checks": {
+    "workspace_flutter_analyze": "passed",
+    "changed_dart_format": "passed",
+    "flutter_tests": {
+      "passed": 1090,
+      "command": "cd apps/bloat && flutter test --no-pub --concurrency=2 --reporter expanded"
+    },
+    "focused_verification_widgets": {
+      "passed": 37,
+      "included_in_full_suite": true,
+      "coverage": [
+        "sender and member actions",
+        "account changes and restricted thread views",
+        "cross-account search",
+        "request and stream failures",
+        "pending-request cancellation",
+        "explicit SAS comparison and mismatch",
+        "nested read-exposure obscuring",
+        "keyboard activation and large text"
+      ]
+    },
+    "matrix_package_tests": {
+      "passed": 57,
+      "coverage": "All eight test files: 11 codec, 5 native transport and 41 remaining tests. Native transport covers ABI rejection, bounded streams, cancellation, owner disposal and isolate teardown."
+    },
+    "rust_core": {
+      "passed": 162,
+      "ignored": 3,
+      "command": "cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked",
+      "note": "Existing fixture-only unit entry points remain ignored; real public-ABI fixtures ran separately."
+    },
+    "rust_format": "passed",
+    "rust_clippy": "passed, all targets with warnings denied",
+    "native_licenses": "passed",
+    "other_user_verification": {
+      "command": "dart tool/test_user_verification.dart",
+      "exit_code": 0,
+      "coverage": [
+        "explicit incoming acceptance and rejection",
+        "mismatched-code cancellation",
+        "reversed requester and matching SAS on both sides",
+        "actual SDK user-identity trust before reporting completion",
+        "verified messages using fresh encryption sessions",
+        "backup-only history recovery on a fresh verified recipient device"
+      ]
+    },
+    "self_device_interoperability": {
+      "command": "BLOAT_INTEROP_DART=1 dart tool/test_matrix_interop.dart",
+      "exit_code": 0,
+      "coverage": "Independent Matrix JS cross-signing, recovery, signed-recipient restriction, self-device SAS, Spaces and thread/context operations."
+    },
+    "real_thread_lifecycle": {
+      "command": "dart tool/test_matrix_threads.dart",
+      "exit_code": 0,
+      "coverage": "Concurrent encrypted room/thread streams, scoped edits and receipts, paused-stream cancellation, offline queue survival, parent cancellation and isolate teardown."
+    },
+    "native_reproducibility": {
+      "status": "passed",
+      "reference_builds": "All five locked targets rebuilt from pinned source; no prebuilt Matrix library or hash bypass.",
+      "independent_builds": [
+        {
+          "command": "dart tool/verify_native.dart aarch64-apple-darwin",
+          "exit_code": 0
+        },
+        {
+          "command": "dart tool/verify_native.dart x86_64-unknown-linux-gnu",
+          "exit_code": 0
+        },
+        {
+          "command": "dart tool/verify_native.dart aarch64-unknown-linux-gnu",
+          "exit_code": 0
+        },
+        {
+          "command": "dart tool/verify_native.dart x86_64-pc-windows-msvc",
+          "exit_code": 0
+        },
+        {
+          "command": "dart tool/verify_native.dart aarch64-pc-windows-msvc",
+          "exit_code": 0
+        }
+      ]
+    },
+    "macos_release": {
+      "command": "dart tool/package_alpha.dart",
+      "exit_code": 0,
+      "explicit_packaged_audit_exit_code": 0,
+      "configured_local_certificate_verified": true,
+      "library_validation_mode": "existing configured local-certificate exception",
+      "native_loader_code_sections_match_lock": true,
+      "hardened_runtime_verified": true,
+      "debugger_access_absent": true,
+      "native_license_assets_verified": true,
+      "fixture_entrypoints_absent": true,
+      "compiled_main_sha256": "e470ada4a41f7c5d01f8d61c2c2d06822ef08baa355c752d994f0ac1038c4882",
+      "archive_sha256": "ff52fcfdea5d5ea23bbe821962e562234cf55ce0b05e4fab820bf95440f52c94",
+      "archive_bytes": 33763949
+    }
+  },
+  "observed_sdk_trust_behavior": [
+    "Existing messages and new messages using a pre-verification encryption session retained unverifiedIdentity after successful user verification.",
+    "Messages using fresh directly shared sessions after verification reported verified.",
+    "A fresh verified recipient restored the exact historical event from backup with all source clients closed and reported authenticityNotGuaranteed.",
+    "Warnings remain SDK-derived. No application or SDK code promotes old message trust or hides warnings after verification."
+  ],
+  "test_harness_corrections": [
+    "The first runtime attempt used invites instead of the fixture worker invitations field; corrected before the successful complete rerun.",
+    "New widget fixtures use the existing bounded fake-clock/real-zone teardown helper; no production shutdown changes were made."
+  ],
+  "environment": {
+    "host": "macOS ARM64",
+    "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer",
+    "homeserver": "Source-verified disposable loopback Tuwunel"
+  },
+  "limits": [
+    "No real account credentials, account Keychain data or real contact verification were used. The packaged app was not launched by the agent.",
+    "The restored-history fixture reproduces a warning mechanism; it does not prove the cause in the user’s private chat.",
+    "Linux and Windows artifacts were cross-compiled and independently rebuilt; their native desktop UI/runtime was not exercised.",
+    "Independent Matrix JS interoperability covered self-device verification; the new two-user acceptance used two Bloat public-ABI clients.",
+    "The Release candidate uses local development signing, not public distribution signing or notarization."
+  ],
+  "recorded_at_utc": "2026-11-11T18:12:46.789071Z"
+}

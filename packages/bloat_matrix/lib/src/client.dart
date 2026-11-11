@@ -190,19 +190,19 @@ class ChatSession extends NativeHandle {
 
   Future<SessionRecord> sessionRecord() => _call(3, null, readSessionRecord);
 
-  Stream<List<VerificationOffer>> watchVerificationOffers() => _watch(
-    72,
-    null,
-    (r) => r.list(
-      () => VerificationOffer(
-        id: r.string(),
-        userId: r.string(),
-        deviceId: r.string(),
-      ),
-    ),
-  );
+  Stream<List<VerificationOffer>> watchVerificationOffers() =>
+      _watch(72, null, (r) => r.list(() => readVerificationOffer(r)));
   Future<DeviceVerification> acceptVerificationOffer(String id) =>
       _call(73, WireWriter()..string(id), (r) => DeviceVerification._(r.u64()));
+
+  /// Request SAS verification of another joined room member's identity.
+  /// The SDK reuses or creates a direct conversation for the request.
+  /// This device must be verified and hold the account's cross-signing keys.
+  Future<DeviceVerification> requestUserVerification(String userId) => _call(
+    97,
+    WireWriter()..string(userId),
+    (r) => DeviceVerification._(r.u64()),
+  );
   Future<void> rejectVerificationOffer(String id) =>
       _call(74, WireWriter()..string(id), (r) {});
 

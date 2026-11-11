@@ -156,7 +156,10 @@ class _AccountContentState extends State<AccountContent> {
     await showBloatDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => VerificationDialog(session: session),
+      builder: (_) => VerificationDialog(
+        session: session,
+        localAccountId: widget.backend.userId,
+      ),
     );
   });
   Future<void> _recover() => _run(() async {
@@ -321,12 +324,18 @@ class _AccountContentState extends State<AccountContent> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Verify another device'),
-                        BloatSelectableText(
-                          '${offer.userId}\nDevice: ${offer.deviceId}',
+                        Text(
+                          offer.userId == widget.backend.userId
+                              ? 'Verify another device'
+                              : 'Verification request',
                         ),
-                        const Text(
-                          'Accept only if you started verification on this device.',
+                        BloatSelectableText(
+                          'From: ${offer.userId}\nYour account: ${widget.backend.userId}\nDevice: ${offer.deviceId}',
+                        ),
+                        Text(
+                          offer.userId == widget.backend.userId
+                              ? 'Accept only if you started verification on your other device.'
+                              : 'Accept only if you expect this request. Compare the code with this person over a trusted channel.',
                         ),
                         Wrap(
                           spacing: 8,
@@ -348,6 +357,8 @@ class _AccountContentState extends State<AccountContent> {
                               onPressed: _busy
                                   ? null
                                   : () => _run(() async {
+                                      final localAccountId =
+                                          widget.backend.userId;
                                       final session =
                                           await (widget.backend
                                                   as IncomingVerificationBackend)
@@ -364,6 +375,11 @@ class _AccountContentState extends State<AccountContent> {
                                         builder: (_) => VerificationDialog(
                                           session: session,
                                           incoming: true,
+                                          localAccountId: localAccountId,
+                                          otherUserId:
+                                              offer.userId == localAccountId
+                                              ? null
+                                              : offer.userId,
                                         ),
                                       );
                                     }),
@@ -607,9 +623,12 @@ class VerificationDialog extends StatefulWidget {
     super.key,
     required this.session,
     this.incoming = false,
+    this.localAccountId,
+    this.otherUserId,
   });
   final VerificationSession session;
   final bool incoming;
+  final String? localAccountId, otherUserId;
   @override
   State<VerificationDialog> createState() => _VerificationDialogState();
 }
@@ -620,18 +639,22 @@ class _VerificationDialogState extends State<VerificationDialog> {
   String? _error;
   bool _busy = false;
   bool _cancellationStarted = false;
+  bool _streamFailed = false;
   @override
   void initState() {
     super.initState();
     _subscription = widget.session.watch().listen(
       (state) {
-        if (mounted) setState(() => _state = state);
+        if (mounted && !_streamFailed) setState(() => _state = state);
       },
-      onError: (Object _) {
+      onError: (Object error) {
         if (mounted) {
-          setState(
-            () => _error = 'Verification disconnected. Cancel and try again.',
-          );
+          setState(() {
+            _streamFailed = true;
+            _error = error is ChatFailure
+                ? error.message
+                : 'Verification disconnected. Cancel and try again.';
+          });
         }
       },
     );
@@ -699,20 +722,47 @@ class _VerificationDialogState extends State<VerificationDialog> {
     child: BloatDialog(
       scrollable: true,
       title: Text(
-        _state.stage == 'done' ? 'Device verified' : 'Verify this device',
+        widget.otherUserId != null
+            ? (_state.stage == 'done'
+                  ? 'Verification completed'
+                  : 'Verify user')
+            : (_state.stage == 'done'
+                  ? 'Device verified'
+                  : 'Verify this device'),
       ),
       content: SizedBox(
         width: 490,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (widget.localAccountId case final localAccountId?) ...[
+              BloatSelectableText('Your account: $localAccountId'),
+              const SizedBox(height: 8),
+            ],
+            if (widget.otherUserId case final otherUserId?) ...[
+              BloatSelectableText('Verify: $otherUserId'),
+              const SizedBox(height: 12),
+            ],
             Text(switch (_state.stage) {
-              'compare' => 'Compare these emoji and numbers with your other device. Confirm only if they match exactly.',
-              'waiting' => 'Waiting for confirmation on your other device…',
-              'done' => 'Both devices confirmed the same code. This device is now trusted.',
+              'compare' =>
+                widget.otherUserId != null
+                    ? 'Compare these emoji and numbers with this person over a trusted channel, such as in person or a call. Confirm only if they match exactly.'
+                    : 'Compare these emoji and numbers with your other device. Confirm only if they match exactly.',
+              'waiting' =>
+                widget.otherUserId != null
+                    ? 'Waiting for verification to finish…'
+                    : 'Waiting for confirmation on your other device…',
+              'done' =>
+                widget.otherUserId != null
+                    ? 'Both sides confirmed the same code. Message warnings may still need additional trusted key information.'
+                    : 'Both devices confirmed the same code. This device is now trusted.',
               'cancelled' => 'Verification was cancelled or expired. You can start a new request.',
               _ =>
-                widget.incoming
+                widget.otherUserId != null
+                    ? (widget.incoming
+                          ? 'The request is accepted. Compare the code with this person when it appears.'
+                          : 'Ask this person to accept the verification request in their Matrix client.')
+                    : widget.incoming
                     ? 'Return to the other device and compare the verification code when it appears.'
                     : 'Open an existing trusted Matrix client and accept the verification request from Bloat.',
             }),
@@ -750,7 +800,8 @@ class _VerificationDialogState extends State<VerificationDialog> {
                 style: const TextStyle(fontSize: 24, fontFamily: 'monospace'),
               ),
             ],
-            if (_state.stage == 'waiting' || _state.stage == 'requested')
+            if (!_streamFailed &&
+                (_state.stage == 'waiting' || _state.stage == 'requested'))
               const Padding(
                 padding: EdgeInsets.only(top: 24),
                 child: BloatProgress(),
@@ -777,7 +828,7 @@ class _VerificationDialogState extends State<VerificationDialog> {
             onPressed: _busy ? null : _cancel,
             child: const Text('Cancel'),
           ),
-          if (_state.stage == 'compare') ...[
+          if (_state.stage == 'compare' && !_streamFailed) ...[
             BloatTextButton(
               onPressed: _busy ? null : () => _cancel(mismatch: true),
               child: const Text('They don’t match'),

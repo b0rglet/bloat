@@ -688,7 +688,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                       child: BloatTextButton(
                         onPressed: widget.onAccountSettings,
                         child: Text(
-                          'Review device verification (${offers.length})',
+                          'Review verification requests (${offers.length})',
                         ),
                       ),
                     ),

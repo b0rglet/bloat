@@ -10,6 +10,7 @@ import '../../core/read_state.dart';
 import '../../core/thread_backend.dart';
 import '../../core/thread_overview.dart';
 import '../timeline/conversation_view.dart';
+import '../account/user_verification.dart';
 import '../timeline/timeline_layout.dart';
 import 'conversation_sidebar.dart';
 
@@ -124,6 +125,7 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
               child: ExcludeFocus(
                 excluding: !isOverview,
                 child: _ThreadOverview(
+                  controller: controller,
                   overview: _overview,
                   onOpen: (entry) {
                     final room = controller.selection.value;
@@ -239,7 +241,12 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
 }
 
 class _ThreadOverview extends StatefulWidget {
-  const _ThreadOverview({required this.overview, required this.onOpen});
+  const _ThreadOverview({
+    required this.overview,
+    required this.onOpen,
+    required this.controller,
+  });
+  final ChatController controller;
   final ThreadOverviewController overview;
   final ValueChanged<ThreadOverviewEntry> onOpen;
   @override
@@ -375,7 +382,16 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                                 if (entry.root.authenticity.warning
                                     case final warning?) ...[
                                   const SizedBox(width: 4),
-                                  MessageWarningIcon(message: warning),
+                                  MessageWarningIcon(
+                                    message: warning,
+                                    onPressed: () => showMessageSecurityDetails(
+                                      context,
+                                      authenticity: entry.root.authenticity,
+                                      senderId: entry.root.senderId,
+                                      backend: widget.controller.accountBackend,
+                                      controller: widget.controller,
+                                    ),
+                                  ),
                                 ],
                               ],
                             ),
@@ -431,7 +447,19 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                                 children: [
                                   if (last.authenticity.warning
                                       case final warning?) ...[
-                                    MessageWarningIcon(message: warning),
+                                    MessageWarningIcon(
+                                      message: warning,
+                                      onPressed: () =>
+                                          showMessageSecurityDetails(
+                                            context,
+                                            authenticity: last.authenticity,
+                                            senderId: last.senderId,
+                                            backend: widget
+                                                .controller
+                                                .accountBackend,
+                                            controller: widget.controller,
+                                          ),
+                                    ),
                                     const SizedBox(width: 4),
                                   ],
                                   Expanded(
@@ -679,7 +707,16 @@ class _ThreadOriginState extends State<_ThreadOrigin> {
                   if (widget.message.authenticity.warning
                       case final warning?) ...[
                     const SizedBox(width: 4),
-                    MessageWarningIcon(message: warning),
+                    MessageWarningIcon(
+                      message: warning,
+                      onPressed: () => showMessageSecurityDetails(
+                        context,
+                        authenticity: widget.message.authenticity,
+                        senderId: widget.message.senderId,
+                        backend: widget.controller.accountBackend,
+                        controller: widget.controller,
+                      ),
+                    ),
                   ],
                 ],
               ),

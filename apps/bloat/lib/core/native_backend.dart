@@ -35,6 +35,7 @@ class NativeBackend
     implements
         ChatBackend,
         AccountBackend,
+        UserVerificationBackend,
         SessionPersistenceBackend,
         CheckedShutdownBackend,
         ProcessExitBackend,
@@ -377,6 +378,12 @@ class NativeBackend
   Future<VerificationSession> requestVerification() => coreCall(
     () async => _NativeVerification(await _session.requestDeviceVerification()),
   );
+  @override
+  Future<VerificationSession> requestUserVerification(String userId) =>
+      coreCall(
+        () async =>
+            _NativeVerification(await _session.requestUserVerification(userId)),
+      );
   @override
   Future<void> recoverKeys(String key) =>
       coreCall(() => _session.recoverKeys(recoveryKey: key));
@@ -781,7 +788,8 @@ class _NativeVerification implements VerificationSession {
   _NativeVerification(this.session);
   final matrix.DeviceVerification session;
   @override
-  Stream<VerificationState> watch() => session.watch().map(toVerificationState);
+  Stream<VerificationState> watch() =>
+      mapCoreErrors(session.watch().map(toVerificationState));
   @override
   Future<void> confirm() => coreCall(session.confirm);
 

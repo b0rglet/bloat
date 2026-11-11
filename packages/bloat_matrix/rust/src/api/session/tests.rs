@@ -721,7 +721,7 @@ async fn side_view_shares_sdk_ownership_and_has_independent_cancellation() {
     ));
     assert!(parent.timeline_view().is_err());
     assert!(view.timeline_view().is_err());
-    for op in [4, 11, 12, 14, 18, 24, 25, 76, 82, 86, 93] {
+    for op in [4, 11, 12, 14, 18, 24, 25, 76, 82, 86, 93, 97] {
         assert!(!view.allows_operation(op), "side view accepted {op}");
     }
     for op in [5, 6, 7, 10, 26, 37, 43, 70, 71, 81] {
@@ -736,6 +736,37 @@ async fn side_view_shares_sdk_ownership_and_has_independent_cancellation() {
     parent.shutdown().await;
     assert!(next.ensure_open().is_err());
     assert!(parent.timeline_view().is_err());
+}
+
+#[tokio::test]
+async fn person_verification_requires_local_trust_before_any_network_request() {
+    let directory = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let client = build_client(
+        &format!("http://{}", listener.local_addr().unwrap()),
+        directory.path().to_str().unwrap(),
+        "disposable-local-store-key-32-characters",
+        false,
+    )
+    .await
+    .unwrap();
+    let session = ChatSession::from_client(client).await.unwrap();
+    let error = match session
+        .request_user_verification("@peer:example.org".to_owned())
+        .await
+    {
+        Err(error) => error,
+        Ok(_) => panic!("a session without trusted cross-signing secrets must fail"),
+    };
+    assert_eq!(error.kind, CoreErrorKind::Authentication);
+    assert!(!error.retryable);
+    assert!(error.message.contains("recover your account keys"));
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    session.shutdown().await;
 }
 
 #[test]

@@ -434,6 +434,7 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
                         context,
                         widget.controller,
                         (_) => RoomDirectoryDialog(
+                          controller: widget.controller,
                           backend:
                               widget.controller.backend as RoomDirectoryBackend,
                           room: widget.room,

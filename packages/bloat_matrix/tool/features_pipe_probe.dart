@@ -20,7 +20,35 @@ Future<void> main() async {
   TimelineUpdate? timeline;
   List<VerificationOffer> offers = [];
   VerificationUpdate? verificationState;
+  Object? verificationError;
+  var verificationPhase = 'requested';
   int generation = 0;
+  Future<void> releaseVerification({bool mismatch = false}) async {
+    final previous = verification;
+    verification = null;
+    try {
+      if (previous != null) await previous.cancel(mismatch: mismatch);
+    } finally {
+      await verificationStream?.cancel();
+      verificationStream = null;
+      previous?.dispose();
+      verificationState = null;
+      verificationError = null;
+      verificationPhase = 'cancelled';
+    }
+  }
+
+  void watchVerification(DeviceVerification value) {
+    verification = value;
+    verificationPhase = 'requested';
+    verificationState = null;
+    verificationError = null;
+    verificationStream = value.watch().listen(
+      (value) => verificationState = value,
+      onError: (Object error) => verificationError = error,
+    );
+  }
+
   Future<Object?> command(Map<String, dynamic> a) async {
     switch (a['op']) {
       case 'login':
@@ -146,18 +174,34 @@ Future<void> main() async {
             {'id': offer.id, 'user': offer.userId, 'device': offer.deviceId},
         ];
       case 'accept_verification':
-        verification = await session!.acceptVerificationOffer(
-          a['id'] as String,
-        );
-        verificationStream = verification!.watch().listen(
-          (value) => verificationState = value,
-          onError: (Object _) {},
+        await releaseVerification();
+        watchVerification(
+          await session!.acceptVerificationOffer(a['id'] as String),
         );
         return null;
+      case 'request_user_verification':
+        await releaseVerification();
+        watchVerification(
+          await session!.requestUserVerification(a['user'] as String),
+        );
+        return null;
+      case 'request_device_verification':
+        await releaseVerification();
+        watchVerification(await session!.requestDeviceVerification());
+        return null;
+      case 'reject_verification':
+        await session!.rejectVerificationOffer(a['id'] as String);
+        return null;
+      case 'cancel_verification':
+        await releaseVerification(mismatch: a['mismatch'] == true);
+        return null;
       case 'verification_state':
+        if (verificationError case final error?) throw error;
         return {
-          'stage': verificationState?.stage ?? 'requested',
+          'stage': verificationState?.stage ?? verificationPhase,
           'decimals': verificationState?.decimals ?? <int>[],
+          'emoji': verificationState?.emoji ?? <String>[],
+          'device': verificationState?.deviceId ?? '',
         };
       case 'confirm_verification':
         await verification!.confirm();

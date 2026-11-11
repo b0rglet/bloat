@@ -32,7 +32,7 @@ extension MessageAuthenticityPresentation on MessageAuthenticity {
     MessageAuthenticity.unsignedDevice =>
       'Sending device is not verified by its owner',
     MessageAuthenticity.unverifiedIdentity =>
-      'Sender identity has not been verified',
+      'Sender identity was not verified for this message',
     MessageAuthenticity.verificationViolation =>
       'Previously verified sender identity has changed',
     MessageAuthenticity.mismatchedSender =>

@@ -5,8 +5,10 @@ import '../../app/native_widgets.dart';
 
 import '../../app/glass_widgets.dart';
 import '../../core/chat_controller.dart';
+import '../../core/chat_backend.dart';
 import '../../core/models.dart';
 import '../../core/room_directory_backend.dart';
+import '../account/user_verification.dart';
 
 class RoomDirectoryDialog extends StatefulWidget {
   const RoomDirectoryDialog({
@@ -15,11 +17,13 @@ class RoomDirectoryDialog extends StatefulWidget {
     required this.room,
     this.embedded = false,
     this.onBeginOperation,
+    this.controller,
   });
   final RoomDirectoryBackend backend;
   final ChatRoom room;
   final bool embedded;
   final VoidCallback Function()? onBeginOperation;
+  final ChatController? controller;
   @override
   State<RoomDirectoryDialog> createState() => _RoomDirectoryDialogState();
 }
@@ -240,20 +244,45 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                         itemCount: value.members.length,
                         itemBuilder: (context, index) {
                           final person = value.members[index];
+                          final accountBackend =
+                              widget.controller?.accountBackend ??
+                              (widget.backend is ChatBackend
+                                  ? widget.backend as ChatBackend
+                                  : null);
                           return Padding(
                             padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            child: Row(
                               children: [
-                                Text(
-                                  '${person.name}${person.membership == 'invite' ? ' · Invited' : ''}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${person.name}${person.membership == 'invite' ? ' · Invited' : ''}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      BloatSelectableText(
+                                        person.id,
+                                        style: BloatTheme.of(context)
+                                            .text
+                                            .small,
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                BloatSelectableText(
-                                  person.id,
-                                  style: BloatTheme.of(context).text.small,
-                                ),
+                                if (person.membership == 'join' &&
+                                    canVerifyUser(accountBackend, person.id))
+                                  BloatTextButton(
+                                    onPressed: () => showUserVerification(
+                                      context,
+                                      backend: accountBackend!,
+                                      userId: person.id,
+                                      controller: widget.controller,
+                                    ),
+                                    child: const Text('Verify user…'),
+                                  ),
                               ],
                             ),
                           );

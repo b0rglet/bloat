@@ -11,6 +11,7 @@ import '../../core/chat_controller.dart';
 import '../../core/media_backend.dart';
 import '../../core/media_history.dart';
 import '../../core/models.dart';
+import '../account/user_verification.dart';
 import 'attachment_view.dart';
 import 'media_page_gestures.dart';
 
@@ -186,6 +187,14 @@ class _MediaHistoryViewState extends State<MediaHistoryView> {
                             itemBuilder: (context, index) {
                               final message = page.items[index];
                               return MediaHistoryTile(
+                                onShowSecurityDetails: () =>
+                                    showMessageSecurityDetails(
+                                      context,
+                                      authenticity: message.authenticity,
+                                      senderId: message.senderId,
+                                      backend: widget.controller.accountBackend,
+                                      controller: widget.controller,
+                                    ),
                                 key: ValueKey((
                                   message.eventId,
                                   _history.revision,
@@ -290,11 +299,13 @@ class MediaHistoryTile extends StatelessWidget {
     required this.message,
     required this.load,
     this.onShowMessage,
+    this.onShowSecurityDetails,
     this.autoPreview = false,
   });
   final ChatMessage message;
   final Future<Uint8List> Function()? load;
   final VoidCallback? onShowMessage;
+  final VoidCallback? onShowSecurityDetails;
   final bool autoPreview;
 
   @override
@@ -318,6 +329,7 @@ class MediaHistoryTile extends StatelessWidget {
             '${message.senderName}${message.threadRootId != null ? ' · Thread' : ''}',
         timestampLabel: timestamp,
         warning: message.authenticity.warning,
+        onShowSecurityDetails: onShowSecurityDetails,
         autoPreview: autoPreview,
         load: load,
         onShowMessage: onShowMessage,

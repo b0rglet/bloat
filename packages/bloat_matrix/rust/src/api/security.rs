@@ -4,12 +4,16 @@ use std::{
 };
 
 use matrix_sdk::{
+    Client,
     encryption::{
         VerificationState,
         recovery::RecoveryState,
         verification::{SasState, SasVerification, VerificationRequest, VerificationRequestState},
     },
-    ruma::events::key::verification::VerificationMethod,
+    ruma::{
+        UserId,
+        events::{key::verification::VerificationMethod, room::member::MembershipState},
+    },
 };
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -57,6 +61,67 @@ impl ChatSession {
             .await
             .map_err(|_| security_error())?;
         Ok(DeviceVerification {
+            client: RuntimeValue::new(self.client.clone()),
+            request: RuntimeValue::new(request),
+            sas: Mutex::new(None),
+            confirmed: AtomicBool::new(false),
+            stop: self.stop.child_token(),
+        })
+    }
+
+    pub(super) async fn ensure_user_verification_ready(&self) -> Result<(), CoreError> {
+        self.ensure_open()?;
+        let encryption = self.client.encryption();
+        if encryption.verification_state().get() != VerificationState::Verified
+            || !encryption
+                .cross_signing_status()
+                .await
+                .is_some_and(|status| status.is_complete())
+        {
+            return Err(CoreError::new(
+                CoreErrorKind::Authentication,
+                "Verify this device or recover your account keys before verifying another person.",
+                false,
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn request_user_verification(
+        &self,
+        user_id: String,
+    ) -> Result<DeviceVerification, CoreError> {
+        self.ensure_open()?;
+        let user = verification_user(&user_id, self.client.user_id())?;
+        self.ensure_user_verification_ready().await?;
+        if !shares_joined_room(&self.client, &user).await? {
+            return Err(CoreError::invalid(
+                "Choose a current member of a room you have joined.",
+            ));
+        }
+        let identity = self
+            .client
+            .encryption()
+            .request_user_identity(&user)
+            .await
+            .map_err(|_| security_error())?
+            .ok_or_else(|| {
+                CoreError::new(
+                    CoreErrorKind::Authentication,
+                    "This person has not set up a verification identity yet.",
+                    false,
+                )
+            })?;
+        // Use the SDK's DM selection and request state machine. Serialize with
+        // our other direct-conversation creation path to avoid duplicate DMs.
+        let _creation = self.dm_creations.lock().await;
+        self.ensure_open()?;
+        let request = identity
+            .request_verification_with_methods(vec![VerificationMethod::SasV1])
+            .await
+            .map_err(|_| security_error())?;
+        Ok(DeviceVerification {
+            client: RuntimeValue::new(self.client.clone()),
             request: RuntimeValue::new(request),
             sas: Mutex::new(None),
             confirmed: AtomicBool::new(false),
@@ -134,6 +199,23 @@ impl ChatSession {
     }
 }
 
+fn verification_user(
+    value: &str,
+    own: Option<&UserId>,
+) -> Result<matrix_sdk::ruma::OwnedUserId, CoreError> {
+    let user = (value.len() <= 4096)
+        .then(|| UserId::parse(value.trim()))
+        .transpose()
+        .map_err(|_| CoreError::invalid("Choose a complete Matrix user ID to verify."))?
+        .ok_or_else(|| CoreError::invalid("Choose a complete Matrix user ID to verify."))?;
+    if own == Some(user.as_ref()) {
+        return Err(CoreError::invalid(
+            "Use device verification for your own account.",
+        ));
+    }
+    Ok(user)
+}
+
 fn security_error() -> CoreError {
     CoreError::new(
         CoreErrorKind::Network,
@@ -142,7 +224,35 @@ fn security_error() -> CoreError {
     )
 }
 
+async fn shares_joined_room(client: &Client, user: &UserId) -> Result<bool, CoreError> {
+    let mut unknown = Vec::new();
+    for room in client.joined_rooms() {
+        match room.get_member_no_sync(user).await {
+            Ok(Some(member)) if member.membership() == &MembershipState::Join => return Ok(true),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => unknown.push(room),
+        }
+    }
+    // A lazy-loaded room can lack this member locally. Check those rooms only
+    // after exhausting the cache, and don't let one unavailable room hide a
+    // valid shared membership in another room.
+    let mut failed = false;
+    for room in unknown {
+        match room.get_member(user).await {
+            Ok(Some(member)) if member.membership() == &MembershipState::Join => return Ok(true),
+            Err(_) => failed = true,
+            _ => {}
+        }
+    }
+    if failed {
+        Err(security_error())
+    } else {
+        Ok(false)
+    }
+}
+
 pub struct DeviceVerification {
+    pub(super) client: RuntimeValue<Client>,
     pub(super) request: RuntimeValue<VerificationRequest>,
     pub(super) sas: Mutex<Option<SasVerification>>,
     pub(super) confirmed: AtomicBool,
@@ -187,7 +297,10 @@ impl DeviceVerification {
         accepted: &mut bool,
     ) -> Result<VerificationUpdate, CoreError> {
         let state = self.request.state();
-        if matches!(state, VerificationRequestState::Ready { .. }) && !*started {
+        if !self.request.is_passive()
+            && matches!(state, VerificationRequestState::Ready { .. })
+            && !*started
+        {
             *started = true;
             if let Some(sas) = self
                 .request
@@ -205,6 +318,7 @@ impl DeviceVerification {
         }
         let sas = self.sas.lock().await.clone();
         if let Some(sas) = &sas
+            && !self.request.is_passive()
             && matches!(sas.state(), SasState::Started { .. })
             && !*accepted
         {
@@ -212,10 +326,14 @@ impl DeviceVerification {
             sas.accept().await.map_err(|_| security_error())?;
         }
         let stage = if self.request.is_cancelled()
+            || self.request.is_passive()
             || sas.as_ref().is_some_and(SasVerification::is_cancelled)
         {
             "cancelled"
         } else if self.request.is_done() || sas.as_ref().is_some_and(SasVerification::is_done) {
+            if !self.request.is_self_verification() {
+                self.await_verified_identity().await?;
+            }
             "done"
         } else if self.confirmed.load(Ordering::SeqCst) {
             "waiting"
@@ -254,7 +372,48 @@ impl DeviceVerification {
         })
     }
 
+    async fn await_verified_identity(&self) -> Result<(), CoreError> {
+        let encryption = self.client.encryption();
+        let user = self.request.other_user_id();
+        if encryption
+            .get_user_identity(user)
+            .await
+            .map_err(|_| security_error())?
+            .is_some_and(|identity| identity.is_verified())
+        {
+            return Ok(());
+        }
+        // SAS can finish before the SDK's queued cross-signing signature upload.
+        // Refresh through the SDK until its identity store confirms trust; never
+        // equate a successful device comparison with a signed user identity.
+        let refresh = async {
+            loop {
+                if encryption
+                    .request_user_identity(user)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|identity| identity.is_verified())
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        };
+        tokio::select! {
+            _ = self.stop.cancelled() => Err(CoreError::invalid("This verification attempt has ended.")),
+            result = tokio::time::timeout(Duration::from_secs(30), refresh) => result.map_err(|_| CoreError::new(
+                CoreErrorKind::Authentication,
+                "The comparison finished, but this person's identity could not be verified. Check your connection and verify this device or recover your account keys, then start a new verification.",
+                false,
+            )),
+        }
+    }
+
     pub async fn confirm(&self) -> Result<(), CoreError> {
+        if self.stop.is_cancelled() || self.request.is_passive() || self.request.is_cancelled() {
+            return Err(CoreError::invalid("This verification attempt has ended."));
+        }
         let sas = self.sas.lock().await.clone().ok_or_else(security_error)?;
         if !sas.can_be_presented() || self.confirmed.swap(true, Ordering::SeqCst) {
             return Err(CoreError::new(
@@ -271,7 +430,7 @@ impl DeviceVerification {
     }
 
     pub async fn cancel(&self, mismatch: bool) -> Result<(), CoreError> {
-        if !self.request.is_done() {
+        if !self.request.is_done() && !self.request.is_passive() {
             if mismatch {
                 if let Some(sas) = self.sas.lock().await.clone() {
                     sas.mismatch().await.map_err(|_| security_error())?;
@@ -282,5 +441,32 @@ impl DeviceVerification {
         }
         self.stop.cancel();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use matrix_sdk::ruma::user_id;
+
+    #[test]
+    fn person_verification_requires_a_complete_other_user_id() {
+        let own = user_id!("@alice:example.org");
+        assert_eq!(
+            verification_user(" @bob:example.org ", Some(own)).unwrap(),
+            user_id!("@bob:example.org")
+        );
+        for value in [
+            "",
+            "bob",
+            "@bob",
+            "@alice:example.org",
+            "https://example.org",
+        ] {
+            let error = verification_user(value, Some(own)).unwrap_err();
+            assert_eq!(error.kind, CoreErrorKind::InvalidInput);
+            assert!(!error.retryable);
+        }
+        assert!(verification_user(&"x".repeat(4097), Some(own)).is_err());
     }
 }

@@ -6,6 +6,8 @@ import '../../app/native_widgets.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/models.dart';
+import '../../core/chat_controller.dart';
+import '../account/user_verification.dart';
 import 'timeline_layout.dart';
 import 'message_text.dart';
 
@@ -25,6 +27,7 @@ class MessageRow extends StatelessWidget {
     this.targeted = false,
     this.attachmentView,
     this.pollView,
+    this.controller,
   });
 
   final ChatMessage message;
@@ -38,6 +41,7 @@ class MessageRow extends StatelessWidget {
   final bool targeted;
   final Widget? attachmentView;
   final Widget? pollView;
+  final ChatController? controller;
 
   Color _nameColor(BloatColors colors, Color? senderColor) {
     if (message.isOwn) return colors.accent;
@@ -141,7 +145,16 @@ class MessageRow extends StatelessWidget {
                         if (message.authenticity.warning
                             case final warning?) ...[
                           IgnoreBaseline(
-                            child: MessageWarningIcon(message: warning),
+                            child: MessageWarningIcon(
+                              message: warning,
+                              onPressed: () => showMessageSecurityDetails(
+                                context,
+                                authenticity: message.authenticity,
+                                senderId: message.senderId,
+                                backend: controller?.accountBackend,
+                                controller: controller,
+                              ),
+                            ),
                           ),
                           const SizedBox(width: 4),
                         ],
@@ -264,6 +277,18 @@ class MessageRow extends StatelessWidget {
                                                         ),
                                                         MessageWarningIcon(
                                                           message: warning,
+                                                          onPressed: () =>
+                                                              showMessageSecurityDetails(
+                                                                context,
+                                                                authenticity: reply
+                                                                    .authenticity,
+                                                                senderId: reply
+                                                                    .senderId,
+                                                                backend: controller
+                                                                    ?.accountBackend,
+                                                                controller:
+                                                                    controller,
+                                                              ),
                                                         ),
                                                       ],
                                                     ],

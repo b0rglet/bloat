@@ -49,6 +49,10 @@ class ChatController {
   }
 
   final ChatBackend backend;
+
+  /// Account security belongs to the original account owner, even when this
+  /// controller renders a restricted, independently numbered timeline view.
+  ChatBackend get accountBackend => _parent?.accountBackend ?? backend;
   ValueNotifier<List<ChatRoom>> get rooms => _account.rooms;
   final verificationOffers = ValueNotifier<List<DeviceVerificationOffer>>(
     const [],
@@ -1424,21 +1428,18 @@ class ChatController {
         fresh.kind == old.kind &&
         fresh.senderName == old.senderName &&
         fresh.authenticity == old.authenticity &&
-        fresh.attachment?.contentRevision ==
-            old.attachment?.contentRevision) {
+        fresh.attachment?.contentRevision == old.attachment?.contentRevision) {
       return;
     }
     final messages = pane.timeline.value.messages;
     pane.timeline.value = pane.timeline.value.copyWith(
       messages: [
         if (old == null) target,
-        for (final message in old == null && messages.length > 499
-            ? messages.skip(messages.length - 499)
-            : messages)
-          if (message.eventId == root)
-            target
-          else
-            message,
+        for (final message
+            in old == null && messages.length > 499
+                ? messages.skip(messages.length - 499)
+                : messages)
+          if (message.eventId == root) target else message,
       ],
       error: pane.timeline.value.error,
     );
@@ -1565,7 +1566,11 @@ class ChatController {
     await revealQueuedMessages(roomId, generation: generation);
   }
 
-  Future<void> _acknowledgeDraft(String key, Object? intent, String body) async {
+  Future<void> _acknowledgeDraft(
+    String key,
+    Object? intent,
+    String body,
+  ) async {
     // The account can accept an enqueue acknowledgement while its originating
     // pane is closing, up to account freeze or disposal.
     if (!_account.acceptingChanges ||

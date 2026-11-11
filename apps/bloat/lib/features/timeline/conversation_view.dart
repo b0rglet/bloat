@@ -515,6 +515,7 @@ class _ConversationViewState extends State<ConversationView> {
                                     draftKey: state.draftKey,
                                     message: message,
                                     child: MessageRow(
+                                      controller: widget.controller,
                                       targeted:
                                           message.eventId != null &&
                                           message.eventId ==

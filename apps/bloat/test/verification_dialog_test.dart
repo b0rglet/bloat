@@ -87,6 +87,38 @@ Future<void> openVerification(
 }
 
 void main() {
+  testWidgets(
+    'terminal verification trust error stays actionable and removes confirmation',
+    (tester) async {
+      final session = TestVerification();
+      await openVerification(tester, session);
+      session.updates.add(code);
+      await tester.pumpAndSettle();
+      session.updates.addError(
+        const ChatFailure(
+          'The code matched but the user identity was not verified. Restore your signing keys and try again.',
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining('user identity was not verified'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Verification disconnected. Cancel and try again.'),
+        findsNothing,
+      );
+      expect(find.text('They match'), findsNothing);
+      expect(find.text('They don’t match'), findsNothing);
+      session.updates.add(const VerificationState(stage: 'done'));
+      await tester.pump();
+      expect(find.text('Device verified'), findsNothing);
+      expect(session.confirmations, 0);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(session.cancellations, [false]);
+    },
+  );
   testWidgets('Cancel dismisses locally while cancellation remains pending', (
     tester,
   ) async {

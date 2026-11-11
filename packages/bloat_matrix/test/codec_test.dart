@@ -5,6 +5,39 @@ import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:bloat_matrix/bloat_matrix.dart';
 
 void main() {
+  test('verification offers retain opaque ownership and exact peer device', () {
+    final writer = WireWriter()
+      ..u32(2)
+      ..string('verification-100')
+      ..string('@alice:example.org')
+      ..string('ALICE_DEVICE')
+      ..string('verification-101')
+      ..string('@bob:example.org')
+      ..string('BOB_DEVICE');
+    final bytes = writer.finish();
+    final reader = WireReader(bytes);
+    final offers = reader.list(() => readVerificationOffer(reader));
+    reader.finish();
+    expect(offers.map((offer) => offer.id), [
+      'verification-100',
+      'verification-101',
+    ]);
+    expect(offers.map((offer) => offer.userId), [
+      '@alice:example.org',
+      '@bob:example.org',
+    ]);
+    expect(offers.map((offer) => offer.deviceId), [
+      'ALICE_DEVICE',
+      'BOB_DEVICE',
+    ]);
+    final truncated = WireReader(
+      Uint8List.sublistView(bytes, 0, bytes.length - 1),
+    );
+    expect(
+      () => truncated.list(() => readVerificationOffer(truncated)),
+      throwsFormatException,
+    );
+  });
   test(
     'poll wire preserves Unicode, selection, visibility and permissions',
     () {
@@ -46,10 +79,10 @@ void main() {
       );
     },
   );
-  test('ABI 19 rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 19);
-    validateNativeAbi(libraryVersion: 19, dartApiMajor: 2);
-    for (final version in [0, 18, 20]) {
+  test('ABI 20 rejects mismatched libraries, VM APIs and reply frames', () {
+    expect(nativeAbiVersion, 20);
+    validateNativeAbi(libraryVersion: 20, dartApiMajor: 2);
+    for (final version in [0, 19, 21]) {
       expect(
         () => validateNativeAbi(libraryVersion: version, dartApiMajor: 2),
         throwsStateError,
@@ -57,24 +90,24 @@ void main() {
     }
     for (final version in [1, 3]) {
       expect(
-        () => validateNativeAbi(libraryVersion: 19, dartApiMajor: version),
+        () => validateNativeAbi(libraryVersion: 20, dartApiMajor: version),
         throwsStateError,
       );
     }
     for (final frame in [
       null,
       Uint8List(0),
-      Uint8List.fromList([18]),
-      Uint8List.fromList([20]),
+      Uint8List.fromList([19]),
+      Uint8List.fromList([21]),
     ]) {
       expect(() => readNativeFrame(frame), throwsFormatException);
     }
-    final frame = readNativeFrame(Uint8List.fromList([19, 7, 0, 0, 0]));
+    final frame = readNativeFrame(Uint8List.fromList([20, 7, 0, 0, 0]));
     expect(frame.u32(), 7);
     frame.finish();
   });
   test(
-    'ABI 19 room changes preserve unknown and all SDK notification modes',
+    'ABI 20 room changes preserve unknown and all SDK notification modes',
     () {
       for (final mode in [null, ...RoomNotificationMode.values]) {
         final writer = WireWriter()
@@ -115,7 +148,7 @@ void main() {
       }
     },
   );
-  test('ABI 19 notification threading follows trust without changing routing identity', () {
+  test('ABI 20 notification threading follows trust without changing routing identity', () {
     for (final root in [null, r'$thread-root']) {
       final writer = WireWriter()
         ..string('!room:test')
@@ -139,7 +172,7 @@ void main() {
       expect(notification.threadRootId, root);
     }
   });
-  test('ABI 19 media pages preserve skipped count, encryption, thread targets and cursors', () {
+  test('ABI 20 media pages preserve skipped count, encryption, thread targets and cursors', () {
     final writer = WireWriter()
       ..u32(1)
       ..string(r'$file')
@@ -282,7 +315,7 @@ void main() {
     expect(() => WireReader(Uint8List(1)).finish(), throwsFormatException);
   });
 
-  test('ABI 19 message actions, trust and thread metadata preserve independent states', () {
+  test('ABI 20 message actions, trust and thread metadata preserve independent states', () {
     final w = WireWriter()
       ..string('stable-row')
       ..optionalString('event')
