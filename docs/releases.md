@@ -1,0 +1,166 @@
+# Building releases
+
+Build local Release candidates with the workflows below. macOS has an audited
+ARM64 app/ZIP packager; Windows has an audited ZIP packager; Linux currently
+produces a manual application bundle. Publishing and distribution signing are
+separate from these commands.
+
+Run commands from the repository root unless a block changes directory.
+
+## Prepare the checkout
+
+Install the [pinned toolchains](development.md#toolchains-and-running). Use the
+Flutter release in [`.fvmrc`](../.fvmrc) and its bundled Dart SDK. The app's
+version and build number come from [`apps/bloat/pubspec.yaml`](../apps/bloat/pubspec.yaml);
+update its `version: name+number` value when preparing a new version.
+
+```sh
+flutter pub get --enforce-lockfile
+dart tool/native_licenses.dart
+```
+
+Keep the license notices and covered-source assets with the app; see
+[licensing maintenance](development.md#licensing) if their check fails.
+On macOS and Linux, run `bash tool/check.sh --headless` for local checks.
+Windows has a native validation workflow described below.
+
+The Matrix library is built from source and verified against the committed
+[`dnix.lock`](../packages/bloat_matrix/dnix.lock). A missing target or hash
+mismatch stops the build. Native source/toolchain changes require the
+[lock rebuild and independent verification workflow](native-ffi.md#source-only-dnix)
+before packaging. An ordinary app release uses the existing verified lock.
+
+## macOS: build and package
+
+Use an Apple Silicon Mac with Nix and the pinned Xcode installed at
+`/Applications/Xcode.app`. Intel macOS has no native reference hash yet.
+
+For a stable local signing identity across rebuilds, configure it once:
+
+```sh
+dart tool/setup_macos_signing.dart
+```
+
+The private key stays in Keychain. A first signed build may prompt for
+`codesign` access; see [local signing](development.md#toolchains-and-running).
+This is a local development certificate, not a notarized distribution identity.
+
+Build the normal application and create the local package:
+
+```sh
+dart tool/package_alpha.dart
+```
+
+The packager selects Release mode, ARM64, `lib/main.dart`, and the production
+window host. It finalizes and verifies signatures, app identity, hardened-runtime
+policy, native ABI and locked native contents, bundled license assets, and the
+absence of fixture entrypoints. It audits the copied app before archiving it.
+
+| Output | Location |
+| --- | --- |
+| Ready-to-run app | `.tools/alpha/current/Bloat.app` |
+| App audit manifest | `.tools/alpha/current/manifest.json` |
+| ZIP | `.tools/alpha/Bloat-macos-arm64.zip` |
+| ZIP SHA-256 and size | `.tools/alpha/archive.json` |
+| Build log | `.tools/alpha/build.log` |
+
+The previous complete app and manifest are retained under `.tools/alpha/previous`.
+The next packaging run recovers interrupted promotion; unrecognized slots are
+refused. Close the packaged app before replacing it. Packaging, the supported launcher,
+and desktop probes share a build lock; finish another running operation before
+retrying a lock failure. Do not run bare Flutter builds concurrently with them.
+
+To re-audit an existing package, or launch it after the audit:
+
+```sh
+dart tool/package_alpha.dart --audit-app .tools/alpha/current/Bloat.app &&
+open .tools/alpha/current/Bloat.app
+```
+
+The packager honors the configured local signer; an invalid or unavailable signer
+fails the build. Without a configured signer, the default is ad-hoc signing.
+The current library-validation exception is permitted only for those local
+signing modes. The packager does not implement public distribution signing,
+notarization, uploading, or automatic updates.
+
+## Windows: build and package on each CPU
+
+Use native Windows Flutter/Dart on the matching x64 or ARM64 host. Install Visual
+Studio's Desktop development with C++ workload, the matching compiler/runtime
+and ATL component, a Windows 11 SDK, and WSL2 with Nix. Follow the
+[Windows prerequisites](windows-support.md#build-and-install-on-each-windows-architecture)
+and run `flutter doctor -v`. WSL is a build dependency; the packaged app does not
+need it at runtime.
+
+The installed Flutter SDK selects the native host architecture. Build from the
+app directory, then return to the repository root:
+
+```powershell
+cd apps/bloat
+flutter build windows --release --target=lib/main.dart
+cd ../..
+```
+
+For x64, audit and package the resulting bundle:
+
+```powershell
+dart tool/package_windows.dart --bundle apps/bloat/build/windows/x64/runner/Release --arch x86_64 --output .tools/windows-candidate-x64
+```
+
+For ARM64, use `apps/bloat/build/windows/arm64/runner/Release`, `--arch arm64`,
+and a separate output such as `.tools/windows-candidate-arm64`. The output
+directory must be new and outside the build bundle.
+
+Each output contains `bloat-windows-x86_64.zip` or `bloat-windows-arm64.zip`,
+plus `manifest.json` with file and archive hashes. The ZIP includes the full
+`Bloat/` payload, an installation receipt, and PowerShell installer/uninstaller
+scripts. See the [Windows installation guide](windows-support.md#build-and-install-on-each-windows-architecture)
+for installation and upgrade behavior.
+
+The audit checks CPU consistency, the locked Matrix DLL, required assets and
+dependencies, license assets, and absence of development/fixture artifacts.
+It does not sign or execute the application. Authenticode and clean-machine
+runtime acceptance remain separate work on both architectures.
+
+For the complete native Windows validation, build, and packaging sequence:
+
+```powershell
+dart tool/validate_windows.dart
+```
+
+Run it separately on each native CPU. It writes reports, logs, and a candidate
+under `.tools/windows-validation/<architecture>-<run>/`. It includes native
+tests and an independent Matrix rebuild, but does not launch Bloat or install
+the candidate. Cross-compilation on another OS does not replace this run or
+the [desktop acceptance checks](windows-support.md).
+
+## Linux: build a manual bundle
+
+Use a Linux host matching the target CPU, with Nix, Clang with C++20 support,
+CMake, Ninja, pkg-config, and GTK3, GLib/GIO and libsecret development packages.
+The pinned Flutter tool does not support cross-building between x64 and ARM64.
+
+On Linux x64:
+
+```sh
+(
+  cd apps/bloat
+  flutter build linux --release --target=lib/main.dart --target-platform=linux-x64
+)
+```
+
+On Linux ARM64, use `--target-platform=linux-arm64`. The resulting directories
+are `apps/bloat/build/linux/x64/release/bundle/` and
+`apps/bloat/build/linux/arm64/release/bundle/`, respectively.
+
+Keep the entire bundle: the `bloat` executable needs its adjacent `data/` and
+`lib/` directories. The `share/` directory contains the desktop entry and icon;
+building does not install them into the desktop's search paths. The executable
+under `intermediates_do_not_run` is not a distributable app.
+
+There is no Linux release packager, installer, or final-bundle auditor yet.
+The native hook still verifies the Matrix library during the build. Runtime
+requires the desktop libraries/display, a session bus and a working Secret
+Service/keyring; notifications also depend on the desktop's notification daemon.
+Follow [Linux support and acceptance](linux-support.md#remaining-desktop-acceptance)
+before treating a bundle as a tested release.

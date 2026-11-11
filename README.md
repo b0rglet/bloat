@@ -38,6 +38,7 @@ integration tests, and the disposable Matrix server.
 ## Documentation
 
 - [Documentation map](docs/README.md) — all guides and historical records.
+- [Building releases](docs/releases.md) — release builds, packaging, signing, and output locations.
 - [Architecture](docs/architecture.md) — workspace layout, components, and state ownership.
 - [Native builds and ABI](docs/native-ffi.md) — reproducible builds and the Dart/Rust interface.
 - [Linux](docs/linux-support.md) and [Windows](docs/windows-support.md) — setup, supported services, and validation limits.

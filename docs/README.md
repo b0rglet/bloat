@@ -12,6 +12,7 @@ earlier checks.
 | Repository boundaries and working rules | [AGENTS.md](../AGENTS.md) |
 | Components, account ownership, message flow and storage | [Architecture overview](architecture.md) |
 | Setup, commands, local checks and app lifecycle | [Development](development.md) |
+| Release builds, packaging, signing and output locations | [Building releases](releases.md) |
 | Native builds, ownership and wire maintenance | [Native build and ABI](native-ffi.md) |
 | Windows builds, installation and native acceptance | [Windows x86_64 and ARM64](windows-support.md) |
 | Linux services, protocol checks and remaining desktop acceptance | [Linux support](linux-support.md) |

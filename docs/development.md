@@ -199,6 +199,30 @@ sync/history waits and are descriptive; they are not measurements of UI loading.
 OS credential prompts, physical notification clicks, and Windows native runtime
 acceptance remain separate from this headless check.
 
+For sustained testing, use a disposable macOS Git worktree with the normal
+[toolchain setup](#toolchains-and-running), no local signing configuration and no
+inherited signing overrides. From that worktree's root, run short baselines and
+a four-hour workload separately:
+
+```sh
+dart tool/test_multi_account_soak.dart --counts=1,2,3 --seconds=180,180,180 \
+  --cycle-seconds=60 --quiet-seconds=20 --send-seconds=10 --sample-seconds=10 \
+  --output=.tools/soak-baselines
+dart tool/test_multi_account_soak.dart --counts=4 --seconds=14400 \
+  --cycle-seconds=900 --quiet-seconds=300 --send-seconds=10 --sample-seconds=30 \
+  --output=.tools/soak-four-accounts
+```
+
+Each run needs a fresh output directory. The probe retains the same backend
+owners across traffic, quiet periods and real transport interruptions, then
+checks restoration and sign-out isolation. It records `checkpoints.jsonl`,
+`results.json`, resource samples and `cleanup.json`; its supervisor owns the
+fixture processes and temporary storage, including interrupted-run cleanup.
+It uses disposable accounts and an in-memory credential store. Delivery times
+measure backend readiness, not visible UI latency. Memory samples are descriptive;
+the 500-message presentation cap is not a limit on all SDK history or process
+memory. This probe does not measure sustained media, threads or UI scrolling.
+
 ## Quit latency (2026-11-05)
 
 Cmd+Q and application-menu Quit arm a **200 ms native process-exit deadline**
@@ -433,35 +457,10 @@ write verifies that restart cleanup preserves the local store key before
 deleting the active credential. The tool unregisters its fixture and restores
 normal builds; the normal bundle audit rejects its fixture marker.
 
-`dart tool/package_alpha.dart` builds the normal `lib/main.dart` release entry
-point through the mandatory source/hash hook, verifies code signatures, app
-identity, ABI, locked native section identity (instructions, constants, initial
-data and zero-fill declarations) and absence of fixture entry points, and places the reviewed local
-app at `.tools/alpha/current/Bloat.app`. A complete previous slot and manifest
-remain at `.tools/alpha/previous`; interrupted promotion can be recovered by the
-next packaging run. It refuses to replace a running alpha or unrecognized slot.
-It leaves account data and Keychain namespaces alone. The local archive is
-`.tools/alpha/Bloat-macos-arm64.zip` with a SHA-256 receipt; no upload, GitHub action,
-notarization or automatic update is performed. Development signatures may need
-normal macOS Keychain approval after a binary changes when using ad-hoc signing.
-The completed results are
-in the [November 1 private alpha record](benchmarks/private-alpha-hardening-macos-arm64-20261101.json).
-The audit compares native instructions, constants, initial data and zero-fill
-declarations with the source artifact whose full hash matches `dnix.lock`, while
-allowing framework install-name/signature changes. Six regressions cover this
-parser. A layout-preserving constant edit in a re-signed real framework is also
-rejected; normal Debug, Profile and Release bundles pass.
-
-The supported macOS launcher (`bash tool/run.sh -d macos`), engine tests,
-profilers and alpha packaging share `.tools/matrix-desktop.lock`. Packaging holds
-it through the validated copy and archive; the launcher holds it through build,
-finalization, audit and the Flutter run session. A competing operation fails
-before changing the shared outputs. The launcher rejects `-d all` and ambiguous
-macOS prefixes; select `-d macos` for the verified application. Bare
-`flutter build`/`flutter run` commands do not participate in this lock and must
-not run concurrently with packaging or verified launches. Alpha audits reject
-the current standalone development and integration-test entrypoint markers,
-including startup, idle and scale probes.
+[Building releases](releases.md) covers current release and packaging commands,
+output paths, signing, audits, and coordination with other desktop builds.
+The [November 1 private alpha record](benchmarks/private-alpha-hardening-macos-arm64-20261101.json)
+preserves the earlier packaging and bundle-audit results for that revision.
 
 ## Workspace layout
 
