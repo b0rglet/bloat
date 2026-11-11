@@ -11,6 +11,12 @@ Future<void> main() async {
   StreamSubscription<RoomUpdate>? rooms;
   StreamSubscription<TimelineUpdate>? timeline;
   Object? streamError;
+  var stage = 'configuration';
+  void atStage(String value) {
+    stage = value;
+    writeProbeRecord('bloat_missing_keys', {'stage': stage});
+  }
+
   Future<void> until(bool Function() ready) => waitForProbe(
     ready,
     timeout: const Duration(seconds: 60),
@@ -30,6 +36,7 @@ Future<void> main() async {
     if (await path.exists()) {
       throw StateError('A fresh test store is required.');
     }
+    atStage('fresh_login');
     session = await ChatSession.login(
       homeserver: server.toString(),
       username: 'alice',
@@ -41,6 +48,7 @@ Future<void> main() async {
     rooms = session.watchRooms().listen((update) {
       joined = update.rooms.any((room) => room.id == config['room']);
     }, onError: (Object error) => streamError = error);
+    atStage('joined_room');
     await until(() => joined);
     TimelineMessage? target;
     timeline = session
@@ -50,13 +58,17 @@ Future<void> main() async {
             if (message.eventId == config['event']) target = message;
           }
         }, onError: (Object error) => streamError = error);
+    atStage('initial_missing_keys');
     await until(() => target?.kind == MessageKind.missingKeys);
     final row = target!.id;
+    atStage('recover_keys');
     await session.recoverKeys(recoveryKey: config['recovery'] as String);
+    atStage('recovered_text');
     await until(
       () => target?.kind == MessageKind.text && target?.body == config['body'],
     );
     if (config['unsupported_threads'] == true) {
+      atStage('unsupported_threads');
       CoreError? unsupported;
       try {
         await session.listThreads(config['room'] as String);
@@ -87,6 +99,7 @@ Future<void> main() async {
     writeProbeRecord('bloat_missing_keys', {
       'passed': false,
       'category': probeErrorCategory(error),
+      'detail': stage,
     });
     exitCode = 1;
   } finally {

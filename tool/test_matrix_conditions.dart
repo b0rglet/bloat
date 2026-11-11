@@ -307,36 +307,66 @@ final realisticConditionsCases = <String, MatrixTest>{
     await c.a('open', {'room': c.room});
     await c.waitMessage(c.alice, 'Text after media while offline');
   },
-  'RealisticConditionsTests.test_missing_keys_recover_in_place_through_the_manual_abi':
-      (c) async {
-        const body = 'Late recovery fixture';
-        await c.b('send', {'room': c.room, 'body': body});
-        final target = await c.waitMessage(c.alice, body);
-        final recovery = await c.a('enable_recovery');
-        await c.alice.close();
-        await c.bob.close();
-        await runJsonProbe(
-          'tool/missing_key_probe.dart',
-          {
-            'server': c.server.url,
-            'password': c.password,
-            'room': c.room,
-            'event': target['event'],
-            'body': body,
-            'path': '${c.root.path}/fresh-late-keys',
-            'secret': fixtureSecret(32),
-            'recovery': recovery,
-          },
-          recordKey: 'bloat_missing_keys',
-          timeout: const Duration(seconds: 180),
-          onRecord: (report, input) {
-            if (report['passed'] == true) {
-              expect(report['initially_missing_keys'], isTrue);
-              expect(report['same_row'], isTrue);
-              expect(report['same_event'], isTrue);
-            }
-          },
+  'RealisticConditionsTests.test_missing_keys_recover_in_place_through_the_manual_abi': (c) async {
+    const body = 'Late recovery fixture';
+    await c.b('send', {'room': c.room, 'body': body});
+    final target = await c.waitMessage(c.alice, body);
+    final recovery = await c.a('enable_recovery');
+    // Recovery setup starts SDK-owned uploads asynchronously. The fresh device
+    // below can only recover this event after its exact room key is backed up.
+    final savedSession =
+        jsonDecode(c.aliceRecord['session'] as String)['session'] as Map;
+    final token = savedSession['access_token'] as String;
+    final encryptedTarget = await matrixRequest(
+      c.server.url,
+      '/_matrix/client/v3/rooms/${Uri.encodeComponent(c.room)}/event/${Uri.encodeComponent(target['event'] as String)}',
+      token: token,
+    );
+    final backup = await matrixRequest(
+      c.server.url,
+      '/_matrix/client/v3/room_keys/version',
+      token: token,
+    );
+    await eventually(() async {
+      try {
+        final backedUp = await matrixRequest(
+          c.server.url,
+          '/_matrix/client/v3/room_keys/keys/${Uri.encodeComponent(c.room)}/${Uri.encodeComponent(encryptedTarget['content']['session_id'] as String)}?version=${Uri.encodeQueryComponent(backup['version'] as String)}',
+          token: token,
         );
+        return backedUp['session_data'] is Map;
+      } on MatrixHttpException catch (error) {
+        if (error.statusCode != HttpStatus.notFound) rethrow;
+        return false;
+      }
+    }, description: 'target room key in the disposable server backup');
+    await c.alice.close();
+    await c.bob.close();
+    stdout.writeln(
+      'Late recovery fixture: exact target room key backed up before source close.',
+    );
+    await runJsonProbe(
+      'tool/missing_key_probe.dart',
+      {
+        'server': c.server.url,
+        'password': c.password,
+        'room': c.room,
+        'event': target['event'],
+        'body': body,
+        'path': '${c.root.path}/fresh-late-keys',
+        'secret': fixtureSecret(32),
+        'recovery': recovery,
       },
+      recordKey: 'bloat_missing_keys',
+      timeout: const Duration(seconds: 180),
+      onRecord: (report, input) {
+        if (report['passed'] == true) {
+          expect(report['initially_missing_keys'], isTrue);
+          expect(report['same_row'], isTrue);
+          expect(report['same_event'], isTrue);
+        }
+      },
+    );
+  },
 };
 void main() => matrixTests(realisticConditionsCases);
