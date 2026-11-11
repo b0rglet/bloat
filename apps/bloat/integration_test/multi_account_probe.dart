@@ -217,6 +217,107 @@ Future<void> main() async {
         _check(message.isOwn == identical(account, sender));
       }
     }
+    var restoreBody = 'multi-account-$count-sample-5';
+    var soakMessages = 0;
+    var soakElapsedMs = 0;
+    if (config['sustained'] == true) {
+      // The driver controls traffic and real transport outages. All account
+      // owners, observers and this Release process stay alive until finish.
+      final finished = Completer<void>();
+      final retained = Stopwatch()..start();
+      var busy = false;
+      Map<String, Object> snapshot() => {
+        'accounts': live.length,
+        'elapsed_ms': retained.elapsedMilliseconds,
+        'rss_bytes': ProcessInfo.currentRss,
+        'messages_sent': soakMessages,
+        'online': live.map((account) => account.online).toList(),
+        'timeline_rows': live
+            .map((account) => account.messages.length)
+            .toList(),
+        'owners': live
+            .map((account) => account.backend.notificationAccountId)
+            .toList(),
+      };
+      _relay.setMethodCallHandler((call) async {
+        if (call.method != 'control' || busy || finished.isCompleted) {
+          throw StateError('Unexpected sustained fixture control');
+        }
+        busy = true;
+        try {
+          final command = Map<String, dynamic>.from(call.arguments as Map);
+          _check(
+            live.every((account) => !account.closed && account.error == null),
+          );
+          switch (command['operation']) {
+            case 'send':
+              final sequence = command['sequence'] as int;
+              _check(sequence == soakMessages);
+              stage = 'sustained-send-$sequence';
+              final sender = live[sequence % count];
+              final body = 'multi-account-$count-soak-$sequence';
+              final clock = Stopwatch()..start();
+              await sender.backend.sendText(room, body);
+              await until(
+                () => live.every((account) => account.message(body) != null),
+              );
+              final event = live.first.message(body)!.eventId!;
+              for (final account in live) {
+                final matches = account.messages
+                    .where((message) => message.body == body)
+                    .toList();
+                _check(matches.length == 1);
+                final message = matches.single;
+                _check(
+                  message.eventId == event &&
+                      message.senderId == sender.backend.userId &&
+                      message.isOwn == identical(account, sender),
+                );
+              }
+              soakMessages++;
+              restoreBody = body;
+              return {
+                ...snapshot(),
+                'event': event,
+                'body': body,
+                'sender_index': sequence % count,
+                'delivery_ms': clock.elapsedMicroseconds / 1000,
+              };
+            case 'offline':
+              stage = 'sustained-offline';
+              await until(() => live.every((account) => !account.online));
+              return snapshot();
+            case 'online':
+              stage = 'sustained-online';
+              await until(() => live.every((account) => account.online));
+              return snapshot();
+            case 'sample':
+              return snapshot();
+            case 'finish':
+              _check(
+                soakMessages > 0 && live.every((account) => account.online),
+              );
+              soakElapsedMs = retained.elapsedMilliseconds;
+              finished.complete();
+              return snapshot();
+            default:
+              throw StateError('Unknown sustained fixture operation');
+          }
+        } catch (_) {
+          if (!finished.isCompleted) {
+            finished.completeError(
+              StateError('Sustained fixture control failed'),
+            );
+          }
+          return {'failed': true, 'stage': stage};
+        } finally {
+          busy = false;
+        }
+      });
+      await _relay.invokeMethod<void>('ready', snapshot());
+      await finished.future;
+      _relay.setMethodCallHandler(null);
+    }
     final rss = ProcessInfo.currentRss;
     stage = 'duplicate';
     final original = await registry
@@ -324,9 +425,7 @@ Future<void> main() async {
       }),
     );
     await until(
-      () => live.every(
-        (account) => account.message('multi-account-$count-sample-5') != null,
-      ),
+      () => live.every((account) => account.message(restoreBody) != null),
     );
     final cachedRestoreMs = restoreClock.elapsedMicroseconds / 1000;
     // Preserve restore_ms as all histories available AND every account online.
@@ -377,6 +476,10 @@ Future<void> main() async {
       'journal_failure_restored': true,
       'same_device_restore': true,
       'logout_isolated': count >= 2,
+      if (config['sustained'] == true) ...{
+        'sustained_elapsed_ms': soakElapsedMs,
+        'sustained_messages': soakMessages,
+      },
     };
   } catch (_) {
     result = null;

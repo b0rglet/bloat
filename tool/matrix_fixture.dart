@@ -109,6 +109,7 @@ class LocalMatrixServer {
     this.configurationFile, {
     this.commandOverride,
     this.processEnvironment = const {},
+    this.socketRoot,
   });
 
   static Future<LocalMatrixServer> create(
@@ -118,6 +119,7 @@ class LocalMatrixServer {
     Map<String, dynamic> extraConfig = const {},
     List<String>? commandOverride,
     Map<String, String> processEnvironment = const {},
+    Directory? socketRoot,
   }) async {
     runtime.ensurePrivateUmask();
     await fixturePrivateDirectory(directory);
@@ -141,6 +143,7 @@ class LocalMatrixServer {
       file,
       commandOverride: commandOverride,
       processEnvironment: Map.unmodifiable(processEnvironment),
+      socketRoot: socketRoot,
     );
   }
 
@@ -150,6 +153,7 @@ class LocalMatrixServer {
   final File configurationFile;
   final List<String>? commandOverride;
   final Map<String, String> processEnvironment;
+  final Directory? socketRoot;
   String get url => 'http://127.0.0.1:$port';
   Process? process;
   IOSink? log;
@@ -242,7 +246,9 @@ class LocalMatrixServer {
     };
     await fixturePrivateFile(configurationFile, jsonEncode(_configuration));
     // Keep the socket below Darwin's sockaddr_un pathname limit.
-    _socketDirectory = await Directory('/tmp').createTemp('bloat-hs-socket-');
+    _socketDirectory = await (socketRoot ?? Directory('/tmp')).createTemp(
+      'bloat-hs-socket-',
+    );
     await fixturePrivateDirectory(_socketDirectory!);
     socketPath = '${_socketDirectory!.path}/server.sock';
     lastExitCode = null;

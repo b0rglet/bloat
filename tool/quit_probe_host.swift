@@ -75,7 +75,10 @@ final class QuitProbeDelegate: FlutterAppDelegate {
       if data.isEmpty { return }
       DispatchQueue.main.async { self?.receive(data) }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 180) {
+    // Existing short probes retain their deadline. Sustained probes request a
+    // bounded fixture-only watchdog; this never reaches application code.
+    guard let timeout = quitProbeDeadline(config) else { exit(1) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
       send(["kind": "failure", "stage": "host-timeout"])
       exit(1)
     }

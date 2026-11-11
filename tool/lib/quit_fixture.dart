@@ -95,15 +95,54 @@ Future<void> runQuitHost(
   )
   exercise,
 }) async {
+  try {
+    await withQuitProbeHost(
+      tools,
+      target: target,
+      outputName: outputName,
+      exercise: exercise,
+    );
+  } finally {
+    final output = Directory('${tools.root.path}/.tools/$outputName');
+    await output.create(recursive: true);
+    stdout.writeln('Restoring and auditing the normal Release app.');
+    await buildMacosArtifact(
+      tools,
+      mode: 'release',
+      kind: MacosArtifactKind.application,
+      arguments: const ['--no-pub', '--target=lib/main.dart'],
+      buildLog: File('${output.path}/normal-build.log'),
+      auditLog: File('${output.path}/normal-audit.log'),
+      environment: _quitEnvironment,
+    );
+  }
+}
+
+Map<String, String> get _quitEnvironment => {
+  ...Platform.environment,
+  'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
+  'FLUTTER_MACOS_ARM64_ONLY': 'true',
+};
+
+/// Builds and disposes the ad-hoc fixture only. Callers using shared app build
+/// products must use [runQuitHost] so the normal Release app is restored.
+/// This entry point is for disposable, isolated checkouts without a local signer.
+Future<void> withQuitProbeHost(
+  BuildTools tools, {
+  required String target,
+  required String outputName,
+  required Future<void> Function(
+    String executable,
+    Map<String, String> environment,
+    Directory output,
+  )
+  exercise,
+}) async {
   final output = Directory('${tools.root.path}/.tools/$outputName');
   await output.create(recursive: true);
   final temporary = await output.createTemp('host-');
   final app = Directory('${temporary.path}/Quit Probe.app');
-  final environment = {
-    ...Platform.environment,
-    'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
-    'FLUTTER_MACOS_ARM64_ONLY': 'true',
-  };
+  final environment = _quitEnvironment;
   final executable = '${app.path}/Contents/MacOS/QuitProbe';
   try {
     stdout.writeln('Building the headless Release quit fixture.');
@@ -148,6 +187,7 @@ Future<void> runQuitHost(
       '-Xlinker',
       '@executable_path/../Frameworks',
       '${tools.root.path}/tool/quit_probe_host.swift',
+      '${tools.root.path}/tool/quit_probe_deadline.swift',
       '${tools.root.path}/apps/bloat/macos/Runner/AppQuitPresentation.swift',
       '-o',
       executable,
@@ -173,19 +213,6 @@ Future<void> runQuitHost(
     await tools.run(['codesign', '--verify', '--deep', '--strict', app.path]);
     await exercise(executable, environment, output);
   } finally {
-    try {
-      stdout.writeln('Restoring and auditing the normal Release app.');
-      await buildMacosArtifact(
-        tools,
-        mode: 'release',
-        kind: MacosArtifactKind.application,
-        arguments: const ['--no-pub', '--target=lib/main.dart'],
-        buildLog: File('${output.path}/normal-build.log'),
-        auditLog: File('${output.path}/normal-audit.log'),
-        environment: environment,
-      );
-    } finally {
-      await temporary.delete(recursive: true);
-    }
+    await temporary.delete(recursive: true);
   }
 }
