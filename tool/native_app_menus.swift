@@ -12,13 +12,15 @@ private final class MultiWindowMenuDelegate: AppDelegate {
 }
 
 private final class MenuMessenger: NSObject, FlutterBinaryMessenger {
+  init(channel: String = "dev.slopbot.bloat/settings") { expectedChannel = channel }
+  private let expectedChannel: String
   var requests = 0
   var reply: FlutterBinaryReply?
   func send(onChannel channel: String, message: Data?) {
     send(onChannel: channel, message: message, binaryReply: nil)
   }
   func send(onChannel channel: String, message: Data?, binaryReply: FlutterBinaryReply?) {
-    precondition(channel == "dev.slopbot.bloat/settings")
+    precondition(channel == expectedChannel)
     guard let message = message else { preconditionFailure("Missing menu request") }
     let call = FlutterStandardMethodCodec.sharedInstance().decodeMethodCall(message)
     precondition(call.method == "show")
@@ -121,6 +123,51 @@ private final class MenuWindow: NSWindow {
     precondition(app.sendAction(item.action!, to: item.target, from: item))
     precondition(multiMessenger.requests == 1)
 
+    // About follows its real nib action, preserving the implicit-view fallback
+    // while leaving main hidden/minimized in the native multi-window host.
+    let about = try document.nodes(forXPath: "//menuItem[@id='5kV-Vb-QxS']").first as! XMLElement
+    let aboutAction = try about.nodes(forXPath: "connections/action").first as! XMLElement
+    precondition(aboutAction.attribute(forName: "target")!.stringValue == targetID)
+    precondition(aboutAction.attribute(forName: "selector")!.stringValue == "showBloatAbout:")
+    let aboutItem = NSMenuItem(title: about.attribute(forName: "title")!.stringValue!,
+      action: NSSelectorFromString(aboutAction.attribute(forName: "selector")!.stringValue!), keyEquivalent: "")
+    let aboutDelegate = AppDelegate()
+    let aboutMessenger = MenuMessenger(channel: "dev.slopbot.bloat/about")
+    aboutDelegate.quitPresentation.attach(aboutMessenger, window: window)
+    aboutDelegate.attachAboutMenu(aboutMessenger)
+    aboutItem.target = aboutDelegate
+    let beforeAbout = window.reveals
+    precondition(app.sendAction(aboutItem.action!, to: aboutItem.target, from: aboutItem))
+    aboutMessenger.finish(false)
+    precondition(window.reveals == beforeAbout)
+    precondition(app.sendAction(aboutItem.action!, to: aboutItem.target, from: aboutItem))
+    aboutMessenger.finish(true)
+    precondition(window.reveals == beforeAbout + 1 && !window.minimized,
+      "Legacy About must restore its containing main window")
+    precondition(app.sendAction(aboutItem.action!, to: aboutItem.target, from: aboutItem))
+    aboutDelegate.quitPresentation.begin()
+    aboutMessenger.finish(true)
+    precondition(window.reveals == beforeAbout + 1)
+    precondition(app.sendAction(aboutItem.action!, to: aboutItem.target, from: aboutItem))
+    precondition(aboutMessenger.requests == 3, "Withdrawn apps must ignore new About requests")
+
+    let multiAboutDelegate = MultiWindowMenuDelegate()
+    let multiAboutMessenger = MenuMessenger(channel: "dev.slopbot.bloat/about")
+    multiAboutDelegate.quitPresentation.attach(multiAboutMessenger, window: window)
+    multiAboutDelegate.attachAboutMenu(multiAboutMessenger)
+    aboutItem.target = multiAboutDelegate
+    window.minimized = true
+    precondition(app.sendAction(aboutItem.action!, to: aboutItem.target, from: aboutItem))
+    multiAboutMessenger.finish(true)
+    precondition(window.reveals == beforeAbout + 1 && window.minimized,
+      "Native About must not reveal main or steal focus")
+    precondition(app.sendAction(aboutItem.action!, to: aboutItem.target, from: aboutItem))
+    multiAboutDelegate.quitPresentation.begin()
+    multiAboutMessenger.finish(true)
+    precondition(window.reveals == beforeAbout + 1 && window.minimized)
+    precondition(app.sendAction(aboutItem.action!, to: aboutItem.target, from: aboutItem))
+    precondition(multiAboutMessenger.requests == 2)
+
     // Cmd+W follows AppKit's key-window responder chain, rather than naming main.
     let close = try document.nodes(forXPath: "//menuItem[@id='blo-atC-los']").first as! XMLElement
     let closeAction = try close.nodes(forXPath: "connections/action").first as! XMLElement
@@ -128,6 +175,6 @@ private final class MenuWindow: NSWindow {
     precondition(closeAction.attribute(forName: "selector")!.stringValue == "performClose:")
     precondition(closeAction.attribute(forName: "target")!.stringValue == "-1")
     window.close()
-    print("Native Settings: menu/Cmd+, legacy restoration, separate-window focus ownership, quit guards and key-window Cmd+W routing passed.")
+    print("Native Settings/About: menu/Cmd+, legacy restoration, separate-window focus ownership, quit guards and key-window Cmd+W routing passed.")
   }
 }

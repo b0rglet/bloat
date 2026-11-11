@@ -171,16 +171,18 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               const BloatMark(size: 56),
                               const Spacer(),
-                              BloatIconButton(
-                                tooltip: 'About Bloat',
-                                onPressed:
-                                    widget.onAbout ??
-                                    () => unawaited(showLicensesPanel(context)),
-                                icon: const Icon(
-                                  CupertinoIcons.info_circle,
-                                  size: 18,
+                              if (defaultTargetPlatform != TargetPlatform.macOS)
+                                BloatIconButton(
+                                  tooltip: 'About Bloat',
+                                  onPressed:
+                                      widget.onAbout ??
+                                      () =>
+                                          unawaited(showLicensesPanel(context)),
+                                  icon: const Icon(
+                                    CupertinoIcons.info_circle,
+                                    size: 18,
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                           const SizedBox(height: 30),

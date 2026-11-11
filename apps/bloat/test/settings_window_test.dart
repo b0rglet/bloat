@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:bloat/app/app_windows.dart';
 import 'package:bloat/app/appearance_panel.dart';
 import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/app/connected_account.dart';
@@ -20,112 +19,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// A real second framework view, following Flutter's own multi-view fixtures.
-// The test engine owns only its implicit native view, so do not send this
-// second view's scene or semantics to that engine surface.
-class _SettingsView extends TestFlutterView {
-  _SettingsView(TestFlutterView main, this.viewId)
-    : super(
-        view: main,
-        platformDispatcher: main.platformDispatcher,
-        display: main.display,
-      ) {
-    devicePixelRatio = 1;
-    physicalSize = const Size(620, 740);
-  }
-
-  @override
-  final int viewId;
-  @override
-  void render(ui.Scene scene, {ui.Size? size}) {}
-  @override
-  void updateSemantics(ui.SemanticsUpdate update) {}
-}
-
-class _Windows extends AppWindows {
-  _Windows(this.main);
-  final TestFlutterView main;
-  _SettingsView? settings;
-  int showCalls = 0, creations = 0, closeCalls = 0;
-  int mainShows = 0;
-  bool mainVisible = true;
-  bool failNextSettings = false, failNextMain = false;
-  Completer<void>? bindGate, hideGate, releaseGate;
-  Future<void> _operations = Future.value();
-  final appearances = <({bool dark, int backgroundArgb})>[];
-
-  @override
-  bool get settingsOpen => settings != null;
-  @override
-  int? get settingsViewId => settings?.viewId;
-  @override
-  Future<void> showMain() async {
-    mainShows++;
-    if (failNextMain) {
-      failNextMain = false;
-      throw PlatformException(code: 'fixture-main-reveal-failed');
-    }
-    mainVisible = true;
-  }
-
-  @override
-  Future<void> hideMain() async => mainVisible = false;
-
-  Future<void> _enqueue(Future<void> Function() action) {
-    final next = _operations.then((_) => action());
-    _operations = next.catchError((Object _) {});
-    return next;
-  }
-
-  @override
-  Future<void> showSettings() => _enqueue(() async {
-    showCalls++;
-    if (failNextSettings) {
-      failNextSettings = false;
-      throw PlatformException(code: 'fixture-window-open-failed');
-    }
-    if (settings != null) return;
-    await bindGate?.future;
-    settings = _SettingsView(main, 100 + creations++);
-    notifyListeners();
-  });
-
-  @override
-  Future<void> closeSettings() => _enqueue(() async {
-    if (settings == null) return;
-    closeCalls++;
-    await hideGate?.future;
-    settings = null;
-    notifyListeners();
-    await releaseGate?.future;
-  });
-
-  @override
-  Future<void> setAppearance({
-    required bool dark,
-    required int backgroundArgb,
-  }) async {
-    appearances.add((dark: dark, backgroundArgb: backgroundArgb));
-  }
-
-  @override
-  Widget buildWindows({required Widget main, required Widget settings}) =>
-      ViewCollection(
-        views: [
-          View(
-            key: const ValueKey('fixture-main-window'),
-            view: this.main,
-            child: main,
-          ),
-          if (this.settings case final view?)
-            View(
-              key: ValueKey(('fixture-settings-window', view.viewId)),
-              view: view,
-              child: settings,
-            ),
-        ],
-      );
-}
+import 'support/fake_app_windows.dart';
 
 class _Account extends PreviewBackend implements AccountBackend {
   _Account(this.userId);
@@ -241,7 +135,7 @@ Future<void> _failReopen(
   expect(await exiting, ui.AppExitResponse.cancel);
 }
 
-Future<_Windows?> _showRestoringSettings(
+Future<FakeAppWindows?> _showRestoringSettings(
   WidgetTester tester, {
   required bool native,
   required _RestoringAccount account,
@@ -253,7 +147,7 @@ Future<_Windows?> _showRestoringSettings(
   tester.view.physicalSize = const Size(1180, 780);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final windows = native ? _Windows(tester.view) : null;
+  final windows = native ? FakeAppWindows(tester.view) : null;
   addTearDown(() async {
     await tester.pumpWidget(
       native ? const ViewCollection(views: []) : const SizedBox(),
@@ -316,7 +210,7 @@ Future<bool> _nativeSettings(WidgetTester tester) async {
   return const StandardMethodCodec().decodeEnvelope(response!) as bool;
 }
 
-Future<_Windows> _show(
+Future<FakeAppWindows> _show(
   WidgetTester tester,
   List<_Account> accounts, {
   AppPreferencesStore? preferences,
@@ -326,7 +220,7 @@ Future<_Windows> _show(
   tester.view.physicalSize = const Size(1180, 780);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final windows = _Windows(tester.view);
+  final windows = FakeAppWindows(tester.view);
   addTearDown(() async {
     await tester.pumpWidget(
       const ViewCollection(views: []),

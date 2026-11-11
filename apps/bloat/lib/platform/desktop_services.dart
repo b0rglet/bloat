@@ -400,10 +400,8 @@ class DesktopServices {
               'Invalid attachment export.',
             );
           }
-          value = await _platform.files.save(
-            a['name'] as String,
-            a['bytes'] as Uint8List,
-          );
+          value = await os.DesktopServices(viewId: a['viewId'] as int?).files
+              .save(a['name'] as String, a['bytes'] as Uint8List);
         case 'authenticate':
           value = (await _platform.authentication.authenticate(
             url: Uri.parse(a['url'] as String),
@@ -468,11 +466,16 @@ class DesktopServices {
     }
   }
 
-  Future<bool> saveAttachment(String name, Uint8List bytes) async {
+  Future<bool> saveAttachment(
+    String name,
+    Uint8List bytes, {
+    int? viewId,
+  }) async {
     _requireFiles();
     return await invoke<bool>('saveAttachment', {
           'name': name,
           'bytes': bytes,
+          'viewId': ?viewId,
         }) ??
         false;
   }

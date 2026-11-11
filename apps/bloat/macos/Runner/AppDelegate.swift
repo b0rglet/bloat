@@ -52,9 +52,12 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   @objc func showBloatAbout(_ sender: Any?) {
+    guard !quitPresentation.isWithdrawn else { return }
     aboutChannel?.invokeMethod("show", arguments: nil) { [weak self] result in
       guard let self = self, result as? Bool == true,
             !self.quitPresentation.isWithdrawn else { return }
+      // About owns its native presentation and focus, just like Settings.
+      guard !self.usesMultiWindow else { return }
       self.quitPresentation.showMainWindow()
       NSApp.activate(ignoringOtherApps: true)
     }

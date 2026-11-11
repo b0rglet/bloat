@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../../app/native_widgets.dart';
 
 import 'package:glass/glass.dart';
@@ -940,11 +942,12 @@ class _RoomSidebarState extends State<RoomSidebar> {
                       size: 16,
                     ),
                   ),
-                  BloatIconButton(
-                    tooltip: 'About Bloat',
-                    onPressed: widget.onAbout,
-                    icon: const BloatSymbolIcon(BloatSymbol.info, size: 16),
-                  ),
+                  if (defaultTargetPlatform != TargetPlatform.macOS)
+                    BloatIconButton(
+                      tooltip: 'About Bloat',
+                      onPressed: widget.onAbout,
+                      icon: const BloatSymbolIcon(BloatSymbol.info, size: 16),
+                    ),
                   BloatIconButton(
                     tooltip: 'Sign out',
                     onPressed: widget.onSignOut,

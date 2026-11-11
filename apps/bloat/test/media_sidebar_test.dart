@@ -71,7 +71,11 @@ class _SaveDesktop extends DesktopServices {
   String? savedName;
   Uint8List? savedBytes;
   @override
-  Future<bool> saveAttachment(String name, Uint8List bytes) async {
+  Future<bool> saveAttachment(
+    String name,
+    Uint8List bytes, {
+    int? viewId,
+  }) async {
     savedName = name;
     savedBytes = bytes;
     return true;

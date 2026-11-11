@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_windows.dart';
 import '../platform/macos_app_windows.dart';
+import '../platform/about_menu.dart';
 import '../platform/settings_menu.dart';
 
 const bridge = MethodChannel('dev.slopbot.bloat/windows');
@@ -23,7 +24,8 @@ final preference = ValueNotifier(false);
 final rendered = <String, bool>{};
 final credentials = <String, os.DesktopCredentialFieldsController>{};
 final firstBuildWindows = <int, Future<Map>>{};
-bool delaySettingsDisposal = false;
+final aboutFirstBuildWindows = <int, Future<Map>>{};
+String? delayedDisposalWindow;
 
 class _FocusObserver extends WidgetsBindingObserver {
   @override
@@ -52,9 +54,15 @@ Future<void> main() async {
     },
   );
   windows.onCloseSettings = windows.closeSettings;
+  windows.onCloseAbout = windows.closeAbout;
   final menu = SettingsMenu()
     ..attach(() {
       unawaited(windows.showSettings());
+      return true;
+    });
+  final aboutMenu = AboutMenu()
+    ..attach(() {
+      unawaited(windows.showAbout());
       return true;
     });
   runWidget(
@@ -63,6 +71,7 @@ Future<void> main() async {
       builder: (_, _) => windows.buildWindows(
         main: const _Content('main'),
         settings: const _Content('settings'),
+        about: const _Content('about'),
       ),
     ),
   );
@@ -84,6 +93,7 @@ Future<void> main() async {
     );
     await stdout.flush();
     menu.dispose();
+    aboutMenu.dispose();
     exit(2);
   }
 }
@@ -247,7 +257,7 @@ Future<void> _probe(AppWindows windows) async {
   }
   // Force slow widget/native-control disposal. The close button must hide the
   // window first, so this work cannot delay the visible response to the click.
-  delaySettingsDisposal = true;
+  delayedDisposalWindow = 'settings';
   await bridge.invokeMethod<bool>('testing.close', {'viewId': settingsId});
   await _settle();
   _check(
@@ -348,6 +358,7 @@ Future<void> _probe(AppWindows windows) async {
             )['visible'] ==
             false,
   );
+  await _probeAbout(windows, mainId, reopenedSettings!);
   await bridge.invokeMethod<void>('testing.reopen');
   await _settle();
   _check(
@@ -391,6 +402,219 @@ Future<void> _probe(AppWindows windows) async {
   results['foreground'] = foreground;
 }
 
+Future<void> _probeAbout(AppWindows windows, int mainId, int settingsId) async {
+  await bridge.invokeMethod<void>('testing.blockPresentation', {
+    'blocked': true,
+  });
+  await bridge.invokeMethod<bool>('testing.about');
+  await _settle();
+  _check('about_opened_from_native_menu', windows.aboutOpen);
+  final firstId = windows.aboutViewId!;
+  _check(
+    'about_waits_concealed_for_rendered_content',
+    (await _snapshot()).singleWhere(
+          (window) => window['viewId'] == firstId,
+        )['alpha'] ==
+        0,
+  );
+  await bridge.invokeMethod<void>('testing.blockPresentation', {
+    'blocked': false,
+  });
+  await windows.showAbout().timeout(const Duration(seconds: 2));
+  for (var i = 0; i < 5; i++) {
+    await bridge.invokeMethod<bool>('testing.about');
+  }
+  await _settle();
+  final three = await _snapshot();
+  final about = three.singleWhere((window) => window['viewId'] == firstId);
+  final firstBuild = await aboutFirstBuildWindows[firstId]!;
+  results['about_presentation'] = about;
+  results['about_first_build_window'] = firstBuild;
+  _check(
+    'about_is_independent_singleton',
+    windows.aboutViewId == firstId &&
+        windows.settingsViewId == settingsId &&
+        firstId != settingsId &&
+        three.length == 3 &&
+        three.every((window) => window['sameEngine'] == true),
+  );
+  _check(
+    'about_menu_keeps_main_hidden',
+    three.singleWhere((window) => window['viewId'] == mainId)['visible'] ==
+        false,
+  );
+  _check(
+    'about_concealed_and_positioned_before_reveal',
+    about['visibleBeforeConcealment'] == false &&
+        about['alphaAtFirstBind'] == 0 &&
+        firstBuild['alpha'] == 0 &&
+        firstBuild['frame'] != null &&
+        jsonEncode(firstBuild['frame']) == jsonEncode(about['frame']),
+  );
+  _check(
+    'about_revealed_with_rendered_contents',
+    about['visible'] == true &&
+        about['alpha'] == 1 &&
+        about['firstRevealHasFlutterContents'] == true &&
+        about['title'] == 'About Bloat',
+  );
+  _check(
+    'about_constraints',
+    (about['minimumWidth'] as num) >= 480 &&
+        (about['minimumHeight'] as num) >= 420,
+  );
+  if (foreground) {
+    _check(
+      'about_menu_focus_without_main_reveal',
+      (await os.DesktopServices(viewId: firstId).window.state()).focused &&
+          !(await const os.DesktopServices().window.state()).focused,
+    );
+  }
+  await windows.setAppearance(dark: false, backgroundArgb: 0xffe7e8e9);
+  _check(
+    'appearance_updates_all_three_windows',
+    (await _snapshot()).every((window) => window['dark'] == false),
+  );
+  delayedDisposalWindow = 'about';
+  await bridge.invokeMethod<bool>('testing.close', {'viewId': firstId});
+  await _settle();
+  final hideTimes = await bridge.invokeMapMethod<String, num>(
+    'testing.closeHideTimes',
+  );
+  results['about_close_hide_ms'] = hideTimes?['$firstId'];
+  _check(
+    'about_hides_before_slow_disposal',
+    hideTimes?['$firstId'] != null && hideTimes!['$firstId']! < 200,
+  );
+  _check(
+    'native_about_close_keeps_settings_and_main_owner',
+    !windows.aboutOpen &&
+        windows.settingsViewId == settingsId &&
+        (await _snapshot()).length == 2,
+  );
+
+  // Queue a close while the new view is still binding/mounting, then reopen it.
+  await Future.wait([
+    windows.showAbout(),
+    windows.closeAbout(),
+    windows.showAbout(),
+  ]);
+  await _settle();
+  final queuedId = windows.aboutViewId!;
+  final queued = await _snapshot();
+  _check(
+    'queued_about_close_reopen_has_one_fresh_view',
+    queuedId != firstId &&
+        queued.length == 3 &&
+        windows.settingsViewId == settingsId &&
+        queued.singleWhere((window) => window['viewId'] == queuedId)['dark'] ==
+            false,
+  );
+  final idleMs = await _idleNativeClose(queuedId);
+  results['about_idle_native_close_hide_ms'] = idleMs;
+  _check(
+    'idle_native_about_close_is_prompt',
+    idleMs != null &&
+        idleMs < 200 &&
+        !windows.aboutOpen &&
+        windows.settingsViewId == settingsId,
+  );
+
+  if (foreground && mode == 'normal') {
+    await windows.showAbout();
+    final sheetId = windows.aboutViewId!;
+    final save = os.DesktopServices(viewId: sheetId).files
+        .save('synthetic-about-cancellation.txt', Uint8List.fromList([1]))
+        .then<Object?>((value) => value, onError: (Object error) => error);
+    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    List<Map> sheetWindows;
+    do {
+      sheetWindows = await _snapshot();
+      if (sheetWindows.singleWhere(
+            (window) => window['viewId'] == sheetId,
+          )['attachedSheet'] ==
+          true) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    } while (DateTime.now().isBefore(deadline));
+    _check(
+      'about_save_sheet_is_scoped_to_about',
+      sheetWindows.singleWhere(
+                (window) => window['viewId'] == sheetId,
+              )['attachedSheet'] ==
+              true &&
+          sheetWindows
+              .where((window) => window['viewId'] != sheetId)
+              .every((window) => window['attachedSheet'] == false),
+    );
+    await windows.closeAbout().timeout(const Duration(seconds: 2));
+    final outcome = await save.timeout(const Duration(seconds: 2));
+    _check(
+      'about_unbind_cancels_its_save_sheet',
+      !windows.aboutOpen &&
+          windows.settingsViewId == settingsId &&
+          (outcome == false ||
+              outcome is os.DesktopException &&
+                  outcome.code == os.DesktopErrorCode.cancelled),
+    );
+  }
+
+  // No other visible window may be needed to finish an About teardown frame.
+  await bridge.invokeMethod<void>('hide', {'viewId': settingsId});
+  await windows.showAbout();
+  await windows.closeAbout().timeout(const Duration(seconds: 2));
+  _check(
+    'about_closes_with_other_windows_hidden',
+    !windows.aboutOpen &&
+        (await _snapshot()).every((window) => window['visible'] == false),
+  );
+  await bridge.invokeMethod<void>('testing.blockPresentation', {
+    'blocked': true,
+  });
+  Object? failure;
+  try {
+    await windows.showAbout().timeout(const Duration(seconds: 4));
+  } catch (error) {
+    failure = error;
+  } finally {
+    await bridge.invokeMethod<void>('testing.blockPresentation', {
+      'blocked': false,
+    });
+  }
+  _check(
+    'about_render_timeout_releases_only_about',
+    failure is PlatformException &&
+        failure.code == 'notReady' &&
+        !windows.aboutOpen &&
+        windows.settingsViewId == settingsId &&
+        (await _snapshot()).length == 2,
+  );
+  await windows.showAbout().timeout(const Duration(seconds: 2));
+  await windows.showSettings();
+  await windows.setAppearance(dark: true, backgroundArgb: 0xff1e2024);
+  await _settle();
+  _check(
+    'about_reopens_and_shares_current_appearance',
+    windows.aboutViewId != queuedId &&
+        (await _snapshot()).every((window) => window['dark'] == true),
+  );
+  final builds = await Future.wait(aboutFirstBuildWindows.values);
+  results['about_first_build_windows'] = builds;
+  _check(
+    'every_about_open_stays_concealed_during_build',
+    builds.length >= 6 &&
+        builds.every(
+          (state) =>
+              state['alpha'] == 0 &&
+              state['alphaAtFirstBind'] == 0 &&
+              state['visibleBeforeConcealment'] == false,
+        ),
+  );
+  // Leave About and Settings present for every normal/stalled quit run.
+  results['about_present_for_quit'] = windows.aboutOpen;
+}
+
 Future<num?> _idleNativeClose(int viewId) async {
   _check(
     'idle_native_close_scheduled_$viewId',
@@ -428,8 +652,8 @@ class _ContentState extends State<_Content> {
 
   @override
   void dispose() {
-    if (widget.name == 'settings' && delaySettingsDisposal) {
-      delaySettingsDisposal = false;
+    if (widget.name == delayedDisposalWindow) {
+      delayedDisposalWindow = null;
       sleep(const Duration(milliseconds: 350));
     }
     if (identical(credentials[widget.name], native)) {
@@ -443,10 +667,13 @@ class _ContentState extends State<_Content> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.name == 'settings' && !_recordedFirstBuild) {
+    if (widget.name != 'main' && !_recordedFirstBuild) {
       _recordedFirstBuild = true;
       final id = View.of(context).viewId;
-      firstBuildWindows[id] = _snapshot().then(
+      final builds = widget.name == 'settings'
+          ? firstBuildWindows
+          : aboutFirstBuildWindows;
+      builds[id] = _snapshot().then(
         (windows) => windows.singleWhere((window) => window['viewId'] == id),
       );
     }

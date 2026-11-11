@@ -95,12 +95,21 @@ permits changes, so an early edit cannot replace its saved layout. The account s
 independent of the conversation being viewed. Sensitive account operations block
 switching or dismissing Settings until they finish.
 
-On macOS, the main and Settings windows share one Flutter engine and one account
-owner, with separate navigators. Closing Settings destroys its view; closing the
+On macOS, **Bloat → About Bloat** opens a separate About window. The sign-in
+screen and sidebar omit their About buttons on macOS; other platforms retain
+them. Reopening About brings its existing window forward, preserving the current
+license selection. Its source-export save sheet belongs to that window and is
+cancelled when the window closes. About remains available during account restore.
+The [About window checks](benchmarks/about-window-macos-arm64-20261111.json)
+record native presentation, close latency, save-sheet ownership, and small-window
+layout validation.
+
+On macOS, the main, Settings and About windows share one Flutter engine and one
+account owner, with separate navigators. Closing Settings or About destroys its view; closing the
 chat window hides it and preserves its conversation, draft and scroll state.
 Cmd+W closes the key window. Native services bind explicitly to each Flutter view;
 notification and read-tracking focus belongs to the main window. Appearance
-changes update both windows. Removing an account also dismisses its outstanding
+changes update all windows. Removing an account also dismisses its outstanding
 Settings dialogs, so they cannot outlive their account owner.
 
 Flutter's experimental windowing imports and feature activation are isolated in
@@ -111,7 +120,7 @@ headless engine and `runWidget`/`ViewCollection`; legacy test entrypoints retain
 their implicit view. This changes neither the installed SDK nor the native build
 lock. Recheck native window creation, focus, close/reopen and credential fields
 when updating Flutter. The process-wide 200 ms user-quit deadline still applies
-from either window; no background helper is created.
+from any window; no background helper is created.
 The [dated Settings and windowing checks](benchmarks/settings-windowing-macos-arm64-20261108.json)
 record the original native menu tests and isolated shared-engine prototype.
 The [integrated window checks](benchmarks/settings-windows-macos-arm64-20261108.json)
@@ -133,14 +142,14 @@ The [idle native-close regression](benchmarks/settings-idle-close-macos-arm64-20
 requests close from a delayed native callback while Dart is idle, repeating
 Settings close/reopen and main-window hiding without polling or forcing frames
 during the measured interval.
-Settings also stays transparent during native construction, positioning and
+Settings and About stay transparent during native construction, positioning and
 its first Flutter layout. Flutter 3.47's constructor shows windows immediately;
 the native host conceals new secondary windows before that happens, then the
 adapter requests presentation after layout. The native host reveals the window
 once Flutter's rendered surface is attached, checking at the display's refresh
 cadence during this first show only. A two-second rendering failure closes the
-unpresented window and leaves opening Settings retryable. User quit remains
-independent of presentation. Once presented, Settings uses the fast native-close
+unpresented window and leaves opening it retryable. User quit remains
+independent of presentation. Once presented, both use the fast native-close
 path. The [presentation checks](benchmarks/settings-presentation-macos-arm64-20261108.json)
 cover initial concealment, first-build
 opacity, rendered content at reveal, final position, resize, and render-failure

@@ -1,0 +1,136 @@
+{
+  "recorded_at_utc": "2026-11-11T19:59:56Z",
+  "base_commit": "ac4627102b2cf8150206e6e0a2c3c709054a4b91",
+  "scope": "Separate native About window on macOS, using the shared Settings window lifecycle; macOS About access through the system app menu only.",
+  "checks": {
+    "full_app_tests": {
+      "passed": 1120,
+      "exit_code": 0,
+      "command": "cd apps/bloat && flutter test --no-pub --concurrency=2 --reporter expanded"
+    },
+    "focused_about_layout_license_tests": {
+      "passed": 33,
+      "exit_code": 0
+    },
+    "workspace_flutter_analyze": {
+      "exit_code": 0,
+      "result": "No issues found"
+    },
+    "changed_dart_format": {
+      "files": 47,
+      "changed": 0,
+      "exit_code": 0
+    },
+    "native_menu_tests": {
+      "exit_code": 0
+    },
+    "native_windows": {
+      "command": "dart tool/test_app_windows.dart --foreground",
+      "exit_code": 0,
+      "complete": true,
+      "previous_frontmost_restored": true,
+      "normal_debug_restored": true,
+      "runs": [
+        {
+          "mode": "normal",
+          "exit_code": 0,
+          "passed": true,
+          "observed_quit_ms": 43.14994812011719,
+          "about_close_hide_ms": 2.82775005325675,
+          "about_idle_native_close_hide_ms": 5.294708418659866,
+          "about_openings": 7,
+          "about_menu_focus_without_main_reveal": true,
+          "about_save_sheet_is_scoped_to_about": true,
+          "about_unbind_cancels_its_save_sheet": true,
+          "framework_errors": [
+
+          ]
+        },
+        {
+          "mode": "stalled_dart",
+          "exit_code": 0,
+          "passed": true,
+          "observed_quit_ms": 208.83774757385254,
+          "about_close_hide_ms": 3.12158337328583,
+          "about_idle_native_close_hide_ms": 3.3953333040699363,
+          "about_openings": 6,
+          "about_menu_focus_without_main_reveal": true,
+          "about_save_sheet_is_scoped_to_about": null,
+          "about_unbind_cancels_its_save_sheet": null,
+          "framework_errors": [
+
+          ]
+        },
+        {
+          "mode": "stalled_main",
+          "exit_code": 0,
+          "passed": true,
+          "observed_quit_ms": 216.264009475708,
+          "about_close_hide_ms": 3.790208254940808,
+          "about_idle_native_close_hide_ms": 4.185958299785852,
+          "about_openings": 6,
+          "about_menu_focus_without_main_reveal": true,
+          "about_save_sheet_is_scoped_to_about": null,
+          "about_unbind_cancels_its_save_sheet": null,
+          "framework_errors": [
+
+          ]
+        }
+      ],
+      "coverage": [
+        "About opens from its native app-menu action without revealing hidden main; repeated requests retain one About view.",
+        "Settings and About share the existing engine and retain independent lifecycle and focus.",
+        "All 19 About constructions remain concealed through positioning and first Flutter layout; rendered content is present before reveal.",
+        "Appearance propagation, slow widget disposal, idle native close, serialized close/reopen, and render-failure cleanup remain correct.",
+        "Normal foreground run attaches a real save sheet to About and unbinding About cancels that sheet without choosing or writing a file.",
+        "User quit remains bounded with About open, including stalled Dart and stalled main-thread cases."
+      ]
+    },
+    "macos_release": {
+      "command": "dart tool/package_alpha.dart",
+      "exit_code": 0,
+      "signed_bundle_audits": "passed",
+      "native_abi": 20,
+      "native_lock_release": "43f3998b663d",
+      "archive": {
+        "file": "Bloat-macos-arm64.zip",
+        "sha256": "3a5db3ff2c2dac318b1d00140bf3d21def85cf19a85fdad7811254aff21cc5a8",
+        "bytes": 33767709
+      }
+    }
+  },
+  "visual_validation": {
+    "inspected": [
+      "620x700 normal",
+      "480x420 minimum",
+      "480x420 at double text size",
+      "480x420 at double text size with a long selected component name"
+    ],
+    "regressions_fixed": [
+      "Explanatory text collapsed the license area with a 51-pixel overflow.",
+      "An unrestricted long heading produced an 81-pixel overflow."
+    ],
+    "final_result": "No overflow; one scrollable content area, fixed reachable Done action, bounded heading with full accessibility semantics."
+  },
+  "independent_review": "Final read-only review found no remaining blockers after the layout corrections.",
+  "source_sha256": {
+    "apps/bloat/lib/app/app_windows.dart": "069bba001f61e3a702c1e000186dd20ddb01f61a9b758ba5b9b212d8a8807e75",
+    "apps/bloat/lib/app/bloat_app.dart": "04ef3fb72b357c844f1e1f97fb51da780f7758a59d5dd56555ad6f0ba5b17f2c",
+    "apps/bloat/lib/features/about/licenses_panel.dart": "05d70da2051d1c9b75dfacc6ac07f56a56f9202ed51f5016b18c502c1c34f986",
+    "apps/bloat/lib/features/auth/login_screen.dart": "a47590d5a0b8bb63df3d8facdb5e2e8e109c546aea0c6ee25d041815318eac2b",
+    "apps/bloat/lib/features/rooms/room_sidebar.dart": "05852b55b8ba95994dfc057fb03b87a1589d644a153948e5e5bc2a242b078963",
+    "apps/bloat/lib/platform/desktop_services.dart": "88cca20a64a6f962fd63cf0e9c9e39e60101f1984a622c97ec6a7f8c49521c65",
+    "apps/bloat/lib/platform/macos_app_windows.dart": "e988a96d1727084e5d02feb328f440ade7ac1400b37a36faa01e9ffed01e8373",
+    "apps/bloat/macos/Runner/AppDelegate.swift": "5593a5a1accf8811fd2a4daacb4c274f316bee7c8aa43105b68df9fdea5c7e24",
+    "apps/bloat/macos/Runner/AppWindowHost.swift": "22b2061f5f357a12e7dda3e75c70346e967a9a731096a7ca14fa5d999118ee91",
+    "apps/bloat/lib/dev/windowing_probe.dart": "3eaacb242f4d4f54942bf0f37bb50defde0a16b466e0520702bc8b9fc8d2c952",
+    "tool/native_app_menus.swift": "d891654e98b196208db7cdf9bdb7878fbb085117a816aa00044c78613629b054"
+  },
+  "limits": [
+    "Cmd+W target/action/responder-chain wiring is checked by native_app_menus; the real-window suite requests native performClose and idle close, not a physical keyboard event.",
+    "Native save-sheet interaction was validated in the normal foreground run only.",
+    "Native probes use synthetic data; no real account credentials or password vault were accessed. The signed normal Release app was built and audited, not launched against real account storage.",
+    "Quit measurements include observer scheduling and IPC; the process-wide 200 ms user-quit policy is unchanged.",
+    "Linux and Windows retain their existing in-app About panel; platform selection is covered by widget tests, not a new native desktop run."
+  ]
+}

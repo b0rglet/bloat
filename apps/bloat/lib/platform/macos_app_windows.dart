@@ -67,8 +67,18 @@ class _CloseDelegate with RegularWindowControllerDelegate {
   void onWindowDestroyed() => _destroyed = true;
 }
 
+enum _AuxiliaryWindow {
+  settings('Bloat Settings', Size(620, 740)),
+  about('About Bloat', Size(620, 700));
+
+  const _AuxiliaryWindow(this.title, this.size);
+  final String title;
+  final Size size;
+}
+
 class _MacosAppWindows extends AppWindows {
-  RegularWindowController? _main, _settings;
+  RegularWindowController? _main;
+  final _auxiliary = <_AuxiliaryWindow, RegularWindowController>{};
   final _live = <RegularWindowController>{};
   Future<void> _operations = Future.value();
   bool _disposed = false;
@@ -92,9 +102,14 @@ class _MacosAppWindows extends AppWindows {
   );
 
   @override
-  bool get settingsOpen => _settings != null;
+  bool get settingsOpen => _auxiliary.containsKey(_AuxiliaryWindow.settings);
   @override
-  int? get settingsViewId => _settings?.rootView.viewId;
+  int? get settingsViewId =>
+      _auxiliary[_AuxiliaryWindow.settings]?.rootView.viewId;
+  @override
+  bool get aboutOpen => _auxiliary.containsKey(_AuxiliaryWindow.about);
+  @override
+  int? get aboutViewId => _auxiliary[_AuxiliaryWindow.about]?.rootView.viewId;
 
   Future<void> initialize() async {
     final main = _main = _create(
@@ -138,9 +153,12 @@ class _MacosAppWindows extends AppWindows {
   }
 
   @override
-  Future<void> showSettings() {
-    return _enqueue(_openSettings);
-  }
+  Future<void> showSettings() =>
+      _enqueue(() => _openAuxiliary(_AuxiliaryWindow.settings));
+
+  @override
+  Future<void> showAbout() =>
+      _enqueue(() => _openAuxiliary(_AuxiliaryWindow.about));
 
   // Serialize close/reopen requests without allowing a failed operation to
   // poison later requests. All windows still belong to this single engine.
@@ -152,38 +170,41 @@ class _MacosAppWindows extends AppWindows {
     return next;
   }
 
-  Future<void> _openSettings() async {
+  Future<void> _openAuxiliary(_AuxiliaryWindow kind) async {
     if (_disposed) return;
-    if (_settings case final existing?) {
+    if (_auxiliary[kind] case final existing?) {
       await _show(existing);
       return;
     }
-    final settings = _create(
-      title: 'Bloat Settings',
-      size: const Size(620, 740),
+    final controller = _create(
+      title: kind.title,
+      size: kind.size,
       constraints: const BoxConstraints(minWidth: 480, minHeight: 420),
-      close: () async => onCloseSettings?.call(),
+      close: () async => switch (kind) {
+        _AuxiliaryWindow.settings => onCloseSettings?.call(),
+        _AuxiliaryWindow.about => onCloseAbout?.call(),
+      },
     );
-    _live.add(settings);
+    _live.add(controller);
     var bound = false;
     try {
-      await _bind(settings, primary: false);
+      await _bind(controller, primary: false);
       bound = true;
       if (_disposed) return;
-      await _appearance(settings);
+      await _appearance(controller);
       if (_disposed) return;
-      _settings = settings;
+      _auxiliary[kind] = controller;
       notifyListeners();
       // Mount and lay out this view before exposing its native window. The
       // engine-wide first-frame future already completed for the main window.
       final mounted = WidgetsBinding.instance.endOfFrame;
       WidgetsBinding.instance.scheduleForcedFrame();
       await mounted;
-      if (_disposed || !identical(_settings, settings)) return;
-      await _show(settings);
+      if (_disposed || !identical(_auxiliary[kind], controller)) return;
+      await _show(controller);
     } catch (_) {
-      if (identical(_settings, settings)) {
-        _settings = null;
+      if (identical(_auxiliary[kind], controller)) {
+        _auxiliary.remove(kind);
         if (!_disposed) {
           notifyListeners();
           final unmounted = WidgetsBinding.instance.endOfFrame;
@@ -193,32 +214,37 @@ class _MacosAppWindows extends AppWindows {
       }
       rethrow;
     } finally {
-      if (!identical(_settings, settings)) {
-        await _release(settings, bound: bound);
+      if (!identical(_auxiliary[kind], controller)) {
+        await _release(controller, bound: bound);
       }
     }
   }
 
   @override
-  Future<void> closeSettings() => _enqueue(_closeSettings);
+  Future<void> closeSettings() =>
+      _enqueue(() => _closeAuxiliary(_AuxiliaryWindow.settings));
 
-  Future<void> _closeSettings() async {
-    final settings = _settings;
-    if (_disposed || settings == null) return;
+  @override
+  Future<void> closeAbout() =>
+      _enqueue(() => _closeAuxiliary(_AuxiliaryWindow.about));
+
+  Future<void> _closeAuxiliary(_AuxiliaryWindow kind) async {
+    final controller = _auxiliary[kind];
+    if (_disposed || controller == null) return;
     // The app has already approved this close. Remove its native presentation
     // before waiting for Flutter to unmount routes or release native controls.
     await _channel.invokeMethod<void>('hide', {
-      'viewId': settings.rootView.viewId,
+      'viewId': controller.rootView.viewId,
     });
     if (_disposed) return;
-    _settings = null;
+    _auxiliary.remove(kind);
     notifyListeners();
     // Unmount the view/navigator before the engine destroys the native view.
     // With main already hidden there may be no visible window to drive a frame.
     final unmounted = WidgetsBinding.instance.endOfFrame;
     WidgetsBinding.instance.scheduleForcedFrame();
     await unmounted;
-    await _release(settings);
+    await _release(controller);
   }
 
   Future<void> _release(
@@ -268,29 +294,36 @@ class _MacosAppWindows extends AppWindows {
   }
 
   @override
-  Widget buildWindows({required Widget main, required Widget settings}) =>
-      ViewCollection(
-        views: [
-          if (_main case final controller?)
-            RegularWindow(
-              key: const ValueKey('main-window'),
-              controller: controller,
-              child: main,
-            ),
-          if (_settings case final controller?)
-            RegularWindow(
-              key: ValueKey(controller.rootView.viewId),
-              controller: controller,
-              child: settings,
-            ),
-        ],
-      );
+  Widget buildWindows({
+    required Widget main,
+    required Widget settings,
+    required Widget about,
+  }) => ViewCollection(
+    views: [
+      if (_main case final controller?)
+        RegularWindow(
+          key: const ValueKey('main-window'),
+          controller: controller,
+          child: main,
+        ),
+      for (final entry in _auxiliary.entries)
+        RegularWindow(
+          key: ValueKey(entry.value.rootView.viewId),
+          controller: entry.value,
+          child: switch (entry.key) {
+            _AuxiliaryWindow.settings => settings,
+            _AuxiliaryWindow.about => about,
+          },
+        ),
+    ],
+  );
 
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     onCloseSettings = null;
+    onCloseAbout = null;
     for (final controller in _live.toList()) {
       unawaited(
         _channel
@@ -301,7 +334,8 @@ class _MacosAppWindows extends AppWindows {
       );
       _destroy(controller);
     }
-    _settings = _main = null;
+    _auxiliary.clear();
+    _main = null;
     super.dispose();
   }
 }

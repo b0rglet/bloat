@@ -121,10 +121,11 @@ class _BloatAppState extends State<BloatApp> {
   AppearancePreferences _appearance = const AppearancePreferences();
   final _settingsAppearance = ValueNotifier(const AppearancePreferences());
   final _settingsAppearanceUnavailable = ValueNotifier<String?>(null);
-  final _settingsBlocked = ValueNotifier(false);
+  final _auxiliaryWindowsBlocked = ValueNotifier(false);
   late final AppLifecycleListener _lifecycle;
   final _navigator = GlobalKey<NavigatorState>();
   final _settingsNavigator = GlobalKey<NavigatorState>();
+  final _aboutNavigator = GlobalKey<NavigatorState>();
   final _settingsPanel = GlobalKey<SettingsPanelState>();
   SettingsSection _settingsSection = SettingsSection.appearance;
   String? _settingsAccountId;
@@ -198,7 +199,9 @@ class _BloatAppState extends State<BloatApp> {
         _settingsSection = panel.selectedSection;
         _settingsAccountId = panel.selectedAccountId;
       }
-      unawaited(_showSettingsWindow(windows));
+      unawaited(
+        _showAuxiliaryWindow(windows, windows.showSettings, 'Settings'),
+      );
       return true;
     }
     if (_settingsOpen) return true;
@@ -213,9 +216,13 @@ class _BloatAppState extends State<BloatApp> {
     return true;
   }
 
-  Future<void> _showSettingsWindow(AppWindows windows) async {
+  Future<void> _showAuxiliaryWindow(
+    AppWindows windows,
+    Future<void> Function() show,
+    String name,
+  ) async {
     try {
-      await windows.showSettings();
+      await show();
     } catch (_) {
       if (!mounted || _exitPending) return;
       // The native host itself may be unavailable; don't turn an open failure
@@ -223,10 +230,7 @@ class _BloatAppState extends State<BloatApp> {
       await windows.showMain().catchError((Object _) {});
       final context = _navigator.currentContext;
       if (context != null && context.mounted) {
-        showBloatNotice(
-          context,
-          'Could not open the Settings window. Try again.',
-        );
+        showBloatNotice(context, 'Could not open the $name window. Try again.');
       }
     }
   }
@@ -274,7 +278,7 @@ class _BloatAppState extends State<BloatApp> {
         context: context,
         barrierDismissible: false,
         builder: (_) => ValueListenableBuilder<bool>(
-          valueListenable: _settingsBlocked,
+          valueListenable: _auxiliaryWindowsBlocked,
           builder: (_, blocked, child) => ExcludeFocus(
             excluding: blocked,
             child: AbsorbPointer(absorbing: blocked, child: child),
@@ -301,12 +305,18 @@ class _BloatAppState extends State<BloatApp> {
 
   void _setExitPending(bool value) {
     _exitPending = value;
-    _settingsBlocked.value = value;
+    _auxiliaryWindowsBlocked.value = value;
   }
 
   bool _requestAbout() {
+    if (!mounted || _exitPending || _restartAfterQuit) return false;
+    final windows = widget.windows;
+    if (windows != null) {
+      unawaited(_showAuxiliaryWindow(windows, windows.showAbout, 'About'));
+      return true;
+    }
     final context = _navigator.currentContext;
-    if (!mounted || _exitPending || context == null) return false;
+    if (context == null) return false;
     if (_aboutOpen) return true;
     _aboutOpen = true;
     _revealAbout = _controller?.obscureConversation();
@@ -318,6 +328,22 @@ class _BloatAppState extends State<BloatApp> {
       }),
     );
     return true;
+  }
+
+  Future<void> _closeAboutWindow() async {
+    if (!mounted || _exitPending) return;
+    try {
+      await widget.windows?.closeAbout();
+    } catch (_) {
+      if (!mounted || _exitPending || widget.windows?.aboutOpen != true) return;
+      final context = _aboutNavigator.currentContext;
+      if (context != null && context.mounted) {
+        showBloatNotice(
+          context,
+          'Could not close the About window. Try again.',
+        );
+      }
+    }
   }
 
   Future<AppExitResponse> _requestExit() {
@@ -513,6 +539,7 @@ class _BloatAppState extends State<BloatApp> {
     _preferenceWriter.addListener(_preferencesChanged);
     widget.windows?.addListener(_windowsChanged);
     widget.windows?.onCloseSettings = _closeSettingsWindow;
+    widget.windows?.onCloseAbout = _closeAboutWindow;
     _syncWindowAppearance();
     _lifecycle = AppLifecycleListener(onExitRequested: _requestExit);
     widget.quitPresentation.attach(_reopenDuringQuit);
@@ -1038,7 +1065,7 @@ class _BloatAppState extends State<BloatApp> {
     _settingsMenu.dispose();
     _settingsAppearance.dispose();
     _settingsAppearanceUnavailable.dispose();
-    _settingsBlocked.dispose();
+    _auxiliaryWindowsBlocked.dispose();
     widget.windows?.removeListener(_windowsChanged);
     widget.windows?.dispose();
     _unbindAttachmentDrops();
@@ -1439,32 +1466,10 @@ class _BloatAppState extends State<BloatApp> {
           preferences: _appearance,
           glass: glass,
         ),
-        builder: (context, child) => CallbackShortcuts(
-          bindings: {
-            desktopShortcut(LogicalKeyboardKey.comma): _requestSettings,
-          },
-          child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              disableAnimations:
-                  _appearance.reduceMotion ||
-                  MediaQuery.disableAnimationsOf(context),
-            ),
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _settingsBlocked,
-              builder: (_, blocked, child) => ExcludeFocus(
-                excluding: blocked,
-                child: AbsorbPointer(absorbing: blocked, child: child),
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  child!,
-                  if (_preferenceWarning != null && !_exitPending)
-                    _preferenceNotice(),
-                ],
-              ),
-            ),
-          ),
+        builder: (context, child) => _auxiliaryWindowContent(
+          context,
+          child!,
+          showPreferenceWarning: true,
         ),
         home: SettingsPanel(
           key: _settingsPanel,
@@ -1479,8 +1484,54 @@ class _BloatAppState extends State<BloatApp> {
           initialAccountId: _settingsAccountId,
         ),
       ),
+      about: BloatApplication(
+        title: 'About Bloat',
+        navigatorKey: _aboutNavigator,
+        theme: bloatTheme(
+          glass.brightness,
+          preferences: _appearance,
+          glass: glass,
+        ),
+        builder: (context, child) => _auxiliaryWindowContent(context, child!),
+        home: LicensesPanel(
+          standalone: true,
+          viewId: windows.aboutViewId,
+          onDismiss: () => unawaited(_closeAboutWindow()),
+        ),
+      ),
     );
   }
+
+  Widget _auxiliaryWindowContent(
+    BuildContext context,
+    Widget child, {
+    bool showPreferenceWarning = false,
+  }) => CallbackShortcuts(
+    bindings: {desktopShortcut(LogicalKeyboardKey.comma): _requestSettings},
+    child: MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        disableAnimations:
+            _appearance.reduceMotion || MediaQuery.disableAnimationsOf(context),
+      ),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _auxiliaryWindowsBlocked,
+        builder: (_, blocked, child) => ExcludeFocus(
+          excluding: blocked,
+          child: AbsorbPointer(absorbing: blocked, child: child),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            child,
+            if (showPreferenceWarning &&
+                _preferenceWarning != null &&
+                !_exitPending)
+              _preferenceNotice(),
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _preferenceNotice() => Align(
     alignment: Alignment.topCenter,

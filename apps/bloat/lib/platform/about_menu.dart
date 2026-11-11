@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-/// The app menu opens the same information pane as the in-window controls.
+/// Routes the native app menu to Bloat's About presentation.
 class AboutMenu {
   AboutMenu();
   static const _channel = MethodChannel('dev.slopbot.bloat/about');

@@ -343,6 +343,86 @@ void main() {
   });
 
   testWidgets(
+    'standalone source export targets its own view and ignores completion after close',
+    (tester) async {
+      const methods = MethodChannel('dev.slopbot.desktop_services/methods');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final saving = Completer<bool>();
+      final calls = <MethodCall>[];
+      final bundle = _LicenseBundle();
+      var closed = 0;
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        calls.add(call);
+        expect(call.method, 'files.save');
+        return saving.future;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(methods, null);
+        if (!saving.isCompleted) saving.complete(false);
+      });
+      await tester.pumpWidget(
+        BloatApplication(
+          home: LicensesPanel(
+            standalone: true,
+            viewId: 902,
+            onDismiss: () => closed++,
+            bundle: bundle,
+            frameworkLicenses: _framework,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save MPL source…'));
+      await tester.pump();
+      expect(calls, hasLength(1));
+      expect(calls.single.arguments, {
+        'name': 'Bloat-MPL-source.zip',
+        'bytes': bundle.source,
+        'viewId': 902,
+      });
+      expect(find.text('Saving…'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+      expect(closed, 1);
+      // The native window owner unmounts this tree and cancels its save sheet.
+      // Model a late response already in flight when that disposal happened.
+      await tester.pumpWidget(const SizedBox());
+      saving.complete(true);
+      await tester.pumpAndSettle();
+      expect(find.text('Source archive saved.'), findsNothing);
+      expect(calls, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'standalone Escape uses the owner callback without popping its home route',
+    (tester) async {
+      var closed = 0;
+      await tester.pumpWidget(
+        BloatApplication(
+          home: LicensesPanel(
+            standalone: true,
+            onDismiss: () => closed++,
+            bundle: _LicenseBundle(),
+            frameworkLicenses: _framework,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bloat'));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(closed, 1);
+      expect(find.byType(LicensesPanel), findsOneWidget);
+      expect(find.text('Bloat MIT permission and copyright'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'closing the pane during source loading does not open a late save dialog',
     (tester) async {
       final pending = Completer<ByteData>();

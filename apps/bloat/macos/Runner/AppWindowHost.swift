@@ -273,6 +273,9 @@ final class AppWindowHost {
       reply(windows.compactMap { id, reference -> [String: Any]? in
         guard let window = reference.window else { return nil }
         var value: [String: Any] = ["viewId": id, "primary": primaryViewId == id, "visible": window.isVisible,
+          "title": window.title,
+          "dark": window.appearance?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua,
+          "attachedSheet": window.attachedSheet != nil,
           "alpha": Double(window.alphaValue), "showCount": acceptanceShowCounts[id] ?? 0,
           "frame": [window.frame.origin.x, window.frame.origin.y, window.frame.width, window.frame.height],
           "focused": NSApp.isActive && window.isKeyWindow,
@@ -304,6 +307,8 @@ final class AppWindowHost {
       reply(nil)
     case "testing.settings":
       reply(NSApp.sendAction(NSSelectorFromString("showBloatSettings:"), to: NSApp.delegate, from: nil))
+    case "testing.about":
+      reply(NSApp.sendAction(NSSelectorFromString("showBloatAbout:"), to: NSApp.delegate, from: nil))
     case "testing.reopen":
       _ = NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false)
       reply(nil)
