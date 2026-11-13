@@ -29,6 +29,10 @@ xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_se
 # Prohibited activation and hidden synthetic controls; no AutoFill/vault access.
 .tools/desktop-services/test-credentials
 
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopWindowMaterial.swift \
+  packages/desktop_services/test/native_window_material.swift -o .tools/desktop-services/test-window-material
+.tools/desktop-services/test-window-material
+
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopContentHost.swift \
   packages/desktop_services/test/native_content_host.swift -o .tools/desktop-services/test-content-host
 if [[ "$bloat_native_headless" == --headless ]]; then

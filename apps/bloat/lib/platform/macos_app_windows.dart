@@ -83,6 +83,7 @@ class _MacosAppWindows extends AppWindows {
   Future<void> _operations = Future.value();
   bool _disposed = false;
   bool _dark = true;
+  bool _glass = false;
   int _backgroundArgb = 0xff1e2024;
 
   // Flutter 3.47's generic factory drops constraints and registers controllers
@@ -131,9 +132,12 @@ class _MacosAppWindows extends AppWindows {
     'primary': primary,
   });
 
-  Future<void> _appearance(RegularWindowController controller) =>
-      os.DesktopServices(viewId: controller.rootView.viewId).window
-          .setAppearance(dark: _dark, backgroundArgb: _backgroundArgb);
+  Future<void> _appearance(RegularWindowController controller) async {
+    final window = os.DesktopServices(viewId: controller.rootView.viewId)
+        .window;
+    await window.setAppearance(dark: _dark, backgroundArgb: _backgroundArgb);
+    await window.setGlass(_glass);
+  }
 
   Future<void> _show(RegularWindowController controller) => _channel
       .invokeMethod<void>('show', {'viewId': controller.rootView.viewId});
@@ -283,14 +287,18 @@ class _MacosAppWindows extends AppWindows {
   Future<void> setAppearance({
     required bool dark,
     required int backgroundArgb,
-  }) async {
+    bool glass = false,
+  }) {
     _dark = dark;
     _backgroundArgb = backgroundArgb;
-    if (_disposed) return;
-    for (final controller in _live.toList()) {
-      if (!_live.contains(controller)) continue;
-      await _appearance(controller);
-    }
+    _glass = glass;
+    return _enqueue(() async {
+      if (_disposed) return;
+      for (final controller in _live.toList()) {
+        if (!_live.contains(controller)) continue;
+        await _appearance(controller);
+      }
+    });
   }
 
   @override

@@ -461,7 +461,9 @@ class BloatListRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final body = DefaultTextStyle.merge(
-      style: BloatTheme.of(context).text.body,
+      textAlign: TextAlign.start,
+      style: BloatTheme.of(context).text.body
+          .copyWith(fontWeight: FontWeight.w400),
       child: Row(
         children: [
           if (leading != null) ...[leading!, const SizedBox(width: 8)],

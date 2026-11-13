@@ -274,6 +274,11 @@ final class AppWindowHost {
         guard let window = reference.window else { return nil }
         var value: [String: Any] = ["viewId": id, "primary": primaryViewId == id, "visible": window.isVisible,
           "title": window.title,
+          "nativeMaterial": window.contentViewController.map { String(describing: type(of: $0)) } ?? "none",
+          "windowOpaque": window.isOpaque,
+          "flutterBackgroundAlpha": Self.flutterController(in: window.contentViewController)?.backgroundColor?.alphaComponent ?? 1,
+          "titlebarTransparent": window.titlebarAppearsTransparent,
+          "windowBackgroundAlpha": window.backgroundColor.alphaComponent,
           "dark": window.appearance?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua,
           "attachedSheet": window.attachedSheet != nil,
           "alpha": Double(window.alphaValue), "showCount": acceptanceShowCounts[id] ?? 0,

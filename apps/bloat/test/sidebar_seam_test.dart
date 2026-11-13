@@ -65,6 +65,11 @@ void main() {
           await tester.pumpWidget(const SizedBox());
           await settleController(tester, main.dispose());
         },
+        variant: TargetPlatformVariant({
+          TargetPlatform.macOS,
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+        }),
       );
     }
   }

@@ -21,7 +21,9 @@ Widget stateHost(
 );
 
 void main() {
-  for (final style in GlassButtonStyle.values) {
+  for (final style in GlassButtonStyle.values.where(
+    (style) => style != GlassButtonStyle.menu,
+  )) {
     testWidgets('mouse activation clears keyboard highlighting for $style', (
       tester,
     ) async {

@@ -229,6 +229,7 @@ class GlassThemeData {
     this.blur = 24,
     this.reduceTransparency = false,
     this.reduceMotion = false,
+    this.windowActive = true,
     // Keep public argument names independent of private optional override storage.
     // ignore: prefer_initializing_formals
   }) : _accent = accent,
@@ -240,36 +241,42 @@ class GlassThemeData {
     double blur = 24,
     bool reduceTransparency = false,
     bool reduceMotion = false,
+    bool windowActive = true,
   }) : this(
          brightness: Brightness.dark,
          palette: GlassPalette.oneDarkVivid,
          blur: blur,
          reduceTransparency: reduceTransparency,
          reduceMotion: reduceMotion,
+         windowActive: windowActive,
        );
 
   const GlassThemeData.green({
     double blur = 24,
     bool reduceTransparency = false,
     bool reduceMotion = false,
+    bool windowActive = true,
   }) : this(
          brightness: Brightness.dark,
          palette: GlassPalette.green,
          blur: blur,
          reduceTransparency: reduceTransparency,
          reduceMotion: reduceMotion,
+         windowActive: windowActive,
        );
 
   const GlassThemeData.orange({
     double blur = 24,
     bool reduceTransparency = false,
     bool reduceMotion = false,
+    bool windowActive = true,
   }) : this(
          brightness: Brightness.dark,
          palette: GlassPalette.orange,
          blur: blur,
          reduceTransparency: reduceTransparency,
          reduceMotion: reduceMotion,
+         windowActive: windowActive,
        );
 
   final Brightness brightness;
@@ -288,6 +295,10 @@ class GlassThemeData {
   /// High Contrast also selects an opaque treatment automatically.
   final bool reduceTransparency;
   final bool reduceMotion;
+
+  /// Visual activation of the containing desktop window, supplied by its host.
+  /// It changes chrome emphasis without disabling controls or dimming content.
+  final bool windowActive;
 
   bool get isDark => brightness == Brightness.dark;
   Color get foreground => palette.foreground;
@@ -311,6 +322,7 @@ class GlassThemeData {
     double? blur,
     bool? reduceTransparency,
     bool? reduceMotion,
+    bool? windowActive,
   }) => GlassThemeData(
     brightness: brightness ?? this.brightness,
     accent: accent ?? _accent,
@@ -318,6 +330,7 @@ class GlassThemeData {
     blur: blur ?? this.blur,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
     reduceMotion: reduceMotion ?? this.reduceMotion,
+    windowActive: windowActive ?? this.windowActive,
   );
 
   @override
@@ -328,7 +341,8 @@ class GlassThemeData {
       palette == other.palette &&
       blur == other.blur &&
       reduceTransparency == other.reduceTransparency &&
-      reduceMotion == other.reduceMotion;
+      reduceMotion == other.reduceMotion &&
+      windowActive == other.windowActive;
   @override
   int get hashCode => Object.hash(
     brightness,
@@ -337,6 +351,7 @@ class GlassThemeData {
     blur,
     reduceTransparency,
     reduceMotion,
+    windowActive,
   );
 }
 

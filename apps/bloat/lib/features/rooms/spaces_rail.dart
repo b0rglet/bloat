@@ -1,6 +1,7 @@
 import 'package:glass/glass.dart';
 
 import '../../app/native_widgets.dart';
+import '../../app/chrome.dart';
 import '../../core/chat_controller.dart';
 import '../../core/account_navigation.dart';
 
@@ -15,10 +16,8 @@ class SpacesRail extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     key: const ValueKey('spaces-rail'),
     width: width,
-    child: GlassSurface(
-      borderRadius: BorderRadius.zero,
-      showBorder: false,
-      shadow: false,
+    child: _surface(
+      context,
       child: ListenableBuilder(
         listenable:
             navigation ??
@@ -56,7 +55,9 @@ class SpacesRail extends StatelessWidget {
                         style: selected
                             ? GlassButtonStyle.tinted
                             : GlassButtonStyle.plain,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(
+                          BloatChromeScope.isMacOSOf(context) ? 10 : 12,
+                        ),
                         padding: EdgeInsets.zero,
                         onPressed: () => navigation == null
                             ? controller.selectSpace(id)
@@ -71,7 +72,7 @@ class SpacesRail extends StatelessWidget {
                               ),
                         child: SizedBox.square(
                           dimension: 40,
-                          child: Center(child: icon),
+                          child: Center(child: _ink(context, selected, icon)),
                         ),
                       ),
                       if (unread)
@@ -153,6 +154,31 @@ class SpacesRail extends StatelessWidget {
     ),
   );
 
+  Widget _ink(BuildContext context, bool selected, Widget child) {
+    if (!BloatChromeScope.isMacOSOf(context)) return child;
+    final colors = BloatTheme.of(context).colors;
+    final color = selected && BloatChromeScope.activeOf(context)
+        ? colors.accent
+        : colors.secondaryText;
+    return IconTheme.merge(
+      data: IconThemeData(color: color),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: color),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _surface(BuildContext context, {required Widget child}) =>
+      BloatChromeScope.isMacOSOf(context)
+      ? BloatChromeSurface(role: BloatChromeRole.sidebar, child: child)
+      : GlassSurface(
+          borderRadius: BorderRadius.zero,
+          showBorder: false,
+          shadow: false,
+          child: child,
+        );
+
   Widget _accounts(BuildContext context) {
     final owner = navigation!;
     final names = {
@@ -205,19 +231,25 @@ class SpacesRail extends StatelessWidget {
                   style: selected
                       ? GlassButtonStyle.tinted
                       : GlassButtonStyle.plain,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(
+                    BloatChromeScope.isMacOSOf(context) ? 10 : 12,
+                  ),
                   padding: EdgeInsets.zero,
                   onPressed: () => owner.selectSpace(ref),
                   child: SizedBox.square(
                     dimension: 40,
                     child: Center(
-                      child: Text(
-                        name.isEmpty
-                            ? '#'
-                            : name.characters.first.toUpperCase(),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
+                      child: _ink(
+                        context,
+                        selected,
+                        Text(
+                          name.isEmpty
+                              ? '#'
+                              : name.characters.first.toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
@@ -258,9 +290,13 @@ class SpacesRail extends StatelessWidget {
                 : GlassButtonStyle.plain,
             padding: EdgeInsets.zero,
             onPressed: () => owner.selectSpace(null),
-            child: const SizedBox.square(
+            child: SizedBox.square(
               dimension: 40,
-              child: Icon(CupertinoIcons.square_grid_2x2, size: 21),
+              child: _ink(
+                context,
+                owner.selectedSpace == null,
+                const Icon(CupertinoIcons.square_grid_2x2, size: 21),
+              ),
             ),
           ),
         ),

@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+import 'package:desktop_services/desktop_services.dart' as os;
+import 'package:glass/glass.dart' show GlassThemeData;
 
 import 'native_widgets.dart';
 import 'quit_coordinator.dart';
@@ -119,6 +122,10 @@ class _BloatAppState extends State<BloatApp> {
   Future<void> Function()? _logoutCleanup;
   bool _retryingLogoutCleanup = false;
   AppearancePreferences _appearance = const AppearancePreferences();
+  os.DisplayPreferences? _displayPreferences;
+  StreamSubscription<os.DesktopEvent>? _displayEvents;
+  bool _nativeBackdrop = false;
+  int _windowAppearanceGeneration = 0;
   final _settingsAppearance = ValueNotifier(const AppearancePreferences());
   final _settingsAppearanceUnavailable = ValueNotifier<String?>(null);
   final _auxiliaryWindowsBlocked = ValueNotifier(false);
@@ -540,6 +547,7 @@ class _BloatAppState extends State<BloatApp> {
     widget.windows?.addListener(_windowsChanged);
     widget.windows?.onCloseSettings = _closeSettingsWindow;
     widget.windows?.onCloseAbout = _closeAboutWindow;
+    _watchDisplayPreferences();
     _syncWindowAppearance();
     _lifecycle = AppLifecycleListener(onExitRequested: _requestExit);
     widget.quitPresentation.attach(_reopenDuringQuit);
@@ -1059,6 +1067,8 @@ class _BloatAppState extends State<BloatApp> {
 
   @override
   void dispose() {
+    _windowAppearanceGeneration++;
+    unawaited(_displayEvents?.cancel());
     _closePendingBackend();
     widget.quitPresentation.dispose();
     _aboutMenu.dispose();
@@ -1206,19 +1216,94 @@ class _BloatAppState extends State<BloatApp> {
     }
   }
 
+  GlassThemeData get _windowTheme => bloatGlassTheme(_appearance).copyWith(
+    reduceTransparency:
+        _appearance.reduceTransparency ||
+        (_displayPreferences?.reduceTransparency ?? false),
+  );
+
+  void _watchDisplayPreferences() {
+    if (widget.windows == null ||
+        defaultTargetPlatform != TargetPlatform.macOS) {
+      return;
+    }
+    const desktop = os.DesktopServices();
+    unawaited(() async {
+      try {
+        // Probe the typed service before starting its native event channel.
+        // An unavailable embedding keeps the ordinary solid presentation.
+        final initial = await desktop.displayPreferences.read();
+        if (!mounted) return;
+        _setDisplayPreferences(initial);
+        var receivedUpdate = false;
+        _displayEvents = desktop.events.listen((event) {
+          if (event is os.DesktopDisplayPreferencesChanged) {
+            receivedUpdate = true;
+            _setDisplayPreferences(event.preferences);
+          }
+        }, onError: (Object _) {});
+        // Subscribe before the final snapshot so a concurrent system change
+        // cannot be overwritten by an older query response.
+        final latest = await desktop.displayPreferences.read();
+        if (!receivedUpdate) _setDisplayPreferences(latest);
+      } catch (_) {}
+    }());
+  }
+
+  void _setDisplayPreferences(os.DisplayPreferences preferences) {
+    if (!mounted ||
+        (_displayPreferences?.reduceTransparency ==
+                preferences.reduceTransparency &&
+            _displayPreferences?.alwaysShowScrollbars ==
+                preferences.alwaysShowScrollbars)) {
+      return;
+    }
+    setState(() => _displayPreferences = preferences);
+    _syncWindowAppearance();
+  }
+
   void _syncWindowAppearance() {
-    final theme = bloatGlassTheme(_appearance);
-    unawaited(
-      (widget.windows?.setAppearance(
-                dark: theme.isDark,
-                backgroundArgb: theme.palette.material.toARGB32(),
-              ) ??
-              widget.desktopServices.setWindowAppearance(
-                dark: theme.isDark,
-                backgroundArgb: theme.palette.material.toARGB32(),
-              ))
-          .catchError((Object _) {}),
-    );
+    final theme = _windowTheme;
+    final windows = widget.windows;
+    final glass =
+        windows != null &&
+        defaultTargetPlatform == TargetPlatform.macOS &&
+        _displayPreferences != null &&
+        !theme.reduceTransparency &&
+        !theme.palette.opaqueSurfaces;
+    final generation = ++_windowAppearanceGeneration;
+    // Cover the native layer before disabling it, and reveal it only after the
+    // window host acknowledges installation. A failed request stays readable.
+    if (!glass && _nativeBackdrop && mounted) {
+      setState(() => _nativeBackdrop = false);
+    }
+    unawaited(() async {
+      try {
+        if (windows != null) {
+          await windows.setAppearance(
+            dark: theme.isDark,
+            backgroundArgb: theme.palette.material.toARGB32(),
+            glass: glass,
+          );
+        } else {
+          await widget.desktopServices.setWindowAppearance(
+            dark: theme.isDark,
+            backgroundArgb: theme.palette.material.toARGB32(),
+          );
+        }
+        if (mounted &&
+            generation == _windowAppearanceGeneration &&
+            _nativeBackdrop != glass) {
+          setState(() => _nativeBackdrop = glass);
+        }
+      } catch (_) {
+        if (mounted &&
+            generation == _windowAppearanceGeneration &&
+            _nativeBackdrop) {
+          setState(() => _nativeBackdrop = false);
+        }
+      }
+    }());
   }
 
   void _retryAccount(String id) {
@@ -1341,9 +1426,12 @@ class _BloatAppState extends State<BloatApp> {
 
   @override
   Widget build(BuildContext context) {
-    final glass = bloatGlassTheme(_appearance);
+    final glass = _windowTheme;
     final main = BloatApplication(
       title: 'Bloat',
+      nativeWindow: widget.windows != null,
+      nativeBackdrop: _nativeBackdrop,
+      alwaysShowScrollbars: _displayPreferences?.alwaysShowScrollbars ?? false,
       navigatorKey: _navigator,
       navigatorObservers: [_routes],
       theme: bloatTheme(
@@ -1460,6 +1548,10 @@ class _BloatAppState extends State<BloatApp> {
       main: main,
       settings: BloatApplication(
         title: 'Bloat Settings',
+        nativeWindow: true,
+        nativeBackdrop: _nativeBackdrop,
+        alwaysShowScrollbars:
+            _displayPreferences?.alwaysShowScrollbars ?? false,
         navigatorKey: _settingsNavigator,
         theme: bloatTheme(
           glass.brightness,
@@ -1486,6 +1578,10 @@ class _BloatAppState extends State<BloatApp> {
       ),
       about: BloatApplication(
         title: 'About Bloat',
+        nativeWindow: true,
+        nativeBackdrop: _nativeBackdrop,
+        alwaysShowScrollbars:
+            _displayPreferences?.alwaysShowScrollbars ?? false,
         navigatorKey: _aboutNavigator,
         theme: bloatTheme(
           glass.brightness,

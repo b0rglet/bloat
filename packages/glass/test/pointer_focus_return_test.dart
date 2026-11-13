@@ -7,7 +7,11 @@ import 'package:glass/glass.dart';
 import 'control_state_test.dart' show stateHost;
 
 void main() {
-  for (final style in GlassButtonStyle.values) {
+  // Menu rows retain an active selection and close their owning menu on use;
+  // these styles are persistent controls that can open and return from a modal.
+  for (final style in GlassButtonStyle.values.where(
+    (style) => style != GlassButtonStyle.menu,
+  )) {
     for (final typed in [false, true]) {
       testWidgets(
         'pointer modal return stays neutral and Tab restores focus for $style (typed=$typed)',

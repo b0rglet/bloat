@@ -44,7 +44,9 @@ class BloatButton extends StatelessWidget {
         onPressed: onPressed,
         style: style,
         padding: padding,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(
+          GlassTheme.platformOf(context) == TargetPlatform.macOS ? 8 : 6,
+        ),
         child: child,
       ),
     );
@@ -114,7 +116,9 @@ class BloatIconButton extends StatelessWidget {
         semanticLabel: tooltip,
         padding: const EdgeInsets.all(5),
         size: GlassControlSize.small,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(
+          GlassTheme.platformOf(context) == TargetPlatform.macOS ? 8 : 5,
+        ),
         style: filled ? GlassButtonStyle.filled : GlassButtonStyle.plain,
         child: icon,
       ),

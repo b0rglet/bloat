@@ -121,6 +121,46 @@ Future<void> _probe(AppWindows windows) async {
         (initial.single['minimumHeight'] as num) >= 560,
   );
   final mainId = initial.single['viewId'] as int;
+  final display = await const os.DesktopServices().displayPreferences.read();
+  results['display_preferences'] = {
+    'reduceTransparency': display.reduceTransparency,
+    'alwaysShowScrollbars': display.alwaysShowScrollbars,
+  };
+  await windows.setAppearance(
+    dark: true,
+    backgroundArgb: 0xff1e2024,
+    glass: true,
+  );
+  await _settle();
+  final materialMain = (await _snapshot()).single;
+  _check(
+    'native_glass_preserves_flutter_and_window_ownership',
+    materialMain['nativeMaterial'] == 'DesktopWindowMaterial' &&
+        materialMain['titlebarTransparent'] == false &&
+        materialMain['windowBackgroundAlpha'] == 1 &&
+        materialMain['windowOpaque'] == false &&
+        materialMain['flutterBackgroundAlpha'] == 0 &&
+        materialMain['sameEngine'] == true &&
+        materialMain['credentialFields'] == 1 &&
+        materialMain['currentFlutterContents'] == true,
+  );
+  await windows.setAppearance(dark: true, backgroundArgb: 0xff111111);
+  await _settle();
+  final opaqueMain = (await _snapshot()).single;
+  _check(
+    'opaque_appearance_restores_original_window_backing',
+    opaqueMain['nativeMaterial'] != 'DesktopWindowMaterial' &&
+        opaqueMain['titlebarTransparent'] == true &&
+        opaqueMain['windowOpaque'] == true &&
+        opaqueMain['flutterBackgroundAlpha'] == 1 &&
+        opaqueMain['sameEngine'] == true &&
+        opaqueMain['credentialFields'] == 1,
+  );
+  await windows.setAppearance(
+    dark: true,
+    backgroundArgb: 0xff1e2024,
+    glass: true,
+  );
   final mainCredentials = await credentials['main']!.read();
   _check(
     'main_native_credentials',
@@ -470,7 +510,11 @@ Future<void> _probeAbout(AppWindows windows, int mainId, int settingsId) async {
           !(await const os.DesktopServices().window.state()).focused,
     );
   }
-  await windows.setAppearance(dark: false, backgroundArgb: 0xffe7e8e9);
+  await windows.setAppearance(
+    dark: false,
+    backgroundArgb: 0xffe7e8e9,
+    glass: true,
+  );
   _check(
     'appearance_updates_all_three_windows',
     (await _snapshot()).every((window) => window['dark'] == false),
@@ -592,7 +636,11 @@ Future<void> _probeAbout(AppWindows windows, int mainId, int settingsId) async {
   );
   await windows.showAbout().timeout(const Duration(seconds: 2));
   await windows.showSettings();
-  await windows.setAppearance(dark: true, backgroundArgb: 0xff1e2024);
+  await windows.setAppearance(
+    dark: true,
+    backgroundArgb: 0xff1e2024,
+    glass: true,
+  );
   await _settle();
   _check(
     'about_reopens_and_shares_current_appearance',

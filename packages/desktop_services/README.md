@@ -97,11 +97,19 @@ registration change.
 
 `DesktopServices(viewId: id)` targets that registered window for window controls,
 file dialogs and browser authentication. Its events contain only that view's
-focus changes. The default client keeps primary-window focus, notification
-activation and file-drop events; notification policy and storage remain shared
+focus changes plus global display-preference changes. The default client keeps
+primary-window focus, notification activation and file-drop events;
+notification policy and storage remain shared
 within the engine. Drops belong to the primary window. Explicit view targeting
 is currently macOS-only and rejects unavailable views rather than falling back
 to another window. Only the default client may dispose engine services.
+
+macOS also provides `displayPreferences.read()` and
+`DesktopDisplayPreferencesChanged` for Reduce Transparency and Show Scroll Bars.
+`window.setGlass(true)` installs a native material behind that window's Flutter
+scene, preserving its controller and drop host; `false` restores opaque backing.
+The app chooses which parts of its scene are transparent. These APIs return
+`unsupported` on Windows and Linux and should be called only on macOS.
 
 One file panel and one browser session remain allowed per engine. Their anchors
 are captured when the operation starts; closing/unbinding its window cancels

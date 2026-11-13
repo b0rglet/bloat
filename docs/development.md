@@ -566,6 +566,22 @@ Legacy workspace palette names migrate automatically:
 `tool/capture_bloat_ui.dart` captures actual native windows for all five palettes;
 outputs remain local under `apps/bloat/build/previews/native-*.png`. Its helper
 uses only the process it started and does not capture unrelated windows.
+Pass `--native` to build the fixture with the production multi-window host and
+native glass. That mode uses an isolated app identity, restores the previous
+foreground app, and rebuilds the normal Debug entry point on exit.
+
+The `experiment/macos-27-glass` branch uses an AppKit material behind transparent
+Flutter chrome: `NSGlassEffectView` on macOS 26 or later, with
+`NSVisualEffectView` on older supported macOS versions. The material retains the
+existing Flutter controller and file-drop host. Message bodies and inspector
+content stay solid; Green, Orange, and reduced-transparency presentation remain
+opaque. The system Reduce Transparency and Show Scroll Bars preferences are
+read through `desktop_services`; focus styling is scoped to each window.
+Windows and Linux retain their existing surfaces and regular-control behavior.
+Menu hover/keyboard selection and type-to-select work on all three platforms.
+The native titlebar remains standard; full-size content under the traffic lights
+is outside this experiment. Use `tool/test_app_windows.dart --foreground` for
+material restoration, auxiliary-window lifecycle, focus, and quit acceptance.
 
 ## Cached search and account maintenance
 

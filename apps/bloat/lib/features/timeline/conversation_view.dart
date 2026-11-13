@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import '../../app/native_widgets.dart';
+import '../../app/chrome.dart';
 
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
@@ -765,35 +766,41 @@ class _ConversationViewState extends State<ConversationView> {
     final state = widget.state;
     final room = state.room;
     if (room == null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BloatMark(size: 64),
-            const SizedBox(height: 27),
-            Text(
-              'A place for your conversations.',
-              style: BloatTheme.of(context).text.heading
-                  .copyWith(fontWeight: FontWeight.w500, letterSpacing: -.4),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Choose a room to get started.',
-              style: TextStyle(color: colors.secondaryText, fontSize: 13),
-            ),
-            const SizedBox(height: 28),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.border),
-                borderRadius: BorderRadius.circular(8),
+      return ColoredBox(
+        color: colors.background,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const BloatMark(size: 64),
+              const SizedBox(height: 27),
+              Text(
+                'A place for your conversations.',
+                style: BloatTheme.of(context).text.heading
+                    .copyWith(fontWeight: FontWeight.w500, letterSpacing: -.4),
               ),
-              child: Text(
-                '${desktopShortcutLabel('K')}   Quick switcher',
-                style: TextStyle(fontSize: 11, color: colors.secondaryText),
+              const SizedBox(height: 12),
+              Text(
+                'Choose a room to get started.',
+                style: TextStyle(color: colors.secondaryText, fontSize: 13),
               ),
-            ),
-          ],
+              const SizedBox(height: 28),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  border: Border.all(color: colors.border),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${desktopShortcutLabel('K')}   Quick switcher',
+                  style: TextStyle(fontSize: 11, color: colors.secondaryText),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -801,262 +808,296 @@ class _ConversationViewState extends State<ConversationView> {
     return Column(
       children: [
         if (widget.showHeader)
-          Container(
-            key: const ValueKey('conversation-toolbar'),
-            height: math.max(
-              44,
-              MediaQuery.textScalerOf(context).scale(13) * 1.5 +
-                  (!state.isThread && room.topic.isEmpty
-                      ? 0
-                      : MediaQuery.textScalerOf(context).scale(11) * 1.5) +
-                  4,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            color: GlassTheme.of(context).palette.material,
-            foregroundDecoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: colors.border)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        state.isThread ? 'Thread' : room.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (state.isThread || room.topic.isNotEmpty)
+          BloatChromeSurface(
+            role: BloatChromeRole.toolbar,
+            child: Container(
+              key: const ValueKey('conversation-toolbar'),
+              height: math.max(
+                44,
+                MediaQuery.textScalerOf(context).scale(13) * 1.5 +
+                    (!state.isThread && room.topic.isEmpty
+                        ? 0
+                        : MediaQuery.textScalerOf(context).scale(11) * 1.5) +
+                    4,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              color: BloatChromeScope.isMacOSOf(context)
+                  ? null
+                  : GlassTheme.of(context).palette.material,
+              foregroundDecoration: BloatChromeScope.isMacOSOf(context)
+                  ? null
+                  : BoxDecoration(
+                      border: Border(bottom: BorderSide(color: colors.border)),
+                    ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          state.isThread ? room.name : room.topic,
+                          state.isThread ? 'Thread' : room.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.5,
-                            color: colors.secondaryText,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  key: const ValueKey('conversation-toolbar-actions'),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!state.isThread &&
-                          widget.controller.backend is ReadStateBackend)
-                        BloatMenuButton<String>(
-                          tooltip: 'Read status',
-                          onOpened: () {
-                            _restoreReadMenu = widget.controller
-                                .obscureConversation();
-                          },
-                          onCanceled: _closeReadMenu,
-                          icon: const BloatSymbolIcon(
-                            BloatSymbol.more,
-                            size: 17,
-                          ),
-                          onSelected: (_) {
-                            _closeReadMenu();
-                            unawaited(
-                              _act(
-                                () => widget.controller.markUnread(room),
-                                failureMessage: 'Could not mark this room unread. Try again.',
-                              ),
-                            );
-                          },
-                          itemBuilder: (_) => const [
-                            BloatMenuItem(
-                              value: 'unread',
-                              child: Text('Mark unread for later'),
+                        if (state.isThread || room.topic.isNotEmpty)
+                          Text(
+                            state.isThread ? room.name : room.topic,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.5,
+                              color: colors.secondaryText,
                             ),
-                          ],
-                        ),
-                      if (!state.isThread &&
-                          widget.controller.canUseThreadSidebar)
-                        BloatIconButton(
-                          tooltip: 'Threads',
-                          onPressed: widget.controller.showThreads,
-                          icon: const Icon(
-                            CupertinoIcons.bubble_left_bubble_right,
-                            size: 17,
                           ),
-                        ),
-                      if (!state.isThread &&
-                          widget.controller.backend is CachedSearchBackend)
-                        BloatIconButton(
-                          tooltip:
-                              'Search messages (${desktopShortcutLabel('F')})',
-                          onPressed:
-                              widget.onSearch ??
-                              () =>
-                                  showCachedSearch(context, widget.controller),
-                          icon: const BloatSymbolIcon(
-                            BloatSymbol.search,
-                            size: 16,
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    key: const ValueKey('conversation-toolbar-actions'),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!state.isThread &&
+                            widget.controller.backend is ReadStateBackend)
+                          BloatMenuButton<String>(
+                            tooltip: 'Read status',
+                            onOpened: () {
+                              _restoreReadMenu = widget.controller
+                                  .obscureConversation();
+                            },
+                            onCanceled: _closeReadMenu,
+                            icon: const BloatSymbolIcon(
+                              BloatSymbol.more,
+                              size: 17,
+                            ),
+                            onSelected: (_) {
+                              _closeReadMenu();
+                              unawaited(
+                                _act(
+                                  () => widget.controller.markUnread(room),
+                                  failureMessage: 'Could not mark this room unread. Try again.',
+                                ),
+                              );
+                            },
+                            itemBuilder: (_) => const [
+                              BloatMenuItem(
+                                value: 'unread',
+                                child: Text('Mark unread for later'),
+                              ),
+                            ],
                           ),
-                        ),
-                      if (!state.isThread)
-                        BloatIconButton(
-                          tooltip: 'Room details',
-                          onPressed: _showDetails,
-                          icon: const BloatSymbolIcon(
-                            BloatSymbol.info,
-                            size: 16,
+                        if (!state.isThread &&
+                            widget.controller.canUseThreadSidebar)
+                          BloatIconButton(
+                            tooltip: 'Threads',
+                            onPressed: widget.controller.showThreads,
+                            icon: const Icon(
+                              CupertinoIcons.bubble_left_bubble_right,
+                              size: 17,
+                            ),
                           ),
-                        ),
-                      if (widget.onCloseThread != null)
-                        BloatIconButton(
-                          tooltip: 'Close thread',
-                          onPressed: widget.onCloseThread,
-                          icon: const Icon(CupertinoIcons.xmark, size: 16),
-                        ),
-                    ],
+                        if (!state.isThread &&
+                            widget.controller.backend is CachedSearchBackend)
+                          BloatIconButton(
+                            tooltip:
+                                'Search messages (${desktopShortcutLabel('F')})',
+                            onPressed:
+                                widget.onSearch ??
+                                () => showCachedSearch(
+                                  context,
+                                  widget.controller,
+                                ),
+                            icon: const BloatSymbolIcon(
+                              BloatSymbol.search,
+                              size: 16,
+                            ),
+                          ),
+                        if (!state.isThread)
+                          BloatIconButton(
+                            tooltip: 'Room details',
+                            onPressed: _showDetails,
+                            icon: const BloatSymbolIcon(
+                              BloatSymbol.info,
+                              size: 16,
+                            ),
+                          ),
+                        if (widget.onCloseThread != null)
+                          BloatIconButton(
+                            tooltip: 'Close thread',
+                            onPressed: widget.onCloseThread,
+                            icon: const Icon(CupertinoIcons.xmark, size: 16),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-        ValueListenableBuilder<ConnectionStatus>(
-          valueListenable: widget.controller.connection,
-          builder: (context, status, _) =>
-              status == ConnectionStatus.reconnecting ||
-                  status == ConnectionStatus.expired
-              ? Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 10,
-                    horizontal: 28,
-                  ),
-                  color: colors.warningSurface.withValues(alpha: .35),
-                  child: Text(
-                    status == ConnectionStatus.expired
-                        ? 'Your session has expired. Sign out and sign in again.'
-                        : 'You’re offline. Messages will stay queued until the connection returns.',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-        if (state.error != null)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                state.error!,
-                style: TextStyle(color: colors.error, fontSize: 12),
+                ],
               ),
-            ),
-          ),
-        if (_positionUnavailable && state.error == null)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.only(left: 20, right: 8),
-            color: colors.mutedSurface,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    state.isHistorical ? 'This message could not be located.' : 'Your previous position is outside the available history.',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                BloatIconButton(
-                  tooltip: 'Dismiss',
-                  icon: const Icon(CupertinoIcons.xmark, size: 16),
-                  onPressed: () => setState(() {
-                    _position.unavailable = false;
-                    _positionUnavailable = false;
-                  }),
-                ),
-              ],
-            ),
-          ),
-        if (state.isThread && widget.onCloseThread == null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-            child: Row(
-              children: [
-                const Icon(CupertinoIcons.bubble_left_bubble_right, size: 16),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text('Thread', style: TextStyle(fontSize: 12)),
-                ),
-                BloatTextButton(
-                  onPressed: () => widget.controller.selectRoom(room),
-                  child: const Text('Back to room'),
-                ),
-              ],
-            ),
-          ),
-        if (state.isHistorical)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < 560;
-                return Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    const Text(
-                      'Message history',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    if (state.canLoadNewer)
-                      GlassTooltip(
-                        message: 'Load newer messages',
-                        child: BloatTextButton(
-                          onPressed: state.loadingNewer || state.loadingEarlier
-                              ? null
-                              : widget.controller.loadNewer,
-                          child: Text(
-                            state.loadingNewer
-                                ? 'Loading…'
-                                : compact
-                                ? 'Newer'
-                                : 'Load newer messages',
-                          ),
-                        ),
-                      ),
-                    GlassTooltip(
-                      message: 'Latest messages',
-                      child: BloatTextButton(
-                        onPressed: widget.controller.returnToLive,
-                        child: Text(compact ? 'Latest' : 'Latest messages'),
-                      ),
-                    ),
-                  ],
-                );
-              },
             ),
           ),
         Expanded(
           child: ColoredBox(
-            color: GlassTheme.of(context).palette.background,
-            child: _buildTimeline(context),
+            color: BloatChromeScope.isMacOSOf(context)
+                ? colors.background
+                : CupertinoColors.transparent,
+            child: Column(
+              children: [
+                ValueListenableBuilder<ConnectionStatus>(
+                  valueListenable: widget.controller.connection,
+                  builder: (context, status, _) =>
+                      status == ConnectionStatus.reconnecting ||
+                          status == ConnectionStatus.expired
+                      ? Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                            horizontal: 28,
+                          ),
+                          color: colors.warningSurface.withValues(alpha: .35),
+                          child: Text(
+                            status == ConnectionStatus.expired
+                                ? 'Your session has expired. Sign out and sign in again.'
+                                : 'You’re offline. Messages will stay queued until the connection returns.',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                if (state.error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        state.error!,
+                        style: TextStyle(color: colors.error, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                if (_positionUnavailable && state.error == null)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.only(left: 20, right: 8),
+                    color: colors.mutedSurface,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            state.isHistorical
+                                ? 'This message could not be located.'
+                                : 'Your previous position is outside the available history.',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        BloatIconButton(
+                          tooltip: 'Dismiss',
+                          icon: const Icon(CupertinoIcons.xmark, size: 16),
+                          onPressed: () => setState(() {
+                            _position.unavailable = false;
+                            _positionUnavailable = false;
+                          }),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (state.isThread && widget.onCloseThread == null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          CupertinoIcons.bubble_left_bubble_right,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text('Thread', style: TextStyle(fontSize: 12)),
+                        ),
+                        BloatTextButton(
+                          onPressed: () => widget.controller.selectRoom(room),
+                          child: const Text('Back to room'),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (state.isHistorical)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 4,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final compact = constraints.maxWidth < 560;
+                        return Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          children: [
+                            const Text(
+                              'Message history',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            if (state.canLoadNewer)
+                              GlassTooltip(
+                                message: 'Load newer messages',
+                                child: BloatTextButton(
+                                  onPressed:
+                                      state.loadingNewer || state.loadingEarlier
+                                      ? null
+                                      : widget.controller.loadNewer,
+                                  child: Text(
+                                    state.loadingNewer
+                                        ? 'Loading…'
+                                        : compact
+                                        ? 'Newer'
+                                        : 'Load newer messages',
+                                  ),
+                                ),
+                              ),
+                            GlassTooltip(
+                              message: 'Latest messages',
+                              child: BloatTextButton(
+                                onPressed: widget.controller.returnToLive,
+                                child: Text(
+                                  compact ? 'Latest' : 'Latest messages',
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                Expanded(
+                  child: ColoredBox(
+                    color: GlassTheme.of(context).palette.background,
+                    child: _buildTimeline(context),
+                  ),
+                ),
+                MessageComposer(
+                  key: ValueKey('composer-${state.draftKey}'),
+                  draftKey: state.draftKey,
+                  active: widget.visible,
+                  threadRootId: state.threadRootId,
+                  controller: widget.controller,
+                  room: room,
+                ),
+              ],
+            ),
           ),
-        ),
-        MessageComposer(
-          key: ValueKey('composer-${state.draftKey}'),
-          draftKey: state.draftKey,
-          active: widget.visible,
-          threadRootId: state.threadRootId,
-          controller: widget.controller,
-          room: room,
         ),
       ],
     );

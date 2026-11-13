@@ -15,6 +15,10 @@ enum GlassButtonStyle {
   /// A selected or secondary control on an existing material plane.
   /// Uses a solid, lightly tinted fill without another backdrop blur.
   tinted,
+
+  /// A menu row whose pointer and keyboard highlight share the focus node.
+  /// Its enclosing menu owns arrow navigation and type-to-select.
+  menu,
 }
 
 // Focus restoration does not identify whether a mouse or keyboard opened the
@@ -121,12 +125,19 @@ class _GlassButtonState extends State<GlassButton> {
   Widget build(BuildContext context) {
     final theme = GlassTheme.of(context);
     final reducedMotion = GlassTheme.reduceMotionOf(context);
+    final macOS = GlassTheme.platformOf(context) == TargetPlatform.macOS;
+    final active = !macOS || theme.windowActive;
+    final hovered = _hovered && active;
+    final pressed = _pressed && active;
+    final showFocusRing = _showFocusRing && active;
     final filled = widget.style == GlassButtonStyle.filled;
     final tinted = widget.style == GlassButtonStyle.tinted;
+    final menu = widget.style == GlassButtonStyle.menu;
+    final menuSelected = menu && _hasFocus && active;
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     final color = !_enabled
         ? theme.disabledForeground
-        : filled
+        : filled || menuSelected
         ? theme.accentForeground
         : theme.foreground;
     final padding = widget.padding ?? widget.size.padding(context);
@@ -150,8 +161,8 @@ class _GlassButtonState extends State<GlassButton> {
       body = GlassSurface(
         borderRadius: widget.borderRadius,
         padding: padding,
-        focused: _showFocusRing,
-        highlighted: _hovered || _pressed,
+        focused: showFocusRing,
+        highlighted: hovered || pressed,
         shadow: false,
         child: label,
       );
@@ -159,7 +170,11 @@ class _GlassButtonState extends State<GlassButton> {
       body = DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: widget.borderRadius,
-          color: filled
+          color: menu
+              ? menuSelected
+                    ? theme.accent.withValues(alpha: 1)
+                    : const Color(0x00000000)
+              : filled
               ? _enabled
                     ? theme.accent.withValues(alpha: 1)
                     : Color.alphaBlend(
@@ -168,14 +183,34 @@ class _GlassButtonState extends State<GlassButton> {
                       )
               : tinted
               ? Color.alphaBlend(
-                  (_enabled ? theme.accent : theme.disabledForeground)
-                      .withValues(alpha: _hovered || _pressed ? .22 : .12),
+                  (!_enabled
+                          ? theme.disabledForeground
+                          : active
+                          ? theme.accent
+                          : theme.foreground)
+                      .withValues(
+                        alpha: !macOS
+                            ? (_hovered || _pressed ? .22 : .12)
+                            : pressed
+                            ? .24
+                            : hovered
+                            ? .18
+                            : active
+                            ? .12
+                            : .07,
+                      ),
                   theme.solidSurface,
                 )
-              : (_hovered || _pressed
-                    ? theme.foreground.withValues(alpha: .08)
+              : (hovered || pressed
+                    ? theme.foreground.withValues(
+                        alpha: !macOS
+                            ? .08
+                            : pressed
+                            ? .14
+                            : .07,
+                      )
                     : const Color(0x00000000)),
-          border: _showFocusRing
+          border: showFocusRing && !menu
               ? Border.all(
                   color: filled ? theme.accentForeground : theme.focusRing,
                   width: 2,
@@ -204,6 +239,7 @@ class _GlassButtonState extends State<GlassButton> {
       enabled: _enabled,
       focusable: _enabled,
       focused: _enabled ? _hasFocus : null,
+      selected: menu ? menuSelected : null,
       label: widget.semanticLabel,
       onTap: _enabled ? _press : null,
       excludeSemantics: widget.semanticLabel != null,
@@ -232,7 +268,7 @@ class _GlassButtonState extends State<GlassButton> {
             _hasFocus = value;
             if (value) _pointerFocus = _ButtonInput.pointer;
           }),
-          mouseCursor: _enabled
+          mouseCursor: _enabled && !macOS
               ? SystemMouseCursors.click
               : SystemMouseCursors.basic,
           onShowFocusHighlight: (value) => setState(() => _focused = value),
@@ -252,35 +288,43 @@ class _GlassButtonState extends State<GlassButton> {
               },
             ),
           },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: _enabled ? _press : null,
-            onTapDown: _enabled
+          child: MouseRegion(
+            onHover: menu && _enabled
                 ? (_) {
-                    // Pointer focus keeps traversal/semantics, but should not
-                    // leave a keyboard ring looking like a selected toggle.
-                    setState(() {
-                      _pointerFocus = true;
-                      _pressed = true;
-                    });
+                    if (_focusNode.hasFocus) return;
                     _focusNode.requestFocus();
                   }
                 : null,
-            onTapUp: _enabled ? (_) => _release() : null,
-            onTapCancel: _enabled ? _release : null,
-            child: AnimatedScale(
-              scale: _pressed && !reducedMotion ? .97 : 1,
-              duration: reducedMotion
-                  ? Duration.zero
-                  : const Duration(milliseconds: 110),
-              curve: Curves.easeOutCubic,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: minimum,
-                  minHeight: minimum,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: _enabled ? _press : null,
+              onTapDown: _enabled
+                  ? (_) {
+                      // Pointer focus keeps traversal/semantics, but should not
+                      // leave a keyboard ring looking like a selected toggle.
+                      setState(() {
+                        _pointerFocus = true;
+                        _pressed = true;
+                      });
+                      _focusNode.requestFocus();
+                    }
+                  : null,
+              onTapUp: _enabled ? (_) => _release() : null,
+              onTapCancel: _enabled ? _release : null,
+              child: AnimatedScale(
+                scale: _pressed && !reducedMotion && !macOS && !menu ? .97 : 1,
+                duration: reducedMotion || macOS || menu
+                    ? Duration.zero
+                    : const Duration(milliseconds: 110),
+                curve: Curves.easeOutCubic,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: minimum,
+                    minHeight: minimum,
+                  ),
+                  child: body,
                 ),
-                child: body,
               ),
             ),
           ),

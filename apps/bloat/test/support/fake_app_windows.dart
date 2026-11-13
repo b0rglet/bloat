@@ -126,6 +126,7 @@ class FakeAppWindows extends AppWindows {
   Future<void> setAppearance({
     required bool dark,
     required int backgroundArgb,
+    bool glass = false,
   }) async {
     appearances.add((dark: dark, backgroundArgb: backgroundArgb));
   }

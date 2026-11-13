@@ -10,10 +10,18 @@ sealed class BloatMenuEntry<T> {
 }
 
 class BloatMenuItem<T> extends BloatMenuEntry<T> {
-  const BloatMenuItem({this.value, required this.child, this.enabled = true});
+  const BloatMenuItem({
+    this.value,
+    required this.child,
+    this.enabled = true,
+    this.searchLabel,
+  });
   final T? value;
   final Widget child;
   final bool enabled;
+
+  /// Type-to-select label for composed children. Plain Text is read directly.
+  final String? searchLabel;
 }
 
 class BloatMenuDivider<T> extends BloatMenuEntry<T> {
@@ -84,8 +92,79 @@ class _MenuBodyState<T> extends State<_MenuBody<T>> {
       .where((e) => e.enabled)
       .toList();
   late final _nodes = [for (final _ in _enabled) FocusNode()];
+  String _prefix = '';
+  Timer? _prefixReset;
+
+  void _clearPrefix() {
+    _prefixReset?.cancel();
+    _prefixReset = null;
+    _prefix = '';
+  }
+
+  void _select(int next, int previous) {
+    _nodes[next].requestFocus();
+    final target = _nodes[next].context;
+    if (target != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          target,
+          duration: Duration.zero,
+          alignmentPolicy: next >= previous
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+              : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ),
+      );
+    }
+  }
+
+  String _label(BloatMenuItem<T> item) =>
+      (item.searchLabel ??
+              switch (item.child) {
+                Text(:final data, :final textSpan) =>
+                  data ?? textSpan?.toPlainText(),
+                _ => null,
+              } ??
+              '')
+          .trimLeft()
+          .toLowerCase();
+
+  KeyEventResult _typeToSelect(KeyEvent event, int current) {
+    final keyboard = HardwareKeyboard.instance;
+    final character = event.character?.toLowerCase();
+    if (keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        character == null ||
+        character.trim().isEmpty ||
+        character.runes.any((rune) => rune < 32)) {
+      return KeyEventResult.ignored;
+    }
+    final extended = _prefix + character;
+    int match(String prefix, {required bool includeCurrent}) {
+      final start = includeCurrent && current >= 0 ? current : current + 1;
+      for (var offset = 0; offset < _enabled.length; offset++) {
+        final index = (start + offset) % _enabled.length;
+        if (_label(_enabled[index]).startsWith(prefix)) return index;
+      }
+      return -1;
+    }
+
+    var found = match(extended, includeCurrent: _prefix.isNotEmpty);
+    _prefix = extended;
+    if (found < 0) {
+      // A repeated initial cycles matches; an unmatched prefix starts afresh.
+      _prefix = character;
+      found = match(character, includeCurrent: false);
+    }
+    _prefixReset?.cancel();
+    _prefixReset = Timer(const Duration(seconds: 1), _clearPrefix);
+    if (found >= 0) _select(found, current);
+    return KeyEventResult.handled;
+  }
+
   @override
   void dispose() {
+    _clearPrefix();
     for (final node in _nodes) {
       node.dispose();
     }
@@ -116,20 +195,9 @@ class _MenuBodyState<T> extends State<_MenuBody<T>> {
             : key == LogicalKeyboardKey.end
             ? _nodes.length - 1
             : null;
-        if (next == null) return KeyEventResult.ignored;
-        _nodes[next].requestFocus();
-        final target = _nodes[next].context;
-        if (target != null) {
-          unawaited(
-            Scrollable.ensureVisible(
-              target,
-              duration: Duration.zero,
-              alignmentPolicy: next >= index
-                  ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
-                  : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-            ),
-          );
-        }
+        if (next == null) return _typeToSelect(event, index);
+        _clearPrefix();
+        _select(next, index);
         return KeyEventResult.handled;
       },
       child: GlassSurface(
@@ -149,29 +217,33 @@ class _MenuBodyState<T> extends State<_MenuBody<T>> {
                     ),
                     child: Container(height: .5, color: theme.palette.border),
                   ),
-                  BloatMenuItem<T>() => GlassButton(
-                    style: GlassButtonStyle.plain,
-                    borderRadius: BorderRadius.circular(4),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 6,
-                    ),
-                    size: GlassControlSize.small,
-                    autofocus: entry.enabled && _enabled.indexOf(entry) == 0,
-                    focusNode: entry.enabled
-                        ? _nodes[_enabled.indexOf(entry)]
-                        : null,
-                    onPressed: entry.enabled
-                        ? () => Navigator.pop(context, entry.value)
-                        : null,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: DefaultTextStyle.merge(
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w400,
+                  BloatMenuItem<T>() => MouseRegion(
+                    onHover: (_) => _clearPrefix(),
+                    child: GlassButton(
+                      style: GlassButtonStyle.menu,
+                      borderRadius: BorderRadius.circular(4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 6,
+                      ),
+                      size: GlassControlSize.small,
+                      autofocus: entry.enabled && _enabled.indexOf(entry) == 0,
+                      focusNode: entry.enabled
+                          ? _nodes[_enabled.indexOf(entry)]
+                          : null,
+                      onPressed: entry.enabled
+                          ? () => Navigator.pop(context, entry.value)
+                          : null,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: DefaultTextStyle.merge(
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                          ),
+                          textAlign: TextAlign.start,
+                          child: entry.child,
                         ),
-                        child: entry.child,
                       ),
                     ),
                   ),

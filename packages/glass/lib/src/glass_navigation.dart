@@ -106,7 +106,9 @@ class GlassToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GlassSurface(
     material: material,
-    borderRadius: BorderRadius.circular(100),
+    borderRadius: BorderRadius.circular(
+      GlassTheme.platformOf(context) == TargetPlatform.macOS ? 12 : 100,
+    ),
     padding: padding,
     child: Row(
       mainAxisSize: MainAxisSize.min,

@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 
+import 'chrome.dart';
+
 /// Keep the engine's macOS trackpad deltas and velocity tracking intact.
 class BloatScrollBehavior extends ScrollBehavior {
   const BloatScrollBehavior();
@@ -35,6 +37,7 @@ class BloatScrollBehavior extends ScrollBehavior {
     if (getPlatform(context) == TargetPlatform.macOS) {
       return CupertinoScrollbar(
         controller: details.controller,
+        thumbVisibility: BloatChromeScope.alwaysShowScrollbarsOf(context),
         thickness: 6,
         thicknessWhileDragging: 9,
         radius: const Radius.circular(4),

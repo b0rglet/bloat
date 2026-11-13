@@ -16,7 +16,11 @@ abstract class AppWindows extends ChangeNotifier {
   Future<void> closeSettings();
   Future<void> showAbout();
   Future<void> closeAbout();
-  Future<void> setAppearance({required bool dark, required int backgroundArgb});
+  Future<void> setAppearance({
+    required bool dark,
+    required int backgroundArgb,
+    bool glass = false,
+  });
 
   Widget buildWindows({
     required Widget main,

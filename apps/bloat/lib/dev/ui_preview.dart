@@ -12,6 +12,7 @@ import '../app/bloat_app.dart';
 import '../core/appearance.dart';
 import '../core/preview_backend.dart';
 import '../core/workspace.dart';
+import '../platform/macos_app_windows.dart';
 
 class _DesktopPreview extends PreviewBackend
     implements WorkspaceBackend, ReadStateBackend, CachedSearchBackend {
@@ -73,12 +74,18 @@ class _DesktopPreview extends PreviewBackend
   Future<void> saveWorkspace(WorkspaceSnapshot value) async {}
 }
 
-void main() {
+Future<void> main() async {
   if (Platform.environment['BLOAT_UI_PREVIEW'] != '1') {
     throw StateError('Use the local UI preview runner.');
   }
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(BloatApp(initialBackend: _DesktopPreview()));
+  final windows = await openAppWindows();
+  final app = BloatApp(initialBackend: _DesktopPreview(), windows: windows);
+  if (windows == null) {
+    runApp(app);
+  } else {
+    runWidget(app);
+  }
   WidgetsBinding.instance.addPostFrameCallback(
     (_) => debugPrint('BLOAT_UI_PREVIEW_READY $pid'),
   );

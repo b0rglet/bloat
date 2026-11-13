@@ -35,6 +35,9 @@ final _events = _eventChannel.receiveBroadcastStream().expand<DesktopEvent>((
     'actionsAvailable' => [
       NotificationActionsAvailable(newAction: event['newAction'] != false),
     ],
+    'displayPreferences' => [
+      DesktopDisplayPreferencesChanged(DisplayPreferences.decode(event)),
+    ],
     'files' => [
       DesktopFilesDropped(
         DesktopFile.decodeSelection(event['files'] as List),
@@ -109,12 +112,16 @@ class DesktopServices {
   DesktopAuthentication get authentication => DesktopAuthentication._(viewId);
   DesktopFiles get files => DesktopFiles._(viewId);
   DesktopStorage get storage => const DesktopStorage._();
+  DesktopDisplayPreferences get displayPreferences =>
+      const DesktopDisplayPreferences._();
   Stream<DesktopEvent> get events => !_supported
       ? const Stream.empty()
       : _events.where(
-          (event) => event is DesktopFocusChanged
-              ? event.viewId == viewId
-              : viewId == null,
+          (event) =>
+              event is DesktopDisplayPreferencesChanged ||
+              (event is DesktopFocusChanged
+                  ? event.viewId == viewId
+                  : viewId == null),
         );
   Future<DesktopCapabilities> capabilities() async {
     if (!_supported) return const DesktopCapabilities();
@@ -325,8 +332,38 @@ class DesktopWindow {
     });
   }
 
+  /// macOS native material behind transparent regions of this window's scene.
+  /// Other platforms explicitly reject it; callers should use their normal UI.
+  Future<void> setGlass(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+      throw const DesktopException(
+        DesktopErrorCode.unsupported,
+        'Native glass window materials are only available on macOS.',
+      );
+    }
+    await _invokeForView<void>(_viewId, 'window.glass', {'enabled': enabled});
+  }
+
   Future<void> show() => _invokeForView<void>(_viewId, 'window.show');
   Future<void> close() => _invokeForView<void>(_viewId, 'window.close');
+}
+
+class DesktopDisplayPreferences {
+  const DesktopDisplayPreferences._();
+
+  /// macOS currently supplies these preferences. Unsupported hosts fail
+  /// explicitly instead of pretending to have read the operating system.
+  Future<DisplayPreferences> read() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+      throw const DesktopException(
+        DesktopErrorCode.unsupported,
+        'Native display preferences are only available on macOS.',
+      );
+    }
+    return DisplayPreferences.decode(
+      (await _invoke<Map>('display.preferences'))!,
+    );
+  }
 }
 
 class DesktopAuthentication {

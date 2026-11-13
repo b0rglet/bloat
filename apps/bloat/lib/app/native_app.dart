@@ -1,8 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
+import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:glass/glass.dart';
 
+import 'chrome.dart';
 import 'theme.dart';
 import 'scroll_behavior.dart';
 
@@ -17,6 +20,9 @@ class BloatApplication extends StatelessWidget {
     this.builder,
     this.navigatorKey,
     this.navigatorObservers = const [],
+    this.nativeBackdrop = false,
+    this.alwaysShowScrollbars = false,
+    this.nativeWindow = false,
   });
   final GlobalKey<NavigatorState>? navigatorKey;
   final List<NavigatorObserver> navigatorObservers;
@@ -25,6 +31,7 @@ class BloatApplication extends StatelessWidget {
   final Widget? home;
   final ScrollBehavior scrollBehavior;
   final TransitionBuilder? builder;
+  final bool nativeBackdrop, alwaysShowScrollbars, nativeWindow;
   @override
   Widget build(BuildContext context) {
     final data = theme ?? bloatTheme(Brightness.dark);
@@ -35,11 +42,119 @@ class BloatApplication extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: data.cupertino,
       scrollBehavior: scrollBehavior,
-      builder: (context, child) => BloatTheme(
-        data: data,
-        child: GlassTheme(
-          platform: const BloatScrollBehavior().getPlatform(context),
-          data: data.glass,
+      builder: (context, child) => _WindowChrome(
+        theme: data,
+        nativeBackdrop: nativeBackdrop,
+        nativeWindow: nativeWindow,
+        alwaysShowScrollbars: alwaysShowScrollbars,
+        builder: builder,
+        child: child!,
+      ),
+      home: home,
+    );
+  }
+}
+
+/// Native focus affects chrome, while the read coordinator separately owns
+/// whether a conversation is exposed. No account state lives in this widget.
+class _WindowChrome extends StatefulWidget {
+  const _WindowChrome({
+    required this.theme,
+    required this.child,
+    required this.nativeBackdrop,
+    required this.nativeWindow,
+    required this.alwaysShowScrollbars,
+    this.builder,
+  });
+  final BloatThemeData theme;
+  final Widget child;
+  final TransitionBuilder? builder;
+  final bool nativeBackdrop, alwaysShowScrollbars, nativeWindow;
+
+  @override
+  State<_WindowChrome> createState() => _WindowChromeState();
+}
+
+class _WindowChromeState extends State<_WindowChrome> {
+  StreamSubscription<os.DesktopEvent>? _events;
+  int? _viewId;
+  bool _bound = false;
+  bool _active = true;
+  int _generation = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _watchWindow();
+  }
+
+  @override
+  void didUpdateWidget(_WindowChrome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.nativeWindow != widget.nativeWindow) _watchWindow();
+  }
+
+  void _watchWindow() {
+    if (!widget.nativeWindow || defaultTargetPlatform != TargetPlatform.macOS) {
+      _generation++;
+      unawaited(_events?.cancel());
+      _events = null;
+      _bound = false;
+      _active = true;
+      return;
+    }
+    final id = View.maybeOf(context)?.viewId;
+    // Implicit-view fixtures use the plugin's primary-window binding.
+    final viewId = id == 0 ? null : id;
+    if (_bound && _viewId == viewId) return;
+    _bound = true;
+    _viewId = viewId;
+    unawaited(_events?.cancel());
+    final generation = ++_generation;
+    final desktop = os.DesktopServices(viewId: viewId);
+    unawaited(() async {
+      try {
+        final initial = await desktop.window.state();
+        if (!mounted || generation != _generation) return;
+        _updateActive(initial.focused);
+        var receivedFocus = false;
+        _events = desktop.events.listen((event) {
+          if (event is os.DesktopFocusChanged && generation == _generation) {
+            receivedFocus = true;
+            _updateActive(event.focused);
+          }
+        }, onError: (Object _) {});
+        final latest = await desktop.window.state();
+        if (generation == _generation && !receivedFocus) {
+          _updateActive(latest.focused);
+        }
+      } catch (_) {}
+    }());
+  }
+
+  void _updateActive(bool active) {
+    if (mounted && _active != active) setState(() => _active = active);
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    unawaited(_events?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.theme;
+    return BloatTheme(
+      data: data,
+      child: GlassTheme(
+        platform: const BloatScrollBehavior().getPlatform(context),
+        data: data.glass.copyWith(windowActive: _active),
+        child: BloatChromeScope(
+          active: _active,
+          nativeBackdrop: widget.nativeBackdrop,
+          alwaysShowScrollbars: widget.alwaysShowScrollbars,
           child: DefaultTextStyle(
             style: data.text.body,
             child: IconTheme(
@@ -48,14 +163,17 @@ class BloatApplication extends StatelessWidget {
                 selectionColor: data.colors.accent.withValues(alpha: .22),
                 cursorColor: data.colors.accent,
                 child: BloatNoticeHost(
-                  child: builder?.call(context, child) ?? child!,
+                  child: Builder(
+                    builder: (context) =>
+                        widget.builder?.call(context, widget.child) ??
+                        widget.child,
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-      home: home,
     );
   }
 }

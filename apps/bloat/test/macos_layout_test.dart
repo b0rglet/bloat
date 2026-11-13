@@ -43,6 +43,7 @@ void main() {
       final second = tester.getTopLeft(find.text('Weekend plans')).dy;
       expect(second - first, inInclusiveRange(30, 38));
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
   testWidgets(
     'toolbar and composer leave space for the conversation at minimum window size',
@@ -76,5 +77,6 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 }

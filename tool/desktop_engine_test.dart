@@ -75,6 +75,7 @@ Future<void> runEngines(
         'DesktopCredentialsView.swift',
         'DesktopCredentialsFactory.swift',
         'DesktopContentHost.swift',
+        'DesktopWindowMaterial.swift',
         'DesktopServicesPlugin.swift',
       ])
         '$source/$name',

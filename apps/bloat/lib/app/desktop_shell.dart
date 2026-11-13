@@ -4,6 +4,7 @@ import '../features/account/device_verification_notice.dart';
 import '../core/room_directory_backend.dart';
 import 'appearance_panel.dart';
 import 'settings_panel.dart';
+import 'chrome.dart';
 import '../features/search/cached_search_dialog.dart';
 import '../core/appearance.dart';
 import 'glass_widgets.dart';
@@ -558,6 +559,9 @@ class _DesktopShellState extends State<DesktopShell> {
         desktopShortcut(LogicalKeyboardKey.comma): _accountSettings,
     },
     child: CupertinoPageScaffold(
+      backgroundColor: BloatChromeScope.nativeBackdropOf(context)
+          ? CupertinoColors.transparent
+          : null,
       child: Column(
         children: [
           if (widget.controller.backend is AccountBackend &&

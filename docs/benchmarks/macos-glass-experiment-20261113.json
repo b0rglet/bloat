@@ -1,0 +1,47 @@
+{
+  "date": "2026-11-13",
+  "branch": "experiment/macos-27-glass",
+  "base_commit": "580a4e4",
+  "host": "macOS 27.0.1 arm64",
+  "analysis": "flutter analyze --no-pub: no issues",
+  "tests_passed": {
+    "app": 1151,
+    "glass": 97,
+    "desktop_services": 53,
+    "glass_showcase": 12,
+    "native_window_tool_configuration": 9
+  },
+  "native_acceptance": {
+    "command": "dart tool/test_app_windows.dart --foreground",
+    "report": ".tools/app-windows/20261113T212239Z/result.json",
+    "material_install_and_opaque_restoration": true,
+    "titlebar_has_opaque_backing": true,
+    "flutter_controller_and_drop_host_retained": true,
+    "settings_and_about_lifecycle": true,
+    "native_credentials_and_scoped_focus": true,
+    "quit_ms": {
+      "normal": 51.137,
+      "stalled_dart": 209.176,
+      "stalled_main": 208.945
+    }
+  },
+  "additional_native_checks": [
+    "tool/test_desktop_native.sh --headless passed; nested AppKit host runtime test is skipped by that mode",
+    "native_window_material.swift passed after final changes, including forced NSVisualEffectView fallback and preference-observer disposal"
+  ],
+  "visual_review": "Five palettes captured with tool/capture_bloat_ui.dart --native; titlebar compositing corrected after visual inspection",
+  "local_release": {
+    "command": "dart tool/package_alpha.dart",
+    "app": ".tools/alpha/current/Bloat.app",
+    "signature_verified": true,
+    "hardened_runtime_verified": true,
+    "native_code_matches_locked_source": true,
+    "fixture_entrypoints_absent": true
+  },
+  "limits": [
+    "Windows and Linux behavior checked through platform widget variants and API gates, not native runtime execution",
+    "Older macOS material exercised on the current host through the fallback test, not an older OS installation",
+    "Full-size content under native titlebar controls is outside this experiment",
+    "Rust and Matrix code were not changed or retested in this UI experiment"
+  ]
+}

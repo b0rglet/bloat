@@ -30,6 +30,90 @@ void main() {
   Matcher error(DesktopErrorCode code) =>
       isA<DesktopException>().having((e) => e.code, 'code', code);
 
+  test(
+    'native glass targets its registered window and display preferences decode',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'display.preferences'
+            ? {'reduceTransparency': true, 'alwaysShowScrollbars': true}
+            : null;
+      });
+      const window = DesktopServices(viewId: 42);
+      await window.window.setGlass(true);
+      await window.window.setGlass(false);
+      expect(calls.map((call) => call.arguments), [
+        {'viewId': 42, 'enabled': true},
+        {'viewId': 42, 'enabled': false},
+      ]);
+      final value = await desktop.displayPreferences.read();
+      expect(value.reduceTransparency, isTrue);
+      expect(value.alwaysShowScrollbars, isTrue);
+      expect(calls.last.method, 'display.preferences');
+    },
+  );
+
+  for (final platform in [TargetPlatform.linux, TargetPlatform.windows]) {
+    test(
+      '$platform rejects macOS material and preferences without native calls',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        await expectLater(
+          desktop.window.setGlass(true),
+          throwsA(error(DesktopErrorCode.unsupported)),
+        );
+        await expectLater(
+          desktop.displayPreferences.read(),
+          throwsA(error(DesktopErrorCode.unsupported)),
+        );
+        expect(calls, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'display preference changes reach every view without crossing focus scopes',
+    () async {
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      final primary = <DesktopEvent>[], secondary = <DesktopEvent>[];
+      final first = desktop.events.listen(primary.add);
+      final second = const DesktopServices(viewId: 42).events
+          .listen(secondary.add);
+      await Future<void>.delayed(Duration.zero);
+      for (final value in [
+        {
+          'type': 'displayPreferences',
+          'reduceTransparency': true,
+          'alwaysShowScrollbars': false,
+        },
+        {'type': 'focus', 'viewId': 91, 'focused': true},
+      ]) {
+        await messenger.handlePlatformMessage(
+          events.name,
+          const StandardMethodCodec().encodeSuccessEnvelope(value),
+          (_) {},
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(primary, hasLength(1));
+      expect(secondary, hasLength(1));
+      expect(
+        (primary.single as DesktopDisplayPreferencesChanged)
+            .preferences
+            .reduceTransparency,
+        isTrue,
+      );
+      expect(
+        (secondary.single as DesktopDisplayPreferencesChanged)
+            .preferences
+            .alwaysShowScrollbars,
+        isFalse,
+      );
+      await first.cancel();
+      await second.cancel();
+    },
+  );
+
   group('notification configuration acknowledgements', () {
     const enabled = NotificationConfiguration(enabled: true);
     const disabled = NotificationConfiguration(enabled: false);

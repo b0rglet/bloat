@@ -48,6 +48,7 @@ Future<NativeBuild> buildHost() async {
         'DesktopCredentialsView.swift',
         'DesktopCredentialsFactory.swift',
         'DesktopContentHost.swift',
+        'DesktopWindowMaterial.swift',
         'DesktopServicesPlugin.swift',
       ])
         '$sources/$name',

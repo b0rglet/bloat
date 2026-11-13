@@ -68,6 +68,19 @@ class WindowState {
   final bool focused, visible;
 }
 
+/// Effective native display preferences. Application appearance stays separate.
+class DisplayPreferences {
+  const DisplayPreferences({
+    this.reduceTransparency = false,
+    this.alwaysShowScrollbars = false,
+  });
+  final bool reduceTransparency, alwaysShowScrollbars;
+  factory DisplayPreferences.decode(Map value) => DisplayPreferences(
+    reduceTransparency: value['reduceTransparency'] == true,
+    alwaysShowScrollbars: value['alwaysShowScrollbars'] == true,
+  );
+}
+
 class NotificationConfiguration {
   const NotificationConfiguration({
     required this.enabled,
@@ -168,6 +181,11 @@ class DesktopFocusChanged extends DesktopEvent {
 
   /// Null identifies the engine's default primary window.
   final int? viewId;
+}
+
+class DesktopDisplayPreferencesChanged extends DesktopEvent {
+  const DesktopDisplayPreferencesChanged(this.preferences);
+  final DisplayPreferences preferences;
 }
 
 class NotificationActionsAvailable extends DesktopEvent {

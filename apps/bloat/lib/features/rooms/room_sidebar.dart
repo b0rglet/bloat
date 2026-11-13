@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../app/native_widgets.dart';
+import '../../app/chrome.dart';
 
 import 'package:glass/glass.dart';
 
@@ -213,7 +214,9 @@ class _RoomSidebarState extends State<RoomSidebar> {
             child: GlassButton(
               key: qualified ? ValueKey(ref!) : ValueKey('room-${room.id}'),
               size: GlassControlSize.small,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(
+                BloatChromeScope.isMacOSOf(context) ? 8 : 6,
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               style: selected
                   ? GlassButtonStyle.tinted
@@ -231,7 +234,12 @@ class _RoomSidebarState extends State<RoomSidebar> {
                   BloatSymbolIcon(
                     room.encrypted ? BloatSymbol.lock : BloatSymbol.channel,
                     size: 16,
-                    color: selected ? colors.accent : colors.secondaryText,
+                    color:
+                        selected &&
+                            (!BloatChromeScope.isMacOSOf(context) ||
+                                BloatChromeScope.activeOf(context))
+                        ? colors.accent
+                        : colors.secondaryText,
                   ),
                   const SizedBox(width: 9),
                   Expanded(
@@ -508,156 +516,177 @@ class _RoomSidebarState extends State<RoomSidebar> {
       widget.navigation?.selectedSpace?.accountId ??
       widget.navigation?.activeAccountId;
 
+  Widget _surface(BuildContext context, {required Widget child}) =>
+      BloatChromeScope.isMacOSOf(context)
+      ? BloatChromeSurface(
+          key: const ValueKey('sidebar-glass'),
+          role: BloatChromeRole.sidebar,
+          child: child,
+        )
+      : GlassSurface(
+          key: const ValueKey('sidebar-glass'),
+          borderRadius: BorderRadius.zero,
+          showBorder: false,
+          shadow: false,
+          child: child,
+        );
+
   Widget _build(BuildContext context) {
     final colors = BloatTheme.of(context).colors;
     final user = widget.controller.backend.userId
         .split(':')
         .first
         .replaceFirst('@', '');
-    return GlassSurface(
-      key: const ValueKey('sidebar-glass'),
-      borderRadius: BorderRadius.zero,
-      showBorder: false,
-      shadow: false,
+    return _surface(
+      context,
       child: ColoredBox(
         color: CupertinoColors.transparent,
         child: Column(
           children: [
-            Container(
-              key: const ValueKey('room-sidebar-header'),
-              color: colors.material,
-              foregroundDecoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: colors.border)),
-              ),
-              child: SizedBox(
-                height: 44,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(17, 0, 9, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: ListenableBuilder(
+            BloatChromeSurface(
+              role: BloatChromeRole.toolbar,
+              child: Container(
+                key: const ValueKey('room-sidebar-header'),
+                color: BloatChromeScope.isMacOSOf(context)
+                    ? null
+                    : colors.material,
+                foregroundDecoration: BloatChromeScope.isMacOSOf(context)
+                    ? null
+                    : BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: colors.border),
+                        ),
+                      ),
+                child: SizedBox(
+                  height: 44,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(17, 0, 9, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: ListenableBuilder(
+                            listenable: Listenable.merge([
+                              widget.controller.selectedSpace,
+                              widget.controller.rooms,
+                            ]),
+                            builder: (context, _) => Text(
+                              _spaceTitle ??
+                                  (widget.navigation != null
+                                      ? 'Conversations'
+                                      : widget.controller.rooms.value
+                                                .where(
+                                                  (r) =>
+                                                      r.id ==
+                                                      widget
+                                                          .controller
+                                                          .selectedSpace
+                                                          .value,
+                                                )
+                                                .firstOrNull
+                                                ?.name ??
+                                            'Conversations'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        ListenableBuilder(
                           listenable: Listenable.merge([
-                            widget.controller.selectedSpace,
                             widget.controller.rooms,
+                            widget.controller.selectedSpace,
                           ]),
-                          builder: (context, _) => Text(
-                            _spaceTitle ??
-                                (widget.navigation != null
-                                    ? 'Conversations'
-                                    : widget.controller.rooms.value
-                                              .where(
-                                                (r) =>
-                                                    r.id ==
-                                                    widget
-                                                        .controller
-                                                        .selectedSpace
-                                                        .value,
-                                              )
-                                              .firstOrNull
-                                              ?.name ??
-                                          'Conversations'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                      ListenableBuilder(
-                        listenable: Listenable.merge([
-                          widget.controller.rooms,
-                          widget.controller.selectedSpace,
-                        ]),
-                        builder: (context, _) => Padding(
-                          padding: const EdgeInsets.only(right: 7),
-                          child: Text(
-                            '${widget.navigation?.visibleRooms.length ?? widget.controller.visibleRooms.length}',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: colors.secondaryText,
-                            ),
-                          ),
-                        ),
-                      ),
-                      BloatIconButton(
-                        tooltip:
-                            'Quick switcher (${desktopShortcutLabel('K')})',
-                        onPressed: widget.onSwitchRoom,
-                        icon: const BloatSymbolIcon(
-                          BloatSymbol.switcher,
-                          size: 16,
-                        ),
-                      ),
-                      BloatMenuButton<({String? accountId, String action})>(
-                        key: const ValueKey('new-conversation'),
-                        tooltip: 'New conversation',
-                        enabled: widget.onNewDirectMessage != null,
-                        icon: const BloatSymbolIcon(
-                          BloatSymbol.compose,
-                          size: 17,
-                        ),
-                        onSelected: (value) {
-                          if (value.accountId != null &&
-                              widget.onNewConversation != null) {
-                            widget.onNewConversation!(
-                              value.accountId!,
-                              value.action,
-                            );
-                            return;
-                          }
-                          switch (value.action) {
-                            case 'dm':
-                              widget.onNewDirectMessage?.call();
-                            case 'create':
-                              widget.onCreateRoom?.call();
-                            case 'link':
-                              widget.onOpenMessageLink?.call();
-                            default:
-                              widget.onJoinRoom?.call();
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          if (widget.navigation?.multiple == true) ...[
-                            BloatMenuItem(
-                              value: (
-                                accountId: _newAccountId,
-                                action: 'account',
-                              ),
-                              enabled: false,
-                              child: Text(
-                                'New conversation as ${widget.navigation!.account(_newAccountId)?.userId ?? 'unavailable account'}',
-                              ),
-                            ),
-                            const BloatMenuDivider(),
-                          ],
-                          BloatMenuItem(
-                            value: (accountId: _newAccountId, action: 'dm'),
-                            child: Text('New direct message…'),
-                          ),
-                          if (widget.onCreateRoom != null)
-                            BloatMenuItem(
-                              value: (
-                                accountId: _newAccountId,
-                                action: 'create',
-                              ),
-                              child: const Text('Create encrypted room…'),
-                            ),
-                          BloatMenuItem(
-                            value: (accountId: _newAccountId, action: 'join'),
-                            child: const Text('Join a room…'),
-                          ),
-                          BloatMenuItem(
-                            value: (accountId: _newAccountId, action: 'link'),
+                          builder: (context, _) => Padding(
+                            padding: const EdgeInsets.only(right: 7),
                             child: Text(
-                              'Open message link… (${desktopShortcutLabel('L')})',
+                              '${widget.navigation?.visibleRooms.length ?? widget.controller.visibleRooms.length}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: colors.secondaryText,
+                              ),
                             ),
                           ),
-                        ],
-                      ),
-                    ],
+                        ),
+                        BloatIconButton(
+                          tooltip:
+                              'Quick switcher (${desktopShortcutLabel('K')})',
+                          onPressed: widget.onSwitchRoom,
+                          icon: const BloatSymbolIcon(
+                            BloatSymbol.switcher,
+                            size: 16,
+                          ),
+                        ),
+                        BloatMenuButton<({String? accountId, String action})>(
+                          key: const ValueKey('new-conversation'),
+                          tooltip: 'New conversation',
+                          enabled: widget.onNewDirectMessage != null,
+                          icon: const BloatSymbolIcon(
+                            BloatSymbol.compose,
+                            size: 17,
+                          ),
+                          onSelected: (value) {
+                            if (value.accountId != null &&
+                                widget.onNewConversation != null) {
+                              widget.onNewConversation!(
+                                value.accountId!,
+                                value.action,
+                              );
+                              return;
+                            }
+                            switch (value.action) {
+                              case 'dm':
+                                widget.onNewDirectMessage?.call();
+                              case 'create':
+                                widget.onCreateRoom?.call();
+                              case 'link':
+                                widget.onOpenMessageLink?.call();
+                              default:
+                                widget.onJoinRoom?.call();
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            if (widget.navigation?.multiple == true) ...[
+                              BloatMenuItem(
+                                value: (
+                                  accountId: _newAccountId,
+                                  action: 'account',
+                                ),
+                                enabled: false,
+                                child: Text(
+                                  'New conversation as ${widget.navigation!.account(_newAccountId)?.userId ?? 'unavailable account'}',
+                                ),
+                              ),
+                              const BloatMenuDivider(),
+                            ],
+                            BloatMenuItem(
+                              value: (accountId: _newAccountId, action: 'dm'),
+                              child: Text('New direct message…'),
+                            ),
+                            if (widget.onCreateRoom != null)
+                              BloatMenuItem(
+                                value: (
+                                  accountId: _newAccountId,
+                                  action: 'create',
+                                ),
+                                child: const Text('Create encrypted room…'),
+                              ),
+                            BloatMenuItem(
+                              value: (accountId: _newAccountId, action: 'join'),
+                              child: const Text('Join a room…'),
+                            ),
+                            BloatMenuItem(
+                              value: (accountId: _newAccountId, action: 'link'),
+                              child: Text(
+                                'Open message link… (${desktopShortcutLabel('L')})',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

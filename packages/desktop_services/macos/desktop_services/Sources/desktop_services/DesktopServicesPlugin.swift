@@ -24,6 +24,8 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private let dropGate = DesktopDropGate()
   private var container: AttachmentDropView?
   private weak var contentHost: DesktopContentHost?
+  private var windowMaterials: [ObjectIdentifier: DesktopWindowMaterial] = [:]
+  private let displayPreferences = DesktopDisplayPreferencesNative()
   private var callbacks: [UUID: FlutterResult] = [:]
   private var callbackWindows: [UUID: Int64] = [:]
   private var browser: ASWebAuthenticationSession?
@@ -66,6 +68,10 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     gate = NotificationGate(seen: seenHistory.load())
     keys = Bundle.main.object(forInfoDictionaryKey: "DesktopServicesNotificationRoutingKeys") as? [String: String] ?? ["scope":"scope", "target":"target", "marker":"marker"]
     super.init()
+    displayPreferences.changed = { [weak self] value in
+      guard let self = self, !self.disposed else { return }
+      self.publishDisplayPreferences(value)
+    }
     _ = ownNotifications()
     files.dropped = { [weak self] context, values in
       guard let self = self, !self.disposed, self.dropGate.accepts(context) else { return }
@@ -121,6 +127,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   public func unbindWindow(viewId: Int64) {
     let oldPrimary = window
     let registered = windowRegistry.unbind(viewId: viewId)
+    if let registered = registered { removeMaterial(in: registered) }
     cancelWindowWork(viewId: viewId, window: registered)
     sink?(["type":"focus", "viewId":viewId, "focused":false])
     if oldPrimary !== window { detachDropHost(from: oldPrimary); dropGate.bind(nil) }
@@ -151,6 +158,36 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     for (id, window) in windowRegistry.windows {
       sink?(["type":"focus", "viewId":id, "focused":isFocused(window)])
     }
+  }
+
+  private func publishDisplayPreferences(_ value: [String: Bool]) {
+    var event: [String: Any] = value
+    event["type"] = "displayPreferences"
+    sink?(event)
+  }
+
+  private func removeMaterial(in window: NSWindow) {
+    windowMaterials.removeValue(forKey: ObjectIdentifier(window))?.restore(in: window)
+  }
+
+  private func setGlass(_ enabled: Bool, in window: NSWindow) -> Bool {
+    if !enabled { removeMaterial(in: window); return true }
+    let key = ObjectIdentifier(window)
+    if windowMaterials[key] != nil { return true }
+    guard let root = window.contentViewController, let flutter = flutterController(in: root) else { return false }
+    let responder = window.firstResponder as? NSView
+    let restoreResponder = responder.map { $0 === root.view || $0.isDescendant(of: root.view) } ?? false
+    let host = DesktopWindowMaterial(hosted: root, window: window) { [weak flutter] color in
+      flutter?.backgroundColor = color
+    }
+    window.contentViewController = host
+    window.isOpaque = false
+    // The native titlebar is outside the material's content rect. Preserve its
+    // backing color; only the Flutter scene above the material is transparent.
+    flutter.backgroundColor = .clear
+    windowMaterials[key] = host
+    if restoreResponder { window.makeFirstResponder(responder) }
+    return true
   }
 
   private func ownNotifications() -> Bool {
@@ -201,7 +238,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   }
   public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
     guard !disposed else { return FlutterError(code: "notReady", message: "Desktop engine detached.", details: nil) }
-    sink = events; publishFocus()
+    sink = events; publishFocus(); publishDisplayPreferences(displayPreferences.value)
     if !gate.actions.isEmpty { events(["type":"actionsAvailable", "newAction":false]) }
     return nil
   }
@@ -238,6 +275,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       reply(error("notReady", "Another engine owns process notification delivery.")); return
     }
     switch call.method {
+    case "display.preferences": reply(displayPreferences.value)
     case "storage.read", "storage.write", "storage.delete":
       storage.perform(call.method, arguments: args) { outcome in
         switch outcome {
@@ -259,8 +297,23 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       }
       let color = number.uint32Value
       window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-      window.backgroundColor = NSColor(srgbRed: CGFloat((color >> 16) & 255) / 255,
+      let background = NSColor(srgbRed: CGFloat((color >> 16) & 255) / 255,
         green: CGFloat((color >> 8) & 255) / 255, blue: CGFloat(color & 255) / 255, alpha: 1)
+      window.backgroundColor = background
+      if let material = windowMaterials[ObjectIdentifier(window)] {
+        material.updateBackground(background)
+      } else {
+        flutterController(in: window.contentViewController)?.backgroundColor = background
+      }
+      reply(nil)
+    case "window.glass":
+      guard let window = targetWindow else { reply(error("notReady", "A host window is required.")); return }
+      guard let enabled = args["enabled"] as? Bool else {
+        reply(error("invalidInput", "A native material preference is required.")); return
+      }
+      guard setGlass(enabled, in: window) else {
+        reply(error("notReady", "A Flutter window is required for the native material.")); return
+      }
       reply(nil)
     case "window.show":
       guard let window = targetWindow else { reply(error("notReady", "A host window is required.")); return }
@@ -568,6 +621,11 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   public func dispose() {
     guard !disposed else { return }
     disposed = true; sink?(FlutterEndOfEventStream); sink = nil
+    displayPreferences.dispose()
+    for material in windowMaterials.values {
+      if let window = material.window { material.restore(in: window) }
+    }
+    windowMaterials.removeAll()
     storage.dispose()
     #if DEBUG
     heldResponse = nil; holdNextResponse = false

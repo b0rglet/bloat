@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import '../../app/native_widgets.dart';
+import '../../app/chrome.dart';
 import '../../core/chat_controller.dart';
 import '../rooms/invitation_view.dart';
 import '../timeline/conversation_view.dart';
@@ -77,10 +78,13 @@ class _ConversationPanesState extends State<ConversationPanes> {
                         final invite = widget.controller.invitation.value;
                         final state = widget.controller.timeline.value;
                         return invite != null
-                            ? InvitationView(
-                                key: ValueKey((widget.controller, invite.id)),
-                                controller: widget.controller,
-                                invitation: invite,
+                            ? ColoredBox(
+                                color: BloatTheme.of(context).colors.background,
+                                child: InvitationView(
+                                  key: ValueKey((widget.controller, invite.id)),
+                                  controller: widget.controller,
+                                  invitation: invite,
+                                ),
                               )
                             : ConversationView(
                                 key: ValueKey((
@@ -107,7 +111,9 @@ class _ConversationPanesState extends State<ConversationPanes> {
                 width: width,
                 child: ColoredBox(
                   key: const ValueKey('thread-panel'),
-                  color: BloatTheme.of(context).colors.surface,
+                  color: BloatChromeScope.isMacOSOf(context)
+                      ? CupertinoColors.transparent
+                      : BloatTheme.of(context).colors.surface,
                   child: ConversationInspector(
                     key: ValueKey((
                       widget.controller,
@@ -147,7 +153,13 @@ class _ConversationPanesState extends State<ConversationPanes> {
                         width: 1,
                         child: ColoredBox(
                           key: const ValueKey('inspector-divider-line'),
-                          color: BloatTheme.of(context).colors.border,
+                          color: BloatChromeScope.isMacOSOf(context)
+                              ? Color.alphaBlend(
+                                  BloatTheme.of(context).colors.border
+                                      .withValues(alpha: .55),
+                                  BloatTheme.of(context).colors.surface,
+                                )
+                              : BloatTheme.of(context).colors.border,
                           child: const SizedBox.expand(),
                         ),
                       ),
