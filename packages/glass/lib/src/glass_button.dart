@@ -158,7 +158,15 @@ class _GlassButtonState extends State<GlassButton> {
       ),
       child: IconTheme.merge(
         data: IconThemeData(size: 17, color: color),
-        child: Center(widthFactor: 1, heightFactor: 1, child: widget.child),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          // Selectable text otherwise claims the I-beam over the button label.
+          child: DefaultSelectionStyle.merge(
+            mouseCursor: MouseCursor.defer,
+            child: widget.child,
+          ),
+        ),
       ),
     );
     Widget body;

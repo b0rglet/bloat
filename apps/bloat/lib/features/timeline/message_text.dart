@@ -234,18 +234,22 @@ class _MessageTextState extends State<MessageText> {
             baseline: TextBaseline.alphabetic,
             child: CupertinoButton(
               minimumSize: Size.zero,
+              mouseCursor: SystemMouseCursors.click,
               padding: EdgeInsets.zero,
               onPressed: () => setState(() {
                 _revealed.add(id);
                 _clear();
               }),
-              child: Text(
-                reason.isEmpty
-                    ? '[Spoiler — reveal]'
-                    : '[Spoiler: ${reason.substring(0, reason.length.clamp(0, 120))} — reveal]',
-                style: widget.style
-                    .merge(style)
-                    .copyWith(decoration: TextDecoration.underline),
+              child: DefaultSelectionStyle.merge(
+                mouseCursor: MouseCursor.defer,
+                child: Text(
+                  reason.isEmpty
+                      ? '[Spoiler — reveal]'
+                      : '[Spoiler: ${reason.substring(0, reason.length.clamp(0, 120))} — reveal]',
+                  style: widget.style
+                      .merge(style)
+                      .copyWith(decoration: TextDecoration.underline),
+                ),
               ),
             ),
           ),

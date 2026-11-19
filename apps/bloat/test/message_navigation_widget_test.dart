@@ -1,4 +1,5 @@
 import 'package:bloat/app/native_widgets.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,36 +97,101 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('an available quoted reply opens its original event', (
+  testWidgets('each reply groups its own message above its clickable quote', (
     tester,
   ) async {
-    var jumped = false;
+    final jumps = <String>[];
+    Widget row(String sender, String body, {ReplyPreview? reply}) => MessageRow(
+      message: ChatMessage(
+        id: sender,
+        senderId: '@$sender:test',
+        senderName: sender,
+        body: body,
+        timestamp: DateTime(2026),
+        reply: reply,
+      ),
+      usernameColumnWidth: 100,
+      onJumpToReply: reply == null ? null : () => jumps.add(reply.eventId),
+    );
     await tester.pumpWidget(
       BloatApplication(
         home: CupertinoPageScaffold(
-          child: MessageRow(
-            message: ChatMessage(
-              id: 'reply',
-              senderId: '@a:test',
-              senderName: 'A',
-              body: 'Reply',
-              timestamp: DateTime(2026),
-              reply: const ReplyPreview(
-                eventId: r'$original',
-                senderId: '@b:test',
-                senderName: 'B',
-                body: 'Original',
-                unavailable: false,
-              ),
+          child: BloatSelectionArea(
+            child: Column(
+              children: [
+                row('Alice', 'Previous message'),
+                row(
+                  'Bob',
+                  'First response',
+                  reply: const ReplyPreview(
+                    eventId: r'$original',
+                    senderId: '@alex:test',
+                    senderName: 'Alex',
+                    body: 'First original',
+                    unavailable: false,
+                  ),
+                ),
+                row(
+                  'Charlie',
+                  'Second response',
+                  reply: const ReplyPreview(
+                    eventId: r'$other',
+                    senderId: '@maya:test',
+                    senderName: 'Maya',
+                    body: 'Second original',
+                    unavailable: false,
+                  ),
+                ),
+              ],
             ),
-            usernameColumnWidth: 100,
-            onJumpToReply: () => jumped = true,
           ),
         ),
       ),
     );
-    await tester.tap(find.text('Original'));
-    expect(jumped, isTrue);
+    final first = tester.getRect(find.byKey(const ValueKey('reply-group-Bob')));
+    final second = tester.getRect(
+      find.byKey(const ValueKey('reply-group-Charlie')),
+    );
+    expect(
+      tester.getBottomLeft(find.text('Previous message')).dy,
+      lessThan(first.top),
+    );
+    expect(first.bottom, lessThan(second.top));
+    final mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    await mouse.addPointer();
+    for (final (name, group, own, original) in [
+      ('Bob', first, 'First response', 'First original'),
+      ('Charlie', second, 'Second response', 'Second original'),
+    ]) {
+      final body = tester.getRect(find.text(own));
+      final quote = tester.getRect(find.text(original));
+      expect(group.contains(body.center), isTrue);
+      expect(group.contains(quote.center), isTrue);
+      expect(body.bottom, lessThan(quote.top));
+      expect(body.left, lessThan(quote.left));
+      expect(tester.getCenter(find.text(name)).dy, lessThan(quote.top));
+      await mouse.moveTo(body.topLeft + const Offset(3, 5));
+      await tester.pump();
+      expect(
+        tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.text,
+      );
+      await mouse.down(body.center);
+      await mouse.up();
+      await mouse.moveTo(quote.topLeft + const Offset(3, 5));
+      await tester.pump();
+      expect(
+        tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.click,
+      );
+      await mouse.down(quote.center);
+      await mouse.up();
+    }
+    await mouse.removePointer();
+    expect(jumps, [r'$original', r'$other']);
   });
 
   for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {

@@ -140,37 +140,43 @@ class _PollCardState extends State<PollCard> {
                             }
                             _dirty = true;
                           }),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          _selection.contains(answer.id)
-                              ? CupertinoIcons.checkmark_circle_fill
-                              : CupertinoIcons.circle,
-                          size: 17,
-                          color: _selection.contains(answer.id)
-                              ? colors.accent
-                              : colors.secondaryText,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            answer.text,
-                            style: TextStyle(fontSize: 13, color: colors.text),
+                    child: DefaultSelectionStyle.merge(
+                      mouseCursor: MouseCursor.defer,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            _selection.contains(answer.id)
+                                ? CupertinoIcons.checkmark_circle_fill
+                                : CupertinoIcons.circle,
+                            size: 17,
+                            color: _selection.contains(answer.id)
+                                ? colors.accent
+                                : colors.secondaryText,
                           ),
-                        ),
-                        if (_poll.resultsVisible) ...[
                           const SizedBox(width: 8),
-                          Text(
-                            '${answer.votes}',
-                            semanticsLabel: '${answer.votes} votes',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.secondaryText,
+                          Expanded(
+                            child: Text(
+                              answer.text,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: colors.text,
+                              ),
                             ),
                           ),
+                          if (_poll.resultsVisible) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              '${answer.votes}',
+                              semanticsLabel: '${answer.votes} votes',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.secondaryText,
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),

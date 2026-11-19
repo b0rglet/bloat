@@ -147,7 +147,7 @@ class _ReplyQuoteState extends State<ReplyQuote> {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: (theme.chat.fontSize - 1).clamp(11, 21),
-                color: colors.text,
+                color: colors.secondaryText,
               ),
             ),
           ],
@@ -156,12 +156,11 @@ class _ReplyQuoteState extends State<ReplyQuote> {
     );
     return Container(
       constraints: const BoxConstraints(maxWidth: 500),
-      margin: const EdgeInsets.only(bottom: 5),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: colors.mutedSurface,
-        border: Border(left: BorderSide(color: colors.accent, width: 3)),
-        borderRadius: BorderRadius.circular(4),
+        border: BorderDirectional(
+          start: BorderSide(color: colors.accent, width: 2),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -267,7 +266,12 @@ class _ReplyNavigationState extends State<_ReplyNavigation> {
               behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,
               onTap: activate,
-              child: widget.child,
+              child: activate == null
+                  ? widget.child
+                  : DefaultSelectionStyle.merge(
+                      mouseCursor: MouseCursor.defer,
+                      child: widget.child,
+                    ),
             ),
           ),
         ),

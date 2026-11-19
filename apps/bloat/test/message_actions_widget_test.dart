@@ -3,6 +3,7 @@ import 'support/glass_finders.dart';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -179,7 +180,7 @@ void main() {
     },
   );
 
-  testWidgets('reaction chips retain selected semantics and toggle their key', (
+  testWidgets('reaction labels use the button cursor and toggle their key', (
     tester,
   ) async {
     await showMessage(
@@ -195,11 +196,35 @@ void main() {
         ],
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('reaction-one-👍')));
+    final mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+      pointer: 1,
+    );
+    final body =
+        tester.getTopLeft(find.byKey(const ValueKey('message-body-one'))) +
+        const Offset(4, 5);
+    await mouse.addPointer(location: body);
+    await tester.pump();
+    MouseCursor? cursor() =>
+        tester.binding.mouseTracker.debugDeviceActiveCursor(1);
+    expect(cursor(), SystemMouseCursors.text);
+    final label = tester.getCenter(find.text('👍 2'));
+    await mouse.moveTo(label);
+    await tester.pump();
+    final expected = defaultTargetPlatform == TargetPlatform.macOS
+        ? SystemMouseCursors.basic
+        : SystemMouseCursors.click;
+    expect(cursor(), expected);
+    await mouse.down(label);
+    await mouse.up();
     await tester.pumpAndSettle();
     expect(backend.calls.single, ('react', firstRoom.id, 'one', '👍'));
+    await mouse.moveTo(body);
+    await tester.pump();
+    expect(cursor(), SystemMouseCursors.text);
+    await mouse.removePointer();
     expect(tester.takeException(), isNull);
-  });
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets(
     'removed messages without queued work have no empty action button',

@@ -56,15 +56,83 @@ class MessageRow extends StatelessWidget {
   final String? roomId;
   final MemberDirectory? members;
 
-  Widget _threadLabel(BuildContext context, String? name) => Text(
-    '${message.threadReplyCount} ${message.threadReplyCount == 1 ? 'reply' : 'replies'} in ${name ?? 'thread'}',
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: TextStyle(
-      fontSize: 11,
-      color: BloatTheme.of(context).colors.secondaryText,
+  Widget _threadLabel(
+    BuildContext context,
+    String? name,
+  ) => DefaultSelectionStyle.merge(
+    mouseCursor: MouseCursor.defer,
+    child: Text(
+      '${message.threadReplyCount} ${message.threadReplyCount == 1 ? 'reply' : 'replies'} in ${name ?? 'thread'}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 11,
+        color: BloatTheme.of(context).colors.secondaryText,
+      ),
     ),
   );
+
+  Widget _messageContent(BloatThemeData theme) {
+    final body =
+        pollView ??
+        MessageText(
+          previewBackend: controller?.accountBackend is ConversationToolsBackend
+              ? controller!.accountBackend as ConversationToolsBackend
+              : null,
+          body: message.body,
+          formattedBody: message.formattedBody,
+          edited: message.edited,
+          onMessageLink: onMessageLink,
+          key: ValueKey('message-body-${message.id}'),
+          style: TextStyle(
+            fontSize: theme.chat.fontSize,
+            height: 1.5,
+            color: message.kind == MessageKind.text
+                ? theme.colors.text
+                : theme.colors.secondaryText,
+            fontStyle: message.kind == MessageKind.text
+                ? FontStyle.normal
+                : FontStyle.italic,
+          ),
+        );
+    final reply = message.reply;
+    if (reply == null) return body;
+
+    return Container(
+      key: ValueKey('reply-group-${message.id}'),
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: theme.colors.mutedSurface,
+        border: Border.all(color: theme.colors.border),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          body,
+          if (attachmentView case final attachment?)
+            IgnoreBaseline(child: attachment),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 6, top: 3),
+            child: IgnoreBaseline(
+              child: ReplyQuote(
+                key: ValueKey((controller, roomId, message.id, reply.eventId)),
+                reply: reply,
+                messageId: message.id,
+                room: roomId,
+                backend: controller?.backendForMessage(message),
+                controller: controller,
+                onJump: onJumpToReply,
+                load: onLoadReply,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Color _nameColor(BloatColors colors, Color? senderColor) {
     if (message.isOwn) return colors.accent;
@@ -273,26 +341,6 @@ class MessageRow extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                            if (message.reply case final ReplyPreview reply)
-                              IgnoreBaseline(
-                                child: ReplyQuote(
-                                  key: ValueKey((
-                                    controller,
-                                    roomId,
-                                    message.id,
-                                    reply.eventId,
-                                  )),
-                                  reply: reply,
-                                  messageId: message.id,
-                                  room: roomId,
-                                  backend: controller?.backendForMessage(
-                                    message,
-                                  ),
-                                  controller: controller,
-                                  onJump: onJumpToReply,
-                                  load: onLoadReply,
-                                ),
-                              ),
                             if (message.senderName.endsWith(
                               ' (${message.senderId})',
                             ))
@@ -303,32 +351,7 @@ class MessageRow extends StatelessWidget {
                                   fontSize: 11,
                                 ),
                               ),
-                            if (pollView != null)
-                              pollView!
-                            else
-                              MessageText(
-                                previewBackend:
-                                    controller?.accountBackend
-                                        is ConversationToolsBackend
-                                    ? controller!.accountBackend
-                                          as ConversationToolsBackend
-                                    : null,
-                                body: message.body,
-                                formattedBody: message.formattedBody,
-                                edited: message.edited,
-                                onMessageLink: onMessageLink,
-                                key: ValueKey('message-body-${message.id}'),
-                                style: TextStyle(
-                                  fontSize: chat.fontSize,
-                                  height: 1.5,
-                                  color: message.kind == MessageKind.text
-                                      ? colors.text
-                                      : colors.secondaryText,
-                                  fontStyle: message.kind == MessageKind.text
-                                      ? FontStyle.normal
-                                      : FontStyle.italic,
-                                ),
-                              ),
+                            _messageContent(theme),
                             if (message.threadReplyCount > 0 &&
                                 onOpenThread != null)
                               Align(
@@ -354,7 +377,7 @@ class MessageRow extends StatelessWidget {
                                         ),
                                 ),
                               ),
-                            if (attachmentView != null)
+                            if (attachmentView != null && message.reply == null)
                               IgnoreBaseline(child: attachmentView!),
                             if (message.editStatus == SendStatus.pending ||
                                 message.editStatus == SendStatus.failed)
