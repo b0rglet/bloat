@@ -252,6 +252,47 @@ void main() {
     expect(tracker.project(raw).unreadCount, 36);
   });
 
+  test('paging through read history cannot recreate a badge', () {
+    final events = List.generate(401, (i) => 'event-$i');
+    final raw = room(
+      latest: events.last,
+      read: 'hidden',
+      fully: 'hidden',
+      unread: 0,
+    );
+    window(tracker, raw, events: events, start: false);
+    expect(tracker.project(raw).unreadCount, 0);
+    expect(tracker.firstUnread(raw.id), isNull);
+    for (final size in [2, 401, 0, 401]) {
+      window(
+        tracker,
+        raw,
+        events: events.skip(events.length - size).toList(),
+        start: false,
+      );
+      expect(tracker.project(raw).unreadCount, 0);
+      expect(tracker.forRoom(raw.id)!.olderUnread, 0);
+    }
+  });
+
+  test('reading old cached messages does not consume newer SDK unreads', () {
+    final events = List.generate(401, (i) => 'event-$i');
+    final raw = room(
+      latest: events.last,
+      read: 'hidden',
+      fully: 'hidden',
+      unread: 2,
+    );
+    window(tracker, raw, events: events, start: false);
+    expect(tracker.project(raw).unreadCount, 2);
+    viewed(tracker, events.first);
+    expect(tracker.project(raw).unreadCount, 2);
+    viewed(tracker, events.last);
+    expect(tracker.project(raw).unreadCount, 1);
+    window(tracker, raw, events: events.sublist(399), start: false);
+    expect(tracker.project(raw).unreadCount, 1);
+  });
+
   test(
     'mark unread remains a reminder without fabricating unread messages',
     () {
@@ -303,6 +344,128 @@ void main() {
     expect(tracker.forRoom(raw.id)!.pending, isTrue);
     expect(tracker.firstUnread(raw.id), r'$b');
   });
+
+  test(
+    'a saved older count from before range tracking is rebuilt from the SDK',
+    () {
+      final raw = room(read: 'hidden', fully: 'hidden', unread: 0);
+      final restored = ReadTracker({
+        raw.id: RoomReadProgress.fromJson({
+          ...const RoomReadProgress(
+            seen: 'pending',
+            fullyRead: 'hidden',
+            olderUnread: 380,
+            pending: true,
+            reminder: true,
+            reminderPending: true,
+          ).toJson(),
+        }),
+      });
+      addTearDown(restored.dispose);
+      window(restored, raw, start: false);
+      expect(restored.project(raw).unreadCount, 0);
+      final saved = restored.forRoom(raw.id)!;
+      expect(saved.seen, 'pending');
+      expect(saved.pending, isTrue);
+      expect(saved.reminderPending, isTrue);
+    },
+  );
+
+  test(
+    'a newer fully-read marker outside the timeline releases older gaps',
+    () {
+      final original = room(read: 'before', fully: 'before', unread: 40);
+      window(tracker, original, start: false);
+      viewed(tracker, ids.last);
+      expect(tracker.project(original).unreadCount, 39);
+      final advanced = room(read: 'after', fully: 'after', unread: 0);
+      tracker.roomUpdate(advanced);
+      expect(tracker.project(advanced).unreadCount, 0);
+      expect(tracker.firstUnread(advanced.id), isNull);
+    },
+  );
+
+  test(
+    'a remote full read through a hidden latest event clears the old window',
+    () {
+      final original = room();
+      window(tracker, original);
+      final cleared = room(
+        latest: 'hidden',
+        read: 'hidden',
+        fully: 'hidden',
+        unread: 3,
+      );
+      tracker.roomUpdate(cleared);
+      expect(tracker.project(cleared).unreadCount, 0);
+      expect(tracker.firstUnread(cleared.id), isNull);
+      expect(tracker.forRoom(cleared.id)!.pending, isFalse);
+    },
+  );
+
+  test('a stale snapshot missing the live end cannot allocate SDK unreads to old rows', () {
+    final raw = room(read: 'hidden', fully: 'hidden', unread: 2);
+    window(tracker, raw, events: ids.take(2).toList(), start: false);
+    viewed(tracker, ids.first);
+    expect(tracker.project(raw).unreadCount, 2);
+    window(tracker, raw, start: false);
+    expect(tracker.project(raw).unreadCount, 2);
+    expect(tracker.firstUnread(raw.id), ids[2]);
+  });
+
+  test('an SDK count correction replaces a provisional unplaced estimate', () {
+    final original = room(read: 'hidden', fully: 'hidden', unread: 30);
+    window(tracker, original, start: false);
+    final corrected = room(read: 'hidden', fully: 'hidden', unread: 0);
+    tracker.roomUpdate(corrected);
+    expect(tracker.project(corrected).unreadCount, 0);
+    expect(tracker.firstUnread(original.id), isNull);
+  });
+
+  test('the start of room history alone does not make it all unread', () {
+    final raw = room(read: null, fully: null, unread: 1);
+    window(tracker, raw);
+    expect(tracker.project(raw).unreadCount, 1);
+    expect(tracker.firstUnread(raw.id), ids.last);
+    viewed(tracker, ids.first);
+    expect(tracker.project(raw).unreadCount, 1);
+    viewed(tracker, ids.last);
+    expect(tracker.project(raw).unreadCount, 0);
+    expect(tracker.firstUnread(raw.id), isNull);
+    expect(tracker.forRoom(raw.id)!.fullyRead, ids.first);
+  });
+
+  test('a fully-read change while closed releases the saved unread range', () {
+    final raw = room(read: 'old-marker', fully: 'old-marker', unread: 40);
+    window(tracker, raw, start: false);
+    final restored = ReadTracker(tracker.progress);
+    addTearDown(restored.dispose);
+    final caughtUp = room(read: 'new-marker', fully: 'new-marker', unread: 1);
+    window(restored, caughtUp, start: false);
+    expect(restored.project(caughtUp).unreadCount, 1);
+    expect(restored.firstUnread(raw.id), ids.last);
+  });
+
+  test(
+    'rolling and restoring a window retains real skipped messages exactly once',
+    () {
+      final raw = room(read: 'hidden', fully: 'hidden', unread: 3);
+      window(tracker, raw, start: false);
+      viewed(tracker, ids.last);
+      final echo = room(read: ids.last, fully: 'hidden', unread: 0);
+      window(tracker, echo, events: ids.sublist(2), start: false);
+      expect(tracker.project(echo).unreadCount, 2);
+      final restored = ReadTracker({
+        raw.id: RoomReadProgress.fromJson(tracker.forRoom(raw.id)!.toJson()),
+      });
+      addTearDown(restored.dispose);
+      for (final events in [ids.sublist(2), ids, ids.sublist(2), ids]) {
+        window(restored, echo, events: events, start: false);
+        expect(restored.project(echo).unreadCount, 2);
+      }
+      expect(restored.firstUnread(raw.id), ids[1]);
+    },
+  );
   test('unseen gaps survive rolling out of the window and follow remote full reads', () {
     final raw = room();
     window(tracker, raw, start: false);

@@ -154,6 +154,39 @@ class SavedNavigationRoomUpdates extends NavigationRoomUpdates
 }
 
 void main() {
+  test('opening older history and returning to live keeps the sidebar badge cleared', () async {
+    final backend = NavigationRoomUpdates();
+    final controller = ChatController(backend)..start();
+    const room = ChatRoom(
+      id: '!history:test',
+      name: 'History',
+      readEventId: 'hidden',
+      fullyReadEventId: 'hidden',
+      latestEventId: r'$event-619',
+    );
+    try {
+      backend.roomUpdates.add(
+        const RoomListUpdate(rooms: [room], status: ConnectionStatus.online),
+      );
+      await Future<void>.delayed(Duration.zero);
+      await controller.selectRoom(room);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.timeline.value.messages.length, 500);
+      expect(controller.rooms.value.single.unreadCount, 0);
+      await controller.loadEarlier();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.timeline.value.isHistorical, isTrue);
+      expect(controller.rooms.value.single.unreadCount, 0);
+      await controller.returnToLive();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.timeline.value.isHistorical, isFalse);
+      expect(controller.rooms.value.single.unreadCount, 0);
+    } finally {
+      await controller.dispose();
+      await backend.roomUpdates.close();
+    }
+  });
+
   test('a full main-room window continues into older SDK history', () async {
     final backend = NavigationBackend();
     final controller = ChatController(backend)..start();
