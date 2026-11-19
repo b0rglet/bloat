@@ -7,7 +7,9 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v28; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v29; 64-bit only. See docs/native-ffi.md for the wire schema.
+ * Replies end with optional image attachment metadata. 216 takes room, target event,
+ * and image revision and returns optional thumbnail bytes.
  * Room summaries end with optional activity timestamp (u64 ms) and Space avatar key.
  * Timeline read receipts contain a user ID and optional u64 timestamp in ms.
  * Messages end with an optional sender avatar key. 214 reads local member profiles

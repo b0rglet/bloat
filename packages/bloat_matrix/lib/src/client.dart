@@ -486,6 +486,19 @@ class ChatSession extends NativeHandle {
     (r) {},
   );
 
+  Future<Uint8List?> replyImageThumbnail(
+    String roomId,
+    String eventId,
+    String revision,
+  ) => _call(
+    216,
+    WireWriter()
+      ..string(roomId)
+      ..string(eventId)
+      ..string(revision),
+    (r) => r.optional(r.payload),
+  );
+
   Future<Uint8List> downloadAttachment({
     required String roomId,
     required String messageId,

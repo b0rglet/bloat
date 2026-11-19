@@ -202,6 +202,7 @@ class SessionRecord {
 
 class ReplyPreview {
   const ReplyPreview({
+    this.image,
     this.authenticity = MessageAuthenticity.unknown,
     required this.eventId,
     required this.senderId,
@@ -212,6 +213,7 @@ class ReplyPreview {
   final MessageAuthenticity authenticity;
   final String eventId, senderId, senderName, body;
   final bool unavailable;
+  final Attachment? image;
 }
 
 class MessageReaction {

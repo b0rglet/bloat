@@ -308,7 +308,7 @@ impl ChatSession {
         row: String,
         revision: Option<String>,
     ) -> Result<AttachmentTransfer, CoreError> {
-        let (source, _) = self.attachment_request(room, row, revision).await?;
+        let source = self.attachment_request(room, row, revision).await?.original;
         if let Some(size) = self
             .client
             .media()

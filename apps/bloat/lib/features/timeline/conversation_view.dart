@@ -213,7 +213,7 @@ class _ConversationViewState extends State<ConversationView> {
       if (widget.state.room == null || widget.state.loading) return;
       final controller = widget.controller;
       final wasRestoring = _restoring;
-      _position.afterLayout();
+      final visibleRows = _position.afterLayout();
       if (_position.extents.changedDuringLayout) {
         _position.extents.changedDuringLayout = false;
         setState(() {});
@@ -281,14 +281,11 @@ class _ConversationViewState extends State<ConversationView> {
         viewport.size.height - (_awayFromLatest ? 48 : 0),
       );
       final slices = <MessageVisibility>[];
-      for (final message in widget.state.messages) {
+      for (final row in visibleRows) {
+        final message = row.message;
         final id = message.eventId;
         if (id == null) continue;
-        final row = _position.rows[message.id];
-        final point = row?.viewportPosition;
-        if (point == null) continue;
-        final size = row!.measuredSize!;
-        final rect = Rect.fromLTWH(0, point.$1, size.width, size.height);
+        final rect = Offset(0, row.top) & row.size;
         if (!rect.isFinite || rect.isEmpty) continue;
         final top = math.max(rect.top, clip.top),
             bottom = math.min(rect.bottom, clip.bottom);
@@ -396,7 +393,7 @@ class _ConversationViewState extends State<ConversationView> {
             timestampWidth: timestamps.width,
             readerWidth: readerWidth,
           );
-          final reversed = state.messages.reversed.toList(growable: false);
+          final reversed = _position.reversedMessages;
           _position.viewportHeight = constraints.maxHeight;
           final firstUnread = widget.controller.reads.firstUnread(room.id);
           final hit = widget.controller.selectedSearchResult.value;
@@ -624,16 +621,13 @@ class _ConversationViewState extends State<ConversationView> {
                                             )
                                           : null,
                                       onLoadReply:
-                                          widget.controller.canActOnMessages
-                                          ? () => unawaited(
-                                              _act(
-                                                () => widget.controller
-                                                    .fetchReplyDetails(
-                                                      room.id,
-                                                      message,
-                                                    ),
-                                              ),
-                                            )
+                                          widget.controller.canActOnMessages &&
+                                              message.eventId != null
+                                          ? () => widget.controller
+                                                .fetchReplyDetails(
+                                                  room.id,
+                                                  message,
+                                                )
                                           : null,
                                       onRetry:
                                           message.status == SendStatus.failed &&

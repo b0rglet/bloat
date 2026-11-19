@@ -145,7 +145,7 @@ void main() {
     },
   );
   test('Native ABI rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 28);
+    expect(nativeAbiVersion, 29);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
     for (final version in [0, nativeAbiVersion - 1, nativeAbiVersion + 1]) {
       expect(
@@ -420,6 +420,15 @@ void main() {
       ..string('Quoted 🦀')
       ..boolean(false)
       ..u32(MessageAuthenticity.unsignedDevice.index)
+      ..boolean(true)
+      ..string('crab.png')
+      ..string('image/png')
+      ..u64(80)
+      ..boolean(true)
+      ..boolean(true)
+      ..u64(0)
+      ..u64(0)
+      ..string('reply:crab-revision')
       ..u32(1)
       ..string('👍')
       ..u32(2)
@@ -462,6 +471,9 @@ void main() {
     expect(message.authenticity, MessageAuthenticity.verified);
     expect(message.readers.single, (userId: '@bob:test', timestampMs: 1234567));
     expect(message.senderAvatar, 'mxc://test/alice');
+    expect(message.reply?.image?.name, 'crab.png');
+    expect(message.reply?.image?.encrypted, isTrue);
+    expect(message.reply?.image?.contentRevision, 'reply:crab-revision');
     expect(message.reactions.single.selected, isTrue);
     expect(message.reactions.single.failed, isTrue);
     expect(message.reactions.single.count, 2);

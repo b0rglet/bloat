@@ -7,10 +7,17 @@ import 'anchored_scroll_controller.dart';
 import 'measured_timeline_row.dart';
 import 'timeline_extents.dart';
 
-class _RowGeometry {
-  const _RowGeometry(this.message, this.top, this.height, this.viewportHeight);
+class TimelineRowGeometry {
+  const TimelineRowGeometry(
+    this.message,
+    this.top,
+    this.size,
+    this.viewportHeight,
+  );
   final ChatMessage message;
-  final double top, height, viewportHeight;
+  final Size size;
+  final double top, viewportHeight;
+  double get height => size.height;
 }
 
 /// Keeps the message being read stationary when the bounded timeline changes.
@@ -51,6 +58,8 @@ class TimelinePosition {
   final rows = <String, RenderTimelineRow>{};
   final extents = TimelineExtents();
   List<ChatMessage> _messages = const [];
+  List<ChatMessage> _reversed = const [];
+  List<ChatMessage> get reversedMessages => _reversed;
   List<ScrollAnchor> _snapshot = const [];
   List<ScrollAnchor>? _pending;
   double _snapshotPixels = 0, _lastPixels = 0, _userDelta = 0;
@@ -93,6 +102,7 @@ class TimelinePosition {
     if (identical(messages, _messages)) return;
     preserve();
     _messages = messages;
+    _reversed = messages.reversed.toList(growable: false);
   }
 
   void preserve() {
@@ -114,17 +124,18 @@ class TimelinePosition {
     _lastPixels = pixels;
   }
 
-  List<_RowGeometry> _geometry() {
-    final rows = <_RowGeometry>[];
-    for (final message in _messages) {
-      final row = this.rows[message.id];
-      final point = row?.viewportPosition;
+  List<TimelineRowGeometry> _geometry() {
+    final result = <TimelineRowGeometry>[];
+    for (final row in rows.values) {
+      final message = extents.messageFor(row.id);
+      if (message == null) continue;
+      final point = row.viewportPosition;
       if (point == null) continue;
-      rows.add(
-        _RowGeometry(message, point.$1, row!.measuredSize!.height, point.$2),
+      result.add(
+        TimelineRowGeometry(message, point.$1, row.measuredSize!, point.$2),
       );
     }
-    return rows;
+    return result;
   }
 
   bool _matches(ScrollAnchor anchor, ChatMessage message) =>
@@ -154,7 +165,7 @@ class TimelinePosition {
     } else {
       final rows = _geometry();
       final anchors = _pending!;
-      _RowGeometry? match;
+      TimelineRowGeometry? match;
       ScrollAnchor? anchor;
       for (final candidate in anchors) {
         match = rows
@@ -224,10 +235,12 @@ class TimelinePosition {
     return target;
   }
 
-  /// Called after the final layout, never while widgets are being built.
-  void afterLayout() {
+  /// Snapshot visible rows once for both scroll restoration and read tracking.
+  List<TimelineRowGeometry> afterLayout() {
     _passes = 0;
-    if (!scroll.hasClients || !scroll.position.hasContentDimensions) return;
+    if (!scroll.hasClients || !scroll.position.hasContentDimensions) {
+      return const [];
+    }
     if (_pending != null) {
       if (targetLoaded) {
         final rows = _geometry();
@@ -236,7 +249,7 @@ class TimelinePosition {
           RenderAbstractViewport.maybeOf(box)?.markNeedsLayout();
         }
       }
-      return;
+      return const [];
     }
     final rows =
         _geometry()
@@ -245,29 +258,26 @@ class TimelinePosition {
             )
             .toList()
           ..sort((a, b) => a.top.compareTo(b.top));
-    if (rows.isEmpty) return;
+    if (rows.isEmpty) return rows;
     // Prefer a complete row over a clipped fragment at the viewport edge. A
     // single tall row remains a valid anchor when no complete row fits.
-    bool complete(_RowGeometry row) =>
+    bool complete(TimelineRowGeometry row) =>
         row.top >= 0 && row.top + row.height <= row.viewportHeight;
-    rows.sort(
-      (a, b) => complete(a) != complete(b)
-          ? (complete(a) ? -1 : 1)
-          : a.top.compareTo(b.top),
-    );
     final pixels = scroll.position.pixels;
     _lastPixels = _snapshotPixels = pixels;
     _snapshotAtLatest = pixels <= 2;
-    _snapshot = rows
-        .map(
-          (row) => ScrollAnchor(
-            messageId: row.message.id,
-            eventId: row.message.eventId,
-            top: row.top,
-            pixels: pixels.clamp(0, double.infinity),
-          ),
-        )
-        .toList();
+    final completeAnchors = <ScrollAnchor>[], partialAnchors = <ScrollAnchor>[];
+    for (final row in rows) {
+      (complete(row) ? completeAnchors : partialAnchors).add(
+        ScrollAnchor(
+          messageId: row.message.id,
+          eventId: row.message.eventId,
+          top: row.top,
+          pixels: pixels.clamp(0, double.infinity),
+        ),
+      );
+    }
+    _snapshot = completeAnchors..addAll(partialAnchors);
     if (!historical || owner.timeline.value.isThread) {
       owner.saveScrollAnchor(
         roomId,
@@ -276,6 +286,7 @@ class TimelinePosition {
             : _snapshot.where((anchor) => anchor.isPersistable).firstOrNull,
       );
     }
+    return rows;
   }
 
   void abandonRestore() {

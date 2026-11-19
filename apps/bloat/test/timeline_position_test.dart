@@ -9,6 +9,7 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/core/scroll_anchor.dart';
 import 'package:bloat/core/workspace.dart';
 import 'package:bloat/features/timeline/conversation_view.dart';
+import 'package:bloat/features/timeline/timeline_extents.dart';
 import 'package:bloat/features/timeline/timeline_layout.dart';
 
 import 'chat_controller_test.dart'
@@ -201,6 +202,36 @@ class TimelineHarness {
 }
 
 void main() {
+  test(
+    'scroll layout reuses measurements until geometry or messages change',
+    () {
+      final messages = HistoryBackend().history[firstRoom.id]!.take(2).toList();
+      final first = messages.first, second = messages.last;
+      final extents = TimelineExtents()..configure(messages, 'wide', 20);
+      extents.record(first.id, 60);
+      final measured = extents.prefix;
+      expect(measured, [0, 60, 80]);
+      extents.configure(messages, 'wide', 20);
+      expect(extents.prefix, same(measured));
+      extents.configure(messages, 'wide', 30);
+      expect(extents.prefix, [0, 60, 90]);
+
+      final edited = first.copyWith(body: 'Edited and wrapped differently');
+      final updated = [second, edited];
+      extents.configure(updated, 'wide', 30);
+      expect(extents.prefix, [0, 30, 60]);
+      expect(extents.indexOf(first.id), 1);
+      expect(extents.messageFor(first.id), same(edited));
+      extents.record(edited.id, 90);
+      expect(extents.prefix, [0, 30, 120]);
+      extents.configure(updated, 'narrow', 40);
+      expect(extents.prefix, [0, 40, 80]);
+      extents.configure([edited], 'narrow', 40);
+      expect(extents.prefix, [0, 40]);
+      expect(extents.messageFor(second.id), isNull);
+    },
+  );
+
   void scenario(
     String name,
     Future<void> Function(WidgetTester, TimelineHarness) run,

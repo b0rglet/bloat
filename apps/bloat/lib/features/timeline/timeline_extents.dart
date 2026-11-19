@@ -2,10 +2,11 @@ import '../../core/models.dart';
 import 'timeline_layout.dart';
 
 /// Bounded geometry only. Unknown offscreen rows use estimates, while mounted
-/// rows always lay out at their natural height. No message text is retained.
+/// rows always lay out at their natural height. The index follows the current
+/// immutable message snapshot.
 class TimelineExtents {
   final _heights = <String, (int, double)>{};
-  List<String> _ids = const [];
+  List<ChatMessage> _messages = const [];
   final _signatures = <String, int>{};
   final _indices = <String, int>{};
   List<double> _prefix = const [0];
@@ -15,6 +16,12 @@ class TimelineExtents {
   bool _dirty = true;
   bool changedDuringLayout = false;
   bool hasShape(Object shape) => _shape == shape;
+  int? indexOf(String id) => _indices[id];
+
+  ChatMessage? messageFor(String id) {
+    final index = _indices[id];
+    return index == null ? null : _messages[index];
+  }
 
   void configure(
     List<ChatMessage> reversed,
@@ -28,8 +35,14 @@ class TimelineExtents {
       _shape = shape;
       _dirty = true;
     }
-    _estimate = estimate;
-    _ids = reversed.map((m) => m.id).toList(growable: false);
+    if (_estimate != estimate) {
+      _estimate = estimate;
+      _dirty = true;
+    }
+    // Measuring a newly visible row can request another layout with exactly
+    // the same messages. Their signatures and positions are still current.
+    if (identical(reversed, _messages)) return;
+    _messages = reversed;
     _signatures.clear();
     _indices.clear();
     for (var i = 0; i < reversed.length; i++) {
@@ -50,6 +63,7 @@ class TimelineExtents {
         m.attachment?.size,
         m.reply?.body,
         m.reply?.senderName,
+        m.reply?.image != null,
         Object.hashAll(m.reactions.map((r) => Object.hash(r.key, r.count))),
       );
     }
@@ -69,7 +83,8 @@ class TimelineExtents {
   List<double> get prefix {
     if (_dirty) {
       final result = <double>[0];
-      for (final id in _ids) {
+      for (final message in _messages) {
+        final id = message.id;
         final cached = _heights[id];
         final height = cached?.$1 == _signatures[id] ? cached!.$2 : _estimate;
         result.add(result.last + height);
@@ -82,7 +97,7 @@ class TimelineExtents {
 
   int indexAt(double offset) {
     final offsets = prefix;
-    var lo = 0, hi = _ids.length;
+    var lo = 0, hi = _messages.length;
     while (lo < hi) {
       final mid = (lo + hi) ~/ 2;
       if (offsets[mid + 1] <= offset) {

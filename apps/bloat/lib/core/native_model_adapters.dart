@@ -382,6 +382,7 @@ ReplyPreview _replyPreview(matrix.ReplyPreview value) => ReplyPreview(
   senderName: value.senderName,
   body: value.body,
   unavailable: value.unavailable,
+  image: value.image == null ? null : _attachment(value.image!),
 );
 
 Attachment _attachment(matrix.Attachment value) => Attachment(

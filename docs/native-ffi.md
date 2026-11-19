@@ -334,6 +334,11 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 29 adds optional image attachment metadata to reply previews. Operation 216
+loads a thumbnail by room, original event ID and image revision. Both thumbnail
+and full-image requests check the current image content, including edits and
+redactions, before reading media. Encrypted media keys stay in the SDK.
+
 ABI 28 carries the sender's room avatar key and the optional Matrix timestamp
 for each timeline read receipt. Operation 214 reads a member's display name
 and avatar key from the account's local room state. Operation 215 loads a

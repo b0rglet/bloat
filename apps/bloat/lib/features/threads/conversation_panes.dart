@@ -1,6 +1,5 @@
-import 'dart:math' as math;
-
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, PointerDeviceKind;
 
 import '../../app/native_widgets.dart';
 import '../../app/chrome.dart';
@@ -53,11 +52,11 @@ class _ConversationPanesState extends State<ConversationPanes> {
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 780;
         widget.controller.inspectorCoversMain = open && compact;
+        const minWidth = 340.0;
+        final maxWidth = constraints.maxWidth - 365;
         final width = compact
             ? constraints.maxWidth
-            : _threadWidth
-                  .clamp(340.0, math.min(580.0, constraints.maxWidth - 365))
-                  .toDouble();
+            : _threadWidth.clamp(minWidth, maxWidth);
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -142,10 +141,12 @@ class _ConversationPanesState extends State<ConversationPanes> {
                       PointerDeviceKind.stylus,
                     },
                     behavior: HitTestBehavior.translucent,
+                    dragStartBehavior: DragStartBehavior.down,
+                    onHorizontalDragStart: (_) => _threadWidth = width,
                     onHorizontalDragUpdate: (event) => setState(() {
-                      _threadWidth = (width - event.delta.dx).clamp(
-                        340,
-                        math.min(580.0, constraints.maxWidth - 365),
+                      _threadWidth = (_threadWidth - event.delta.dx).clamp(
+                        minWidth,
+                        maxWidth,
                       );
                     }),
                     child: Center(

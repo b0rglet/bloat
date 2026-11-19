@@ -176,6 +176,7 @@ pub enum Authenticity {
 
 #[derive(Clone, Debug)]
 pub struct ReplyPreview {
+    pub image: Option<Attachment>,
     pub event_id: String,
     pub sender_id: String,
     pub sender_name: String,

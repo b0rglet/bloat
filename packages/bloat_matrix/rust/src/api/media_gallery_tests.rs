@@ -404,7 +404,14 @@ impl ServerState {
             return Some((200, json!({"chunk":chunk,"next_batch":next}).to_string()));
         }
         if let Some((_, id)) = path.split_once("/event/") {
-            return Some((200, original(&id.replace("%24", "$")).to_string()));
+            let id = id.replace("%24", "$");
+            let event = self
+                .history
+                .iter()
+                .find(|event| event["event_id"] == id)
+                .cloned()
+                .unwrap_or_else(|| original(&id));
+            return Some((200, event.to_string()));
         }
         if let Some((_, media)) = path.split_once("/media/download/") {
             self.downloads.push(media.to_owned());
@@ -778,6 +785,52 @@ async fn gallery_page_level_failures_are_not_converted_into_item_skips() {
     assert_eq!(oversized.kind, CoreErrorKind::InvalidInput);
     assert!(!oversized.retryable);
     assert!(fixture.state.lock().unwrap().relation_requests.is_empty());
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn quoted_image_outside_the_timeline_checks_the_target_before_both_downloads() {
+    let fixture = Fixture::new(&["$photo"], &[("$photo", Relations::Empty)]);
+    fixture.state.lock().unwrap().history[0]["content"] = json!({
+        "msgtype": "m.image", "body": "photo.png", "url": "mxc://localhost/photo",
+        "info":{"mimetype":"image/png", "thumbnail_url":"mxc://localhost/small"}
+    });
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let event = room
+        .event(EventId::parse("$photo").unwrap().as_ref(), None)
+        .await
+        .unwrap();
+    let content = TimelineItemContent::from_event(&room, event).await.unwrap();
+    let revision = reply_image(&content).unwrap().content_revision;
+    assert!(
+        session
+            .reply_image_thumbnail(ROOM.to_owned(), "$photo".to_owned(), revision.clone())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    download(&session, "$photo", Some(revision.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture.state.lock().unwrap().downloads,
+        ["localhost/small", "localhost/photo"]
+    );
+    fixture
+        .state
+        .lock()
+        .unwrap()
+        .relations
+        .insert("$photo".to_owned(), Relations::Edited);
+    assert!(
+        session
+            .reply_image_thumbnail(ROOM.to_owned(), "$photo".to_owned(), revision.clone())
+            .await
+            .is_err()
+    );
+    assert!(download(&session, "$photo", Some(revision)).await.is_err());
+    assert_eq!(fixture.state.lock().unwrap().downloads.len(), 2);
     session.shutdown().await;
 }
 

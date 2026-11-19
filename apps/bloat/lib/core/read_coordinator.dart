@@ -53,6 +53,7 @@ class ReadCoordinator {
   final DesktopServices desktop;
   final _exposures = <String, _Exposure>{};
   final _matured = <String, MessageVisibility>{};
+  final _messagesByEvent = Expando<Map<String, ChatMessage>>();
   // One declined, completed local observation for the current pane. This is
   // not another durable queue: accepted work remains in account.threadReads.
   ({ThreadReadPosition position, int generation, int content})?
@@ -191,9 +192,11 @@ class ReadCoordinator {
       }
     }
     if (!_canView || report.roomId == null) return;
-    final bodies = {
-      for (final message in controller.timeline.value.messages)
-        message.eventId: message,
+    // Visibility changes on every scroll frame. The immutable message snapshot
+    // changes only when the timeline does, including edits and decryption.
+    final messages = controller.timeline.value.messages;
+    final bodies = _messagesByEvent[messages] ??= {
+      for (final message in messages) ?message.eventId: message,
     };
     for (final slice in current.values) {
       final message = bodies[slice.eventId];

@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
-const nativeAbiVersion = 28;
+const nativeAbiVersion = 29;
 
 void validateNativeAbi({
   required int libraryVersion,
@@ -279,6 +279,7 @@ ReplyPreview readReplyPreview(WireReader r) => ReplyPreview(
   body: r.string(),
   unavailable: r.boolean(),
   authenticity: MessageAuthenticity.values[r.u32()],
+  image: r.optional(() => readAttachment(r)),
 );
 MessageReaction readMessageReaction(WireReader r) => MessageReaction(
   key: r.string(),

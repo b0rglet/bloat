@@ -60,6 +60,7 @@ class NativeBackend
         MediaBackend,
         MediaTransferBackend,
         RevisionedMediaBackend,
+        ImageThumbnailBackend,
         EventNavigationBackend,
         ThreadBackend,
         ThreadNamesBackend,
@@ -412,6 +413,13 @@ class NativeBackend
       coreCall(
         () => _session.downloadAttachment(roomId: roomId, messageId: messageId),
       );
+
+  @override
+  Future<Uint8List?> replyImageThumbnail(
+    String roomId,
+    String eventId,
+    String revision,
+  ) => coreCall(() => _session.replyImageThumbnail(roomId, eventId, revision));
 
   @override
   Future<Uint8List> downloadAttachmentRevision(

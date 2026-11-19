@@ -109,11 +109,11 @@ class _WindowedTimelineState extends State<WindowedTimeline> {
               extents.indexAt(endOffset) + 1,
             );
             var selectedStart = messages.length, selectedEnd = 0;
-            for (var index = 0; index < messages.length; index++) {
-              if (_selection.messageIds.contains(messages[index].id)) {
-                selectedStart = math.min(selectedStart, index);
-                selectedEnd = math.max(selectedEnd, index + 1);
-              }
+            for (final id in _selection.messageIds) {
+              final index = extents.indexOf(id);
+              if (index == null) continue;
+              selectedStart = math.min(selectedStart, index);
+              selectedEnd = math.max(selectedEnd, index + 1);
             }
             final intervals = [
               (visibleStart, visibleEnd),

@@ -114,7 +114,8 @@ record!(
     sender_name,
     body,
     unavailable,
-    authenticity
+    authenticity,
+    image
 );
 record!(
     MessageReaction,

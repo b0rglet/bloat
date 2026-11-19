@@ -42,7 +42,7 @@ void main() {
   testWidgets(
     'thread panel retains the live room, composers, resizing and narrow-window state',
     (tester) async {
-      tester.view.physicalSize = const Size(1360, 820);
+      tester.view.physicalSize = const Size(2560, 1440);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -77,13 +77,19 @@ void main() {
       final panel = find.byKey(const ValueKey('thread-panel'));
       final threadInput = find.descendant(of: panel, matching: input);
       await tester.enterText(threadInput, 'Thread draft');
+      final resize = find.byKey(const ValueKey('thread-panel-resize'));
       final originalWidth = tester.getSize(panel).width;
-      await tester.drag(
-        find.byKey(const ValueKey('thread-panel-resize')),
-        const Offset(-80, 0),
-      );
+      await tester.drag(resize, const Offset(-1000, 0));
       await tester.pumpAndSettle();
-      expect(tester.getSize(panel).width, greaterThan(originalWidth));
+      final wideWidth = tester.getSize(panel).width;
+      expect(wideWidth, originalWidth + 1000);
+      tester.view.physicalSize = const Size(1360, 820);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(mainView).width, 365);
+      expect(tester.getSize(panel).width, lessThan(wideWidth));
+      tester.view.physicalSize = const Size(2560, 1440);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(panel).width, wideWidth);
       backend.publish(main, 'Room kept receiving', sequence: 1);
       await tester.pumpAndSettle();
       expect(find.text('Room kept receiving'), findsOneWidget);

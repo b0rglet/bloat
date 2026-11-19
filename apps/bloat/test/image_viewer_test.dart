@@ -77,6 +77,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a slow inline preview keeps the following message in place', (
+    tester,
+  ) async {
+    final download = Completer<Uint8List>();
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AttachmentView(
+              attachment: Attachment(
+                name: 'Picture.png',
+                mime: 'image/png',
+                size: bytes.length,
+                image: true,
+                encrypted: true,
+              ),
+              status: SendStatus.sent,
+              load: () => download.future,
+            ),
+            const Text('Following message'),
+          ],
+        ),
+      ),
+    );
+    final following = find.text('Following message');
+    final before = tester.getTopLeft(following);
+    expect(find.bySemanticsLabel('Loading image preview'), findsOneWidget);
+    download.complete(bytes);
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.getTopLeft(following), before);
+  });
+
   testWidgets(
     'opening an image reuses verified preview bytes without another download',
     (tester) async {
@@ -136,6 +174,52 @@ void main() {
             : null,
       );
       expect(downloads, 1);
+    },
+  );
+
+  testWidgets(
+    'the context menu on a reply thumbnail copies and saves the original',
+    (tester) async {
+      final desktop = _Desktop();
+      final thumbnail = Uint8List.fromList(bytes);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Center(
+            child: AttachmentView(
+              quoted: true,
+              desktop: desktop,
+              status: SendStatus.sent,
+              attachment: Attachment(
+                name: 'Picture.png',
+                mime: 'image/png',
+                size: bytes.length,
+                image: true,
+                encrypted: true,
+              ),
+              loadThumbnail: () async => thumbnail,
+              load: () async => bytes,
+            ),
+          ),
+        ),
+      );
+      Future<void> settleImage() async {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await settleImage();
+      for (final action in ['Copy image', 'Save image…']) {
+        await tester.tap(find.byType(Image), buttons: kSecondaryMouseButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(action));
+        await settleImage();
+      }
+      expect(desktop.copied, same(bytes));
+      expect(desktop.saved.single.$2, same(bytes));
+      expect(find.byType(ImageViewer), findsNothing);
     },
   );
 

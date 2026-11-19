@@ -17,6 +17,7 @@ import '../../core/models.dart';
 import '../../core/message_actions_backend.dart';
 import '../../core/media_backend.dart';
 import '../../core/room_directory_backend.dart';
+import '../media/attachment_view.dart';
 import 'mention_query.dart';
 import 'poll_dialog.dart';
 import 'markdown_editing.dart';
@@ -591,6 +592,19 @@ class _MessageComposerState extends State<MessageComposer> {
   Widget _buildComposer(BuildContext context, bool blocked) {
     final theme = BloatTheme.of(context);
     final colors = theme.colors;
+    final target = _composition?.target;
+    final replyImage =
+        target != null &&
+            _composition?.kind == CompositionKind.reply &&
+            !_invalidTarget
+        ? quotedImageFor(
+            widget.controller.backendForMessage(target),
+            widget.room.id,
+            target.eventId,
+            target.attachment,
+            autoPreview: theme.preferences.showInlineImages,
+          )
+        : null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
@@ -762,12 +776,18 @@ class _MessageComposerState extends State<MessageComposer> {
               ),
               child: Row(
                 children: [
-                  Icon(
-                    _composition!.kind == CompositionKind.edit
-                        ? CupertinoIcons.pencil
-                        : CupertinoIcons.arrowshape_turn_up_left,
-                    size: 17,
-                  ),
+                  if (replyImage != null)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 96),
+                      child: replyImage,
+                    )
+                  else
+                    Icon(
+                      _composition!.kind == CompositionKind.edit
+                          ? CupertinoIcons.pencil
+                          : CupertinoIcons.arrowshape_turn_up_left,
+                      size: 17,
+                    ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

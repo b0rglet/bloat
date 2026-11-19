@@ -580,12 +580,22 @@ class ChatController {
         transactionId,
         () => backend.retryMessage(room, transactionId),
       );
-  Future<void> fetchReplyDetails(String room, ChatMessage message) =>
-      runMessageAction(
-        room,
-        message.id,
-        () => _actionsFor(message).fetchReplyDetails(room, message.id),
-      );
+  final _replyLoads = <(int, String, String), Future<void>>{};
+  Future<void> fetchReplyDetails(String room, ChatMessage message) {
+    final key = (_generation, room, message.eventId ?? message.id);
+    // Resolving the quote is a read. A slow lookup must not disable actions
+    // on the reply, and rebuilding the visible row can reuse the request.
+    return _replyLoads.putIfAbsent(
+      key,
+      () =>
+          _whileOpen(
+            () => _actionsFor(message).fetchReplyDetails(room, message.id),
+          ).whenComplete(() {
+            _replyLoads.remove(key);
+          }),
+    );
+  }
+
   WorkspaceSnapshot get _workspace => _account.workspace;
   WorkspaceSnapshot get workspace => _account.workspace;
   ValueListenable<String?> get workspaceWarning => _account.workspaceWarning;

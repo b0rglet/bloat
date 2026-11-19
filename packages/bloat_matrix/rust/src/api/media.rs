@@ -293,6 +293,24 @@ pub(super) fn attachment(
     })
 }
 
+// Embedded reply details do not carry an edit event ID. Bind the quote to
+// the exact image content (including both media sources) in either SDK view.
+pub(super) fn reply_image(content: &TimelineItemContent) -> Option<Attachment> {
+    let MessageType::Image(image) = content.as_message()?.msgtype() else {
+        return None;
+    };
+    let encoded = Zeroizing::new(serde_json::to_vec(image).ok()?);
+    let mut projected = attachment(content, None, None)?;
+    projected.content_revision = format!("reply:{:x}", Sha256::digest(encoded.as_slice()));
+    Some(projected)
+}
+
+pub(super) struct ResolvedAttachment {
+    pub(super) original: MediaRequestParameters,
+    thumbnail: Option<MediaRequestParameters>,
+    metadata: Attachment,
+}
+
 struct CanonicalMedia {
     content: TimelineItemContent,
     authenticity: Authenticity,
@@ -749,7 +767,11 @@ impl ChatSession {
         row_id: String,
         expected_revision: Option<String>,
     ) -> Result<Vec<u8>, CoreError> {
-        let (request, projected) = self
+        let ResolvedAttachment {
+            original: request,
+            metadata: projected,
+            ..
+        } = self
             .attachment_request(room_id, row_id, expected_revision)
             .await?;
         let media = self.client.media();
@@ -791,12 +813,33 @@ impl ChatSession {
             })
     }
 
+    pub async fn reply_image_thumbnail(
+        &self,
+        room_id: String,
+        event_id: String,
+        revision: String,
+    ) -> Result<Option<Vec<u8>>, CoreError> {
+        let resolved = self
+            .attachment_request(room_id, event_id, Some(revision))
+            .await?;
+        let Some(request) = resolved.thumbnail else {
+            return Ok(None);
+        };
+        let bytes = self
+            .client
+            .media()
+            .get_media_content(&request, true)
+            .await
+            .map_err(|_| CoreError::invalid("Could not load the image thumbnail."))?;
+        Ok((bytes.len() <= 1024 * 1024).then_some(bytes))
+    }
+
     pub(super) async fn attachment_request(
         &self,
         room_id: String,
         row_id: String,
         expected_revision: Option<String>,
-    ) -> Result<(MediaRequestParameters, Attachment), CoreError> {
+    ) -> Result<ResolvedAttachment, CoreError> {
         self.ensure_open()?;
         let room = self.room(&room_id)?;
         let (content, edit_id) = if let Ok((_, item)) = self.message_target(&room_id, &row_id).await
@@ -824,8 +867,15 @@ impl ChatSession {
                 .ok_or_else(|| CoreError::invalid("This attachment is no longer available."))?;
             (resolved.content, resolved.edit_id)
         };
-        let projected = attachment(&content, None, edit_id.as_deref())
-            .ok_or_else(|| CoreError::invalid("This attachment is no longer available."))?;
+        let projected = if expected_revision
+            .as_deref()
+            .is_some_and(|key| key.starts_with("reply:"))
+        {
+            reply_image(&content)
+        } else {
+            attachment(&content, None, edit_id.as_deref())
+        }
+        .ok_or_else(|| CoreError::invalid("This attachment is no longer available."))?;
         if expected_revision
             .as_ref()
             .is_some_and(|expected| expected != &projected.content_revision)
@@ -848,13 +898,38 @@ impl ChatSession {
                 ));
             }
         };
-        Ok((
-            MediaRequestParameters {
+        let thumbnail = if let MessageType::Image(value) = message.msgtype() {
+            if let Some(thumbnail) = value
+                .info
+                .as_ref()
+                .and_then(|i| i.thumbnail_source.as_ref())
+            {
+                Some(MediaRequestParameters {
+                    source: thumbnail.clone(),
+                    format: MediaFormat::File,
+                })
+            } else if matches!(source, MediaSource::Plain(_)) {
+                Some(MediaRequestParameters {
+                    source: source.clone(),
+                    format: MediaFormat::Thumbnail(matrix_sdk::media::MediaThumbnailSettings::new(
+                        192u32.into(),
+                        144u32.into(),
+                    )),
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        Ok(ResolvedAttachment {
+            original: MediaRequestParameters {
                 source,
                 format: MediaFormat::File,
             },
-            projected,
-        ))
+            metadata: projected,
+            thumbnail,
+        })
     }
 }
 

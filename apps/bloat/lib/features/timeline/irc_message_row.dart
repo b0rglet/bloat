@@ -4,7 +4,7 @@ import '../../app/message_warning_icon.dart';
 
 import '../../app/native_widgets.dart';
 
-import 'package:flutter/services.dart';
+import 'reply_quote.dart';
 
 import '../../core/models.dart';
 import '../../core/chat_controller.dart';
@@ -45,7 +45,8 @@ class MessageRow extends StatelessWidget {
   final VoidCallback? onRetry;
   final bool firstUnread;
   final ValueChanged<String>? onReaction;
-  final VoidCallback? onLoadReply, onJumpToReply, onOpenThread;
+  final Future<void> Function()? onLoadReply;
+  final VoidCallback? onJumpToReply, onOpenThread;
   final ValueChanged<String>? onMessageLink;
   final bool targeted;
   final VoidCallback? onDismissSearchResult;
@@ -274,135 +275,22 @@ class MessageRow extends StatelessWidget {
                               ),
                             if (message.reply case final ReplyPreview reply)
                               IgnoreBaseline(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 5),
-                                  child: _ReplyNavigation(
-                                    onActivate:
-                                        onJumpToReply ??
-                                        (reply.unavailable
-                                            ? onLoadReply
-                                            : null),
-                                    label: onJumpToReply != null
-                                        ? 'Go to replied message'
-                                        : 'Load replied message',
-                                    child: Container(
-                                      key: ValueKey(
-                                        'reply-preview-${message.id}',
-                                      ),
-                                      padding: const EdgeInsets.only(
-                                        left: 8,
-                                        top: 3,
-                                        bottom: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        border: Border(
-                                          left: BorderSide(
-                                            color: colors.border,
-                                            width: 2,
-                                          ),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Icon(
-                                            CupertinoIcons
-                                                .arrowshape_turn_up_left,
-                                            size: 13,
-                                            color: colors.secondaryText,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                if (reply
-                                                        .senderName
-                                                        .isNotEmpty ||
-                                                    reply
-                                                            .authenticity
-                                                            .warning !=
-                                                        null)
-                                                  Row(
-                                                    children: [
-                                                      Flexible(
-                                                        child: Text(
-                                                          reply.senderName,
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                          style: TextStyle(
-                                                            fontSize:
-                                                                (chat.fontSize -
-                                                                        3)
-                                                                    .clamp(
-                                                                      10,
-                                                                      19,
-                                                                    ),
-                                                            color: colors
-                                                                .secondaryText,
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      if (reply
-                                                              .authenticity
-                                                              .warning
-                                                          case final warning?) ...[
-                                                        const SizedBox(
-                                                          width: 4,
-                                                        ),
-                                                        MessageWarningIcon(
-                                                          message: warning,
-                                                          onPressed: () =>
-                                                              showMessageSecurityDetails(
-                                                                context,
-                                                                authenticity: reply
-                                                                    .authenticity,
-                                                                senderId: reply
-                                                                    .senderId,
-                                                                backend: controller
-                                                                    ?.accountBackend,
-                                                                controller:
-                                                                    controller,
-                                                              ),
-                                                        ),
-                                                      ],
-                                                    ],
-                                                  ),
-                                                if (reply.senderName.endsWith(
-                                                  ' (${reply.senderId})',
-                                                ))
-                                                  Text(
-                                                    reply.senderId,
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      color:
-                                                          colors.secondaryText,
-                                                    ),
-                                                  ),
-                                                Text(
-                                                  reply.body,
-                                                  maxLines: 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize:
-                                                        (chat.fontSize - 2)
-                                                            .clamp(11, 20),
-                                                    color: colors.secondaryText,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                                child: ReplyQuote(
+                                  key: ValueKey((
+                                    controller,
+                                    roomId,
+                                    message.id,
+                                    reply.eventId,
+                                  )),
+                                  reply: reply,
+                                  messageId: message.id,
+                                  room: roomId,
+                                  backend: controller?.backendForMessage(
+                                    message,
                                   ),
+                                  controller: controller,
+                                  onJump: onJumpToReply,
+                                  load: onLoadReply,
                                 ),
                               ),
                             if (message.senderName.endsWith(
@@ -645,74 +533,6 @@ class MessageRow extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// Adds keyboard navigation without replacing the quote's selectable content
-/// or changing the tap/drag recognizers used by the surrounding selection area.
-class _ReplyNavigation extends StatefulWidget {
-  const _ReplyNavigation({
-    required this.onActivate,
-    required this.label,
-    required this.child,
-  });
-  final VoidCallback? onActivate;
-  final String label;
-  final Widget child;
-
-  @override
-  State<_ReplyNavigation> createState() => _ReplyNavigationState();
-}
-
-class _ReplyNavigationState extends State<_ReplyNavigation> {
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final activate = widget.onActivate;
-    return Focus(
-      debugLabel: 'Replied message',
-      canRequestFocus: activate != null,
-      onFocusChange: (value) => setState(() => _focused = value),
-      onKeyEvent: (_, event) {
-        final keyboard = HardwareKeyboard.instance;
-        if (activate == null ||
-            keyboard.isMetaPressed ||
-            keyboard.isControlPressed ||
-            keyboard.isAltPressed ||
-            keyboard.isShiftPressed ||
-            (event.logicalKey != LogicalKeyboardKey.enter &&
-                event.logicalKey != LogicalKeyboardKey.space) ||
-            event is KeyUpEvent) {
-          return KeyEventResult.ignored;
-        }
-        if (event is KeyDownEvent) activate();
-        return KeyEventResult.handled;
-      },
-      child: Semantics(
-        button: activate == null ? null : true,
-        label: activate == null ? null : widget.label,
-        onTap: activate,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(3),
-            border: activate != null && _focused
-                ? Border.all(
-                    color: BloatTheme.of(context).colors.accent,
-                    width: 2,
-                  )
-                : null,
-          ),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            onTap: activate,
-            child: widget.child,
-          ),
-        ),
       ),
     );
   }

@@ -207,7 +207,7 @@ pub(super) fn map_window_for_user<'a>(
             let reply = event.content().in_reply_to().map(|reply| {
                 // A live loaded target overrides embedded details, including edits
                 // and redactions. Never keep showing a removed message's old quote.
-                let (sender_id, sender_name, body, unavailable) =
+                let (sender_id, sender_name, body, unavailable, image) =
                     if let Some(target) = by_id.get(reply.event_id.as_str()) {
                         (
                             target.sender().to_string(),
@@ -216,6 +216,7 @@ pub(super) fn map_window_for_user<'a>(
                                 .map(|value| value.0)
                                 .unwrap_or_else(|| "Earlier event".to_owned()),
                             false,
+                            super::media::reply_image(target.content()),
                         )
                     } else if let TimelineDetails::Ready(target) = reply.event {
                         let name = match target.sender_profile {
@@ -233,6 +234,7 @@ pub(super) fn map_window_for_user<'a>(
                                 .map(|value| value.0)
                                 .unwrap_or_else(|| "Earlier event".to_owned()),
                             false,
+                            super::media::reply_image(&target.content),
                         )
                     } else {
                         (
@@ -240,6 +242,7 @@ pub(super) fn map_window_for_user<'a>(
                             String::new(),
                             "Earlier message — click to load".to_owned(),
                             true,
+                            None,
                         )
                     };
                 let authenticity = by_id
@@ -257,6 +260,7 @@ pub(super) fn map_window_for_user<'a>(
                     sender_name,
                     body: body.chars().take(280).collect(),
                     unavailable,
+                    image,
                 }
             });
             let reactions = event

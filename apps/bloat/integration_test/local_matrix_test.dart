@@ -23,6 +23,7 @@ import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/native_backend.dart';
 import 'package:bloat/features/timeline/irc_message_row.dart';
+import 'package:bloat/features/media/image_viewer.dart';
 import 'package:bloat/features/timeline/member_avatars.dart';
 import 'package:bloat/features/timeline/username_column_handle.dart';
 import 'package:bloat/platform/desktop_services.dart';
@@ -401,6 +402,68 @@ Future<void> main() async {
         () => senderPhotos.evaluate().isNotEmpty,
         'authenticated sender avatar',
       );
+
+      await until(
+        () => received.any(
+          (m) => m.body == 'Fixture image.png' && m.eventId != null,
+        ),
+        'acknowledged encrypted image target on the sending device',
+      );
+      final imageEvent = received.firstWhere(
+        (message) =>
+            message.body == 'Fixture image.png' && message.eventId != null,
+      );
+      await bob.replyMessage(
+        roomId,
+        imageEvent.id,
+        'Replying to the fixture photo',
+      );
+      final quotedThumbnail = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) =>
+              w is MessageRow &&
+              w.message.body == 'Replying to the fixture photo',
+        ),
+        matching: preview,
+      );
+      await until(
+        () => quotedThumbnail.evaluate().isNotEmpty,
+        'encrypted image thumbnail inside the reply',
+      );
+      expect(tester.widget<Image>(quotedThumbnail).width, 96);
+      final imageController = tester
+          .widget<DesktopShell>(find.byType(DesktopShell))
+          .controller;
+      final beforeImage = imageController.timelineGeneration;
+      await tester.ensureVisible(quotedThumbnail);
+      await tester.tap(quotedThumbnail);
+      await until(
+        () => find.byType(ImageViewer).evaluate().isNotEmpty,
+        'open encrypted original directly from the quote',
+      );
+      expect(
+        tester.widget<ImageViewer>(find.byType(ImageViewer)).bytes,
+        orderedEquals(png),
+      );
+      await tester.tap(findGlassTooltip('Close image'));
+      await tester.pumpAndSettle();
+      expect(imageController.timelineGeneration, beforeImage);
+      final originalPhoto = imageController.timeline.value.messages.firstWhere(
+        (m) => m.eventId == imageEvent.eventId,
+      );
+      imageController.beginReply(roomId, originalPhoto);
+      await until(
+        () => find
+            .descendant(
+              of: find.byKey(const ValueKey('composer-context')),
+              matching: preview,
+            )
+            .evaluate()
+            .isNotEmpty,
+        'image thumbnail while composing a reply',
+      );
+      imageController.cancelComposition(roomId);
+      await tester.pumpAndSettle();
 
       const draft = 'An encrypted draft surviving the next launch';
       await tester.tap(input);

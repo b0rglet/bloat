@@ -46,8 +46,15 @@ abstract interface class MediaTransferBackend {
   );
 }
 
+abstract interface class ImageThumbnailBackend {
+  Future<Uint8List?> replyImageThumbnail(
+    String roomId,
+    String eventId,
+    String revision,
+  );
+}
+
 /// Production downloads bind the visible attachment revision to its bytes.
-/// Test/preview backends can keep implementing the simpler MediaBackend.
 abstract interface class RevisionedMediaBackend {
   Future<Uint8List> downloadAttachmentRevision(
     String roomId,
