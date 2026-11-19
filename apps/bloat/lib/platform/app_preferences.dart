@@ -15,6 +15,7 @@ class AppPreferences {
     this.usernameWidth = 144,
     this.sidebarWidth = 280,
     this.grouped = true,
+    this.recentRoomsFirst = false,
     this.selectedAccountId,
     this.selectedSpaceAccountId,
     this.selectedSpaceId,
@@ -23,7 +24,7 @@ class AppPreferences {
   final AppearancePreferences appearance;
   final ExperimentalPreferences experimental;
   final double usernameWidth, sidebarWidth;
-  final bool grouped;
+  final bool grouped, recentRoomsFirst;
   final String? selectedAccountId, selectedSpaceAccountId, selectedSpaceId;
 
   factory AppPreferences.fromWorkspace(WorkspaceSnapshot value) =>
@@ -39,6 +40,7 @@ class AppPreferences {
     double? usernameWidth,
     double? sidebarWidth,
     bool? grouped,
+    bool? recentRoomsFirst,
     Object? selectedAccountId = _unchanged,
     Object? selectedSpaceAccountId = _unchanged,
     Object? selectedSpaceId = _unchanged,
@@ -48,6 +50,7 @@ class AppPreferences {
     usernameWidth: usernameWidth ?? this.usernameWidth,
     sidebarWidth: sidebarWidth ?? this.sidebarWidth,
     grouped: grouped ?? this.grouped,
+    recentRoomsFirst: recentRoomsFirst ?? this.recentRoomsFirst,
     selectedAccountId: identical(selectedAccountId, _unchanged)
         ? this.selectedAccountId
         : selectedAccountId as String?,
@@ -66,6 +69,7 @@ class AppPreferences {
     'usernameWidth': usernameWidth,
     'sidebarWidth': sidebarWidth,
     'grouped': grouped,
+    'recentRoomsFirst': recentRoomsFirst,
     'selectedAccountId': selectedAccountId,
     'selectedSpaceAccountId': selectedSpaceAccountId,
     'selectedSpaceId': selectedSpaceId,
@@ -101,6 +105,7 @@ class AppPreferences {
       usernameWidth: usernameWidth,
       sidebarWidth: sidebarWidth,
       grouped: value['grouped'] as bool,
+      recentRoomsFirst: value['recentRoomsFirst'] as bool? ?? false,
       selectedAccountId: account,
       selectedSpaceAccountId: spaceAccount,
       selectedSpaceId: space,

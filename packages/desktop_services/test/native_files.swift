@@ -18,6 +18,15 @@ struct FilesTest {
   }
 
   static func main() throws {
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    let pixels = Data([255, 128, 0, 255, 0, 0, 0, 0])
+    precondition(DesktopClipboardImage.image(width: 3, height: 1, rgba: pixels) == nil)
+    let image = DesktopClipboardImage.image(width: 2, height: 1, rgba: pixels)!
+    precondition(DesktopClipboardImage.write(image, to: pasteboard))
+    let pasted = NSBitmapImageRep(data: pasteboard.data(forType: .tiff)!)!
+    precondition(pasted.pixelsWide == 2 && pasted.pixelsHigh == 1)
+    precondition(pasted.colorAt(x: 1, y: 0)!.alphaComponent == 0)
     for (width, height) in [(3840, 2160), (6016, 3384)] {
       let input = encodedImage(width, height, type: .png)
       let output = DesktopClipboardImage.png(input, maximumBytes: 16 * 1024 * 1024)

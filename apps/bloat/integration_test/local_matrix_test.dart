@@ -381,16 +381,14 @@ Future<void> main() async {
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZGL+DwABFAEG1rmmRQAAAABJRU5ErkJggg==',
       );
       await bob.sendAttachment(roomId, 'Fixture image.png', 'image/png', png);
-      await until(
-        () => find.text('Load preview').evaluate().isNotEmpty,
-        'an image attachment row',
+      final preview = find.byWidgetPredicate(
+        (w) => w is Image && w.semanticLabel == 'View image: Fixture image.png',
       );
-      await tester.tap(find.text('Load preview').first);
       await until(
-        () => find.byType(Image).evaluate().isNotEmpty,
-        'bounded inline image preview',
+        () => preview.evaluate().isNotEmpty,
+        'automatic inline image preview',
       );
-      expect(tester.widget<Image>(find.byType(Image).first).width, 256);
+      expect(tester.widget<Image>(preview).width, 256);
       const draft = 'An encrypted draft surviving the next launch';
       await tester.tap(input);
       await tester.pump();
@@ -1260,10 +1258,14 @@ Future<void> main() async {
       searchTimer.stop();
       final navigationTimer = Stopwatch()..start();
       await tester.tap(hit);
+      final selectedLabel = find.descendant(
+        of: targetFinder,
+        matching: find.text('Search result'),
+      );
       await until(
         () =>
             controller.timeline.value.focusEventId == targetEvent &&
-            targetFinder.evaluate().isNotEmpty &&
+            selectedLabel.evaluate().isNotEmpty &&
             searchInput.evaluate().isEmpty,
         'clicked offline search result highlighted',
       );
@@ -1287,6 +1289,12 @@ Future<void> main() async {
       });
       debugPrint('BLOAT_OFFLINE_SEARCH_TIMES $timing');
       expect(controller.selection.value?.id, historyRoom);
+      await tester.tap(findGlassTooltip('Clear search highlight'));
+      await until(
+        () => selectedLabel.evaluate().isEmpty,
+        'search highlight dismissed',
+      );
+      expect(controller.timeline.value.focusEventId, targetEvent);
       await network(true);
       expect(tester.takeException(), isNull);
       // Complete fixture logout before reporting integration success. The

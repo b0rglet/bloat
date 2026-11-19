@@ -8,12 +8,19 @@ import 'package:bloat/features/media/attachment_view.dart';
 import 'package:bloat/features/media/image_viewer.dart';
 import 'package:bloat/platform/desktop_services.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/glass_finders.dart';
 
 class _Desktop extends DesktopServices {
+  Uint8List? copied;
+  @override
+  Future<void> copyImage(Uint8List bytes) async {
+    copied = bytes;
+  }
+
   final saved = <(String, Uint8List, int?)>[];
   @override
   bool get filesAvailable => true;
@@ -96,11 +103,18 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Load preview'));
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       });
       await tester.pumpAndSettle();
+      expect(find.text('Save…'), findsNothing);
+      expect(find.text('Load preview'), findsNothing);
+      await tester.tap(find.byType(Image), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy image'));
+      await tester.pumpAndSettle();
+      expect(desktop.copied, same(bytes));
+      expect(find.text('Image copied.'), findsOneWidget);
       await tester.tap(find.byType(Image));
       await tester.pumpAndSettle();
       expect(find.byType(ImageViewer), findsOneWidget);
@@ -247,7 +261,7 @@ void main() {
   testWidgets('viewer controls fit a narrow window with large text', (
     tester,
   ) async {
-      tester.view.reset();
+    tester.view.reset();
     tester.view.physicalSize = const Size(480, 420);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

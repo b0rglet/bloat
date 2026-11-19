@@ -41,6 +41,7 @@ class ChatAccountState {
   final connection = ValueNotifier(ConnectionStatus.connecting);
   final roomActions = ValueNotifier<Map<String, RoomActionState>>(const {});
   final messageRequests = ValueNotifier<Set<String>>(const {});
+  final selectedSearchResult = ValueNotifier<SearchResultTarget?>(null);
   late final ValueNotifier<Map<String, ThreadReadPosition>> threadReads;
   late final ValueNotifier<bool> shareReadReceipts;
   late final ValueNotifier<({bool send, bool show})> typingPreferences;
@@ -238,6 +239,7 @@ class ChatAccountState {
     connection.dispose();
     roomActions.dispose();
     messageRequests.dispose();
+    selectedSearchResult.dispose();
     threadReads.dispose();
     shareReadReceipts.dispose();
     typingActivity.dispose();

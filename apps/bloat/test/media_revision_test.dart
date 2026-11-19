@@ -12,6 +12,7 @@ import 'package:bloat/features/timeline/conversation_view.dart';
 import 'package:bloat/features/timeline/timeline_layout.dart';
 import 'package:bloat/features/threads/thread_sidebar.dart';
 import 'package:bloat/platform/desktop_services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -147,7 +148,7 @@ void main() {
           ),
         );
         await tester.pump();
-        await tester.pumpAndSettle();
+        await tester.pump();
       }
 
       await publish(0, 'a');
@@ -173,13 +174,21 @@ void main() {
       await tester.pumpAndSettle();
       for (final (sequence, revision) in [(0, 'a'), (1, 'b'), (2, 'c')]) {
         if (sequence > 0) {
+          final download = backend.pending[revision] = Completer<Uint8List>();
           await publish(sequence, revision);
           expect(find.byType(Image), findsNothing);
+          download.complete(png);
         }
-        await tester.tap(find.text('Load preview'));
         await decoded(tester);
         expect(find.byType(Image), findsOneWidget);
       }
+      await tester.tap(find.byType(Image), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy image'), findsOneWidget);
+      expect(find.text('Save image…'), findsOneWidget);
+      expect(find.text('Copy text'), findsNothing);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
       expect(backend.requested, [
         ('stable-row', 'a'),
         ('stable-row', 'b'),
@@ -331,6 +340,7 @@ void main() {
           tester.pumpWidget(
             BloatApplication(
               home: AttachmentView(
+                autoPreview: false,
                 attachment: attachment(revision, name: '$revision.png'),
                 status: SendStatus.sent,
                 desktop: desktop,

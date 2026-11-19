@@ -48,6 +48,42 @@ void main() {
   }
 
   testWidgets(
+    'ellipsis and keyboard open the same room menu without selecting it',
+    (tester) async {
+      await showApp(tester);
+      await tester.tap(find.byKey(ValueKey('room-${secondRoom.id}')));
+      await tester.pumpAndSettle();
+      final options = find.bySemanticsLabel('Options for ${firstRoom.name}');
+      await tester.tap(options);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy room link'), findsOneWidget);
+      await tester.tap(find.text('Leave room…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Leave ${firstRoom.name}?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(backend.actions, isEmpty);
+      expect(controller.selection.value?.id, secondRoom.id);
+      final buttonContext = tester.element(options);
+      final node = Focus.of(buttonContext);
+      node.requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Room details…'), findsOneWidget);
+      await tester.tap(find.text('Leave room…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Leave room'));
+      await tester.pumpAndSettle();
+      expect(backend.actions, ['leave:${firstRoom.id}']);
+      expect(controller.selection.value?.id, secondRoom.id);
+      await closeApp(tester);
+    },
+  );
+
+  testWidgets(
     'right-click mute preserves selection and typing, exposes busy and confirmed muted state',
     (tester) async {
       await showApp(tester);

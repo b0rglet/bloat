@@ -363,7 +363,10 @@ class _ConversationViewState extends State<ConversationView> {
       return const Center(child: BloatActivityIndicator());
     }
     return ListenableBuilder(
-      listenable: widget.layout,
+      listenable: Listenable.merge([
+        widget.layout,
+        widget.controller.selectedSearchResult,
+      ]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
           final timestamps = TimestampLayout.forViewport(
@@ -380,6 +383,8 @@ class _ConversationViewState extends State<ConversationView> {
           final reversed = state.messages.reversed.toList(growable: false);
           _position.viewportHeight = constraints.maxHeight;
           final firstUnread = widget.controller.reads.firstUnread(room.id);
+          final hit = widget.controller.selectedSearchResult.value;
+          final selectedEvent = hit?.roomId == room.id ? hit?.eventId : null;
           final chat = BloatTheme.of(context).chat;
           final shape = Object.hash(
             chat.fontSize,
@@ -394,6 +399,7 @@ class _ConversationViewState extends State<ConversationView> {
             timestamps.stacked,
             timestamps.aboveMessage,
             BloatTheme.of(context).preferences.showMessageDates,
+            BloatTheme.of(context).preferences.showInlineImages,
             BloatTheme.of(context).preferences.showMessageSeconds,
             BloatTheme.of(context).preferences.clockFormat,
             bloatUses24HourTime(context),
@@ -484,6 +490,7 @@ class _ConversationViewState extends State<ConversationView> {
                             nameWidth,
                             _revealedEvent,
                             state.focusEventId,
+                            selectedEvent,
                             shape,
                           ),
                           padding: EdgeInsets.fromLTRB(
@@ -517,6 +524,13 @@ class _ConversationViewState extends State<ConversationView> {
                                     message: message,
                                     child: MessageRow(
                                       controller: widget.controller,
+                                      onDismissSearchResult:
+                                          selectedEvent != null &&
+                                              message.eventId == selectedEvent
+                                          ? widget
+                                                .controller
+                                                .clearSearchHighlight
+                                          : null,
                                       targeted:
                                           message.eventId != null &&
                                           message.eventId ==
@@ -571,6 +585,9 @@ class _ConversationViewState extends State<ConversationView> {
                                         ),
                                         room.id,
                                         message,
+                                        autoPreview: BloatTheme.of(context)
+                                            .preferences
+                                            .showInlineImages,
                                       ),
                                       usernameColumnWidth: nameWidth,
                                       timestampLayout: timestamps,
@@ -628,6 +645,7 @@ class _ConversationViewState extends State<ConversationView> {
                                 return;
                               }
                               _position.latest();
+                              widget.controller.clearSearchHighlight();
                               setState(() => _restoring = false);
                               if (_scroll.hasClients) _scroll.jumpTo(0);
                             },
@@ -667,6 +685,7 @@ class _ConversationViewState extends State<ConversationView> {
                             return;
                           }
                           _position.latest();
+                          widget.controller.clearSearchHighlight();
                           if (MediaQuery.disableAnimationsOf(context)) {
                             _scroll.jumpTo(0);
                           } else {

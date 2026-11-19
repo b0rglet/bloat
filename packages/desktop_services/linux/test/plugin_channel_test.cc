@@ -228,6 +228,7 @@ void TestWireValidation() {
   assert(!fl_value_get_bool(fl_value_lookup_string(capabilities, "authentication")));
   for (const auto* method : {"window.state", "window.show", "window.close", "window.appearance"})
     engine.Error(engine.Call(method), "notReady");
+  engine.Error(engine.Call("files.copyImage"), "invalidInput");
   engine.Error(engine.Call("unknown.operation"), "unsupported");
   g_autoptr(FlValue) explicit_window = fl_value_new_map();
   fl_value_set_string_take(explicit_window, "viewId", fl_value_new_int(12));

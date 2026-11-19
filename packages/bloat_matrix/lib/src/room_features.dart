@@ -59,3 +59,9 @@ class LinkPreview {
   const LinkPreview(this.title, this.description);
   final String title, description;
 }
+
+typedef RoomHighlightPage = ({
+  List<({String eventId, String sender, int timestampMs, String? threadRoot})>
+  events,
+  String? next,
+});

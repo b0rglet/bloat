@@ -160,6 +160,35 @@ class Services : public std::enable_shared_from_this<Services> {
       fl_method_call_respond_error(call, "notReady", "Desktop services have closed.", nullptr, nullptr);
       return;
     }
+    if (method == "files.copyImage") {
+      auto* width = Field(args, "width");
+      auto* height = Field(args, "height");
+      auto* pixels = Field(args, "rgba");
+      const auto w = width && fl_value_get_type(width) == FL_VALUE_TYPE_INT ? fl_value_get_int(width) : 0;
+      const auto h = height && fl_value_get_type(height) == FL_VALUE_TYPE_INT ? fl_value_get_int(height) : 0;
+      if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || w * h > 16777216 ||
+          !pixels || fl_value_get_type(pixels) != FL_VALUE_TYPE_UINT8_LIST ||
+          fl_value_get_length(pixels) != static_cast<std::size_t>(w * h * 4)) {
+        fl_method_call_respond_error(call, "invalidInput", "Invalid clipboard image.", nullptr, nullptr);
+        return;
+      }
+      if (Field(args, "viewId") != nullptr) {
+        fl_method_call_respond_error(call, "unsupported", "Explicit windows are not supported on Linux.", nullptr, nullptr);
+        return;
+      }
+      if (!gdk_display_get_default()) {
+        fl_method_call_respond_error(call, "notReady", "A desktop clipboard is required.", nullptr, nullptr);
+        return;
+      }
+      g_autoptr(GBytes) bytes = g_bytes_new(fl_value_get_uint8_list(pixels), w * h * 4);
+      g_autoptr(GdkPixbuf) image = gdk_pixbuf_new_from_bytes(bytes, GDK_COLORSPACE_RGB, TRUE,
+          8, static_cast<int>(w), static_cast<int>(h), static_cast<int>(w * 4));
+      auto* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+      gtk_clipboard_set_image(clipboard, image);
+      gtk_clipboard_set_can_store(clipboard, nullptr, 0);
+      fl_method_call_respond_success(call, nullptr, nullptr);
+      return;
+    }
     // Unimplemented services do not interpret their payloads. Valid file bytes
     // in particular are outside the notification/control request schema.
     if (method.rfind("files.", 0) == 0 ||

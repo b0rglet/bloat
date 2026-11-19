@@ -41,7 +41,7 @@ NotificationPreferences DesktopPreferences::Read() const {
   Descriptor file(openat(directory.get(), "notifications.ini",
                          O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
   if (file.get() < 0) {
-    if (errno == ENOENT) return {false, false, true, true, false};
+    if (errno == ENOENT) return {true, false, true, true, false};
     throw std::runtime_error("Notification preferences are unavailable.");
   }
   if (fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode) ||

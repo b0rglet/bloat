@@ -28,6 +28,37 @@ class BloatMenuDivider<T> extends BloatMenuEntry<T> {
   const BloatMenuDivider();
 }
 
+/// Desktop context-menu activation for a focusable child.
+class BloatContextMenuRegion extends StatelessWidget {
+  const BloatContextMenuRegion({
+    super.key,
+    required this.onOpen,
+    required this.child,
+  });
+  final ValueChanged<Offset> onOpen;
+  final Widget child;
+
+  static Offset anchor(BuildContext context) {
+    final box = context.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset(0, box.size.height));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    void open() => onOpen(anchor(context));
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.f10, shift: true): open,
+        const SingleActivator(LogicalKeyboardKey.contextMenu): open,
+      },
+      child: GestureDetector(
+        onSecondaryTapUp: (details) => onOpen(details.globalPosition),
+        child: child,
+      ),
+    );
+  }
+}
+
 Future<T?> showBloatMenu<T>({
   required BuildContext context,
   required Offset position,

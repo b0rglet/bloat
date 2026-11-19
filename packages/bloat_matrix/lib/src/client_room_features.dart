@@ -194,6 +194,36 @@ extension RoomFeatures on ChatSession {
       ..boolean(add),
     (_) {},
   );
+  Future<Uint8List?> spaceThumbnail(String room, String avatar) => _call(
+    212,
+    WireWriter()
+      ..string(room)
+      ..string(avatar),
+    (r) => r.optional(r.payload),
+  );
+  Future<RoomHighlightPage> roomHighlights(
+    String room, {
+    required bool cached,
+    String? from,
+  }) => _call(
+    213,
+    WireWriter()
+      ..string(room)
+      ..boolean(cached)
+      ..optionalString(from),
+    (r) => (
+      events: r.list(
+        () => (
+          eventId: r.string(),
+          sender: r.string(),
+          timestampMs: r.u64(),
+          threadRoot: r.optional(r.string),
+        ),
+      ),
+      next: r.optional(r.string),
+    ),
+  );
+
   Future<List<String>> pinnedMessages(String room) =>
       _call(201, WireWriter()..string(room), (r) => r.list(r.string));
   Future<String?> pinPreview(String room, String event) => _call(

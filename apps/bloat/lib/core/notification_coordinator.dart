@@ -255,6 +255,13 @@ class NotificationCoordinator {
     }
   }
 
+  Future<void> requestPermission() async {
+    final next = await desktop.requestNotifications();
+    if (_disposed) return;
+    _applyStatus(next);
+    _roomsChanged();
+  }
+
   Future<void> preferences(
     NotificationPreferences value, {
     bool requestPermission = false,

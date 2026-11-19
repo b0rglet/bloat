@@ -395,6 +395,14 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       }
       dropGate.bind(context); reply(nil)
     case "files.pick": files.pick(reply, in: targetWindow)
+    case "files.copyImage":
+      guard let width = args["width"] as? Int, let height = args["height"] as? Int,
+        let pixels = args["rgba"] as? FlutterStandardTypedData,
+        let image = DesktopClipboardImage.image(width: width, height: height, rgba: pixels.data) else {
+        reply(error("invalidInput", "Invalid clipboard image.")); return
+      }
+      if DesktopClipboardImage.write(image, to: .general) { reply(nil) }
+      else { reply(error("failed", "Could not write the image to the clipboard.")) }
     case "files.paste": files.paste(reply)
     case "files.save": files.save(args, in: targetWindow, result: reply)
     case "files.beginSave": files.beginSave(args, in: targetWindow, result: reply)

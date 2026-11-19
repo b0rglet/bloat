@@ -62,6 +62,31 @@ Future<void> showRoomDetails(
   );
 }
 
+Future<bool?> confirmLeaveRoom(
+  BuildContext context,
+  ChatController controller,
+  ChatRoom room,
+) => _roomDialog<bool>(
+  context,
+  controller,
+  (context) => BloatDialog(
+    title: Text('Leave ${room.name}?'),
+    content: const Text(
+      'Any unsent draft will be discarded. You may need another invitation to return to a private room.',
+    ),
+    actions: [
+      BloatTextButton(
+        onPressed: () => Navigator.pop(context, false),
+        child: const Text('Cancel'),
+      ),
+      BloatButton(
+        onPressed: () => Navigator.pop(context, true),
+        child: const Text('Leave room'),
+      ),
+    ],
+  ),
+);
+
 Future<void> showCreateRoom(
   BuildContext context,
   ChatController controller, {
@@ -259,25 +284,10 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
   Future<void> _leave() async {
     final navigator = Navigator.of(context);
     final route = ModalRoute.of(context);
-    final confirmed = await _roomDialog<bool>(
+    final confirmed = await confirmLeaveRoom(
       context,
       widget.controller,
-      (context) => BloatDialog(
-        title: Text('Leave ${widget.room.name}?'),
-        content: const Text(
-          'Any unsent draft will be discarded. You may need another invitation to return to a private room.',
-        ),
-        actions: [
-          BloatTextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          BloatButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Leave room'),
-          ),
-        ],
-      ),
+      widget.room,
     );
     if (confirmed != true || !mounted) return;
     final finish = widget.onBeginOperation?.call();

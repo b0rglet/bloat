@@ -20,7 +20,7 @@ Future<void> _busyIsolate(SendPort port) async {
 
 void main() {
   test(
-    'loaded native library exports ABI 26 and rejects a schema mismatch',
+    'loaded native library exports ABI 27 and rejects a schema mismatch',
     () {
       final actual = ffi.bloat_abi_version();
       expect(actual, nativeAbiVersion);

@@ -187,21 +187,36 @@ impl MediaFetcher for BoundedMediaFetcher {
             let authenticated =
                 authenticated_media::get_content::v1::Request::PATH_BUILDER.is_supported(&versions);
             let mut url = client.homeserver();
-            let prefix = if authenticated {
-                ["_matrix", "client", "v1", "media", "download"]
+            let thumbnail = match (&request.format, &request.source) {
+                (MediaFormat::Thumbnail(settings), MediaSource::Plain(_)) => Some(settings),
+                _ => None,
+            };
+            let endpoint = if thumbnail.is_some() {
+                "thumbnail"
             } else {
-                ["_matrix", "media", "v3", "download", ""]
+                "download"
+            };
+            let prefix = if authenticated {
+                ["_matrix", "client", "v1", "media", endpoint]
+            } else {
+                ["_matrix", "media", "v3", endpoint, ""]
             };
             url.path_segments_mut()
                 .map_err(|_| media_error())?
                 .pop_if_empty()
                 .extend(prefix.iter().filter(|part| !part.is_empty()).copied())
                 .extend([server.as_str(), media_id]);
-            let bytes = bounded_bytes(
-                self.response(client, url, authenticated).await?,
-                MAX_MEDIA_BYTES,
-            )
-            .await?;
+            let maximum = if let Some(settings) = thumbnail {
+                url.query_pairs_mut()
+                    .append_pair("width", &settings.width.to_string())
+                    .append_pair("height", &settings.height.to_string())
+                    .append_pair("method", settings.method.as_str());
+                1024 * 1024
+            } else {
+                MAX_MEDIA_BYTES
+            };
+            let bytes =
+                bounded_bytes(self.response(client, url, authenticated).await?, maximum).await?;
             if let MediaSource::Encrypted(file) = &request.source {
                 let mut cursor = std::io::Cursor::new(bytes);
                 let mut decryptor = matrix_sdk_crypto::AttachmentDecryptor::new(

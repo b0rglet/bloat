@@ -190,6 +190,14 @@ class AccountNavigation extends ChangeNotifier {
           AccountInvitationEntry(value, invitation),
   ];
 
+  bool _recentRoomsFirst = false;
+  bool get recentRoomsFirst => _recentRoomsFirst;
+  void setRecentRoomsFirst(bool value) {
+    if (_recentRoomsFirst == value) return;
+    _recentRoomsFirst = value;
+    notifyListeners();
+  }
+
   void setGrouped(bool value) {
     if (value == _grouped) return;
     _grouped = value;
@@ -205,6 +213,9 @@ class AccountNavigation extends ChangeNotifier {
     if (selected == null) return;
     if (userInitiated) _navigationIntent++;
     final previousAccount = _activeAccountId, previousSpace = _selectedSpace;
+    if (id != previousAccount) {
+      account(previousAccount)?.controller?.clearSearchHighlight();
+    }
     _activeAccountId = id;
     if (revealSelection) {
       _revealRoom(id, selected.controller?.selection.value?.id);
@@ -236,6 +247,7 @@ class AccountNavigation extends ChangeNotifier {
     AccountRoomRef ref, {
     String? eventId,
     String? threadRoot,
+    bool searchResult = false,
   }) async {
     final owner = account(ref.accountId)?.controller;
     final room = owner?.rooms.value
@@ -248,6 +260,9 @@ class AccountNavigation extends ChangeNotifier {
     }
     _navigationIntent++;
     final previousAccount = _activeAccountId, previousSpace = _selectedSpace;
+    if (ref.accountId != previousAccount) {
+      account(previousAccount)?.controller?.clearSearchHighlight();
+    }
     _activeAccountId = ref.accountId;
     _revealRoom(ref.accountId, ref.roomId);
     if (_activeAccountId != previousAccount ||
@@ -257,7 +272,12 @@ class AccountNavigation extends ChangeNotifier {
     if (eventId == null) {
       await owner.selectRoom(room);
     } else {
-      await owner.navigateToCachedEvent(room, eventId, threadRoot: threadRoot);
+      await owner.navigateToCachedEvent(
+        room,
+        eventId,
+        threadRoot: threadRoot,
+        searchResult: searchResult,
+      );
     }
   }
 

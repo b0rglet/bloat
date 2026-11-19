@@ -19,7 +19,7 @@ export 'package:desktop_services/desktop_services.dart'
 
 class NotificationPreferences {
   const NotificationPreferences({
-    this.enabled = false,
+    this.enabled = true,
     this.previews = false,
     this.sound = true,
     this.badge = true,
@@ -28,7 +28,7 @@ class NotificationPreferences {
   final bool enabled, previews, sound, badge, mentionsOnly;
   factory NotificationPreferences.fromMap(Map<dynamic, dynamic> value) =>
       NotificationPreferences(
-        enabled: value['enabled'] == true,
+        enabled: (value['enabled'] ?? true) == true,
         previews: value['previews'] == true,
         sound: value['sound'] != false,
         badge: value['badge'] != false,
@@ -477,6 +477,17 @@ class DesktopServices {
     _requireFiles();
     return os.DesktopServices(viewId: viewId).files.beginSave(name);
   }
+
+  bool get canSaveImages =>
+      filesAvailable ||
+      (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux);
+
+  Future<void> copyImage(Uint8List bytes) => _platform.files.copyImage(bytes);
+
+  Future<bool> saveImage(String name, Uint8List bytes, {int? viewId}) =>
+      filesAvailable
+      ? saveAttachment(name, bytes, viewId: viewId)
+      : os.DesktopServices(viewId: viewId).files.saveImage(name, bytes);
 
   Future<bool> saveAttachment(
     String name,

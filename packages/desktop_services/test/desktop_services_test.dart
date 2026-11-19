@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:desktop_services/desktop_services.dart';
@@ -29,6 +30,22 @@ void main() {
   });
   Matcher error(DesktopErrorCode code) =>
       isA<DesktopException>().having((e) => e.code, 'code', code);
+
+  test(
+    'copy image sends original size and straight RGBA pixels to the desktop',
+    () async {
+      final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZGL+DwABFAEG1rmmRQAAAABJRU5ErkJggg==',
+      );
+      await desktop.files.copyImage(bytes);
+      expect(calls.single.method, 'files.copyImage');
+      expect(calls.single.arguments, {
+        'width': 1,
+        'height': 1,
+        'rgba': [1, 2, 3, 255],
+      });
+    },
+  );
 
   test(
     'native glass targets its registered window and display preferences decode',

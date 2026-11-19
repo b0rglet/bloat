@@ -13,9 +13,16 @@ import 'support/room_backend.dart';
 class _Backend extends RoomTestBackend {
   _Backend(this.userId) {
     joined = const [
-      ChatRoom(id: '!lobby:test', name: 'Lobby'),
-      ChatRoom(id: '!notes:test', name: 'Team  Notes'),
+      ChatRoom(id: '!lobby:test', name: 'Lobby', latestActivityMs: 2),
+      ChatRoom(id: '!notes:test', name: 'Team  Notes', latestActivityMs: 15),
       ChatRoom(id: '!archive:test', name: 'Archive'),
+      ChatRoom(
+        id: '!muted:test',
+        name: 'Muted favourite',
+        latestActivityMs: 100,
+        favourite: true,
+        notificationMode: RoomNotificationMode.muted,
+      ),
     ];
   }
 
@@ -126,6 +133,46 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Muted favourite'), findsNWidgets(accountCount));
+      await tester.tap(find.byKey(const ValueKey('conversation-sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recent activity'));
+      await tester.pumpAndSettle();
+      expect(navigation.recentRoomsFirst, isTrue);
+      expect(find.text('Muted favourite'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('Team  Notes').first).dy,
+        lessThan(tester.getTopLeft(find.text('Lobby').first).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Lobby').first).dy,
+        lessThan(tester.getTopLeft(find.text('Archive').first).dy),
+      );
+      final owner = controllers.last.backend as _Backend;
+      owner.joined = [
+        for (final room in owner.joined)
+          if (room.name == 'Archive')
+            ChatRoom(id: room.id, name: room.name, latestActivityMs: 40)
+          else
+            room,
+      ];
+      owner.publish();
+      await tester.pumpAndSettle();
+      Finder ownerRow(String roomId) => find.byKey(
+        accountCount == 1
+            ? ValueKey('room-$roomId')
+            : ValueKey((accountId: '${accountCount - 1}', roomId: roomId)),
+      );
+      expect(
+        tester.getTopLeft(ownerRow('!archive:test')).dy,
+        lessThan(tester.getTopLeft(ownerRow('!notes:test')).dy),
+      );
+      if (!grouped) {
+        expect(
+          tester.getTopLeft(find.text('Archive').first).dy,
+          lessThan(tester.getTopLeft(find.text('Team  Notes').first).dy),
+        );
+      }
       final field = find.byKey(const ValueKey('conversation-search'));
       Future<void> search(String query) async {
         await tester.enterText(field, query);
@@ -177,11 +224,68 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Favourites'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('No favourites here yet.'), findsOneWidget);
+      expect(
+        find.text('Muted conversations are hidden from Recent activity.'),
+        findsOneWidget,
+      );
       expect(find.text('Lobby'), findsNothing);
+      await tester.tap(find.text('Switch to Favourites first'));
+      await tester.pumpAndSettle();
+      expect(find.text('Muted favourite'), findsNWidgets(accountCount));
+      await tester.tap(find.byKey(const ValueKey('conversation-sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recent activity'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Show all conversations'));
       await tester.pumpAndSettle();
       expect(find.text('Lobby'), findsNWidgets(accountCount));
+      owner.joined = [
+        ...owner.joined,
+        const ChatRoom(
+          id: '!space:test',
+          name: 'Quiet space',
+          isSpace: true,
+          spaceChildren: ['!muted:test'],
+        ),
+      ];
+      owner.invites = [];
+      owner.publish();
+      navigation.selectSpace((
+        accountId: '${accountCount - 1}',
+        spaceId: '!space:test',
+      ));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Muted conversations are hidden from Recent activity.'),
+        findsOneWidget,
+      );
+      expect(find.text('Muted favourite'), findsNothing);
+      navigation.selectSpace(null);
+      owner.joined = [
+        for (final room in owner.joined)
+          if (room.id == '!muted:test')
+            ChatRoom(
+              id: room.id,
+              name: room.name,
+              latestActivityMs: 100,
+              favourite: true,
+              notificationMode: RoomNotificationMode.mentionsAndKeywords,
+            )
+          else
+            room,
+      ];
+      owner.publish();
+      await tester.pumpAndSettle();
+      expect(find.text('Muted favourite'), findsOneWidget);
+      expect(
+        tester.getTopLeft(ownerRow('!muted:test')).dy,
+        lessThan(tester.getTopLeft(ownerRow('!archive:test')).dy),
+      );
+      await tester.tap(find.byKey(const ValueKey('conversation-sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Favourites first'));
+      await tester.pumpAndSettle();
+      expect(find.text('Muted favourite'), findsNWidgets(accountCount));
       expect(tester.takeException(), isNull);
     });
   }

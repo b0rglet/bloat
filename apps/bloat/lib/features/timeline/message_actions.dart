@@ -347,8 +347,7 @@ class _MessageActionsState extends State<MessageActions> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onSecondaryTapDown: (details) =>
-            unawaited(_menu(details.globalPosition)),
+        onSecondaryTapUp: (details) => unawaited(_menu(details.globalPosition)),
         child: Stack(
           children: [
             widget.child,

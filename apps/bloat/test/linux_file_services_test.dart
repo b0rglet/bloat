@@ -131,12 +131,14 @@ void main() {
                 child: sidebar
                     ? AttachmentView.sidebar(
                         attachment: _image,
+                        autoPreview: false,
                         status: SendStatus.sent,
                         load: load,
                         attribution: 'Alice',
                       )
                     : AttachmentView(
                         attachment: _image,
+                        autoPreview: false,
                         status: SendStatus.sent,
                         load: load,
                       ),
@@ -202,6 +204,7 @@ void main() {
           BloatApplication(
             home: AttachmentView(
               attachment: _image,
+              autoPreview: false,
               status: SendStatus.sent,
               load: () async => Uint8List(1),
             ),

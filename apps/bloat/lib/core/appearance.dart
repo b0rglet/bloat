@@ -35,6 +35,7 @@ class AppearancePreferences {
     this.messageTextSize = 14,
     this.density = MessageDensity.compact,
     this.sendKey = SendKey.enter,
+    this.showInlineImages = true,
     this.showMessageDates = true,
     this.showMessageSeconds = true,
     this.clockFormat = ClockFormat.twentyFourHour,
@@ -45,7 +46,7 @@ class AppearancePreferences {
   final double messageTextSize;
   final MessageDensity density;
   final SendKey sendKey;
-  final bool showMessageDates, showMessageSeconds;
+  final bool showInlineImages, showMessageDates, showMessageSeconds;
   final ClockFormat clockFormat;
   double get rowPadding => density == MessageDensity.compact ? 3 : 6;
 
@@ -56,6 +57,7 @@ class AppearancePreferences {
     double? messageTextSize,
     MessageDensity? density,
     SendKey? sendKey,
+    bool? showInlineImages,
     bool? showMessageDates,
     bool? showMessageSeconds,
     ClockFormat? clockFormat,
@@ -66,6 +68,7 @@ class AppearancePreferences {
     messageTextSize: messageTextSize ?? this.messageTextSize,
     density: density ?? this.density,
     sendKey: sendKey ?? this.sendKey,
+    showInlineImages: showInlineImages ?? this.showInlineImages,
     showMessageDates: showMessageDates ?? this.showMessageDates,
     showMessageSeconds: showMessageSeconds ?? this.showMessageSeconds,
     clockFormat: clockFormat ?? this.clockFormat,
@@ -78,6 +81,7 @@ class AppearancePreferences {
     'messageTextSize': messageTextSize,
     'density': density.name,
     'sendKey': sendKey.name,
+    'showInlineImages': showInlineImages,
     'showMessageDates': showMessageDates,
     'showMessageSeconds': showMessageSeconds,
     'clockFormat': clockFormat.name,
@@ -103,6 +107,7 @@ class AppearancePreferences {
               .where((key) => key.name == value['sendKey'])
               .firstOrNull ??
           SendKey.enter,
+      showInlineImages: value['showInlineImages'] as bool? ?? true,
       showMessageDates: value['showMessageDates'] as bool? ?? true,
       showMessageSeconds: value['showMessageSeconds'] as bool? ?? true,
       clockFormat:

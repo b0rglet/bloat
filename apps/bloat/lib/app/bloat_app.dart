@@ -103,13 +103,15 @@ class _BloatAppState extends State<BloatApp> {
       );
   bool _notificationNavigation = false;
   String? _preferredRestoreAccount;
-  ({String? account, bool grouped, ScopedSpace? space})? _lastNavigation;
-  ({String? account, bool grouped, ScopedSpace? space}) get _navigationState =>
-      (
-        account: _navigation.activeAccountId,
-        grouped: _navigation.grouped,
-        space: _navigation.selectedSpace,
-      );
+  ({String? account, bool grouped, bool recentRoomsFirst, ScopedSpace? space})?
+  _lastNavigation;
+  ({String? account, bool grouped, bool recentRoomsFirst, ScopedSpace? space})
+  get _navigationState => (
+    account: _navigation.activeAccountId,
+    grouped: _navigation.grouped,
+    recentRoomsFirst: _navigation.recentRoomsFirst,
+    space: _navigation.selectedSpace,
+  );
   bool _addingAccount = false;
   AppPreferences? _preferences;
   bool get _persistPreferences =>
@@ -713,7 +715,11 @@ class _BloatAppState extends State<BloatApp> {
         }
         return;
       }
-      setState(() => account.notifications = notifications);
+      setState(() {
+        account.notifications = notifications;
+        // An already-open Settings route listens to the account projection.
+        _syncViews();
+      });
       _notificationRouter.setActive(_activeId, userInitiated: false);
     } catch (_) {
       // Account registration and preferences can fail before a coordinator
@@ -873,6 +879,7 @@ class _BloatAppState extends State<BloatApp> {
           _settingsExperimental.value = preferences.experimental;
           _updatingAccounts = true;
           _navigation.setGrouped(preferences.grouped);
+          _navigation.setRecentRoomsFirst(preferences.recentRoomsFirst);
           _updatingAccounts = false;
           _syncWindowAppearance();
         }
@@ -1251,6 +1258,7 @@ class _BloatAppState extends State<BloatApp> {
         !_hasInteracted;
     final next = _preferences!.copyWith(
       grouped: _navigation.grouped,
+      recentRoomsFirst: _navigation.recentRoomsFirst,
       // The first ready chat is provisional while the saved choice opens.
       selectedAccountId: keepPreferred ? preferred : _activeId,
       selectedSpaceAccountId: _navigation.selectedSpace?.accountId,

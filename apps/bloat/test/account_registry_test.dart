@@ -514,7 +514,7 @@ void main() {
     );
     expect(
       (await registry.readNotificationPreferences(bob.storeId)).enabled,
-      isFalse,
+      isTrue,
     );
     await vault(alice).delete();
     await expectLater(

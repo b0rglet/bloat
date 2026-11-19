@@ -146,7 +146,7 @@ Future<void> main() async {
     await fresh.session.setProfileAvatar(
       'image/png',
       base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j7R0AAAAASUVORK5CYII=',
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQmjABAAIyAUs9rAI+AAAAAElFTkSuQmCC',
       ),
     );
     final profile = await fresh.session.accountProfile();
@@ -156,6 +156,8 @@ Future<void> main() async {
           profile.hasAvatar,
       'profile_updates',
     );
+    _report({'stage': 'set_space_avatar'});
+    _check((await read('space_avatar_set'))['set'] == true, 'space_avatar_set');
     await fresh.session.setProfileAvatar('', Uint8List(0));
     _check(!(await fresh.session.accountProfile()).hasAvatar, 'remove_avatar');
     _report({'stage': 'fresh_encryption_setup'});
@@ -309,6 +311,38 @@ Future<void> main() async {
         view.dispose();
       }
     }
+    final spaceId = c['space'] as String;
+    await until(
+      () =>
+          owner.rooms.any(
+            (r) => r.id == publicRoom && r.latestActivityMs != null,
+          ) &&
+          owner.rooms.any((r) => r.id == spaceId && r.spaceAvatar != null),
+      'room_activity_and_avatar_sync',
+    );
+    final avatar = owner.rooms.firstWhere((r) => r.id == spaceId).spaceAvatar!;
+    _check(
+      (await session.spaceThumbnail(spaceId, avatar))?.isNotEmpty == true,
+      'space_thumbnail',
+    );
+    _check(
+      await session.spaceThumbnail(spaceId, 'mxc://fixture/stale') == null,
+      'stale_space_thumbnail',
+    );
+    final mentions = await session.roomHighlights(publicRoom, cached: false);
+    _check(
+      mentions.events.any(
+        (e) =>
+            e.eventId == c['highlight'] &&
+            e.sender == bob &&
+            e.threadRoot == c['reportEvent'],
+      ),
+      'historical_thread_highlight',
+    );
+    _check(
+      !mentions.events.any((e) => e.eventId == c['reportEvent']),
+      'ordinary_message_excluded',
+    );
     await session.setRoomFavourite(room, true);
     await until(
       () => owner.rooms.any((value) => value.id == room && value.favourite),
@@ -460,6 +494,25 @@ Future<void> main() async {
       (await read('formatted_peer_ack'))['delivered'] == true,
       'formatted_peer_delivery',
     );
+    final encryptedBody = 'Encrypted highlight for ${c['alice']}';
+    await until(
+      () => owner.messages.any(
+        (m) => m.body == encryptedBody && m.eventId != null,
+      ),
+      'encrypted_highlight_decrypted',
+    );
+    final encryptedId = owner.messages
+        .firstWhere((m) => m.body == encryptedBody)
+        .eventId;
+    for (final cached in [true, false]) {
+      final hits = await session.roomHighlights(room, cached: cached);
+      _check(
+        hits.events.any(
+          (hit) => hit.eventId == encryptedId && hit.sender == bob,
+        ),
+        cached ? 'encrypted_cached_highlight' : 'encrypted_history_highlight',
+      );
+    }
     final original = owner.messages.firstWhere((value) => value.body == body);
     const editedBody = 'Feature **edited** and `code`';
     await session.editMessage(

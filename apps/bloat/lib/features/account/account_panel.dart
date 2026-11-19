@@ -705,9 +705,15 @@ class _AccountContentState extends State<AccountContent> {
             ],
           ),
         if (notifications == null || account == null)
-          const BloatSettingsGroup(
+          BloatSettingsGroup(
             title: 'Desktop notifications',
-            children: [Text('Notifications are available when signed in.')],
+            children: [
+              Text(
+                widget.backend is NotificationBackend
+                    ? 'Connecting to desktop notifications…'
+                    : 'Notifications are available when signed in.',
+              ),
+            ],
           )
         else
           ValueListenableBuilder(
@@ -715,6 +721,11 @@ class _AccountContentState extends State<AccountContent> {
             builder: (context, status, _) {
               final prefs = status.preferences;
               final linux = defaultTargetPlatform == TargetPlatform.linux;
+              final needsPermission = status.permission == 'notDetermined';
+              final alertsOff =
+                  defaultTargetPlatform == TargetPlatform.macOS &&
+                  status.authorized &&
+                  !status.alerts;
               return BloatSettingsGroup(
                 title: 'Desktop notifications',
                 footer: const Text(
@@ -725,6 +736,11 @@ class _AccountContentState extends State<AccountContent> {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Enable notifications'),
+                    subtitle: needsPermission && !prefs.enabled
+                        ? const Text(
+                            'Turn on to request notification permission on this device.',
+                          )
+                        : null,
                     value: prefs.enabled,
                     onChanged: _busy
                         ? null
@@ -732,14 +748,33 @@ class _AccountContentState extends State<AccountContent> {
                             () => notifications.preferences(
                               prefs.copyWith(enabled: value),
                               requestPermission:
-                                  value && status.permission == 'notDetermined',
+                                  value &&
+                                  (needsPermission ||
+                                      defaultTargetPlatform ==
+                                          TargetPlatform.macOS),
                             ),
                           ),
                   ),
-                  if (prefs.enabled && !status.authorized) ...[
+                  if (prefs.enabled && needsPermission) ...[
+                    const Text(
+                      'Bloat needs permission to show notifications on this device.',
+                    ),
+                    BloatTextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => _run(
+                              notifications.requestPermission,
+                              failureMessage: 'Could not request notification permission. Try again.',
+                            ),
+                      child: const Text('Request notification permission'),
+                    ),
+                  ] else if (prefs.enabled &&
+                      (!status.authorized || alertsOff)) ...[
                     Text(
-                      status.permission == 'unsupported' ||
-                              status.permission == 'unavailable'
+                      alertsOff
+                          ? 'Notification alerts are turned off in macOS. Choose a notification style for Bloat in System Settings.'
+                          : status.permission == 'unsupported' ||
+                                status.permission == 'unavailable'
                           ? 'Desktop notifications are unavailable in this session.'
                           : 'Notifications are blocked by your system. Allow Bloat in notification settings.',
                     ),

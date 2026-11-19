@@ -237,6 +237,12 @@ class ReadTracker extends ChangeNotifier {
     final warningBefore = capacityWarning;
     final previous = _windows[room.id];
     final window = _Window(state);
+    final raw = _rooms[room.id] ?? room;
+    if (before?.clearedLatest != null &&
+        before!.clearedLatest == raw.latestEventId &&
+        window.index(before.clearedLatest) < 0) {
+      return;
+    }
     if (before != null && previous != null) {
       final lostUnread = previous.items
           .where(
@@ -261,7 +267,6 @@ class ReadTracker extends ChangeNotifier {
       _windows.remove(removed);
       _coverage.removeWhere((key, _) => key.$1 == removed);
     }
-    final raw = _rooms[room.id] ?? room;
     if (!_progress.containsKey(room.id)) {
       _put(room.id, _initialProgress(window, raw), notify: false);
     } else if (previous != null && previous.items.isNotEmpty) {
@@ -689,6 +694,38 @@ class ReadTracker extends ChangeNotifier {
         (p.reminder == true || _rooms[room]?.markedUnread == true)) {
       _put(room, _copy(p, reminder: false, reminderPending: true));
     }
+  }
+
+  void markRead(ChatRoom room) {
+    final latest = persistableTimelineIdentity(room.latestEventId);
+    final previous = _progress[room.id] ?? const RoomReadProgress();
+    final clearReminder = room.markedUnread || previous.reminder == true;
+    if (latest == null &&
+        (!clearReminder || room.unreadCount > 0 || room.mentionCount > 0)) {
+      throw const ChatFailure(
+        'The latest message is unavailable. Open the room and try again.',
+      );
+    }
+    final next = latest == null
+        ? _copy(previous, reminder: false, reminderPending: true)
+        : RoomReadProgress(
+            seen: latest,
+            fullyRead: latest,
+            clearedLatest: latest,
+            pending: true,
+            reminder: clearReminder ? false : previous.reminder,
+            reminderPending: clearReminder || previous.reminderPending,
+          );
+    if (!_put(room.id, next, notify: false)) {
+      throw const ChatFailure(
+        'Local read tracking is full. Sync pending progress and try again.',
+      );
+    }
+    final window = _windows[room.id];
+    if (latest != null && window != null && window.index(latest) < 0) {
+      _windows.remove(room.id);
+    }
+    notifyListeners();
   }
 
   void remind(String room) {

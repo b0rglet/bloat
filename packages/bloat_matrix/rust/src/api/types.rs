@@ -79,6 +79,8 @@ pub struct RoomSummary {
     pub mention_count: u32,
     pub marked_unread: bool,
     pub latest_event_id: Option<String>,
+    pub latest_activity_ms: Option<u64>,
+    pub space_avatar: Option<String>,
     pub read_event_id: Option<String>,
     pub fully_read_event_id: Option<String>,
     pub is_space: bool,

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 enum RoomMemberAction { kick, ban, unban, role }
 
 class RoomMemberActions {
@@ -66,4 +68,24 @@ abstract interface class RoomDiscoveryBackend {
     String? from,
   });
   Future<RoomDiscoveryPage> spaceHierarchy(String spaceId, {String? from});
+}
+
+typedef RoomHighlight = ({
+  String eventId,
+  String sender,
+  int timestampMs,
+  String? threadRoot,
+});
+typedef RoomHighlightPage = ({List<RoomHighlight> events, String? next});
+
+abstract interface class RoomHighlightsBackend {
+  Future<RoomHighlightPage> roomHighlights(
+    String room, {
+    required bool cached,
+    String? from,
+  });
+}
+
+abstract interface class SpaceAvatarBackend {
+  Future<Uint8List?> spaceThumbnail(String room, String avatar);
 }

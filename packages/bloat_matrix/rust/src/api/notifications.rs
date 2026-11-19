@@ -72,6 +72,34 @@ fn notification_preview(event: &serde_json::Value) -> Option<NotificationPreview
     })
 }
 
+pub struct RoomHighlight {
+    id: String,
+    sender: String,
+    timestamp_ms: u64,
+    thread_root: Option<String>,
+}
+
+impl crate::wire::Wire for RoomHighlight {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.id.write(out);
+        self.sender.write(out);
+        self.timestamp_ms.write(out);
+        self.thread_root.write(out);
+    }
+}
+
+pub struct HighlightPage {
+    events: Vec<RoomHighlight>,
+    next: Option<String>,
+}
+
+impl crate::wire::Wire for HighlightPage {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.events.write(out);
+        self.next.write(out);
+    }
+}
+
 pub(super) async fn install(
     client: &Client,
     sender: broadcast::Sender<IncomingNotification>,
@@ -187,6 +215,84 @@ pub(super) async fn install(
 }
 
 impl ChatSession {
+    pub async fn room_highlights(
+        &self,
+        room_id: String,
+        cached: bool,
+        from: Option<String>,
+    ) -> Result<HighlightPage, CoreError> {
+        self.ensure_open()?;
+        let room = self.room(&room_id)?;
+        let ignored = self
+            .client
+            .subscribe_to_ignore_user_list_changes()
+            .get()
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
+        let project = |event: &matrix_sdk::deserialized_responses::TimelineEvent| {
+            if !event
+                .push_actions()?
+                .iter()
+                .any(|action| action.is_highlight())
+            {
+                return None;
+            }
+            let sender = event.sender()?;
+            if sender == room.own_user_id() || ignored.contains(sender.as_str()) {
+                return None;
+            }
+            let json = serde_json::from_str(event.raw().json().get()).ok()?;
+            let preview = notification_preview(&json)?;
+            Some(RoomHighlight {
+                id: event.event_id()?.to_string(),
+                sender: sender.to_string(),
+                timestamp_ms: event.timestamp().map(|time| u64::from(time.0)).unwrap_or(0),
+                thread_root: preview.thread_root_id,
+            })
+        };
+        let cache_error = || {
+            CoreError::new(
+                CoreErrorKind::Storage,
+                "Could not read cached mentions.",
+                true,
+            )
+        };
+        if cached {
+            let (cache, _owner) = self
+                .client
+                .event_cache()
+                .room(room.room_id())
+                .await
+                .map_err(|_| cache_error())?;
+            let mut events = Vec::new();
+            let mut scanned = 0;
+            cache
+                .rfind_map_event_in_memory_by(|event| {
+                    if let Some(hit) = project(event) {
+                        events.push(hit);
+                    }
+                    scanned += 1;
+                    (events.len() >= 100 || scanned >= 2000).then_some(())
+                })
+                .await
+                .map_err(|_| cache_error())?;
+            return Ok(HighlightPage { events, next: None });
+        }
+        let mut options = matrix_sdk::room::MessagesOptions::backward().from(from.as_deref());
+        options.limit = 100u32.into();
+        let page = room
+            .messages(options)
+            .await
+            .map_err(|err| super::rooms::action_error("search room history for mentions", &err))?;
+        let events = page.chunk.iter().filter_map(project).collect();
+        Ok(HighlightPage {
+            events,
+            next: page
+                .end
+                .filter(|end| !end.is_empty() && Some(end) != from.as_ref()),
+        })
+    }
+
     pub async fn watch_notifications(&self, sink: StreamSink<IncomingNotification>) {
         let mut receiver = self.notifications.subscribe();
         loop {

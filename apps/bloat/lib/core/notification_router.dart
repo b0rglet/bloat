@@ -23,6 +23,8 @@ class NotificationRouter {
   Set<String>? _published;
   StreamSubscription<DesktopEvent>? _events;
   Future<void>? _nativeTail;
+  Future<void>? _permissionRequest;
+  bool _attemptedPermission = false;
   bool _disposed = false, _paused = false, _focused = false;
   int _focusRevision = 0;
   bool _taking = false, _takeAgain = false, _routing = false;
@@ -63,6 +65,45 @@ class NotificationRouter {
       account.coordinator.notice.value =
           'Could not refresh desktop notifications.';
     }
+  }
+
+  // Authorization belongs to this installation. Several restored accounts may
+  // become ready together, and an unanswered prompt must never block startup.
+  void _considerPermission(_AccountNotifications account, String permission) {
+    if (_attemptedPermission ||
+        _paused ||
+        !account.attached ||
+        !account.ready ||
+        !account.preferences.enabled ||
+        permission != 'notDetermined') {
+      return;
+    }
+    unawaited(
+      _requestPermission().catchError((Object _) {
+        if (account.attached && account.preferences.enabled) {
+          account.coordinator.notice.value = 'Could not request desktop notification permission. Retry in Settings → Accounts.';
+        }
+      }),
+    );
+  }
+
+  Future<void> _requestPermission() {
+    _attemptedPermission = true;
+    return _permissionRequest ??= _authorize().whenComplete(
+      () => _permissionRequest = null,
+    );
+  }
+
+  Future<void> _authorize() async {
+    await desktop.requestNotifications();
+    if (_disposed) return;
+    final accounts = _accounts.values
+        .where((account) => account.ready)
+        .toList();
+    await Future.wait([
+      for (final account in accounts)
+        account.coordinator.refresh().catchError(_report),
+    ]);
   }
 
   Future<void> registerAccounts(Set<String> ids) async {
@@ -110,6 +151,7 @@ class NotificationRouter {
       await account.coordinator.start();
       if (!account.attached) return account.coordinator;
       account.ready = true;
+      _considerPermission(account, account.coordinator.status.value.permission);
       if (_paused) await account.coordinator.pauseForQuit();
       await _takeOpens();
       await _routeOpen();
@@ -445,6 +487,7 @@ class _AccountNotifications extends DesktopServices {
     if (_configurationAttempt?.failed == true) await configure(preferences);
     final focusRevision = router._focusRevision;
     final value = await router.desktop.status();
+    router._considerPermission(this, value.permission);
     if (focusRevision == router._focusRevision) router._focused = value.focused;
     return DesktopStatus(
       permission: value.permission,
@@ -475,8 +518,9 @@ class _AccountNotifications extends DesktopServices {
 
   @override
   Future<DesktopStatus> requestNotifications() async {
-    await router.desktop.requestNotifications();
-    return status();
+    if (!attached) return coordinator.status.value;
+    await router._requestPermission();
+    return attached ? status() : coordinator.status.value;
   }
 
   @override

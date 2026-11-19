@@ -417,14 +417,6 @@ Future<void> main() async {
       }
       await binding.endOfFrame;
       ScrollableState? scroll;
-      void enable(Element element) {
-        if (element.widget case final CupertinoSwitch toggle) {
-          toggle.onChanged?.call(true);
-        }
-        element.visitChildElements(enable);
-      }
-
-      enable(galleryElement!);
       final decoded = <String>{};
       void inspect(Element element, [String? attachment]) {
         if (element.widget case final AttachmentView view) {

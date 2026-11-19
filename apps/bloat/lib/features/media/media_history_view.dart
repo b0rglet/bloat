@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import 'package:glass/glass.dart' show GlassButtonStyle;
 
 import '../../app/loading_overlay.dart';
 import '../../app/native_widgets.dart';
@@ -31,7 +30,6 @@ class MediaHistoryView extends StatefulWidget {
 
 class _MediaHistoryViewState extends State<MediaHistoryView> {
   late final MediaHistoryController _history;
-  bool _previews = false;
   @override
   void initState() {
     super.initState();
@@ -69,38 +67,11 @@ class _MediaHistoryViewState extends State<MediaHistoryView> {
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: theme.colors.border)),
               ),
-              child: Row(
-                children: [
-                  GlassTooltip(
-                    message: 'Image previews',
-                    child: Semantics(
-                      toggled: _previews,
-                      child: BloatButton.icon(
-                        style: _previews
-                            ? GlassButtonStyle.tinted
-                            : GlassButtonStyle.plain,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        onPressed: () => setState(() => _previews = !_previews),
-                        icon: Icon(
-                          _previews
-                              ? CupertinoIcons.eye
-                              : CupertinoIcons.eye_slash,
-                          size: 15,
-                        ),
-                        label: const Text('Previews'),
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  BloatIconButton(
-                    tooltip: 'Refresh media',
-                    onPressed: _history.loading ? null : _history.refresh,
-                    icon: const Icon(CupertinoIcons.arrow_clockwise, size: 16),
-                  ),
-                ],
+              alignment: Alignment.centerRight,
+              child: BloatIconButton(
+                tooltip: 'Refresh media',
+                onPressed: _history.loading ? null : _history.refresh,
+                icon: const Icon(CupertinoIcons.arrow_clockwise, size: 16),
               ),
             ),
             Expanded(
@@ -200,7 +171,6 @@ class _MediaHistoryViewState extends State<MediaHistoryView> {
                                   _history.revision,
                                 )),
                                 message: message,
-                                autoPreview: _previews,
                                 load: widget.controller.backend is MediaBackend
                                     ? () => downloadMessageAttachment(
                                         widget.controller.backend
@@ -315,14 +285,12 @@ class MediaHistoryTile extends StatelessWidget {
     this.stream,
     this.onShowMessage,
     this.onShowSecurityDetails,
-    this.autoPreview = false,
   });
   final ChatMessage message;
   final Future<Uint8List> Function()? load;
   final Stream<Uint8List> Function()? stream;
   final VoidCallback? onShowMessage;
   final VoidCallback? onShowSecurityDetails;
-  final bool autoPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -346,7 +314,7 @@ class MediaHistoryTile extends StatelessWidget {
         timestampLabel: timestamp,
         warning: message.authenticity.warning,
         onShowSecurityDetails: onShowSecurityDetails,
-        autoPreview: autoPreview,
+        autoPreview: BloatTheme.of(context).preferences.showInlineImages,
         load: load,
         stream: stream,
         onShowMessage: onShowMessage,

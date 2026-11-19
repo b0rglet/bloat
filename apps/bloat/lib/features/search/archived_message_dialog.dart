@@ -23,6 +23,7 @@ class _ArchivedMessageDialogState extends State<ArchivedMessageDialog> {
     widget.match,
   );
   final _center = GlobalKey();
+  bool _highlight = true;
   final _layout = TimelineLayout();
   @override
   void dispose() {
@@ -107,7 +108,7 @@ class _ArchivedMessageDialogState extends State<ArchivedMessageDialog> {
                         Widget row(int i) {
                           final item = messages[i];
                           return Semantics(
-                            selected: i == selected,
+                            selected: i == selected && _highlight,
                             child: MessageRow(
                               message: ChatMessage(
                                 id: item.eventId,
@@ -123,7 +124,9 @@ class _ArchivedMessageDialogState extends State<ArchivedMessageDialog> {
                               ),
                               timestampLayout: timestamps,
                               usernameColumnWidth: names,
-                              targeted: i == selected,
+                              onDismissSearchResult: i == selected && _highlight
+                                  ? () => setState(() => _highlight = false)
+                                  : null,
                             ),
                           );
                         }

@@ -93,7 +93,9 @@ record!(
     is_space,
     space_children,
     notification_mode,
-    favourite
+    favourite,
+    latest_activity_ms,
+    space_avatar
 );
 record!(
     RoomUpdate,

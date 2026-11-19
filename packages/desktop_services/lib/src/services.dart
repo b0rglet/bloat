@@ -1,6 +1,10 @@
 /// Typed services backed by the registered native platform channels.
 library;
 
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:file_selector_linux/file_selector_linux.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -434,6 +438,83 @@ class DesktopFiles {
       _decodeFiles((await _invokeForView<List>(_viewId, 'files.pick'))!);
   Future<List<DesktopFile>> paste() async =>
       _decodeFiles((await _invokeForView<List>(_viewId, 'files.paste'))!);
+
+  /// Copy the first frame at its original resolution. Clipboard pixels use
+  /// straight RGBA on the wire, including for formats with transparency.
+  Future<void> copyImage(Uint8List encoded) async {
+    if (encoded.isEmpty || encoded.length > DesktopFile.maximumBytes) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'Invalid image size.',
+      );
+    }
+    final buffer = await ui.ImmutableBuffer.fromUint8List(encoded);
+    ui.ImageDescriptor? descriptor;
+    ui.Codec? codec;
+    ui.Image? image;
+    try {
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final width = descriptor.width, height = descriptor.height;
+      if (width > 8192 || height > 8192 || width * height > 16777216) {
+        throw const DesktopException(
+          DesktopErrorCode.invalidInput,
+          'Image too large to copy.',
+        );
+      }
+      codec = await descriptor.instantiateCodec();
+      image = (await codec.getNextFrame()).image;
+      final data = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      if (data == null) {
+        throw const DesktopException(
+          DesktopErrorCode.failed,
+          'Image pixels unavailable.',
+        );
+      }
+      await _invokeForView<void>(_viewId, 'files.copyImage', {
+        'width': width,
+        'height': height,
+        'rgba': data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      });
+    } finally {
+      image?.dispose();
+      codec?.dispose();
+      descriptor?.dispose();
+      buffer.dispose();
+    }
+  }
+
+  Future<bool> saveImage(String name, Uint8List bytes) async {
+    if (defaultTargetPlatform != TargetPlatform.linux) return save(name, bytes);
+    if (bytes.isEmpty || bytes.length > DesktopFile.maximumBytes) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'Invalid image size.',
+      );
+    }
+    final basename = name
+        .split(RegExp(r'[/\\]'))
+        .last
+        .replaceAll(RegExp(r'[\x00-\x1f]'), '');
+    final path = await FileSelectorLinux().getSavePath(
+      suggestedName: basename.isEmpty || basename == '.' || basename == '..'
+          ? 'image'
+          : basename,
+    );
+    if (path == null) return false;
+    final parent = File(path).parent;
+    final staging = await Directory('${parent.path}/.bloat-export-')
+        .createTemp();
+    try {
+      final file = File('${staging.path}/image');
+      await file.writeAsBytes(bytes, flush: true);
+      await file.rename(path);
+    } finally {
+      await staging.delete(recursive: true);
+    }
+    return true;
+  }
 
   /// Pick an explicit destination for a bounded, atomic file export.
   /// Null means the user cancelled. The destination is replaced only by commit.

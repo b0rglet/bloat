@@ -12,15 +12,15 @@ struct NativeFileSource {
 struct NativeFile {
   std::string name, mime;
   StoreBytes bytes;
-  std::shared_ptr<NativeFileSource> source;
-  std::string id;
+  std::shared_ptr<NativeFileSource> source{};
+  std::string id{};
   std::uint64_t size = 0;
 };
 struct FileResult {
   std::vector<NativeFile> files;
   bool cancelled = false;
   std::string error;
-  std::string transfer;
+  std::string transfer{};
   enum class Status { kSucceeded, kCancelled, kFailed };
   Status status() const {
     if (!error.empty()) return Status::kFailed;

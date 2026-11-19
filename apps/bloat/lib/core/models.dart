@@ -42,6 +42,12 @@ extension MessageAuthenticityPresentation on MessageAuthenticity {
 
 enum MessageKind { text, missingKeys, redacted, unsupported, poll }
 
+typedef SearchResultTarget = ({
+  String roomId,
+  String eventId,
+  String? threadRoot,
+});
+
 /// A deliberate local reveal. Identity allows repeating the same request.
 class MessageRevealRequest {
   const MessageRevealRequest(this.eventId);
@@ -60,6 +66,8 @@ class ChatRoom {
     this.mentionCount = 0,
     this.markedUnread = false,
     this.latestEventId,
+    this.latestActivityMs,
+    this.spaceAvatar,
     this.readEventId,
     this.fullyReadEventId,
     this.isSpace = false,
@@ -77,6 +85,8 @@ class ChatRoom {
   final int unreadCount, notificationCount, mentionCount;
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
+  final int? latestActivityMs;
+  final String? spaceAvatar;
   final RoomNotificationMode? notificationMode;
   final bool favourite;
 
@@ -95,6 +105,8 @@ class ChatRoom {
     mentionCount: mentions,
     markedUnread: reminder,
     latestEventId: latestEventId,
+    latestActivityMs: latestActivityMs,
+    spaceAvatar: spaceAvatar,
     readEventId: readEventId,
     fullyReadEventId: fullyReadEventId,
     isSpace: isSpace,

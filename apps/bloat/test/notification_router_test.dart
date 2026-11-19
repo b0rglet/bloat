@@ -22,6 +22,19 @@ class AccountNotificationsBackend extends NotificationTestBackend {
 }
 
 class RouterDesktop extends TestDesktop {
+  int permissionRequests = 0;
+  Completer<void>? permissionGate;
+  @override
+  Future<DesktopStatus> requestNotifications() async {
+    permissionRequests++;
+    await permissionGate?.future;
+    return current = DesktopStatus(
+      permission: 'authorized',
+      alerts: true,
+      preferences: current.preferences,
+    );
+  }
+
   Future<void>? accountsGate;
   Future<void>? configurationGate;
   Object? configurationFailure;
@@ -153,6 +166,39 @@ void main() {
       ),
     ];
   }
+
+  test(
+    'new accounts share one first permission prompt without blocking chat',
+    () async {
+      setUpFixture();
+      desktop.current = const DesktopStatus(permission: 'notDetermined');
+      final prompt = desktop.permissionGate = Completer<void>();
+      await attachBoth();
+      expect(desktop.permissionRequests, 1);
+      expect(router.forAccount('a')!.status.value.preferences.enabled, isTrue);
+      final manual = router.forAccount('b')!.requestPermission();
+      expect(desktop.permissionRequests, 1);
+      prompt.complete();
+      await manual;
+      expect(router.forAccount('a')!.status.value.authorized, isTrue);
+      expect(router.forAccount('b')!.status.value.authorized, isTrue);
+    },
+  );
+
+  test(
+    'a saved opt-out skips the system prompt on a fresh installation',
+    () async {
+      setUpFixture();
+      desktop.current = const DesktopStatus(permission: 'notDetermined');
+      await router.attach(
+        'a',
+        a,
+        preferences: const NotificationPreferences(enabled: false),
+      );
+      expect(desktop.permissionRequests, 0);
+      expect(router.forAccount('a')!.status.value.preferences.enabled, isFalse);
+    },
+  );
 
   for (final automatic in [false, true]) {
     testWidgets(

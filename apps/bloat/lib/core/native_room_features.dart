@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
 
 import 'native_model_adapters.dart';
@@ -7,10 +9,25 @@ import 'room_features_backend.dart';
 
 mixin NativeRoomFeatures
     implements
+        RoomHighlightsBackend,
+        SpaceAvatarBackend,
         RoomAdministrationBackend,
         RoomDiscoveryBackend,
         ConversationToolsBackend {
   matrix.ChatSession get roomFeatureSession;
+
+  @override
+  Future<Uint8List?> spaceThumbnail(String room, String avatar) =>
+      coreCall(() => roomFeatureSession.spaceThumbnail(room, avatar));
+
+  @override
+  Future<RoomHighlightPage> roomHighlights(
+    String room, {
+    required bool cached,
+    String? from,
+  }) => coreCall(
+    () => roomFeatureSession.roomHighlights(room, cached: cached, from: from),
+  );
 
   @override
   Future<NotificationOverride> notificationOverride(String room) => coreCall(

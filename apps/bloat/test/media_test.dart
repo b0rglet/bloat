@@ -13,6 +13,7 @@ import 'package:bloat/features/media/attachment_view.dart';
 import 'package:bloat/platform/desktop_services.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -596,7 +597,7 @@ void main() {
     }),
   );
   testWidgets(
-    'preview is opt-in, decode is bounded, and save uses native export',
+    'collapsed image loads on request and exports the original from its menu',
     (tester) async {
       const attachment = Attachment(
         name: 'Image.png',
@@ -616,6 +617,7 @@ void main() {
           home: CupertinoPageScaffold(
             child: AttachmentView(
               attachment: attachment,
+              autoPreview: false,
               status: SendStatus.sent,
               desktop: desktop,
               load: () async {
@@ -659,7 +661,10 @@ void main() {
       expect(tester.widget<Image>(find.byType(Image)).width, 256);
       expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
       expect(find.text('Image preview unavailable'), findsNothing);
-      await tester.tap(find.text('Save…'));
+      expect(find.text('Save…'), findsNothing);
+      await tester.tap(find.byType(Image), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save image…'));
       await tester.pumpAndSettle();
       expect(desktop.saved, ['Image.png']);
       await tester.runAsync(desktop.changes.close);
@@ -688,7 +693,6 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Load preview'));
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });

@@ -33,6 +33,25 @@ class _SettingsBackend extends ControlledBackend implements AccountBackend {
 }
 
 class _SettingsDesktop extends TestDesktop {
+  int permissionRequests = 0;
+  @override
+  Future<DesktopStatus> requestNotifications() async {
+    permissionRequests++;
+    return current = DesktopStatus(
+      permission: 'authorized',
+      alerts: true,
+      preferences: current.preferences,
+    );
+  }
+
+  @override
+  Future<DesktopStatus> savePreferences(NotificationPreferences value) async =>
+      current = DesktopStatus(
+        permission: current.permission,
+        alerts: current.alerts,
+        preferences: value,
+      );
+
   int requests = 0;
   Completer<void>? gate;
   Object? failure;
@@ -50,6 +69,7 @@ class _SettingsDesktop extends TestDesktop {
 Future<_SettingsDesktop> _showPanel(
   WidgetTester tester, {
   String permission = 'denied',
+  bool enabled = true,
 }) async {
   tester.view.physicalSize = const Size(1000, 1000);
   tester.view.devicePixelRatio = 1;
@@ -60,7 +80,7 @@ Future<_SettingsDesktop> _showPanel(
   final desktop = _SettingsDesktop()
     ..current = DesktopStatus(
       permission: permission,
-      preferences: const NotificationPreferences(enabled: true),
+      preferences: NotificationPreferences(enabled: enabled),
     );
   final notifications = NotificationCoordinator(controller, desktop: desktop);
   addTearDown(() async {
@@ -90,6 +110,45 @@ BloatTextButton _button(WidgetTester tester) => tester.widget<BloatTextButton>(
 );
 
 void main() {
+  testWidgets('first opt-in asks macOS and enables delivery for the account', (
+    tester,
+  ) async {
+    final desktop = await _showPanel(
+      tester,
+      permission: 'notDetermined',
+      enabled: false,
+    );
+    final toggle = tester.widget<BloatSwitchTile>(
+      find.widgetWithText(BloatSwitchTile, 'Enable notifications'),
+    );
+    expect(toggle.value, isFalse);
+    toggle.onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(desktop.permissionRequests, 1);
+    expect(desktop.current.preferences.enabled, isTrue);
+    expect(desktop.current.authorized, isTrue);
+    expect(find.text('Request notification permission'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets(
+    'an enabled account on a new device can request system permission directly',
+    (tester) async {
+      final desktop = await _showPanel(tester, permission: 'notDetermined');
+      final action = find.text('Request notification permission');
+      expect(desktop.permissionRequests, 0);
+      expect(find.text(_buttonLabel), findsNothing);
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(desktop.permissionRequests, 1);
+      expect(desktop.requests, 0);
+      expect(desktop.current.preferences.enabled, isTrue);
+      expect(action, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
   testWidgets(
     'Linux omits unsupported badge/settings controls and explains a missing service',
     (tester) async {

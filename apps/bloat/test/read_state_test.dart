@@ -63,6 +63,35 @@ void main() {
   setUp(() => tracker = ReadTracker({}));
   tearDown(() => tracker.dispose());
 
+  test('mark read clears an unopened room and ignores a stale live window', () {
+    final original = room(reminder: true);
+    window(tracker, original, events: ids.take(2).toList());
+    tracker.markRead(original);
+    expect(tracker.project(original).unreadCount, 0);
+    expect(tracker.project(original).markedUnread, isFalse);
+    expect(tracker.forRoom(original.id)!.fullyRead, ids.last);
+    expect(tracker.forRoom(original.id)!.reminderPending, isTrue);
+    expect(tracker.forRoom(original.id)!.pending, isTrue);
+    window(tracker, original, events: ids.take(2).toList());
+    expect(tracker.project(original).mentionCount, 0);
+    final next = room(latest: r'$next', unread: 1);
+    window(tracker, next, events: [...ids, r'$next']);
+    expect(tracker.firstUnread(next.id), r'$next');
+    expect(tracker.project(next).unreadCount, 1);
+  });
+
+  test('an empty room can clear its reminder without sending a receipt', () {
+    const empty = ChatRoom(
+      id: '!empty:test',
+      name: 'Empty',
+      markedUnread: true,
+    );
+    tracker.markRead(empty);
+    expect(tracker.project(empty).markedUnread, isFalse);
+    expect(tracker.forRoom(empty.id)!.reminderPending, isTrue);
+    expect(tracker.forRoom(empty.id)!.pending, isFalse);
+  });
+
   test('viewed progress clears counts immediately and stale SDK counts cannot restore them', () {
     final raw = room();
     window(tracker, raw);

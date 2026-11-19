@@ -54,11 +54,12 @@ implemented. The package returns `unsupported`; Bloat hides those controls on
 Linux and treats absent badges as an optional decoration. A missing notification
 daemon is described as unavailable, not as a denied permission.
 
-File dialogs, clipboard attachments, file drops, browser OAuth/SSO callbacks and
+General attachment dialogs, pasting attachments, file drops, browser OAuth/SSO callbacks and
 separate Settings windows still need Linux implementations. Unsupported service
 calls fail explicitly; they are not reported as successful or user-cancelled.
 The composer omits Attach and file-drop handling while retaining normal text
-paste. Attachment previews remain available; attachment Save and About's source
+paste. An inline image supports **Copy image** through GTK and **Save image…**
+through a native file chooser. General attachment Save and About's source
 archive export are disabled with an explanation that saving is unavailable on
 this platform. File-service errors are not presented as attachment size limits.
 Settings currently uses Bloat's existing in-window presentation on Linux.

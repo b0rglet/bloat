@@ -334,6 +334,11 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 27 appends the latest SDK event timestamp and optional Space avatar key to
+room summaries. Operation 212 fetches the current Space thumbnail through the
+owning account. Operation 213 returns cached or paged room highlights with
+event IDs, senders, timestamps, thread roots and an optional history cursor.
+
 ABI 26 adds an owned local archive handle. Operation 208 takes a store path,
 protected store key, user ID and device ID. Operation 209 takes the query and
 optional room ID and streams the existing cached-search batch schema. Operation

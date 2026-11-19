@@ -28,7 +28,14 @@ Windows virtual-file providers that require a buffered COM payload still have a
 bounded import path; save a larger virtual attachment to disk and attach that
 file instead.
 
-Previews are separate from full-file transfer. Inline images use a bounded
+Images appear inline by default in conversations and the media inspector.
+Turn off **Settings → Appearance → Messages → Show inline images** to load
+individual previews on demand. Click a preview to zoom or right-click for
+**Copy image** and **Save image…**. Copy puts full-resolution pixels on the
+clipboard (the first frame for animations). Save preserves the original file,
+including animation. Both actions reuse the verified media already in the row.
+
+Inline images use a bounded
 resize/decode and reject unsafe encoded dimensions. Preview and embedded-player
 bytes remain limited to 16 MiB; a larger or unsupported preview does not prevent
 **Save…** from exporting the full file. Playback is offered only where the native

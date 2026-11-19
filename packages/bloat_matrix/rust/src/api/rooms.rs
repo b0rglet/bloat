@@ -102,6 +102,7 @@ pub(super) async fn summary(
     } else {
         Vec::new()
     };
+    let latest = room.latest_event();
     RoomSummary {
         favourite: room.is_favourite(),
         notification_mode,
@@ -119,7 +120,12 @@ pub(super) async fn summary(
         notification_count: receipts.num_notifications.min(u32::MAX as u64) as u32,
         mention_count: receipts.num_mentions.min(u32::MAX as u64) as u32,
         marked_unread: room.is_marked_unread(),
-        latest_event_id: room.latest_event().event_id().map(|id| id.to_string()),
+        latest_event_id: latest.event_id().map(|id| id.to_string()),
+        latest_activity_ms: latest.timestamp().map(|ts| u64::from(ts.0)),
+        space_avatar: room
+            .avatar_url()
+            .filter(|_| room.is_space())
+            .map(|url| url.to_string()),
         read_event_id: receipts
             .latest_active
             .map(|receipt| receipt.event_id.to_string()),
@@ -128,6 +134,27 @@ pub(super) async fn summary(
 }
 
 impl ChatSession {
+    pub async fn space_thumbnail(
+        &self,
+        room_id: String,
+        expected: String,
+    ) -> Result<Option<Vec<u8>>, CoreError> {
+        use matrix_sdk::media::{MediaFormat, MediaThumbnailSettings};
+        self.ensure_open()?;
+        let room = self.room(&room_id)?;
+        if !room.is_space()
+            || room.avatar_url().as_deref().map(|uri| uri.as_str()) != Some(&expected)
+        {
+            return Ok(None);
+        }
+        let size = MediaThumbnailSettings::new(96u32.into(), 96u32.into());
+        let bytes = room
+            .avatar(MediaFormat::Thumbnail(size))
+            .await
+            .map_err(|err| action_error("load the Space avatar", &err))?;
+        Ok(bytes.filter(|value| !value.is_empty() && value.len() <= 1024 * 1024))
+    }
+
     /// Resolve a permalink without joining a room or moving read markers.
     pub async fn resolve_message_link(&self, value: String) -> Result<MessageLocation, CoreError> {
         self.ensure_open()?;

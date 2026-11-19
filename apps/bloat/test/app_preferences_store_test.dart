@@ -32,6 +32,7 @@ void main() {
       final migrated = AppPreferences.fromWorkspace(
         const WorkspaceSnapshot(
           appearance: AppearancePreferences(
+            showInlineImages: false,
             palette: BloatPalette.orange,
             clockFormat: ClockFormat.twelveHour,
           ),
@@ -42,6 +43,8 @@ void main() {
       );
       await store.write(migrated);
       final restored = (await store.read())!;
+      expect(AppearancePreferences.fromJson({}).showInlineImages, isTrue);
+      expect(restored.appearance.showInlineImages, isFalse);
       expect(restored.appearance.palette, BloatPalette.orange);
       expect(restored.appearance.clockFormat, ClockFormat.twelveHour);
       expect(restored.usernameWidth, 180);
@@ -55,6 +58,7 @@ void main() {
     () async {
       final prefs = AppPreferences(
         grouped: false,
+        recentRoomsFirst: true,
         selectedAccountId: 'a' * 32,
         selectedSpaceAccountId: 'b' * 32,
         selectedSpaceId: '!space:matrix.invalid',
@@ -72,6 +76,9 @@ void main() {
       expect(cleared.selectedAccountId, isNull);
       expect(cleared.selectedSpaceId, isNull);
       expect(cleared.grouped, isFalse);
+      expect(cleared.recentRoomsFirst, isTrue);
+      final legacy = prefs.toJson()..remove('recentRoomsFirst');
+      expect(AppPreferences.fromJson(legacy).recentRoomsFirst, isFalse);
     },
   );
 

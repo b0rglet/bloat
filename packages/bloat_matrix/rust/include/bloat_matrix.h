@@ -7,7 +7,10 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v26; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v27; 64-bit only. See docs/native-ffi.md for the wire schema.
+ * Room summaries end with optional activity timestamp (u64 ms) and Space avatar key.
+ * 212 fetches a Space thumbnail (room, expected key) -> optional bytes.
+ * 213 lists highlighted events (room, cached, optional cursor) -> events and optional next cursor.
  * 208 opens a local archive (path, key, user, device) -> archive handle.
  * 209 streams cached search batches (query, optional room); 210 requests its next page (u32).
  * 211 returns local context (room, event, optional thread) -> list of cached results.

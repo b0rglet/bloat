@@ -3,6 +3,23 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum DesktopClipboardImage {
+  static func image(width: Int, height: Int, rgba: Data) -> NSImage? {
+    guard (1...8192).contains(width), (1...8192).contains(height), width * height <= 16777216,
+          rgba.count == width * height * 4, let provider = CGDataProvider(data: rgba as CFData),
+          let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else {
+      return nil
+    }
+    return NSImage(cgImage: image, size: NSSize(width: width, height: height))
+  }
+
+  static func write(_ image: NSImage, to pasteboard: NSPasteboard) -> Bool {
+    pasteboard.clearContents()
+    return pasteboard.writeObjects([image])
+  }
+
   static func png(_ data: Data, maximumBytes: Int) -> Data? {
     guard data.count <= maximumBytes,
           let source = CGImageSourceCreateWithData(data as CFData, nil),

@@ -129,6 +129,13 @@ class _AppearanceContentState extends State<AppearanceContent> {
         BloatSettingsGroup(
           title: 'Messages',
           children: [
+            BloatSwitchTile(
+              dense: true,
+              title: const Text('Show inline images'),
+              value: _preferences.showInlineImages,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(showInlineImages: value)),
+            ),
             BloatSettingsRow(
               label: 'Message text size',
               control: SizedBox(

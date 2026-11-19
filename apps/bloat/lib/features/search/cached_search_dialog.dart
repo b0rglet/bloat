@@ -53,6 +53,7 @@ Future<void> showCachedSearch(
         (accountId: accountId, roomId: match.roomId),
         eventId: match.eventId,
         threadRoot: match.threadRoot,
+        searchResult: true,
       );
     } catch (error) {
       if (context.mounted) {
@@ -78,6 +79,7 @@ Future<void> showCachedSearch(
       rooms.first,
       match.eventId,
       threadRoot: match.threadRoot,
+      searchResult: true,
     );
   } on ChatFailure catch (error) {
     if (context.mounted) showBloatNotice(context, error.message);
@@ -99,6 +101,7 @@ Future<void> showArchivedSearch(
         (accountId: id, roomId: match.roomId),
         eventId: match.eventId,
         threadRoot: match.threadRoot,
+        searchResult: true,
       );
     } on ChatFailure catch (error) {
       if (context.mounted) showBloatNotice(context, error.message);

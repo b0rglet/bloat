@@ -305,7 +305,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       });
       await tester.pumpAndSettle();
-      expect(findGlassTooltip('View image'), findsNWidgets(2));
+      expect(findGlassTooltip('View image'), findsOneWidget);
       await tester.tap(find.byType(Image));
       await tester.pumpAndSettle();
       expect(find.byType(ImageViewer), findsOneWidget);

@@ -26,7 +26,7 @@ class AttachmentView extends StatefulWidget {
     required this.load,
     this.stream,
     this.desktop = const DesktopServices(),
-    this.autoPreview = false,
+    this.autoPreview = true,
   }) : attribution = null,
        timestampLabel = null,
        warning = null,
@@ -47,7 +47,7 @@ class AttachmentView extends StatefulWidget {
     this.onShowMessage,
     this.onShowSecurityDetails,
     this.desktop = const DesktopServices(),
-    this.autoPreview = false,
+    this.autoPreview = true,
   });
   final Attachment attachment;
   final SendStatus status;
@@ -77,7 +77,8 @@ class _AttachmentViewState extends State<AttachmentView> {
   @override
   void initState() {
     super.initState();
-    if (widget.autoPreview && widget.attachment.image) _download(preview: true);
+    _pendingPreview = widget.autoPreview && widget.attachment.image;
+    _startPendingPreview();
   }
 
   @override
@@ -121,12 +122,14 @@ class _AttachmentViewState extends State<AttachmentView> {
   void _startPendingPreview() {
     if (!_pendingPreview ||
         _busy ||
+        widget.status == SendStatus.pending ||
+        widget.load == null ||
         !widget.autoPreview ||
         !widget.attachment.image) {
       return;
     }
     _pendingPreview = false;
-    _download(preview: true);
+    if (widget.attachment.size <= 16 * 1024 * 1024) _download(preview: true);
   }
 
   @override
@@ -305,8 +308,8 @@ class _AttachmentViewState extends State<AttachmentView> {
         builder: (_) => ImageViewer(
           bytes: bytes,
           name: name,
-          onSave: desktop.filesAvailable
-              ? () => desktop.saveAttachment(name, bytes, viewId: viewId)
+          onSave: desktop.canSaveImages
+              ? () => desktop.saveImage(name, bytes, viewId: viewId)
               : null,
         ),
       );
@@ -315,16 +318,70 @@ class _AttachmentViewState extends State<AttachmentView> {
     }
   }
 
-  Widget _previewButton(Widget child) => GlassTooltip(
-    message: 'View image',
-    excludeFromSemantics: true,
-    child: MouseRegion(
-      cursor: SystemMouseCursors.zoomIn,
-      child: CupertinoButton(
-        padding: EdgeInsets.zero,
-        minimumSize: Size.zero,
-        onPressed: _viewImage,
-        child: child,
+  Future<void> _imageMenu(Offset position) async {
+    final bytes = _preview;
+    if (bytes == null || _busy) return;
+    final choice = await showBloatMenu<String>(
+      context: context,
+      position: position,
+      items: const [
+        BloatMenuItem(value: 'copy', child: Text('Copy image')),
+        BloatMenuItem(value: 'save', child: Text('Save image…')),
+      ],
+    );
+    if (!mounted || !identical(bytes, _preview) || choice == null) return;
+    final generation = _contentGeneration;
+    setState(() {
+      _busy = true;
+      _saved = _error = null;
+    });
+    try {
+      String? notice;
+      if (choice == 'copy') {
+        await widget.desktop.copyImage(bytes);
+        notice = 'Image copied.';
+      } else {
+        final saved = await widget.desktop.saveImage(
+          widget.attachment.name,
+          bytes,
+          viewId: defaultTargetPlatform == TargetPlatform.macOS
+              ? View.of(context).viewId
+              : null,
+        );
+        if (saved) notice = 'Image saved.';
+      }
+      if (mounted && generation == _contentGeneration) {
+        setState(() => _saved = notice);
+      }
+    } catch (_) {
+      if (mounted && generation == _contentGeneration) {
+        setState(
+          () => _error = choice == 'copy'
+              ? 'Could not copy the image. Try again.'
+              : 'Could not save the image. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        _startPendingPreview();
+      }
+    }
+  }
+
+  Widget _previewButton(Widget child) => BloatContextMenuRegion(
+    onOpen: _imageMenu,
+    child: GlassTooltip(
+      message: 'View image',
+      excludeFromSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.zoomIn,
+        child: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minimumSize: Size.zero,
+          onPressed: _viewImage,
+          child: child,
+        ),
       ),
     ),
   );
@@ -455,26 +512,22 @@ class _AttachmentViewState extends State<AttachmentView> {
                       : () => _download(preview: true),
                   child: const Text('Load preview'),
                 ),
-              if (_preview != null)
-                BloatTextButton(
-                  onPressed: _viewImage,
-                  child: const Text('View image'),
-                ),
               if (_isPlayableKind) _playButton(),
-              GlassTooltip(
-                message: widget.desktop.filesAvailable
-                    ? 'Save attachment'
-                    : 'Saving attachments is unavailable on this platform.',
-                child: BloatTextButton(
-                  onPressed:
-                      _busy ||
-                          widget.load == null ||
-                          !widget.desktop.filesAvailable
-                      ? null
-                      : _download,
-                  child: const Text('Save…'),
+              if (_preview == null)
+                GlassTooltip(
+                  message: widget.desktop.filesAvailable
+                      ? 'Save attachment'
+                      : 'Saving attachments is unavailable on this platform.',
+                  child: BloatTextButton(
+                    onPressed:
+                        _busy ||
+                            widget.load == null ||
+                            !widget.desktop.filesAvailable
+                        ? null
+                        : _download,
+                    child: const Text('Save…'),
+                  ),
                 ),
-              ),
               if (_busy)
                 const SizedBox.square(
                   dimension: 14,
@@ -641,31 +694,25 @@ class _AttachmentViewState extends State<AttachmentView> {
                     : () => _download(preview: true),
                 icon: const Icon(CupertinoIcons.eye, size: 15),
               ),
-            if (_preview != null)
-              BloatIconButton(
-                tooltip: 'View image',
-                onPressed: _viewImage,
-                icon: const Icon(
-                  CupertinoIcons.arrow_up_left_arrow_down_right,
-                  size: 15,
-                ),
-              ),
             if (_isPlayableKind) _playButton(compact: true),
-            BloatIconButton(
-              tooltip: widget.desktop.filesAvailable
-                  ? 'Save attachment'
-                  : 'Saving attachments is unavailable on this platform.',
-              onPressed:
-                  _busy || widget.load == null || !widget.desktop.filesAvailable
-                  ? null
-                  : _download,
-              icon: _busy
-                  ? const SizedBox.square(
-                      dimension: 15,
-                      child: BloatActivityIndicator(),
-                    )
-                  : const Icon(CupertinoIcons.arrow_down_to_line, size: 15),
-            ),
+            if (_preview == null)
+              BloatIconButton(
+                tooltip: widget.desktop.filesAvailable
+                    ? 'Save attachment'
+                    : 'Saving attachments is unavailable on this platform.',
+                onPressed:
+                    _busy ||
+                        widget.load == null ||
+                        !widget.desktop.filesAvailable
+                    ? null
+                    : _download,
+                icon: _busy
+                    ? const SizedBox.square(
+                        dimension: 15,
+                        child: BloatActivityIndicator(),
+                      )
+                    : const Icon(CupertinoIcons.arrow_down_to_line, size: 15),
+              ),
             if (widget.onShowMessage != null)
               BloatIconButton(
                 tooltip: 'Show message',
@@ -687,12 +734,18 @@ class _AttachmentViewState extends State<AttachmentView> {
   }
 }
 
-Widget? attachmentViewFor(Object backend, String roomId, ChatMessage message) {
+Widget? attachmentViewFor(
+  Object backend,
+  String roomId,
+  ChatMessage message, {
+  required bool autoPreview,
+}) {
   final attachment = message.attachment;
   if (attachment == null) return null;
   return AttachmentView(
     attachment: attachment,
     status: message.status,
+    autoPreview: autoPreview,
     load: backend is MediaBackend
         ? () => downloadMessageAttachment(backend, roomId, message)
         : null,

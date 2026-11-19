@@ -767,6 +767,11 @@ class ChatController {
     _saveWorkspace();
   }
 
+  Future<void> markRead(ChatRoom room) async {
+    reads.markRead(room);
+    await flushLocalState();
+  }
+
   Future<void> markUnread(ChatRoom room) async {
     reads.remind(room.id);
     if (selection.value?.id == room.id) await _clearTimeline();
@@ -876,6 +881,7 @@ class ChatController {
   int get navigationIntent => _navigationIntent;
 
   Future<void> selectRoom(ChatRoom room, {bool userInitiated = true}) async {
+    if (userInitiated && selection.value?.id == room.id) clearSearchHighlight();
     if (room.isSpace) {
       selectSpace(room.id);
       return;
@@ -894,23 +900,30 @@ class ChatController {
     ChatRoom room,
     String eventId, {
     String? threadRoot,
+    bool searchResult = false,
   }) async {
     if (_parent != null) {
       return _parent.navigateToCachedEvent(
         room,
         eventId,
         threadRoot: threadRoot,
+        searchResult: searchResult,
       );
     }
     _navigationIntent++;
     if (_disposed || eventId.isEmpty) return;
     threadRoot ??= _threadTargets[(room.id, eventId)];
-    if (threadRoot != null && threadRoot != eventId && canUseThreads) {
-      if (inspectorBusy.value) {
-        throw const ChatFailure(
-          'Finish the open room action before opening this thread.',
-        );
-      }
+    final inThread =
+        threadRoot != null && threadRoot != eventId && canUseThreads;
+    if (inThread && inspectorBusy.value) {
+      throw const ChatFailure(
+        'Finish the open room action before opening this thread.',
+      );
+    }
+    _account.selectedSearchResult.value = searchResult
+        ? (roomId: room.id, eventId: eventId, threadRoot: threadRoot)
+        : null;
+    if (inThread) {
       await openThread(room, threadRoot, eventId: eventId);
       return;
     }
@@ -936,6 +949,7 @@ class ChatController {
   }
 
   Future<void> navigateToEvent(ChatRoom room, String eventId) async {
+    clearSearchHighlight();
     _navigationIntent++;
     if (_parent != null) _parent._navigationIntent++;
     if (_disposed || eventId.isEmpty) return;
@@ -1045,6 +1059,12 @@ class ChatController {
   }
 
   final messageReveal = ValueNotifier<MessageRevealRequest?>(null);
+  ValueListenable<SearchResultTarget?> get selectedSearchResult =>
+      _account.selectedSearchResult;
+  void clearSearchHighlight() {
+    if (!_account.disposed) _account.selectedSearchResult.value = null;
+  }
+
   bool get canUseThreadSidebar => backend is ConcurrentTimelineBackend;
   void showThreads() {
     if (_disposed ||
@@ -1083,6 +1103,12 @@ class ChatController {
     String? eventId,
   }) async {
     if (_disposed || inspectorBusy.value || !canUseThreads) return;
+    final hit = selectedSearchResult.value;
+    if (hit != null &&
+        hit.threadRoot != null &&
+        hit.threadRoot != rootEventId) {
+      clearSearchHighlight();
+    }
     _navigationIntent++;
     if (_parent != null || backend is! ConcurrentTimelineBackend) {
       await _openTimeline(room, threadRootId: rootEventId, eventId: eventId);
@@ -1190,6 +1216,14 @@ class ChatController {
     threadSidebarOpen.value = keepSidebar;
     threadSidebarPage.value = ThreadSidebarPage.overview;
     final pane = threadPanel.value;
+    final hit = selectedSearchResult.value;
+    if (pane != null &&
+        hit != null &&
+        hit.threadRoot != null &&
+        hit.roomId == pane.selection.value?.id &&
+        hit.threadRoot == pane.timeline.value.threadRootId) {
+      clearSearchHighlight();
+    }
     threadPanel.value = null;
     threadTargetRoot.value = null;
     attachmentComposer.value = selection.value?.id;
@@ -1209,6 +1243,7 @@ class ChatController {
   }
 
   Future<void> returnToLive() async {
+    clearSearchHighlight();
     final room = timeline.value.room;
     if (room == null) return;
     saveScrollAnchor(timeline.value.draftKey, null);
@@ -1296,6 +1331,9 @@ class ChatController {
     String? threadRootId,
     bool preservePosition = false,
   }) async {
+    if (_parent == null && selectedSearchResult.value?.roomId != room.id) {
+      clearSearchHighlight();
+    }
     if (_parent == null && selection.value?.id != room.id) {
       // Switching the main room must not wait for side-view teardown.
       // A later side open waits for its bounded view slot separately.
@@ -1500,6 +1538,14 @@ class ChatController {
     String event,
   ) async {
     final intent = _navigationIntent;
+    final hit = selectedSearchResult.value;
+    if (hit?.roomId == room.id && hit?.eventId == event) {
+      _account.selectedSearchResult.value = (
+        roomId: room.id,
+        eventId: event,
+        threadRoot: root,
+      );
+    }
     await _openTimeline(room);
     if (!_disposed &&
         intent == _navigationIntent &&
@@ -1782,6 +1828,7 @@ class ChatController {
   }
 
   Future<void> selectInvitation(RoomInvitation value) async {
+    clearSearchHighlight();
     if (_disposed || invitation.value?.id == value.id) return;
     final closing = _clearTimeline();
     invitation.value = value;

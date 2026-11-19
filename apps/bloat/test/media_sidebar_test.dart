@@ -1,3 +1,5 @@
+import 'package:bloat/core/appearance.dart';
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -83,38 +85,39 @@ class _SaveDesktop extends DesktopServices {
 }
 
 void main() {
-  testWidgets(
-    'sidebar previews stay opt-in and discard a disabled pending image',
-    (tester) async {
-      final backend = SidebarMediaFake();
-      final main = ChatController(backend);
-      await tester.pumpWidget(
-        BloatApplication(
-          home: MediaHistoryView(controller: main, room: firstRoom),
+  testWidgets('disabling inline images discards a pending gallery preview', (
+    tester,
+  ) async {
+    final backend = SidebarMediaFake();
+    final main = ChatController(backend);
+    Future<void> show(bool previews) => tester.pumpWidget(
+      BloatApplication(
+        theme: bloatTheme(
+          Brightness.dark,
+          preferences: AppearancePreferences(showInlineImages: previews),
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(backend.downloads, 0);
-      expect(find.text('Studio palette.png'), findsOneWidget);
-      expect(find.text('Alex · Thread'), findsOneWidget);
-      expect(find.text('2026-11-04 00:00:00'), findsOneWidget);
-      await tester.tap(findGlassTooltip('Image previews'));
-      await tester.pump();
-      expect(backend.downloads, 1);
-      await tester.tap(findGlassTooltip('Image previews'));
-      await tester.pump();
-      backend.download.complete(Uint8List(1));
-      await tester.pumpAndSettle();
-      expect(find.byType(Image), findsNothing);
-      expect(
-        find.textContaining('Could not load the attachment'),
-        findsNothing,
-      );
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await settleController(tester, main.dispose());
-    },
-  );
+        home: MediaHistoryView(controller: main, room: firstRoom),
+      ),
+    );
+    await show(false);
+    await tester.pumpAndSettle();
+    expect(backend.downloads, 0);
+    expect(find.text('Studio palette.png'), findsOneWidget);
+    expect(find.text('Alex · Thread'), findsOneWidget);
+    expect(find.text('2026-11-04 00:00:00'), findsOneWidget);
+    await show(true);
+    await tester.pump();
+    expect(backend.downloads, 1);
+    await show(false);
+    await tester.pump();
+    backend.download.complete(Uint8List(1));
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsNothing);
+    expect(find.textContaining('Could not load the attachment'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await settleController(tester, main.dispose());
+  });
 
   testWidgets(
     'a long sender cannot clip a sidebar timestamp at large text sizes',
@@ -238,6 +241,10 @@ void main() {
       final main = ChatController(backend);
       await tester.pumpWidget(
         BloatApplication(
+          theme: bloatTheme(
+            Brightness.dark,
+            preferences: const AppearancePreferences(showInlineImages: false),
+          ),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(1.8)),

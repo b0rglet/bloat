@@ -48,7 +48,7 @@ bool FlutterWindow::OnCreate() {
       try {
         if (call.method_name() == "status") {
           std::string preferences =
-              startup_->store().Get(key).value_or("00110");
+              startup_->store().Get(key).value_or("10110");
           if (preferences.size() != 5 ||
               preferences.find_first_not_of("01") != std::string::npos)
             throw desktop_services::StoreFailure(

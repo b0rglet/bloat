@@ -198,6 +198,19 @@ void main() {
       ]);
       final target = find.byKey(const ValueKey(r'target-message-$old-reply'));
       expect(target.hitTestable(), findsOneWidget);
+      expect(
+        find.descendant(of: target, matching: find.text('Search result')),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.text('Search result').hitTestable(), findsOneWidget);
+      await tester.tap(findGlassTooltip('Clear search highlight'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search result'), findsNothing);
+      expect(
+        main.threadPanel.value?.timeline.value.focusEventId,
+        r'$old-reply',
+      );
       await tester.pumpWidget(const SizedBox());
       await settleController(tester, main.dispose());
     },
@@ -263,6 +276,40 @@ void main() {
           find.byKey(const ValueKey('timeline-content')),
         );
         expect(content.opacity, 1);
+        final indicator = find.text('Search result');
+        await tester.pump(const Duration(seconds: 10));
+        expect(indicator, findsOneWidget);
+        expect(
+          tester
+              .widget<ColoredBox>(
+                find.byKey(ValueKey('target-message-\$event-$target')),
+              )
+              .color,
+          BloatTheme.of(tester.element(indicator)).colors.selection,
+        );
+        if (target == 147) {
+          await main.returnToLive();
+        } else if (target == 499) {
+          await main.navigateToCachedEvent(
+            firstRoom,
+            r'$event-498',
+            searchResult: true,
+          );
+          await tester.pumpAndSettle();
+          expect(indicator, findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey(r'target-message-$event-498')),
+              matching: indicator,
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(findGlassTooltip('Clear search highlight'));
+        } else {
+          await main.selectRoom(secondRoom);
+        }
+        await tester.pumpAndSettle();
+        expect(indicator, findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
         await settleController(tester, main.dispose());

@@ -29,6 +29,7 @@ class MessageRow extends StatelessWidget {
     this.onMessageLink,
     this.onOpenThread,
     this.targeted = false,
+    this.onDismissSearchResult,
     this.attachmentView,
     this.pollView,
     this.controller,
@@ -43,6 +44,7 @@ class MessageRow extends StatelessWidget {
   final VoidCallback? onLoadReply, onJumpToReply, onOpenThread;
   final ValueChanged<String>? onMessageLink;
   final bool targeted;
+  final VoidCallback? onDismissSearchResult;
   final Widget? attachmentView;
   final Widget? pollView;
   final ChatController? controller;
@@ -99,7 +101,9 @@ class MessageRow extends StatelessWidget {
   }
 
   Widget _buildRow(BuildContext context, TimestampLayout timestampLayout) {
-    final targeted = this.targeted && message.eventId != null;
+    final searchResult =
+        onDismissSearchResult != null && message.eventId != null;
+    final targeted = (this.targeted || searchResult) && message.eventId != null;
     final theme = BloatTheme.of(context);
     final colors = theme.colors;
     final chat = theme.chat;
@@ -138,7 +142,7 @@ class MessageRow extends StatelessWidget {
     );
     return ColoredBox(
       key: targeted ? ValueKey('target-message-${message.eventId}') : null,
-      color: CupertinoColors.transparent,
+      color: searchResult ? colors.selection : CupertinoColors.transparent,
       child: _stackIfNeeded(
         children: [
           Padding(
@@ -218,6 +222,32 @@ class MessageRow extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (searchResult)
+                              SelectionContainer.disabled(
+                                child: Row(
+                                  children: [
+                                    const Icon(CupertinoIcons.search, size: 13),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        'Search result',
+                                        style: theme.text.small.copyWith(
+                                          color: colors.text,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    BloatIconButton(
+                                      tooltip: 'Clear search highlight',
+                                      onPressed: onDismissSearchResult,
+                                      icon: const Icon(
+                                        CupertinoIcons.xmark,
+                                        size: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             if (message.reply case final ReplyPreview reply)
                               IgnoreBaseline(
                                 child: Padding(
@@ -563,12 +593,17 @@ class MessageRow extends StatelessWidget {
           ),
           if (targeted)
             Positioned(
-              left: 0,
+              left: searchResult ? null : 0,
+              right: searchResult ? 0 : null,
               top: 0,
               bottom: 0,
-              width: 2,
-              child: ColoredBox(
-                color: colors.secondaryText.withValues(alpha: .45),
+              width: searchResult ? 3 : 2,
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: searchResult
+                      ? colors.accent
+                      : colors.secondaryText.withValues(alpha: .45),
+                ),
               ),
             ),
           if (firstUnread)

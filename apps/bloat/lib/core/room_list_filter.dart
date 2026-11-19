@@ -20,6 +20,13 @@ enum RoomListFilter {
   bool get includesInvitations => this == all || this == unread;
 }
 
+int compareRecentActivity(ChatRoom a, ChatRoom b) {
+  final byTime = (b.latestActivityMs ?? -1).compareTo(a.latestActivityMs ?? -1);
+  if (byTime != 0) return byTime;
+  final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  return byName != 0 ? byName : a.id.compareTo(b.id);
+}
+
 int compareRoomFavourites(ChatRoom a, ChatRoom b) {
   if (a.favourite != b.favourite) return a.favourite ? -1 : 1;
   return a.name.toLowerCase().compareTo(b.name.toLowerCase());

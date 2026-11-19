@@ -19,12 +19,13 @@ class RoomDirectoryDialog extends StatefulWidget {
     required this.backend,
     required this.room,
     this.embedded = false,
+    this.inviteOnly = false,
     this.onBeginOperation,
     this.controller,
   });
   final RoomDirectoryBackend backend;
   final ChatRoom room;
-  final bool embedded;
+  final bool embedded, inviteOnly;
   final VoidCallback Function()? onBeginOperation;
   final ChatController? controller;
   @override
@@ -169,6 +170,38 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
     ),
   );
 
+  Widget _inviteField(RoomDirectory value) => value.canInvite
+      ? Row(
+          children: [
+            Expanded(
+              child: BloatTextField(
+                key: const ValueKey('invite-member'),
+                controller: _invite,
+                autofocus: widget.inviteOnly,
+                enabled: !_busy,
+                label: 'Invite a person',
+                placeholder: '@name:example.org',
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(width: 8),
+            BloatButton(
+              key: const ValueKey('invite-member-submit'),
+              onPressed: _busy || _invite.text.trim().isEmpty
+                  ? null
+                  : () => _change(() async {
+                      await widget.backend.inviteRoomMember(
+                        widget.room.id,
+                        _invite.text.trim(),
+                      );
+                      if (mounted) _invite.clear();
+                    }, 'Invitation sent.'),
+              child: const Text('Invite'),
+            ),
+          ],
+        )
+      : const Text('You do not have permission to invite people.');
+
   Widget _frame({required Widget content, required List<Widget> actions}) =>
       widget.embedded
       ? BloatLoadingOverlay(
@@ -177,7 +210,11 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
           child: Padding(padding: const EdgeInsets.all(12), child: content),
         )
       : BloatDialog(
-          title: const Text('Members and room settings'),
+          title: Text(
+            widget.inviteOnly
+                ? 'Invite people to ${widget.room.name}'
+                : 'Members and room settings',
+          ),
           content: BloatLoadingOverlay(
             loading: _loading || _busy,
             label: _busy ? 'Saving room changes' : 'Loading room members',
@@ -222,208 +259,192 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Semantics(liveRegion: true, child: Text(_notice!)),
                     ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: BloatTextField(
-                          key: const ValueKey('member-search'),
-                          controller: _search,
-                          enabled: !_busy,
-                          autofocus: true,
-                          placeholder: 'Find a member by name or Matrix ID',
-                          onChanged: (_) {
-                            _debounce?.cancel();
-                            _generation++;
-                            // Existing page cursors belong to the old query.
-                            setState(() {
-                              _loading = true;
-                              _page = 0;
-                              _pageCursors
-                                ..clear()
-                                ..add(null);
-                            });
-                            _debounce = Timer(
-                              const Duration(milliseconds: 200),
-                              _load,
+                  if (widget.inviteOnly) ...[
+                    if (value != null) _inviteField(value),
+                    if (!_loading && value == null)
+                      BloatTextButton(
+                        onPressed: _load,
+                        child: const Text('Retry'),
+                      ),
+                  ] else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: BloatTextField(
+                            key: const ValueKey('member-search'),
+                            controller: _search,
+                            enabled: !_busy,
+                            autofocus: true,
+                            placeholder: 'Find a member by name or Matrix ID',
+                            onChanged: (_) {
+                              _debounce?.cancel();
+                              _generation++;
+                              // Existing page cursors belong to the old query.
+                              setState(() {
+                                _loading = true;
+                                _page = 0;
+                                _pageCursors
+                                  ..clear()
+                                  ..add(null);
+                              });
+                              _debounce = Timer(
+                                const Duration(milliseconds: 200),
+                                _load,
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        BloatTextButton(
+                          onPressed: _loading || _busy ? null : _load,
+                          child: const Text('Refresh'),
+                        ),
+                      ],
+                    ),
+                    if (value != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          '${value.total} members · ${value.matched} matching${_pageCursors.length > 1 ? ' · page ${_page + 1}' : ''}',
+                          style: BloatTheme.of(context).text.small,
+                        ),
+                      ),
+                      SizedBox(
+                        height: 200,
+                        child: ListView.builder(
+                          itemCount: value.members.length,
+                          itemBuilder: (context, index) {
+                            final person = value.members[index];
+                            final accountBackend =
+                                widget.controller?.accountBackend ??
+                                (widget.backend is ChatBackend
+                                    ? widget.backend as ChatBackend
+                                    : null);
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${person.name}${person.membership == 'invite'
+                                              ? ' · Invited'
+                                              : person.membership == 'ban'
+                                              ? ' · Banned'
+                                              : ''}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        BloatSelectableText(
+                                          person.id,
+                                          style: BloatTheme.of(context)
+                                              .text
+                                              .small,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (person.membership == 'join' &&
+                                      canVerifyUser(accountBackend, person.id))
+                                    BloatTextButton(
+                                      onPressed: () => showUserVerification(
+                                        context,
+                                        backend: accountBackend!,
+                                        userId: person.id,
+                                        controller: widget.controller,
+                                      ),
+                                      child: const Text('Verify user…'),
+                                    ),
+                                  if (safety is RoomAdministrationBackend)
+                                    BloatIconButton(
+                                      tooltip: 'Actions for ${person.id}',
+                                      onPressed: _busy
+                                          ? null
+                                          : () async {
+                                              await showMemberSafety(
+                                                context,
+                                                backend: safety,
+                                                roomId: widget.room.id,
+                                                userId: person.id,
+                                              );
+                                              if (mounted) await _load();
+                                            },
+                                      icon: const Icon(
+                                        CupertinoIcons.ellipsis,
+                                        size: 18,
+                                      ),
+                                    ),
+                                ],
+                              ),
                             );
                           },
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      BloatTextButton(
-                        onPressed: _loading || _busy ? null : _load,
-                        child: const Text('Refresh'),
-                      ),
-                    ],
-                  ),
-                  if (value != null) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        '${value.total} members · ${value.matched} matching${_pageCursors.length > 1 ? ' · page ${_page + 1}' : ''}',
-                        style: BloatTheme.of(context).text.small,
-                      ),
-                    ),
-                    SizedBox(
-                      height: 200,
-                      child: ListView.builder(
-                        itemCount: value.members.length,
-                        itemBuilder: (context, index) {
-                          final person = value.members[index];
-                          final accountBackend =
-                              widget.controller?.accountBackend ??
-                              (widget.backend is ChatBackend
-                                  ? widget.backend as ChatBackend
-                                  : null);
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '${person.name}${person.membership == 'invite'
-                                            ? ' · Invited'
-                                            : person.membership == 'ban'
-                                            ? ' · Banned'
-                                            : ''}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      BloatSelectableText(
-                                        person.id,
-                                        style: BloatTheme.of(context)
-                                            .text
-                                            .small,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (person.membership == 'join' &&
-                                    canVerifyUser(accountBackend, person.id))
-                                  BloatTextButton(
-                                    onPressed: () => showUserVerification(
-                                      context,
-                                      backend: accountBackend!,
-                                      userId: person.id,
-                                      controller: widget.controller,
-                                    ),
-                                    child: const Text('Verify user…'),
-                                  ),
-                                if (safety is RoomAdministrationBackend)
-                                  BloatIconButton(
-                                    tooltip: 'Actions for ${person.id}',
-                                    onPressed: _busy
-                                        ? null
-                                        : () async {
-                                            await showMemberSafety(
-                                              context,
-                                              backend: safety,
-                                              roomId: widget.room.id,
-                                              userId: person.id,
-                                            );
-                                            if (mounted) await _load();
-                                          },
-                                    icon: const Icon(
-                                      CupertinoIcons.ellipsis,
-                                      size: 18,
-                                    ),
-                                  ),
-                              ],
+                      if (_pageCursors.length > 1)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            BloatTextButton(
+                              onPressed: _loading || _busy || _page == 0
+                                  ? null
+                                  : () => _load(page: _page - 1),
+                              child: const Text('Previous'),
                             ),
+                            BloatTextButton(
+                              onPressed:
+                                  _loading ||
+                                      _busy ||
+                                      _page + 1 >= _pageCursors.length
+                                  ? null
+                                  : () => _load(page: _page + 1),
+                              child: const Text('Next'),
+                            ),
+                          ],
+                        ),
+                      const BloatDivider(),
+                      if (safety is RoomAdministrationBackend)
+                        BloatTextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => showIgnoredUsers(context, safety),
+                          child: const Text('Manage ignored users…'),
+                        ),
+                      _setting(
+                        'Name',
+                        _name,
+                        value.canSetName,
+                        _name.text.trim().isNotEmpty &&
+                            _name.text != _savedName,
+                        () => _change(() async {
+                          final text = _name.text;
+                          await widget.backend.setRoomName(
+                            widget.room.id,
+                            text,
                           );
-                        },
+                          _savedName = text;
+                        }, 'Room name saved.'),
                       ),
-                    ),
-                    if (_pageCursors.length > 1)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          BloatTextButton(
-                            onPressed: _loading || _busy || _page == 0
-                                ? null
-                                : () => _load(page: _page - 1),
-                            child: const Text('Previous'),
-                          ),
-                          BloatTextButton(
-                            onPressed:
-                                _loading ||
-                                    _busy ||
-                                    _page + 1 >= _pageCursors.length
-                                ? null
-                                : () => _load(page: _page + 1),
-                            child: const Text('Next'),
-                          ),
-                        ],
+                      _setting(
+                        'Topic',
+                        _topic,
+                        value.canSetTopic,
+                        _topic.text != _savedTopic,
+                        () => _change(() async {
+                          final text = _topic.text;
+                          await widget.backend.setRoomTopic(
+                            widget.room.id,
+                            text,
+                          );
+                          _savedTopic = text;
+                        }, 'Room topic saved.'),
+                        maxLines: 3,
                       ),
-                    const BloatDivider(),
-                    if (safety is RoomAdministrationBackend)
-                      BloatTextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => showIgnoredUsers(context, safety),
-                        child: const Text('Manage ignored users…'),
-                      ),
-                    _setting(
-                      'Name',
-                      _name,
-                      value.canSetName,
-                      _name.text.trim().isNotEmpty && _name.text != _savedName,
-                      () => _change(() async {
-                        final text = _name.text;
-                        await widget.backend.setRoomName(widget.room.id, text);
-                        _savedName = text;
-                      }, 'Room name saved.'),
-                    ),
-                    _setting(
-                      'Topic',
-                      _topic,
-                      value.canSetTopic,
-                      _topic.text != _savedTopic,
-                      () => _change(() async {
-                        final text = _topic.text;
-                        await widget.backend.setRoomTopic(widget.room.id, text);
-                        _savedTopic = text;
-                      }, 'Room topic saved.'),
-                      maxLines: 3,
-                    ),
-                    const SizedBox(height: 16),
-                    if (value.canInvite)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: BloatTextField(
-                              key: const ValueKey('invite-member'),
-                              controller: _invite,
-                              enabled: !_busy,
-                              label: 'Invite a person',
-                              placeholder: '@name:example.org',
-                              onChanged: (_) => setState(() {}),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          BloatButton(
-                            key: const ValueKey('invite-member-submit'),
-                            onPressed: _busy || _invite.text.trim().isEmpty
-                                ? null
-                                : () => _change(() async {
-                                    await widget.backend.inviteRoomMember(
-                                      widget.room.id,
-                                      _invite.text.trim(),
-                                    );
-                                    if (mounted) _invite.clear();
-                                  }, 'Invitation sent.'),
-                            child: const Text('Invite'),
-                          ),
-                        ],
-                      )
-                    else
-                      const Text(
-                        'You do not have permission to invite people.',
-                      ),
+                      const SizedBox(height: 16),
+                      _inviteField(value),
+                    ],
                   ],
                 ],
               ),

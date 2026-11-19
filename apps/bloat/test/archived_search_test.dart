@@ -11,6 +11,7 @@ import 'package:bloat/features/search/cached_search_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/multi_account_backend.dart';
+import 'support/glass_finders.dart';
 
 CachedMessageMatch hit(
   String body, {
@@ -136,6 +137,14 @@ void main() {
         isTrue,
       );
       expect(archive.selected, [target.eventId]);
+      expect(
+        find.descendant(of: row, matching: find.text('Search result')),
+        findsOneWidget,
+      );
+      await tester.tap(findGlassTooltip('Clear search highlight'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search result'), findsNothing);
+      expect(find.text('Thread in ${sharedRoom.name}'), findsOneWidget);
     },
   );
   testWidgets(

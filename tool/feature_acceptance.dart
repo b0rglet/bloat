@@ -88,6 +88,26 @@ Future<void> main(List<String> arguments) => toolMain(() async {
               body: {'msgtype': 'm.text', 'body': 'Disposable report target'},
             ) as Map)['event_id']
             as String;
+    final highlight =
+        (await matrixRequest(
+              server,
+              '/_matrix/client/v3/rooms/${Uri.encodeComponent(publicRoom)}/send/m.room.message/feature-highlight',
+              token: bobToken,
+              method: 'PUT',
+              body: {
+                'msgtype': 'm.text',
+                'body': 'Mention from a thread',
+                'm.mentions': {
+                  'user_ids': ['@alice:${fixture.server.name}'],
+                },
+                'm.relates_to': {
+                  'rel_type': 'm.thread',
+                  'event_id': reportEvent,
+                  'm.in_reply_to': {'event_id': reportEvent},
+                },
+              },
+            ) as Map)['event_id']
+            as String;
     final partialProxy = await FaultProxy.create(server)
       ..rejectSignatureUploads = true;
     final ownerProxy = await FaultProxy.create(server)
@@ -136,6 +156,7 @@ Future<void> main(List<String> arguments) => toolMain(() async {
           'publicRoom': publicRoom,
           'space': space,
           'reportEvent': reportEvent,
+          'highlight': highlight,
           'alice': '@alice:${fixture.server.name}',
           'bob': '@bob:${fixture.server.name}',
           'freshUser': '@fresh:${fixture.server.name}',
@@ -145,6 +166,21 @@ Future<void> main(List<String> arguments) => toolMain(() async {
         timeout: const Duration(minutes: 12),
         onRecord: (record, input) async {
           switch (record['stage']) {
+            case 'set_space_avatar':
+              final profile = await matrixRequest(
+                server,
+                '/_matrix/client/v3/profile/${Uri.encodeComponent('@fresh:${fixture.server.name}')}/avatar_url',
+                token: aliceToken,
+              ) as Map;
+              await matrixRequest(
+                server,
+                '/_matrix/client/v3/rooms/${Uri.encodeComponent(space)}/state/m.room.avatar/',
+                token: aliceToken,
+                method: 'PUT',
+                body: {'url': profile['avatar_url']},
+              );
+              input.writeln(jsonEncode({'set': true}));
+              await input.flush();
             case 'verify_room_notification':
               final rules =
                   (await matrixRequest(
@@ -236,6 +272,14 @@ Future<void> main(List<String> arguments) => toolMain(() async {
                           message['body'] == 'Feature **bold** and `code`',
                     ),
                 description: 'formatted encrypted message at the peer',
+              );
+              await bob.call(
+                'send',
+                args: {
+                  'room': fixture.room,
+                  'body':
+                      'Encrypted highlight for @alice:${fixture.server.name}',
+                },
               );
               input.writeln(jsonEncode({'delivered': true}));
               await input.flush();

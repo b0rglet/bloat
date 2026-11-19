@@ -101,7 +101,7 @@ void TestPreferences() {
   Directory directory;
   bloat::DesktopPreferences preferences(directory.path);
   assert((preferences.Read() ==
-          bloat::NotificationPreferences{false, false, true, true, false}));
+          bloat::NotificationPreferences{true, false, true, true, false}));
   const bloat::NotificationPreferences changed = {true, true, false, false, true};
   preferences.Write(changed);
   assert(preferences.Read() == changed);

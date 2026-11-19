@@ -287,7 +287,7 @@ Future<void> main() async {
       threadJumps.add(threadWatch.elapsedMicroseconds);
       final target = backend.event(room.id, [0, 17000, 99999][cycles % 3]);
       final roomWatch = Stopwatch()..start();
-      await owner!.navigateToCachedEvent(room, target);
+      await owner!.navigateToCachedEvent(room, target, searchResult: true);
       await until(() => visible(owner!, target));
       roomJumps.add(roomWatch.elapsedMicroseconds);
       if (owner!.threadSidebarOpen.value) wideCycles++;

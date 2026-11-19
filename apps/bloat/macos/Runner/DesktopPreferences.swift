@@ -15,7 +15,7 @@ final class DesktopPreferences {
         }
         result(nil)
       case "status":
-        result(["preferences":["enabled":defaults.bool(forKey: "notification.enabled"),
+        result(["preferences":["enabled":defaults.object(forKey: "notification.enabled") as? Bool ?? true,
           "previews":defaults.bool(forKey: "notification.previews"),
           "sound":defaults.object(forKey: "notification.sound") as? Bool ?? true,
           "badge":defaults.object(forKey: "notification.badge") as? Bool ?? true,

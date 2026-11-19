@@ -624,7 +624,11 @@ redactions, late decryption and ignore-policy changes invalidate the affected
 account's results. In an all-account search, other accounts keep their rows
 and continue paging. **Retry search** refreshes the affected accounts.
 Results open the original event through SDK context, using locally stored
-context while offline.
+context while offline. The selected row has a tinted background and a
+**Search result** label in rooms, threads and archives. It stays marked while
+you read or scroll. Use the × beside the label to clear it, choose another
+result, or leave the conversation. Returning to the latest messages also
+clears it.
 See [search validation](performance.md) for the measured large-history costs.
 
 Current-room search also offers **Load older history**. This is explicit,
@@ -694,7 +698,11 @@ Playback is explicitly unavailable on Windows/Linux and for unsupported formats.
 Native decoder checks and packaged-app visual/audio acceptance remain distinct.
 
 The room sidebar offers All, Unread, Mentions and Favourites filters. Favourites
-use Matrix room tags. **Join a room → Browse public rooms** opens discovery;
+use Matrix room tags. **Sort conversations → Recent activity** orders rooms by
+the latest SDK event timestamp, including across accounts in the combined list.
+Muted conversations are hidden in this sort and available under **Favourites first**.
+Bloat remembers the sort choice. The Space rail displays each Space’s avatar
+from its owning account, with its initial as a fallback. **Join a room → Browse public rooms** opens discovery;
 selected Spaces offer hierarchy browsing beyond already joined rooms. Joins
 target immutable room IDs with routing hints. Member actions expose ignore,
 kick/ban/unban and role editing according to current SDK/server permissions;
@@ -970,7 +978,13 @@ and drafts exist only in memory.
   slash. Code spans, code blocks, block quotes and link labels are excluded
   when extracting mentions.
   Incoming messages that match the account's highlight rules carry an @ beside
-  the sender. The sidebar's Mentions filter finds rooms with unread mentions.
+  the sender. Click a room’s @ badge or choose **Mentions and highlights** in
+  its context menu to open a matching message or thread reply. The list covers
+  read and unread highlights. **Search older messages** pages through room history
+  when the event is outside the cache.
+- Right-click a room or open its ellipsis for read status, favourites,
+  notifications, invitations, sharing, details and leaving. Shift+F10 opens the
+  same menu from a focused row. Actions target the room’s account.
 - Each active account checks its encrypted search index as soon as room sync starts.
   Committed event-cache writes wake the indexer. A 150 ms window groups a burst
   of messages into one pass. It processes up to 1,024 changes per batch and
@@ -991,7 +1005,12 @@ and drafts exist only in memory.
   levels required for messaging, moderation and individual room settings.
 - The bridge sends complete snapshots of at most 500 visible messages. Flutter
   builds only visible rows, and the decoded-image cache is capped at 64 MiB.
-- Native macOS Notification Center integration: explicit opt-in, OS permission
+- Desktop notifications start enabled for new accounts. On a new Mac, Bloat
+  requests permission after sign-in. Existing disabled accounts stay disabled.
+  In **Settings → Accounts → Desktop notifications**, **Request notification
+  permission** retries an unanswered request and **Open notification settings**
+  opens the OS controls after denial.
+- Native macOS Notification Center integration includes OS permission
   status/settings, private previews by default, optional sounds, highlights-only
   alerts, and Dock unread counts. The SDK supplies push-rule-filtered events;
   Bloat suppresses own messages, first-sync history, old reconnect events, and
@@ -1118,7 +1137,7 @@ presses actual system notification cards through Accessibility. See the
 automation permissions and remaining cold-launch/lock-screen/sound cases.
 
 Encrypted images/files use the SDK durable attachment queue, encrypted media
-cache, bounded downloads and explicit previews. Native macOS pick/paste/drop/save
+cache and bounded inline image previews. Native macOS pick/paste/drop/save
 operations and actual upload progress are covered alongside process kill,
 retry/cancel and corrupt/oversized download tests. See
 [attachment behavior and validation](encrypted-attachments.md).

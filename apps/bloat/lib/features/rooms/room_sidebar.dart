@@ -4,6 +4,12 @@ import 'conversation_tools_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
+import '../../core/read_state.dart';
+import '../../core/room_directory_backend.dart';
+import 'room_dialogs.dart';
+import 'room_directory_dialog.dart';
 
 import '../../app/native_widgets.dart';
 import '../../app/chrome.dart';
@@ -20,6 +26,7 @@ import '../../core/room_features_backend.dart';
 import '../../core/room_list_filter.dart';
 import '../../platform/desktop_shortcuts.dart';
 import 'room_discovery_dialog.dart';
+import 'room_highlights_dialog.dart';
 
 class RoomSidebar extends StatefulWidget {
   const RoomSidebar({
@@ -60,6 +67,27 @@ class RoomSidebar extends StatefulWidget {
 class _RoomSidebarState extends State<RoomSidebar> {
   final _search = TextEditingController();
   bool _menuOpen = false;
+  bool _localRecentFirst = false;
+  bool get _recentFirst =>
+      widget.navigation?.recentRoomsFirst ?? _localRecentFirst;
+  bool _includedInSort(ChatRoom room) =>
+      !_recentFirst || room.notificationMode != RoomNotificationMode.muted;
+  void _setRecentFirst(bool recent) {
+    final navigation = widget.navigation;
+    if (navigation != null) {
+      navigation.setRecentRoomsFirst(recent);
+    } else {
+      setState(() => _localRecentFirst = recent);
+    }
+  }
+
+  Iterable<ChatRoom> get _scopedRooms =>
+      widget.navigation?.visibleRooms.map((e) => e.room) ??
+      widget.controller.visibleRooms;
+  List<T> _orderRooms<T>(Iterable<T> rows, ChatRoom Function(T) room) =>
+      _recentFirst
+      ? (rows.toList()..sort((a, b) => compareRecentActivity(room(a), room(b))))
+      : favouritesFirst(rows, isFavourite: (row) => room(row).favourite);
   RoomListFilter _filter = RoomListFilter.all;
   final _favouritePending = <(ChatController, String)>{};
 
@@ -67,19 +95,26 @@ class _RoomSidebarState extends State<RoomSidebar> {
     ChatController controller,
     String roomId,
     Offset position,
+    AccountView? account,
   ) async {
     final administration = controller.accountBackend;
-    if (_menuOpen ||
-        (!controller.canConfigureRoomNotifications &&
-            administration is! RoomAdministrationBackend)) {
-      return;
-    }
+    if (_menuOpen) return;
     final room = controller.rooms.value
         .where((r) => r.id == roomId)
         .firstOrNull;
     if (room == null) return;
     final action = controller.roomActions.value[roomId];
     final muted = room.notificationMode == RoomNotificationMode.muted;
+    final unread = RoomListFilter.unread.includes(room);
+    bool targetAvailable() =>
+        mounted &&
+        (account == null
+            ? identical(widget.controller, controller)
+            : identical(
+                widget.navigation?.account(account.id)?.controller,
+                controller,
+              )) &&
+        controller.rooms.value.any((r) => r.id == roomId);
     _menuOpen = true;
     final reveal = widget.controller.obscureConversation();
     try {
@@ -89,6 +124,16 @@ class _RoomSidebarState extends State<RoomSidebar> {
           context: context,
           position: position,
           items: [
+            if (administration is ReadStateBackend)
+              BloatMenuItem(
+                value: 'read',
+                child: Text(unread ? 'Mark as read' : 'Mark as unread'),
+              ),
+            if (administration is RoomHighlightsBackend)
+              const BloatMenuItem(
+                value: 'highlights',
+                child: Text('Mentions and highlights'),
+              ),
             if (controller.canConfigureRoomNotifications)
               BloatMenuItem(
                 value: 'mute',
@@ -114,16 +159,98 @@ class _RoomSidebarState extends State<RoomSidebar> {
                       : 'Add to favourites',
                 ),
               ),
+            if (administration is ConversationToolsBackend)
+              const BloatMenuItem(
+                value: 'notifications',
+                child: Text('Notification settings…'),
+              ),
+            const BloatMenuDivider(),
+            if (administration is RoomDirectoryBackend)
+              const BloatMenuItem(
+                value: 'invite',
+                child: Text('Invite people…'),
+              ),
+            const BloatMenuItem(value: 'share', child: Text('Copy room link')),
+            const BloatMenuItem(value: 'details', child: Text('Room details…')),
+            if (controller.canManageRooms) ...[
+              const BloatMenuDivider(),
+              BloatMenuItem(
+                value: 'leave',
+                child: Text(
+                  'Leave room…',
+                  style: TextStyle(color: BloatTheme.of(context).colors.error),
+                ),
+              ),
+            ],
           ],
         );
       } finally {
-        reveal();
         _menuOpen = false;
+        reveal();
       }
-      if (mounted && desired != null) {
-        if (desired == 'mute') {
+      if (!mounted || !targetAvailable() || desired == null) return;
+      final current = controller.rooms.value.firstWhere((r) => r.id == roomId);
+      switch (desired) {
+        case 'read':
+          if (unread) {
+            await controller.markRead(current);
+          } else {
+            await controller.markUnread(current);
+          }
+        case 'notifications':
+          await showConversationTool(
+            context,
+            controller,
+            current,
+            RoomTool.notifications,
+          );
+        case 'invite':
+          await conversationToolDialog<void>(
+            context,
+            widget.controller,
+            (_) => RoomDirectoryDialog(
+              room: current,
+              backend: administration as RoomDirectoryBackend,
+              controller: controller,
+              inviteOnly: true,
+            ),
+          );
+        case 'share':
+          final user = administration.userId;
+          final separator = user.indexOf(':');
+          final via = separator >= 0 && separator + 1 < user.length
+              ? '?via=${Uri.encodeComponent(user.substring(separator + 1))}'
+              : '';
+          await Clipboard.setData(
+            ClipboardData(
+              text: 'https://matrix.to/#/${Uri.encodeComponent(roomId)}$via',
+            ),
+          );
+          if (mounted) showBloatNotice(context, 'Room link copied.');
+        case 'details':
+          if (identical(widget.controller, controller)) {
+            await showRoomDetails(context, controller, current);
+          } else {
+            await conversationToolDialog<void>(
+              context,
+              widget.controller,
+              (_) => RoomDetailsDialog(controller: controller, room: current),
+            );
+          }
+        case 'leave':
+          final leave = await confirmLeaveRoom(
+            context,
+            widget.controller,
+            current,
+          );
+          if (leave == true && targetAvailable()) {
+            await controller.leaveRoom(current);
+          }
+        case 'highlights':
+          await _showHighlights(controller, room, account);
+        case 'mute':
           await controller.setRoomMuted(roomId, !muted);
-        } else if (administration is RoomAdministrationBackend) {
+        case 'favourite':
           setState(() => _favouritePending.add((controller, roomId)));
           try {
             await (administration as RoomAdministrationBackend)
@@ -133,7 +260,6 @@ class _RoomSidebarState extends State<RoomSidebar> {
               setState(() => _favouritePending.remove((controller, roomId)));
             }
           }
-        }
       }
     } catch (error) {
       if (mounted) {
@@ -142,6 +268,46 @@ class _RoomSidebarState extends State<RoomSidebar> {
           error is ChatFailure
               ? error.message
               : 'Could not update this conversation. Try again.',
+        );
+      }
+    }
+  }
+
+  Future<void> _showHighlights(
+    ChatController owner,
+    ChatRoom room,
+    AccountView? account,
+  ) async {
+    final source = owner.accountBackend;
+    if (source is! RoomHighlightsBackend) return;
+    final navigation = widget.navigation;
+    final hit = await conversationToolDialog<RoomHighlight>(
+      context,
+      widget.controller,
+      (_) => RoomHighlightsDialog(
+        room: room,
+        backend: source as RoomHighlightsBackend,
+      ),
+    );
+    if (!mounted || hit == null) return;
+    if (account != null && navigation != null) {
+      if (!identical(navigation.account(account.id)?.controller, owner)) return;
+      await navigation.openRoom(
+        (accountId: account.id, roomId: room.id),
+        eventId: hit.eventId,
+        threadRoot: hit.threadRoot,
+        searchResult: true,
+      );
+    } else if (identical(widget.controller, owner)) {
+      final current = owner.rooms.value
+          .where((r) => r.id == room.id)
+          .firstOrNull;
+      if (current != null) {
+        await owner.navigateToCachedEvent(
+          current,
+          hit.eventId,
+          threadRoot: hit.threadRoot,
+          searchResult: true,
         );
       }
     }
@@ -180,6 +346,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
   List<({Widget child, double width})> _readBadges(
     ChatRoom room,
     BloatColors colors,
+    VoidCallback? openHighlights,
   ) {
     if (room.unreadCount == 0 && room.mentionCount == 0 && !room.markedUnread) {
       return const [];
@@ -202,20 +369,35 @@ class _RoomSidebarState extends State<RoomSidebar> {
       )..layout();
       final width = painter.width + 10;
       painter.dispose();
+      final chip = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        decoration: BoxDecoration(
+          color: highlight ? colors.accent : colors.text.withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(label, style: style),
+      );
+      final actionable = highlight && openHighlights != null;
       return (
-        width: width,
+        width: actionable
+            ? width.clamp(
+                GlassControlSize.small.minimumDimension(context),
+                double.infinity,
+              )
+            : width,
         child: GlassTooltip(
           message: hint,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              color: highlight
-                  ? colors.accent
-                  : colors.text.withValues(alpha: .08),
-              borderRadius: BorderRadius.circular(5),
-            ),
-            child: Text(label, style: style),
-          ),
+          excludeFromSemantics: actionable,
+          child: actionable
+              ? GlassButton(
+                  size: GlassControlSize.small,
+                  style: GlassButtonStyle.plain,
+                  padding: EdgeInsets.zero,
+                  semanticLabel: hint,
+                  onPressed: openHighlights,
+                  child: chip,
+                )
+              : chip,
         ),
       );
     }
@@ -243,7 +425,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
       if (room.mentionCount > 0)
         badge(
           room.mentionCount > 99 ? '@99+' : '@${room.mentionCount}',
-          '${room.mentionCount} unread mentions',
+          '${room.mentionCount} unread ${room.mentionCount == 1 ? 'highlight' : 'highlights'} · Show mentions and highlights',
           true,
         ),
     ];
@@ -300,7 +482,13 @@ class _RoomSidebarState extends State<RoomSidebar> {
             ),
           ),
         ),
-      ..._readBadges(room, colors),
+      ..._readBadges(
+        room,
+        colors,
+        owner.accountBackend is RoomHighlightsBackend
+            ? () => _navigate(_showHighlights(owner, room, account))
+            : null,
+      ),
     ];
     final indicatorWidth =
         indicators.fold<double>(
@@ -314,9 +502,9 @@ class _RoomSidebarState extends State<RoomSidebar> {
         selected: selected,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: showAccount ? 47 : 33),
-          child: GestureDetector(
-            onSecondaryTapDown: (details) =>
-                unawaited(_roomMenu(owner, room.id, details.globalPosition)),
+          child: BloatContextMenuRegion(
+            onOpen: (position) =>
+                unawaited(_roomMenu(owner, room.id, position, account)),
             child: GlassButton(
               key: qualified ? ValueKey(ref!) : ValueKey('room-${room.id}'),
               size: GlassControlSize.small,
@@ -341,7 +529,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                   // indicators move below it and wrap at the user's text size.
                   final stacked =
                       indicators.isNotEmpty &&
-                      indicatorWidth + 6 > (constraints.maxWidth - 25) * .45;
+                      indicatorWidth + 6 > (constraints.maxWidth - 49) * .45;
                   return Row(
                     children: [
                       BloatSymbolIcon(
@@ -406,6 +594,27 @@ class _RoomSidebarState extends State<RoomSidebar> {
                           const SizedBox(width: 6),
                           indicator.child,
                         ],
+                      Builder(
+                        builder: (buttonContext) => GlassTooltip(
+                          message: 'Conversation options',
+                          child: GlassButton(
+                            size: GlassControlSize.small,
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            style: GlassButtonStyle.plain,
+                            semanticLabel: 'Options for ${room.name}',
+                            onPressed: () => _roomMenu(
+                              owner,
+                              room.id,
+                              BloatContextMenuRegion.anchor(buttonContext),
+                              account,
+                            ),
+                            child: const Icon(
+                              CupertinoIcons.ellipsis,
+                              size: 16,
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   );
                 },
@@ -480,6 +689,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
     final rooms = navigation.visibleRooms
         .where(
           (entry) =>
+              _includedInSort(entry.room) &&
               _filter.includes(entry.room) &&
               (entry.room.name.toLowerCase().contains(query) ||
                   entry.account.userId.toLowerCase().contains(query)),
@@ -506,9 +716,9 @@ class _RoomSidebarState extends State<RoomSidebar> {
             navigation.selectedSpace!.accountId != account.id) {
           continue;
         }
-        final ownRooms = favouritesFirst(
+        final ownRooms = _orderRooms(
           rooms.where((entry) => entry.account.id == account.id),
-          isFavourite: (entry) => entry.room.favourite,
+          (entry) => entry.room,
         );
         final ownInvites = invitations
             .where((entry) => entry.account.id == account.id)
@@ -533,10 +743,14 @@ class _RoomSidebarState extends State<RoomSidebar> {
         rows.addAll(invitations);
       }
       rooms.sort((a, b) {
-        final byName = compareRoomFavourites(a.room, b.room);
-        return byName != 0
-            ? byName
-            : a.account.userId.compareTo(b.account.userId);
+        final byRoom = _recentFirst
+            ? compareRecentActivity(a.room, b.room)
+            : compareRoomFavourites(a.room, b.room);
+        if (byRoom != 0) return byRoom;
+        final byAccount = a.account.userId.compareTo(b.account.userId);
+        return byAccount != 0
+            ? byAccount
+            : a.account.id.compareTo(b.account.id);
       });
       rows.addAll(rooms);
     }
@@ -598,8 +812,14 @@ class _RoomSidebarState extends State<RoomSidebar> {
 
   Widget _emptyConversations(String query) {
     final filtered = _filter != RoomListFilter.all;
+    final hiddenByMute =
+        _recentFirst &&
+        query.isEmpty &&
+        _scopedRooms.any((r) => !_includedInSort(r) && _filter.includes(r));
     final message = query.isNotEmpty
         ? 'No conversations found.'
+        : hiddenByMute
+        ? 'Muted conversations are hidden from Recent activity.'
         : switch (_filter) {
             RoomListFilter.unread => 'No unread conversations.',
             RoomListFilter.mentions => 'No conversations with mentions.',
@@ -621,6 +841,13 @@ class _RoomSidebarState extends State<RoomSidebar> {
               color: BloatTheme.of(context).colors.secondaryText,
             ),
           ),
+          if (hiddenByMute) ...[
+            const SizedBox(height: 8),
+            BloatTextButton(
+              onPressed: () => _setRecentFirst(false),
+              child: const Text('Switch to Favourites first'),
+            ),
+          ],
           if (filtered || query.isNotEmpty) ...[
             const SizedBox(height: 8),
             BloatTextButton(
@@ -765,7 +992,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                           builder: (context, _) => Padding(
                             padding: const EdgeInsets.only(right: 7),
                             child: Text(
-                              '${widget.navigation?.visibleRooms.length ?? widget.controller.visibleRooms.length}',
+                              '${_scopedRooms.where(_includedInSort).length}',
                               style: TextStyle(
                                 fontSize: 10,
                                 color: colors.secondaryText,
@@ -960,6 +1187,38 @@ class _RoomSidebarState extends State<RoomSidebar> {
                         size: 16,
                       ),
                     ),
+                  BloatMenuButton<bool>(
+                    key: const ValueKey('conversation-sort'),
+                    tooltip: 'Sort conversations',
+                    icon: const Icon(
+                      CupertinoIcons.arrow_up_arrow_down,
+                      size: 16,
+                    ),
+                    onSelected: _setRecentFirst,
+                    itemBuilder: (_) => [
+                      for (final recent in [true, false])
+                        BloatMenuItem(
+                          value: recent,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 22,
+                                child: _recentFirst == recent
+                                    ? const Icon(
+                                        CupertinoIcons.check_mark,
+                                        size: 14,
+                                      )
+                                    : null,
+                              ),
+                              Text(
+                                recent ? 'Recent activity' : 'Favourites first',
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
                   BloatMenuButton<RoomListFilter>(
                     key: const ValueKey('conversation-filter'),
                     tooltip: 'Filter conversations',
@@ -1026,17 +1285,14 @@ class _RoomSidebarState extends State<RoomSidebar> {
                       ]),
                       builder: (context, _) {
                         final query = _search.text.trim().toLowerCase();
-                        final rooms = favouritesFirst(
-                          (widget.navigation?.visibleRooms.map(
-                                    (entry) => entry.room,
-                                  ) ??
-                                  widget.controller.visibleRooms)
-                              .where(
-                                (r) =>
-                                    _filter.includes(r) &&
-                                    r.name.toLowerCase().contains(query),
-                              ),
-                          isFavourite: (room) => room.favourite,
+                        final rooms = _orderRooms(
+                          _scopedRooms.where(
+                            (r) =>
+                                _includedInSort(r) &&
+                                _filter.includes(r) &&
+                                r.name.toLowerCase().contains(query),
+                          ),
+                          (room) => room,
                         );
                         final invites = widget.controller.invitations.value
                             .where(

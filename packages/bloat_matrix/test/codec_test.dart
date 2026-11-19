@@ -144,10 +144,10 @@ void main() {
       );
     },
   );
-  test('ABI 26 rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 26);
+  test('ABI 27 rejects mismatched libraries, VM APIs and reply frames', () {
+    expect(nativeAbiVersion, 27);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
-    for (final version in [0, 25, 27]) {
+    for (final version in [0, 26, 28]) {
       expect(
         () => validateNativeAbi(libraryVersion: version, dartApiMajor: 2),
         throwsStateError,
@@ -166,7 +166,7 @@ void main() {
       null,
       Uint8List(0),
       Uint8List.fromList([24]),
-      Uint8List.fromList([27]),
+      Uint8List.fromList([28]),
     ]) {
       expect(() => readNativeFrame(frame), throwsFormatException);
     }
@@ -176,7 +176,7 @@ void main() {
     expect(frame.u32(), 7);
     frame.finish();
   });
-  test('ABI 25 room changes preserve notification modes and favourites', () {
+  test('room changes preserve notification settings, favourites, activity and avatars', () {
     for (final mode in [null, ...RoomNotificationMode.values]) {
       final writer = WireWriter()
         ..u32(9)
@@ -196,7 +196,11 @@ void main() {
         ..u32(0)
         ..boolean(mode != null);
       if (mode != null) writer.u32(mode.index);
-      writer.boolean(true);
+      writer
+        ..boolean(true)
+        ..boolean(true)
+        ..u64(1234567)
+        ..optionalString('mxc://test/avatar');
       final bytes = writer.finish();
       final reader = WireReader(bytes);
       final change = readRoomChange(reader);
@@ -204,6 +208,8 @@ void main() {
       expect(change.revision, 9);
       expect(change.room!.notificationMode, mode);
       expect(change.room!.favourite, isTrue);
+      expect(change.room!.latestActivityMs, 1234567);
+      expect(change.room!.spaceAvatar, 'mxc://test/avatar');
       expect(change.room!.unreadCount, 7);
       expect(change.room!.notificationCount, 3);
       expect(change.room!.mentionCount, 2);
@@ -213,7 +219,7 @@ void main() {
         () => readRoomChange(
           WireReader(Uint8List.sublistView(bytes, 0, bytes.length - 1)),
         ),
-        throwsRangeError,
+        throwsFormatException,
       );
     }
   });
