@@ -334,6 +334,12 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 28 carries the sender's room avatar key and the optional Matrix timestamp
+for each timeline read receipt. Operation 214 reads a member's display name
+and avatar key from the account's local room state. Operation 215 loads a
+96-pixel thumbnail through the SDK after checking that room member's current
+avatar key. Thumbnail bytes are fetched separately from timeline updates.
+
 ABI 27 appends the latest SDK event timestamp and optional Space avatar key to
 room summaries. Operation 212 fetches the current Space thumbnail through the
 owning account. Operation 213 returns cached or paged room highlights with

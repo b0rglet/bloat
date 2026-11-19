@@ -155,6 +155,60 @@ impl ChatSession {
         Ok(bytes.filter(|value| !value.is_empty() && value.len() <= 1024 * 1024))
     }
 
+    pub async fn member_profile(
+        &self,
+        room: String,
+        user: String,
+    ) -> Result<MemberProfile, CoreError> {
+        self.ensure_open()?;
+        let id = user_target(&user)?;
+        let member = self
+            .room(&room)?
+            .get_member_no_sync(&id)
+            .await
+            .map_err(|err| action_error("read the room member profile", &err))?;
+        Ok(MemberProfile {
+            name: member
+                .as_ref()
+                .map(|m| {
+                    super::presentation::format_sender_name(
+                        &id,
+                        m.display_name(),
+                        m.name_ambiguous(),
+                    )
+                })
+                .unwrap_or_else(|| id.to_string()),
+            avatar_key: member.and_then(|m| m.avatar_url().map(ToString::to_string)),
+        })
+    }
+
+    pub async fn member_thumbnail(
+        &self,
+        room: String,
+        user: String,
+        expected: String,
+    ) -> Result<Option<Vec<u8>>, CoreError> {
+        use matrix_sdk::media::{MediaFormat, MediaThumbnailSettings};
+        self.ensure_open()?;
+        let id = user_target(&user)?;
+        let member = self
+            .room(&room)?
+            .get_member_no_sync(&id)
+            .await
+            .map_err(|err| action_error("read the room member profile", &err))?;
+        let Some(member) =
+            member.filter(|m| m.avatar_url().is_some_and(|uri| uri.as_str() == expected))
+        else {
+            return Ok(None);
+        };
+        let size = MediaThumbnailSettings::new(96u32.into(), 96u32.into());
+        let bytes = member
+            .avatar(MediaFormat::Thumbnail(size))
+            .await
+            .map_err(|err| action_error("load the member avatar", &err))?;
+        Ok(bytes.filter(|bytes| !bytes.is_empty() && bytes.len() <= 1024 * 1024))
+    }
+
     /// Resolve a permalink without joining a room or moving read markers.
     pub async fn resolve_message_link(&self, value: String) -> Result<MessageLocation, CoreError> {
         self.ensure_open()?;

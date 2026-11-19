@@ -137,6 +137,21 @@
           "sha256": "baccb205ae45f0b421be1657259b4943ac40c95094ab877f3bcbe12cd544dcbe"
         }
       ]
+    },
+    {
+      "id": "Unicode Emoji",
+      "version": "18.0",
+      "source_url": "https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt",
+      "license": "Unicode-3.0",
+      "license_file": "licenses/source-assets/unicode-emoji.txt",
+      "license_sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+      "files": [
+        {
+          "path": "apps/bloat/assets/emoji/emoji-test.txt",
+          "upstream_path": "emoji/emoji-test.txt",
+          "sha256": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a"
+        }
+      ]
     }
   ]
 }

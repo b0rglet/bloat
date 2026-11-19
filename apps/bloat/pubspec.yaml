@@ -32,6 +32,7 @@ dev_dependencies:
 
 flutter:
   assets:
+    - assets/emoji/emoji-test.txt
     - assets/licenses/notices.json
     - assets/licenses/mpl-sources.zip
   config:

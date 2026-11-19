@@ -7,8 +7,12 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v27; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v28; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Room summaries end with optional activity timestamp (u64 ms) and Space avatar key.
+ * Timeline read receipts contain a user ID and optional u64 timestamp in ms.
+ * Messages end with an optional sender avatar key. 214 reads local member profiles
+ * (room, user) -> name, optional avatar key. 215 fetches a thumbnail
+ * (room, user, expected key) -> optional bytes.
  * 212 fetches a Space thumbnail (room, expected key) -> optional bytes.
  * 213 lists highlighted events (room, cached, optional cursor) -> events and optional next cursor.
  * 208 opens a local archive (path, key, user, device) -> archive handle.

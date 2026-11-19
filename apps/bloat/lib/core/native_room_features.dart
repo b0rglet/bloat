@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
 
 import 'native_model_adapters.dart';
+import 'member_directory.dart';
 import 'conversation_tools_backend.dart';
 import 'room_management_backend.dart';
 import 'room_features_backend.dart';
@@ -11,10 +12,19 @@ mixin NativeRoomFeatures
     implements
         RoomHighlightsBackend,
         SpaceAvatarBackend,
+        MemberDirectoryBackend,
         RoomAdministrationBackend,
         RoomDiscoveryBackend,
         ConversationToolsBackend {
   matrix.ChatSession get roomFeatureSession;
+
+  @override
+  late final members = MemberDirectory(
+    loadProfile: (room, user) =>
+        coreCall(() => roomFeatureSession.memberProfile(room, user)),
+    loadThumbnail: (room, user, avatar) =>
+        coreCall(() => roomFeatureSession.memberThumbnail(room, user, avatar)),
+  );
 
   @override
   Future<Uint8List?> spaceThumbnail(String room, String avatar) =>

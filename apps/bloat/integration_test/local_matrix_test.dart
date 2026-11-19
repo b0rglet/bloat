@@ -23,6 +23,7 @@ import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/native_backend.dart';
 import 'package:bloat/features/timeline/irc_message_row.dart';
+import 'package:bloat/features/timeline/member_avatars.dart';
 import 'package:bloat/features/timeline/username_column_handle.dart';
 import 'package:bloat/platform/desktop_services.dart';
 import 'package:bloat/platform/session_vault.dart';
@@ -380,6 +381,7 @@ Future<void> main() async {
       final png = base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZGL+DwABFAEG1rmmRQAAAABJRU5ErkJggg==',
       );
+      await bob.setProfileAvatar('image/png', png);
       await bob.sendAttachment(roomId, 'Fixture image.png', 'image/png', png);
       final preview = find.byWidgetPredicate(
         (w) => w is Image && w.semanticLabel == 'View image: Fixture image.png',
@@ -389,6 +391,17 @@ Future<void> main() async {
         'automatic inline image preview',
       );
       expect(tester.widget<Image>(preview).width, 256);
+      final senderPhotos = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is MemberAvatar && w.user == bob!.userId,
+        ),
+        matching: find.byType(Image),
+      );
+      await until(
+        () => senderPhotos.evaluate().isNotEmpty,
+        'authenticated sender avatar',
+      );
+
       const draft = 'An encrypted draft surviving the next launch';
       await tester.tap(input);
       await tester.pump();
@@ -541,11 +554,30 @@ Future<void> main() async {
       await until(
         () => controller.timeline.value.messages.any(
           (message) =>
-              message.eventId == sentId && message.readBy.contains(bob!.userId),
+              message.eventId == sentId &&
+              message.readers.any((reader) => reader.userId == bob!.userId),
         ),
         'live public read receipt in the encrypted timeline',
       );
-      expect(findGlassTooltip('Read by\n${bob.userId}'), findsOneWidget);
+      final marker = find.byKey(ValueKey('read-receipts-$sentId'));
+      await until(
+        () => marker.evaluate().isNotEmpty,
+        'reader avatar on the exact message',
+      );
+      await tester.tap(marker);
+      await until(
+        () => find.text('Read up to this message').evaluate().isNotEmpty,
+        'reader details',
+      );
+      expect(
+        find.descendant(
+          of: find.byType(BloatDialog),
+          matching: find.text(bob.userId),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
       await controller.flushLocalState();
       expect(controller.workspace.drafts, isEmpty);
       await until(
@@ -893,25 +925,39 @@ Future<void> main() async {
         'encrypted reply with edited target preview',
       );
       await actionMenu(original);
-      await tester.tap(find.text('👍').last);
+      await tester.tap(find.text('Choose emoji…'));
+      final emojiSearch = find.byWidgetPredicate(
+        (w) => w is BloatTextField && w.label == 'Search emoji',
+      );
+      await until(
+        () => emojiSearch.evaluate().isNotEmpty,
+        'open reaction picker',
+      );
+      await tester.enterText(emojiSearch, 'woman astronaut medium-dark');
+      final chosenEmoji = find.byKey(const ValueKey('👩🏾‍🚀'));
+      await until(
+        () => chosenEmoji.evaluate().isNotEmpty,
+        'filtered emoji variant',
+      );
+      await tester.tap(chosenEmoji);
       await until(
         () => received.any(
           (m) =>
               m.eventId == originalEvent &&
               m.reactions.any(
-                (r) => r.key == '👍' && r.count == 1 && !r.selected,
+                (r) => r.key == '👩🏾‍🚀' && r.count == 1 && !r.selected,
               ),
         ),
         'GUI reaction reaches the second client',
       );
       await until(
         () => find
-            .byKey(ValueKey('reaction-${original.id}-👍'))
+            .byKey(ValueKey('reaction-${original.id}-👩🏾‍🚀'))
             .evaluate()
             .isNotEmpty,
         'selected reaction chip',
       );
-      final chip = find.byKey(ValueKey('reaction-${original.id}-👍'));
+      final chip = find.byKey(ValueKey('reaction-${original.id}-👩🏾‍🚀'));
       await tester.ensureVisible(chip);
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(chip);
@@ -1002,7 +1048,7 @@ Future<void> main() async {
       final declined = (await roomFixture('invitation'))['room'] as String;
       await until(
         () =>
-            controller.invitations.value.any((invite) => invite.id == declined),
+            find.byKey(ValueKey('invitation-$declined')).evaluate().isNotEmpty,
         'incoming invitation',
       );
       await tester.tap(find.byKey(ValueKey('invitation-$declined')));
@@ -1018,7 +1064,7 @@ Future<void> main() async {
       final dm = (await bob.startDirectMessage('@alice:bloat.local')).room!;
       expect(dm.encrypted, isTrue);
       await until(
-        () => controller.invitations.value.any((invite) => invite.id == dm.id),
+        () => find.byKey(ValueKey('invitation-${dm.id}')).evaluate().isNotEmpty,
         'direct-message invitation',
       );
       await tester.tap(find.byKey(ValueKey('invitation-${dm.id}')));

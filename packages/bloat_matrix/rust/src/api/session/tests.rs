@@ -1129,7 +1129,7 @@ async fn local_encrypted_roundtrip_and_restore() {
         read_message
             .read_by
             .iter()
-            .any(|id| id == bob.client.user_id().unwrap().as_str())
+            .any(|reader| reader.user_id == bob.client.user_id().unwrap().as_str())
     );
     // Seen receipts may move beyond a gap, but fully-read must remain at
     // the contiguous frontier until the intervening content is read.
@@ -1236,7 +1236,7 @@ async fn local_encrypted_roundtrip_and_restore() {
         on_alice
             .read_by
             .iter()
-            .any(|id| id == bob.client.user_id().unwrap().as_str())
+            .any(|reader| reader.user_id == bob.client.user_id().unwrap().as_str())
     );
     // The latest-event service is lazy. Registering a summary must produce
     // an event fence so delayed unread snapshots cannot hide new arrivals.

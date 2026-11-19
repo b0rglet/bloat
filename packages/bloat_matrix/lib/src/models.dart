@@ -297,6 +297,9 @@ class Poll {
   final bool closed, resultsVisible, canVote, canEnd, edited;
 }
 
+typedef MessageReader = ({String userId, int? timestampMs});
+typedef MemberProfile = ({String name, String? avatarKey});
+
 class TimelineMessage {
   const TimelineMessage({
     this.poll,
@@ -312,7 +315,8 @@ class TimelineMessage {
     required this.isOwn,
     required this.status,
     required this.kind,
-    this.readBy = const [],
+    this.readers = const [],
+    this.senderAvatar,
     this.highlighted = false,
     this.notifiable = true,
     this.edited = false,
@@ -344,7 +348,8 @@ class TimelineMessage {
   final bool isOwn;
   final MessageStatus status;
   final MessageKind kind;
-  final List<String> readBy;
+  final List<MessageReader> readers;
+  final String? senderAvatar;
   final bool highlighted, notifiable;
   final bool edited, canReply, canEdit, canRedact, canReact;
   final ReplyPreview? reply;

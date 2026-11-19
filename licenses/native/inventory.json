@@ -11,6 +11,7 @@
   "cargo_lock_sha256": "beda6e7ef39a7d46dc7186cc8df86eded4dfc0e3f6bab6180f955c3eedd8213c",
   "checkout_inputs_sha256": {
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
+    "apps/bloat/assets/emoji/emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
     "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
@@ -33,8 +34,9 @@
     "licenses/native/supplements/tantivy-LICENSE.txt": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
     "licenses/source-assets/flutter-sdk-template-assets.txt": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
     "licenses/source-assets/flutter-template-images.txt": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
-    "licenses/source-assets/manifest.json": "b79cd7efb98fd44a5d7cc3164163d35b2067c97f5566f359ecdc91ff0620ee94",
+    "licenses/source-assets/manifest.json": "9646080b221dd7d847a0e4a756455af9cf60b4e2f6ab32f146cad95ff6bca779",
     "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
+    "licenses/source-assets/unicode-emoji.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
     "packages/bloat_matrix/rust/Cargo.toml": "f9b12a0120d959d1d3a2027c5a287d9a8603c4e33e21c123a8bd142d71357b7d",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",

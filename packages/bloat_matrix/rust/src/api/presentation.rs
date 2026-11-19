@@ -297,6 +297,12 @@ pub(super) fn map_window_for_user<'a>(
                 transaction_id: event.transaction_id().map(ToString::to_string),
                 sender_id: event.sender().to_string(),
                 sender_name: profile_name(event),
+                sender_avatar: match event.sender_profile() {
+                    TimelineDetails::Ready(profile) => {
+                        profile.avatar_url.as_ref().map(ToString::to_string)
+                    }
+                    _ => None,
+                },
                 body,
                 formatted_body: event.content().as_message().and_then(|message| {
                     let formatted = match message.msgtype() {
@@ -319,9 +325,15 @@ pub(super) fn map_window_for_user<'a>(
                 kind,
                 read_by: event
                     .read_receipts()
-                    .keys()
-                    .filter(|user| user.as_str() != event.sender().as_str())
-                    .map(ToString::to_string)
+                    .iter()
+                    .filter(|(reader, _)| {
+                        reader.as_str() != event.sender().as_str()
+                            && user.is_none_or(|own| own.as_str() != reader.as_str())
+                    })
+                    .map(|(reader, receipt)| super::types::MessageReader {
+                        user_id: reader.to_string(),
+                        timestamp_ms: receipt.ts.map(|time| u64::from(time.get())),
+                    })
                     .collect(),
                 highlighted: event.is_highlighted(),
                 notifiable: false,

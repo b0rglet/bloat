@@ -17,7 +17,9 @@ void main() {
               ? List.filled(6, 'A message that wraps naturally.').join(' ')
               : 'A compact message',
           timestamp: DateTime(2026, 10, 30, 12, 34),
-          readBy: decorated ? const ['@reader:test'] : const [],
+          readers: decorated
+              ? const [(userId: '@reader:test', timestamp: null)]
+              : const [],
           reply: scenario == 'reply'
               ? const ReplyPreview(
                   eventId: r'$original',

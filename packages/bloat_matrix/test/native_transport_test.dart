@@ -19,24 +19,21 @@ Future<void> _busyIsolate(SendPort port) async {
 }
 
 void main() {
-  test(
-    'loaded native library exports ABI 27 and rejects a schema mismatch',
-    () {
-      final actual = ffi.bloat_abi_version();
-      expect(actual, nativeAbiVersion);
-      validateNativeAbi(
-        libraryVersion: actual,
+  test('loaded native library exports the expected ABI and rejects a schema mismatch', () {
+    final actual = ffi.bloat_abi_version();
+    expect(actual, nativeAbiVersion);
+    validateNativeAbi(
+      libraryVersion: actual,
+      dartApiMajor: NativeApi.majorVersion,
+    );
+    expect(
+      () => validateNativeAbi(
+        libraryVersion: actual - 1,
         dartApiMajor: NativeApi.majorVersion,
-      );
-      expect(
-        () => validateNativeAbi(
-          libraryVersion: actual - 1,
-          dartApiMajor: NativeApi.majorVersion,
-        ),
-        throwsStateError,
-      );
-    },
-  );
+      ),
+      throwsStateError,
+    );
+  });
   test(
     'manual native ABI returns typed errors and ordered bounded snapshots',
     () async {

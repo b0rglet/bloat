@@ -53,6 +53,42 @@ Iterable<TextSpan> spans(InlineSpan value) sync* {
 }
 
 void main() {
+  testWidgets(
+    'forward separators disappear without altering links or literal slashes',
+    (tester) async {
+      const link = 'https://example.org/one/two';
+      for (final html in [
+        null,
+        '<p>/////</p><p><strong>News</strong> <a href="$link">$link</a></p>',
+        '<em>///</em><br><br><strong>News</strong> <a href="$link">$link</a>',
+      ]) {
+        await showMessage(tester, body: '/////\r\n\r\nNews $link', html: html);
+        expect(paragraph(tester).text.toPlainText(), 'News $link');
+        expect(
+          spans(paragraph(tester).text).where((s) => s.recognizer != null),
+          hasLength(1),
+        );
+      }
+      for (final body in [
+        '////',
+        '/usr/bin/tool\noutput',
+        '/// docs\nmore',
+        'a\n////\nb',
+        '//\nhello',
+      ]) {
+        await showMessage(tester, body: body);
+        expect(paragraph(tester).text.toPlainText(), body);
+      }
+      await showMessage(tester, html: '<code>////</code><br>example');
+      expect(paragraph(tester).text.toPlainText(), '////\nexample');
+      await showMessage(tester, html: '<pre><code>////\nexample</code></pre>');
+      expect(
+        tester.widget<MessageCodeBlock>(find.byType(MessageCodeBlock)).code,
+        '////\nexample',
+      );
+    },
+  );
+
   test(
     'external links accept web URLs but never commands, files or credentials',
     () {

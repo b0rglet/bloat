@@ -1,3 +1,6 @@
+import '../../core/member_directory.dart';
+import 'member_avatars.dart';
+
 import 'package:glass/glass.dart';
 
 import '../../app/glass_widgets.dart';
@@ -358,6 +361,10 @@ class _ConversationViewState extends State<ConversationView> {
   Widget _buildTimeline(BuildContext context) {
     final state = widget.state;
     final room = state.room!;
+    final source = widget.controller.accountBackend;
+    final members = source is MemberDirectoryBackend
+        ? (source as MemberDirectoryBackend).members
+        : null;
     final colors = BloatTheme.of(context).colors;
     if (state.loading) {
       return const Center(child: BloatActivityIndicator());
@@ -376,9 +383,18 @@ class _ConversationViewState extends State<ConversationView> {
                 .where((message) => message.timestampKnown)
                 .map((message) => message.timestamp),
           );
+          final maxReaders = state.messages.fold<int>(
+            0,
+            (count, message) => math.max(count, message.readers.length),
+          );
+          final readerWidth = MessageReaders.width(
+            maxReaders,
+            timestamps.aboveMessage || timestamps.stacked,
+          );
           final nameWidth = widget.layout.widthForViewport(
             constraints.maxWidth,
             timestampWidth: timestamps.width,
+            readerWidth: readerWidth,
           );
           final reversed = state.messages.reversed.toList(growable: false);
           _position.viewportHeight = constraints.maxHeight;
@@ -523,6 +539,8 @@ class _ConversationViewState extends State<ConversationView> {
                                     draftKey: state.draftKey,
                                     message: message,
                                     child: MessageRow(
+                                      roomId: room.id,
+                                      members: members,
                                       controller: widget.controller,
                                       onDismissSearchResult:
                                           selectedEvent != null &&
@@ -669,6 +687,7 @@ class _ConversationViewState extends State<ConversationView> {
                         maxWidth: widget.layout.maxWidthForViewport(
                           constraints.maxWidth,
                           timestampWidth: timestamps.width,
+                          readerWidth: readerWidth,
                         ),
                         onResize: widget.layout.resizeUsernameColumn,
                         onReset: widget.layout.resetUsernameColumn,

@@ -125,6 +125,8 @@ record!(
     pending,
     failed
 );
+record!(MessageReader, user_id, timestamp_ms);
+record!(MemberProfile, name, avatar_key);
 record!(PendingChange, transaction_id, kind, failed, can_retry);
 record!(PollAnswer, id, text, votes, selected);
 record!(
@@ -169,7 +171,8 @@ record!(
     thread_reply_count,
     authenticity,
     poll,
-    formatted_body
+    formatted_body,
+    sender_avatar
 );
 record!(
     TimelineUpdate,

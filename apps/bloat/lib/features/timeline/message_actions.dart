@@ -1,4 +1,5 @@
 import '../../app/glass_widgets.dart';
+import 'reaction_picker.dart';
 
 import 'dart:async';
 
@@ -66,49 +67,6 @@ class _MessageActionsState extends State<MessageActions> {
     }
   }
 
-  Future<String?> _customReaction() async {
-    var reaction = '';
-    final restore = widget.controller.obscureConversation();
-    try {
-      return await showBloatDialog<String>(
-        context: context,
-        builder: (context) => BloatDialog(
-          title: const Text('React to message'),
-          content: SizedBox(
-            width: 280,
-            child: BloatTextField(
-              autofocus: true,
-              maxLength: 16,
-              onChanged: (value) => reaction = value,
-              label: 'Emoji or short reaction',
-              onSubmitted: (value) {
-                if (value.trim().isNotEmpty) {
-                  Navigator.pop(context, value.trim());
-                }
-              },
-            ),
-          ),
-          actions: [
-            BloatTextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            BloatButton(
-              onPressed: () {
-                if (reaction.trim().isNotEmpty) {
-                  Navigator.pop(context, reaction.trim());
-                }
-              },
-              child: const Text('React'),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      restore();
-    }
-  }
-
   Future<void> _menu([Offset? point]) async {
     if (_open) return;
     _open = true;
@@ -170,6 +128,7 @@ class _MessageActionsState extends State<MessageActions> {
           const BloatMenuItem(value: 'edit', child: Text('Edit message')),
         if (message.canReact) ...[
           const BloatMenuDivider(),
+          const BloatMenuItem(value: 'custom', child: Text('Choose emoji…')),
           for (final key in _reactions)
             BloatMenuItem(
               value: 'react:$key',
@@ -185,7 +144,6 @@ class _MessageActionsState extends State<MessageActions> {
                 ],
               ),
             ),
-          const BloatMenuItem(value: 'custom', child: Text('Other reaction…')),
         ],
         if (message.transactionId != null &&
             message.status != SendStatus.sent) ...[
@@ -294,8 +252,21 @@ class _MessageActionsState extends State<MessageActions> {
           () => controller.toggleReaction(room, message, action.substring(6)),
         );
       } else if (action == 'custom') {
-        final key = await _customReaction();
-        if (mounted && key != null) {
+        final key = await showBloatDialog<String>(
+          context: context,
+          builder: (_) => ReactionPicker(
+            selected: {
+              for (final r in message.reactions)
+                if (r.selected) r.key,
+            },
+          ),
+        );
+        if (mounted &&
+            key != null &&
+            identical(controller, widget.controller) &&
+            widget.roomId == room &&
+            widget.message.id == message.id &&
+            widget.message.canReact) {
           await _run(() => controller.toggleReaction(room, message, key));
         }
       } else if (action == 'retry') {

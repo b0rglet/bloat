@@ -39,6 +39,20 @@ class _MessageTextState extends State<MessageText> {
     unicode: true,
     caseSensitive: false,
   );
+  // Some clients send a slash-only line above the forwarded text. Limit the
+  // display cleanup to that first line so paths, comments and code survive.
+  static final _forwardSeparator = RegExp(
+    r'^[ \t]*/{3,}[ \t]*\r?\n(?:[ \t]*\r?\n)*',
+  );
+  static final _slashLine = RegExp(r'^[ \t]*/{3,}[ \t]*$');
+
+  static String _withoutForwardSeparator(String text) {
+    final match = _forwardSeparator.matchAsPrefix(text);
+    if (match == null) return text;
+    final rest = text.substring(match.end);
+    return rest.trim().isEmpty ? text : rest;
+  }
+
   static const _discard = {
     'script',
     'style',
@@ -305,7 +319,6 @@ class _MessageTextState extends State<MessageText> {
     }
     final result = <InlineSpan>[];
     if (_blocks.contains(tag)) result.add(const TextSpan(text: '\n'));
-    if (tag == 'blockquote') result.add(TextSpan(text: '│ ', style: next));
     if (tag == 'li') {
       final parent = node.parent;
       final ordered = parent?.localName == 'ol';
@@ -368,11 +381,15 @@ class _MessageTextState extends State<MessageText> {
     _truncated = false;
     final markup = widget.formattedBody;
     if (markup == null || markup.length > 64000) {
-      return _spans = _plain(widget.body);
+      return _spans = _plain(_withoutForwardSeparator(widget.body));
     }
     final spans = <InlineSpan>[];
     try {
-      for (final (index, node) in html.parseFragment(markup).nodes.indexed) {
+      for (final (index, node)
+          in html
+              .parseFragment(_withoutForwardSeparator(markup))
+              .nodes
+              .indexed) {
         spans.addAll(_node(node, const TextStyle(), 0, path: '$index'));
       }
       while (spans.isNotEmpty &&
@@ -385,6 +402,32 @@ class _MessageTextState extends State<MessageText> {
           (spans.last as TextSpan).text == '\n') {
         spans.removeLast();
       }
+      // Rich forwards often put the separator in its own paragraph or before
+      // a <br>. Keep formatting and link recognizers on the following spans.
+      final firstLine = StringBuffer();
+      for (var i = 0; i < spans.length; i++) {
+        final span = spans[i];
+        if (span is! TextSpan ||
+            span.style?.fontFamily == 'monospace' ||
+            span.recognizer != null) {
+          break;
+        }
+        if (span.text == '\n') {
+          if (_slashLine.hasMatch(firstLine.toString())) {
+            var next = i + 1;
+            while (next < spans.length &&
+                spans[next] is TextSpan &&
+                (spans[next] as TextSpan).text?.trim().isEmpty == true) {
+              next++;
+            }
+            if (next < spans.length) spans.removeRange(0, next);
+          }
+          break;
+        }
+        final text = span.text ?? '';
+        if (text.trim().replaceAll('/', '').isNotEmpty) break;
+        firstLine.write(text);
+      }
       if (_truncated) {
         spans.add(
           const TextSpan(
@@ -393,12 +436,12 @@ class _MessageTextState extends State<MessageText> {
         );
       }
       if (spans.every((span) => span.toPlainText().trim().isEmpty)) {
-        return _spans = _plain(widget.body);
+        return _spans = _plain(_withoutForwardSeparator(widget.body));
       }
       return _spans = spans;
     } catch (_) {
       _clear();
-      return _spans = _plain(widget.body);
+      return _spans = _plain(_withoutForwardSeparator(widget.body));
     }
   }
 

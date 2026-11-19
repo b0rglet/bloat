@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
-const nativeAbiVersion = 27;
+const nativeAbiVersion = 28;
 
 void validateNativeAbi({
   required int libraryVersion,
@@ -233,7 +233,7 @@ TimelineMessage readTimelineMessage(WireReader r) => TimelineMessage(
   isOwn: r.boolean(),
   status: MessageStatus.values[r.u32()],
   kind: MessageKind.values[r.u32()],
-  readBy: r.list(r.string),
+  readers: r.list(() => (userId: r.string(), timestampMs: r.optional(r.u64))),
   highlighted: r.boolean(),
   notifiable: r.boolean(),
   edited: r.boolean(),
@@ -252,6 +252,7 @@ TimelineMessage readTimelineMessage(WireReader r) => TimelineMessage(
   authenticity: MessageAuthenticity.values[r.u32()],
   poll: r.optional(() => readPoll(r)),
   formattedBody: r.optional(r.string),
+  senderAvatar: r.optional(r.string),
 );
 TimelineUpdate readTimelineUpdate(WireReader r) => TimelineUpdate(
   subscriptionId: r.u32(),

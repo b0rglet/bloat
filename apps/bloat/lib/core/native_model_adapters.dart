@@ -323,7 +323,19 @@ ChatMessage _timelineMessage(
   timestamp: matrixTimestamp(message.timestampMs),
   timestampKnown: isKnownMatrixTimestamp(message.timestampMs),
   isOwn: message.isOwn,
-  readBy: message.readBy.where((id) => id != userId).toList(growable: false),
+  senderAvatar: message.senderAvatar,
+  readers: [
+    for (final reader in message.readers)
+      if (reader.userId != userId)
+        (
+          userId: reader.userId,
+          timestamp:
+              reader.timestampMs != null &&
+                  isKnownMatrixTimestamp(reader.timestampMs!)
+              ? matrixTimestamp(reader.timestampMs!)
+              : null,
+        ),
+  ],
   highlighted: message.highlighted,
   notifiable: message.notifiable,
   edited: message.edited,

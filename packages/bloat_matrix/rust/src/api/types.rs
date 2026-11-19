@@ -203,7 +203,20 @@ pub struct PendingChange {
 }
 
 #[derive(Clone, Debug)]
+pub struct MessageReader {
+    pub user_id: String,
+    pub timestamp_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MemberProfile {
+    pub name: String,
+    pub avatar_key: Option<String>,
+}
+
+#[derive(Clone, Debug)]
 pub struct TimelineMessage {
+    pub sender_avatar: Option<String>,
     pub poll: Option<Poll>,
     pub id: String,
     pub event_id: Option<String>,
@@ -216,7 +229,7 @@ pub struct TimelineMessage {
     pub is_own: bool,
     pub status: MessageStatus,
     pub kind: MessageKind,
-    pub read_by: Vec<String>,
+    pub read_by: Vec<MessageReader>,
     pub highlighted: bool,
     pub notifiable: bool,
     pub edited: bool,

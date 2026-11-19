@@ -37,6 +37,7 @@ pub(crate) fn timeline(rows: u32, body_bytes: u32, sequence: u32) -> TimelineUpd
                 sender_name: format!("User {} 🦀", i % 16),
                 body: format!("{sequence}:{i}:{}", "x".repeat(body_bytes as usize)),
                 formatted_body: None,
+                sender_avatar: None,
                 timestamp_ms: 1_700_000_000_000 + i64::from(sequence) * 1000 + i64::from(i),
                 is_own: i % 8 == 0,
                 status: MessageStatus::Sent,

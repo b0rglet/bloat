@@ -189,6 +189,8 @@ class ChatPoll {
   final bool closed, resultsVisible, canVote, canEnd, edited;
 }
 
+typedef MessageReader = ({String userId, DateTime? timestamp});
+
 @immutable
 class ChatMessage {
   const ChatMessage({
@@ -206,7 +208,8 @@ class ChatMessage {
     this.kind = MessageKind.text,
     this.transactionId,
     this.eventId,
-    this.readBy = const [],
+    this.readers = const [],
+    this.senderAvatar,
     this.highlighted = false,
     this.notifiable = true,
     this.edited = false,
@@ -240,7 +243,8 @@ class ChatMessage {
   final MessageKind kind;
   final String? transactionId;
   final String? eventId;
-  final List<String> readBy;
+  final List<MessageReader> readers;
+  final String? senderAvatar;
   final bool highlighted, notifiable;
   final bool edited, canReply, canEdit, canRedact, canReact;
   final ReplyPreview? reply;
@@ -286,7 +290,8 @@ class ChatMessage {
     kind: kind ?? this.kind,
     transactionId: transactionId,
     eventId: eventId ?? this.eventId,
-    readBy: readBy,
+    readers: readers,
+    senderAvatar: senderAvatar,
     highlighted: highlighted,
     notifiable: notifiable,
     edited: edited ?? this.edited,

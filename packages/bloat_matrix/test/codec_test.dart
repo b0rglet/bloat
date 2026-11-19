@@ -144,10 +144,10 @@ void main() {
       );
     },
   );
-  test('ABI 27 rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 27);
+  test('Native ABI rejects mismatched libraries, VM APIs and reply frames', () {
+    expect(nativeAbiVersion, 28);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
-    for (final version in [0, 26, 28]) {
+    for (final version in [0, nativeAbiVersion - 1, nativeAbiVersion + 1]) {
       expect(
         () => validateNativeAbi(libraryVersion: version, dartApiMajor: 2),
         throwsStateError,
@@ -166,7 +166,7 @@ void main() {
       null,
       Uint8List(0),
       Uint8List.fromList([24]),
-      Uint8List.fromList([28]),
+      Uint8List.fromList([nativeAbiVersion + 1]),
     ]) {
       expect(() => readNativeFrame(frame), throwsFormatException);
     }
@@ -393,7 +393,7 @@ void main() {
     expect(() => WireReader(Uint8List(1)).finish(), throwsFormatException);
   });
 
-  test('ABI 25 message actions, formatting, trust and threads preserve independent states', () {
+  test('Timeline message actions, formatting, trust and threads preserve independent states', () {
     final w = WireWriter()
       ..string('stable-row')
       ..optionalString('event')
@@ -408,6 +408,8 @@ void main() {
       ..u32(MessageKind.text.index)
       ..u32(1)
       ..string('@bob:test')
+      ..boolean(true)
+      ..u64(1234567)
       ..boolean(false)
       ..boolean(true)
       ..boolean(true)
@@ -444,7 +446,8 @@ void main() {
       ..u32(7)
       ..u32(MessageAuthenticity.verified.index)
       ..boolean(false)
-      ..optionalString('<strong>Updated text</strong>');
+      ..optionalString('<strong>Updated text</strong>')
+      ..optionalString('mxc://test/alice');
     final r = WireReader(w.finish());
     final message = readTimelineMessage(r);
     r.finish();
@@ -457,7 +460,8 @@ void main() {
     expect(message.reply?.eventId, 'quoted-event');
     expect(message.reply?.authenticity, MessageAuthenticity.unsignedDevice);
     expect(message.authenticity, MessageAuthenticity.verified);
-    expect(message.readBy, ['@bob:test']);
+    expect(message.readers.single, (userId: '@bob:test', timestampMs: 1234567));
+    expect(message.senderAvatar, 'mxc://test/alice');
     expect(message.reactions.single.selected, isTrue);
     expect(message.reactions.single.failed, isTrue);
     expect(message.reactions.single.count, 2);

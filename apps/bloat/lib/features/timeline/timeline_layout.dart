@@ -14,6 +14,8 @@ class TimelineLayout extends ChangeNotifier {
   static const verticalPadding = 16.0;
   static const separatorWidth = 14.0;
   static const messageRightPadding = 24.0;
+  static const readerGap = 2.0;
+  static const readerAvatarSize = 16.0;
   static const minMessageWidth = 160.0;
 
   double _usernameWidth = defaultUsernameWidth;
@@ -29,20 +31,33 @@ class TimelineLayout extends ChangeNotifier {
 
   void resetUsernameColumn() => resizeUsernameColumn(defaultUsernameWidth);
 
-  double maxWidthForViewport(double width, {required double timestampWidth}) =>
+  double maxWidthForViewport(
+    double width, {
+    required double timestampWidth,
+    double readerWidth = readerAvatarSize,
+  }) =>
       (width -
               horizontalPadding -
               timestampWidth -
               separatorWidth -
               messageRightPadding -
+              readerGap -
+              readerWidth -
               minMessageWidth)
           .clamp(minUsernameWidth, maxUsernameWidth);
 
-  double widthForViewport(double width, {required double timestampWidth}) =>
-      _usernameWidth.clamp(
-        minUsernameWidth,
-        maxWidthForViewport(width, timestampWidth: timestampWidth),
-      );
+  double widthForViewport(
+    double width, {
+    required double timestampWidth,
+    double readerWidth = readerAvatarSize,
+  }) => _usernameWidth.clamp(
+    minUsernameWidth,
+    maxWidthForViewport(
+      width,
+      timestampWidth: timestampWidth,
+      readerWidth: readerWidth,
+    ),
+  );
 }
 
 /// One measurement shared by the rows, name divider and history control.
@@ -122,6 +137,8 @@ class TimestampLayout {
                 usernameWidth +
                 TimelineLayout.separatorWidth +
                 TimelineLayout.messageRightPadding +
+                TimelineLayout.readerAvatarSize +
+                TimelineLayout.readerGap +
                 TimelineLayout.minMessageWidth >
             width;
     final labels = times

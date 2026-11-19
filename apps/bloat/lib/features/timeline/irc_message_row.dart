@@ -13,6 +13,8 @@ import '../account/user_verification.dart';
 import '../threads/thread_name_widgets.dart';
 import 'timeline_layout.dart';
 import 'message_text.dart';
+import 'member_avatars.dart';
+import '../../core/member_directory.dart';
 import 'reaction_details_dialog.dart';
 
 class MessageRow extends StatelessWidget {
@@ -33,6 +35,8 @@ class MessageRow extends StatelessWidget {
     this.attachmentView,
     this.pollView,
     this.controller,
+    this.roomId,
+    this.members,
   });
 
   final ChatMessage message;
@@ -48,6 +52,8 @@ class MessageRow extends StatelessWidget {
   final Widget? attachmentView;
   final Widget? pollView;
   final ChatController? controller;
+  final String? roomId;
+  final MemberDirectory? members;
 
   Widget _threadLabel(BuildContext context, String? name) => Text(
     '${message.threadReplyCount} ${message.threadReplyCount == 1 ? 'reply' : 'replies'} in ${name ?? 'thread'}',
@@ -112,6 +118,12 @@ class MessageRow extends StatelessWidget {
         : timestampLayout.stacked
         ? '${bloatDate(message.timestamp)}\n${bloatTime(context, message.timestamp)}'
         : bloatTimestamp(context, message.timestamp);
+    final compactReaders =
+        timestampLayout.aboveMessage || timestampLayout.stacked;
+    final readerWidth = MessageReaders.width(
+      message.readers.length,
+      compactReaders,
+    );
     final timestamp = SizedBox(
       key: ValueKey('timestamp-column-${message.id}'),
       width: timestampLayout.aboveMessage
@@ -188,6 +200,16 @@ class MessageRow extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                         ],
+                        IgnoreBaseline(
+                          child: MemberAvatar(
+                            user: message.senderId,
+                            name: message.senderName,
+                            room: roomId,
+                            avatar: message.senderAvatar,
+                            directory: members,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
                         Flexible(
                           child: GlassTooltip(
                             message:
@@ -218,7 +240,9 @@ class MessageRow extends StatelessWidget {
                   child: _stackIfNeeded(
                     children: [
                       Padding(
-                        padding: const EdgeInsets.only(right: 20),
+                        padding: EdgeInsets.only(
+                          right: 20 + TimelineLayout.readerGap + readerWidth,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -567,21 +591,18 @@ class MessageRow extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (message.readBy.isNotEmpty)
+                      if (message.readers.isNotEmpty)
                         Positioned(
-                          top: 3,
-                          right: 0,
+                          top: 0,
+                          right: 20,
                           child: IgnoreBaseline(
-                            child: GlassTooltip(
-                              message: 'Read by\n${message.readBy.join('\n')}',
-                              child: Icon(
-                                CupertinoIcons.checkmark_alt_circle,
-                                key: ValueKey(
-                                  'read-receipts-${message.eventId}',
-                                ),
-                                size: 13,
-                                color: colors.secondaryText,
-                              ),
+                            child: MessageReaders(
+                              key: ValueKey('read-receipts-${message.eventId}'),
+                              message: message,
+                              room: roomId,
+                              directory: members,
+                              compact: compactReaders,
+                              controller: controller,
                             ),
                           ),
                         ),

@@ -3,6 +3,7 @@ import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/features/timeline/message_actions.dart';
+import 'package:bloat/features/timeline/reaction_picker.dart';
 import 'package:bloat/features/timeline/poll_card.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -107,6 +108,55 @@ Future<void> dismissMenu(WidgetTester tester, ChatController controller) async {
 }
 
 void main() {
+  testWidgets(
+    'the emoji picker searches all categories and sends the selected sequence',
+    (tester) async {
+      final backend = ActionBackend();
+      final message = actionMessage('target', body: 'Lunch?');
+      final controller = await showMessage(tester, backend, message);
+      final catalog = await tester.runAsync(
+        () => loadReactionEmoji(rootBundle),
+      );
+      expect(catalog, hasLength(3972));
+      Future<void> picker() async {
+        await openMenu(tester, controller);
+        await tester.tap(find.text('Choose emoji…'));
+        await tester.pumpAndSettle();
+      }
+
+      await picker();
+      expect(find.byKey(const ValueKey('😀')), findsOneWidget);
+      await tester.tap(find.text('Smileys & Emotion'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Flags'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('🏁')), findsOneWidget);
+      final field = find.byType(CupertinoTextField);
+      await tester.enterText(field, 'woman astronaut medium-dark');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('👩🏾‍🚀')));
+      await tester.pumpAndSettle();
+      expect(backend.calls.last, (
+        'react',
+        firstRoom.id,
+        message.id,
+        '👩🏾‍🚀',
+      ));
+      await picker();
+      await tester.enterText(field, 'ship it');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use as text reaction'));
+      await tester.pumpAndSettle();
+      expect(backend.calls.last, (
+        'react',
+        firstRoom.id,
+        message.id,
+        'ship it',
+      ));
+      expect(controller.conversationObscured.value, isFalse);
+    },
+  );
+
   for (final closed in [false, true]) {
     testWidgets(
       '${closed ? 'closed' : 'open'} sent own poll can be removed after confirmation',
@@ -164,7 +214,7 @@ void main() {
   for (final (name, message) in [
     ('Reply', ownPoll().copyWith(canRedact: false, canReply: true)),
     ('Edit message', ownPoll().copyWith(canRedact: false, canEdit: true)),
-    ('Other reaction…', ownPoll().copyWith(canRedact: false, canReact: true)),
+    ('Choose emoji…', ownPoll().copyWith(canRedact: false, canReact: true)),
   ]) {
     testWidgets('a non-text message exposes its sole $name capability', (
       tester,

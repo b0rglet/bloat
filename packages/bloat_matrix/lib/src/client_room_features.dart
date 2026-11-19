@@ -201,6 +201,22 @@ extension RoomFeatures on ChatSession {
       ..string(avatar),
     (r) => r.optional(r.payload),
   );
+  Future<MemberProfile> memberProfile(String room, String user) => _call(
+    214,
+    WireWriter()
+      ..string(room)
+      ..string(user),
+    (r) => (name: r.string(), avatarKey: r.optional(r.string)),
+  );
+  Future<Uint8List?> memberThumbnail(String room, String user, String avatar) =>
+      _call(
+        215,
+        WireWriter()
+          ..string(room)
+          ..string(user)
+          ..string(avatar),
+        (r) => r.optional(r.payload),
+      );
   Future<RoomHighlightPage> roomHighlights(
     String room, {
     required bool cached,
