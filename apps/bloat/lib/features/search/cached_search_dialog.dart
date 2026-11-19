@@ -1,22 +1,22 @@
 import 'dart:async';
 
-import '../../app/native_widgets.dart';
-
 import 'package:glass/glass.dart';
 
 import '../../app/glass_widgets.dart';
 import '../../app/message_warning_icon.dart';
+import '../../app/native_widgets.dart';
 import '../../app/symbols.dart';
-import '../../core/chat_controller.dart';
-import '../../core/chat_backend.dart';
-import '../account/user_verification.dart';
 import '../../core/account_navigation.dart';
-import '../../core/maintenance_backend.dart';
+import '../../core/chat_backend.dart';
+import '../../core/chat_controller.dart';
 import '../../core/history_backend.dart';
+import '../../core/maintenance_backend.dart';
 import '../../core/models.dart';
 import '../../platform/desktop_services.dart';
-import 'history_export_dialog.dart';
+import '../account/user_verification.dart';
 import 'archived_message_dialog.dart';
+import 'combined_search_results.dart';
+import 'history_export_dialog.dart';
 
 Future<void> showCachedSearch(
   BuildContext context,
@@ -128,10 +128,12 @@ class CachedSearchDialog extends StatefulWidget {
 
 class _CachedSearchDialogState extends State<CachedSearchDialog> {
   final _input = TextEditingController();
+  String _query = '';
   final _scroll = ScrollController();
   Timer? _debounce;
   StreamSubscription<CachedSearchSnapshot>? _subscription;
   CachedSearchSnapshot? _snapshot;
+  List<CachedMessageMatch>? _singlePageRows;
   String? _error;
   bool _allRooms = false, _searching = false;
   int _generation = 0;
@@ -141,10 +143,11 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   final _requestedAccountPages = <String>{};
   final _accountSubscriptions =
       <String, StreamSubscription<CachedSearchSnapshot>>{};
-  final _accountSnapshots = <String, CachedSearchSnapshot>{};
+  final _combined = CombinedSearchResults();
+  final _accountRuns = <String, Object>{};
   final _accountErrors = <String, String>{};
   final _pendingAccounts = <String>{};
-  final _resultAccounts = <String>[];
+  List<String> _resultAccounts = const [];
   StreamSubscription<HistoryProgress>? _historySubscription;
   HistoryProgress? _historyProgress;
   bool _loadingHistory = false;
@@ -158,6 +161,24 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   ChatRoom? get _room => _accountId == widget.accountId ? widget.room : null;
   CachedSearchBackend? get _backend =>
       widget.navigation == null ? widget.backend : _owners[_accountId];
+  bool get _canLoadRoomHistory =>
+      !_allAccounts &&
+      !_allRooms &&
+      _room != null &&
+      _backend is HistoryBackend;
+
+  String get _emptyMessage {
+    if (_error != null ||
+        _snapshot!.limited ||
+        _allAccounts && widget.navigation?.archiveError != null) {
+      return 'No matches in the available results';
+    }
+    if (_canLoadRoomHistory && _historyProgress?.reachedStart != true) {
+      return 'No matches in cached messages. Load older history to search further back.';
+    }
+    return 'No matches in cached messages';
+  }
+
   String _label(String? id) {
     final backend = _owners[id];
     if (backend is ArchivedHistoryBackend) {
@@ -216,19 +237,17 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
         .toList();
     if (_allAccounts &&
         changed.isNotEmpty &&
-        _input.text.trim().runes.length >= 2 &&
+        _query.runes.length >= 2 &&
         _debounce?.isActive != true) {
       for (final id in changed) {
-        unawaited(_accountSubscriptions.remove(id)?.cancel());
-        _pendingAccounts.remove(id);
-        _requestedAccountPages.remove(id);
+        _cancelAccount(id);
         _accountErrors.remove(id);
         if (_owners[id] is! ArchivedHistoryBackend) {
-          _accountSnapshots.remove(id);
+          _combined.remove(id);
         }
       }
       _searchAccounts(
-        _input.text.trim(),
+        _query,
         _generation,
         ids: changed.where(_owners.containsKey),
       );
@@ -254,7 +273,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
       oldWidget.navigation?.removeListener(_accountsChanged);
       _observeAccounts();
       _accountId = widget.accountId;
-      _allAccounts = false;
+      _allAccounts = widget.initialAllAccounts;
       _allRooms = _room == null;
       _clearHistory();
       _changed(_input.text, immediate: true);
@@ -268,9 +287,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     _generation++;
     _debounce?.cancel();
     unawaited(_subscription?.cancel());
-    for (final subscription in _accountSubscriptions.values) {
-      unawaited(subscription.cancel());
-    }
+    _clearAccountSearch();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -307,7 +324,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   }
 
   void _searchLoadedHistory(HistoryProgress? progress) {
-    if ((progress?.events ?? 0) > 0 && _input.text.trim().runes.length >= 2) {
+    if ((progress?.events ?? 0) > 0 && _query.runes.length >= 2) {
       _changed(_input.text, immediate: true);
     }
   }
@@ -387,31 +404,57 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     );
   }
 
-  void _changed(String _, {bool immediate = false, bool preserve = false}) {
-    if (!preserve && _scroll.hasClients) _scroll.jumpTo(0);
-    _debounce?.cancel();
-    unawaited(_subscription?.cancel());
-    _subscription = null;
+  void _cancelAccount(String id) {
+    _accountRuns.remove(id);
+    unawaited(_accountSubscriptions.remove(id)?.cancel());
+    _pendingAccounts.remove(id);
+    _requestedAccountPages.remove(id);
+  }
+
+  void _clearAccountSearch() {
+    _accountRuns.clear();
     for (final subscription in _accountSubscriptions.values) {
       unawaited(subscription.cancel());
     }
     _accountSubscriptions.clear();
-    _accountSnapshots.clear();
-    _accountErrors.clear();
     _pendingAccounts.clear();
-    _resultAccounts.clear();
     _requestedAccountPages.clear();
+    _accountErrors.clear();
+    _combined.clear();
+    _resultAccounts = const [];
+  }
+
+  void _retrySearch() {
+    if (!_allAccounts || _accountErrors.isEmpty) {
+      _changed(_input.text, immediate: true);
+      return;
+    }
+    final ids = _accountErrors.keys.toList();
+    for (final id in ids) {
+      _cancelAccount(id);
+      _accountErrors.remove(id);
+    }
+    _searchAccounts(_query, _generation, ids: ids);
+  }
+
+  void _changed(String input, {bool immediate = false, bool preserve = false}) {
+    final query = _query = input.trim();
+    if (!preserve && _scroll.hasClients) _scroll.jumpTo(0);
+    _debounce?.cancel();
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+    _clearAccountSearch();
     _visibleResults = 100;
+    _singlePageRows = null;
     _loadingMore = false;
     final generation = ++_generation;
     setState(() {
       if (!preserve) _snapshot = null;
       _error = null;
-      _searching = _input.text.trim().runes.length >= 2;
+      _searching = query.runes.length >= 2;
     });
     if (!_searching) return;
     if (_allAccounts) {
-      final query = _input.text.trim();
       _debounce = Timer(
         immediate ? Duration.zero : const Duration(milliseconds: 100),
         () => _searchAccounts(query, generation),
@@ -443,10 +486,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
 
         try {
           _subscription = backend
-              .searchCachedMessages(
-                _input.text.trim(),
-                roomId: _allRooms ? null : _room?.id,
-              )
+              .searchCachedMessages(query, roomId: _allRooms ? null : _room?.id)
               .listen(
                 (snapshot) {
                   if (mounted && generation == _generation) {
@@ -458,7 +498,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                       if (!preserve ||
                           snapshot.complete ||
                           _snapshot?.complete != true) {
-                        _snapshot = _mergePage(_snapshot, snapshot);
+                        _snapshot = _mergeSinglePage(snapshot);
                       }
                       _searching = !snapshot.complete;
                       _loadingMore = false;
@@ -497,10 +537,9 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     _pendingAccounts.addAll(sources);
     for (final id in sources) {
       final backend = _owners[id];
-      bool current() =>
-          mounted &&
-          generation == _generation &&
-          identical(_owners[id], backend);
+      final run = Object();
+      _accountRuns[id] = run;
+      bool current() => mounted && identical(_accountRuns[id], run);
       if (backend == null) {
         _pendingAccounts.remove(id);
         _accountErrors[id] = '${_label(id)}: account unavailable';
@@ -510,8 +549,8 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
         if (!current()) return;
         _pendingAccounts.remove(id);
         _requestedAccountPages.remove(id);
-        if (_accountSnapshots[id]?.complete != true) {
-          _accountSnapshots.remove(id);
+        if (_combined.pageFor(id)?.complete != true) {
+          _combined.remove(id);
         }
         _accountErrors[id] =
             '${_label(id)}: ${error is ChatFailure ? error.message : 'search unavailable'}';
@@ -525,18 +564,19 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
               (snapshot) {
                 if (!current()) return;
                 if (snapshot.invalidated) {
-                  _invalidateResults();
+                  _cancelAccount(id);
+                  _combined.remove(id);
+                  _accountErrors[id] =
+                      '${_label(id)}: Message history changed. Retry search to refresh this account.';
+                  _publishAccounts(generation);
                   return;
                 }
                 if (snapshot.complete) _pendingAccounts.remove(id);
                 _accountErrors.remove(id);
                 _requestedAccountPages.remove(id);
                 if (snapshot.complete ||
-                    _accountSnapshots[id]?.complete != true) {
-                  _accountSnapshots[id] = _mergePage(
-                    _accountSnapshots[id],
-                    snapshot,
-                  );
+                    _combined.pageFor(id)?.complete != true) {
+                  _combined.update(id, snapshot);
                 }
                 _publishAccounts(generation);
               },
@@ -553,18 +593,15 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                   );
                   return;
                 }
+                final page = _combined.pageFor(id);
                 if (_requestedAccountPages.contains(id) ||
-                    _accountSnapshots[id]?.limited == true &&
-                        _accountSnapshots[id]!.searchId != 0) {
+                    page != null && page.limited && page.searchId != 0) {
                   failed(
                     const ChatFailure(
                       'Search ended before the next page arrived. Refresh search to try again.',
                     ),
                   );
-                  return;
                 }
-                _pendingAccounts.remove(id);
-                _publishAccounts(generation);
               },
             );
       } catch (error) {
@@ -576,17 +613,13 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
 
   void _publishAccounts(int generation) {
     if (!mounted || generation != _generation) return;
-    final hits = <(String, CachedMessageMatch)>[
-      for (final entry in _accountSnapshots.entries)
-        for (final match in entry.value.results) (entry.key, match),
-    ]..sort(_compareHits);
-    // Publish ready accounts immediately. Once all initial snapshots arrive,
-    // fill missing tails before exposing the combined page's continuation.
-    final cutoff = hits.length >= _visibleResults
-        ? hits[_visibleResults - 1]
+    final visible = _combined.visible(_visibleResults);
+    final cutoff = visible.matches.length == _visibleResults
+        ? (visible.owners.last, visible.matches.last)
         : null;
-    for (final entry in _accountSnapshots.entries) {
-      final snapshot = entry.value;
+    // Fill a source's next page only if it could change the combined cutoff.
+    for (final entry in _combined.entries) {
+      final snapshot = entry.value.snapshot;
       if (_pendingAccounts.isNotEmpty ||
           !snapshot.complete ||
           !snapshot.limited ||
@@ -595,73 +628,66 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
           _accountErrors.containsKey(entry.key)) {
         continue;
       }
-      final tail = snapshot.results.lastOrNull;
+      final tail = entry.value.tail;
       if (cutoff != null &&
           tail != null &&
-          _compareHits((entry.key, tail), cutoff) >= 0) {
+          CombinedSearchResults.compare((entry.key, tail), cutoff) >= 0) {
         continue;
       }
       final backend = _owners[entry.key];
       if (backend is! PagedCachedSearchBackend) continue;
       _requestedAccountPages.add(entry.key);
+      final run = _accountRuns[entry.key];
       unawaited(
-        backend.nextCachedSearchPage(snapshot.searchId).catchError((
-          Object error,
-        ) {
+        Future.sync(
+          () => backend.nextCachedSearchPage(snapshot.searchId),
+        ).catchError((Object error) {
           if (!mounted ||
               generation != _generation ||
-              !identical(_owners[entry.key], backend)) {
+              !identical(_accountRuns[entry.key], run)) {
             return;
           }
           _requestedAccountPages.remove(entry.key);
-          _accountErrors[entry.key] = error is ChatFailure
-              ? error.message
-              : 'Could not load more matches.';
+          _accountErrors[entry.key] =
+              '${_label(entry.key)}: ${error is ChatFailure ? error.message : 'Could not load more matches.'}';
           _publishAccounts(generation);
         }),
       );
     }
-    if (_requestedAccountPages.isNotEmpty) {
-      setState(() {
-        _loadingMore = true;
-      });
-      return;
+    // Keep the current page size while fetching its continuation, but apply
+    // removals and invalidations immediately so a stale row cannot be opened.
+    final previousCount = _snapshot?.results.length ?? 0;
+    final waiting = _requestedAccountPages.isNotEmpty;
+    final holdPage =
+        waiting && previousCount > 0 && previousCount < visible.matches.length;
+    final rows = holdPage
+        ? visible.matches.take(previousCount).toList()
+        : visible.matches;
+    _resultAccounts = visible.owners;
+    var events = 0, rooms = 0, pending = 0;
+    var more = _combined.length > rows.length;
+    for (final entry in _combined.entries) {
+      final page = entry.value.snapshot;
+      events += page.scannedEvents;
+      rooms += page.scannedRooms;
+      pending += page.pendingEvents;
+      more |=
+          page.limited &&
+          page.searchId != 0 &&
+          !_accountErrors.containsKey(entry.key) &&
+          _owners[entry.key] is PagedCachedSearchBackend;
     }
-    final visible = hits.take(_visibleResults).toList();
-    _resultAccounts
-      ..clear()
-      ..addAll(visible.map((hit) => hit.$1));
     setState(() {
       _searching = _pendingAccounts.isNotEmpty;
-      _loadingMore = false;
+      _loadingMore = waiting;
       _error = _accountErrors.isEmpty ? null : _accountErrors.values.join('\n');
       _snapshot = CachedSearchSnapshot(
-        results: visible.map((hit) => hit.$2).toList(),
-        scannedEvents: _accountSnapshots.values.fold(
-          0,
-          (sum, value) => sum + value.scannedEvents,
-        ),
-        scannedRooms: _accountSnapshots.values.fold(
-          0,
-          (sum, value) => sum + value.scannedRooms,
-        ),
-        complete:
-            !_searching &&
-            _accountSnapshots.values.every((value) => value.complete),
-        limited:
-            !_searching &&
-            (hits.length > visible.length ||
-                _accountSnapshots.entries.any(
-                  (entry) =>
-                      entry.value.limited &&
-                      entry.value.searchId != 0 &&
-                      !_accountErrors.containsKey(entry.key) &&
-                      _owners[entry.key] is PagedCachedSearchBackend,
-                )),
-        pendingEvents: _accountSnapshots.values.fold(
-          0,
-          (sum, value) => sum + value.pendingEvents,
-        ),
+        results: rows,
+        scannedEvents: events,
+        scannedRooms: rooms,
+        pendingEvents: pending,
+        complete: !_searching,
+        limited: !_searching && more,
       );
     });
   }
@@ -670,14 +696,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     _generation++;
     unawaited(_subscription?.cancel());
     _subscription = null;
-    for (final subscription in _accountSubscriptions.values) {
-      unawaited(subscription.cancel());
-    }
-    _accountSubscriptions.clear();
-    _accountSnapshots.clear();
-    _pendingAccounts.clear();
-    _requestedAccountPages.clear();
-    _resultAccounts.clear();
+    _singlePageRows = null;
     setState(() {
       _snapshot = null;
       _loadingMore = false;
@@ -687,31 +706,21 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     });
   }
 
-  int _compareHits(
-    (String, CachedMessageMatch) a,
-    (String, CachedMessageMatch) b,
-  ) {
-    final byTime = b.$2.chronologicalOrder.compareTo(a.$2.chronologicalOrder);
-    if (byTime != 0) return byTime;
-    final byAccount = a.$1.compareTo(b.$1);
-    if (byAccount != 0) return byAccount;
-    final byOrder = b.$2.orderKey.compareTo(a.$2.orderKey);
-    return byOrder != 0 ? byOrder : a.$2.eventId.compareTo(b.$2.eventId);
-  }
-
-  CachedSearchSnapshot _mergePage(
-    CachedSearchSnapshot? previous,
-    CachedSearchSnapshot incoming,
-  ) {
+  CachedSearchSnapshot _mergeSinglePage(CachedSearchSnapshot incoming) {
+    final previous = _snapshot;
     if (previous == null ||
         incoming.searchId == 0 ||
         incoming.page == 0 ||
         previous.searchId != incoming.searchId) {
+      _singlePageRows = null;
       return incoming;
     }
     if (incoming.page <= previous.page) return previous;
+    // Own the cumulative list in this dialog. SDK page lists can be immutable.
+    final rows = _singlePageRows ??= List.of(previous.results);
+    rows.addAll(incoming.results);
     return CachedSearchSnapshot(
-      results: [...previous.results, ...incoming.results],
+      results: rows,
       scannedEvents: incoming.scannedEvents,
       scannedRooms: incoming.scannedRooms,
       complete: incoming.complete,
@@ -755,13 +764,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     title: const Text('Search messages'),
     content: SizedBox(
       width: 620,
-      height:
-          !_allAccounts &&
-              !_allRooms &&
-              _room != null &&
-              _backend is HistoryBackend
-          ? 570
-          : 470,
+      height: _canLoadRoomHistory ? 570 : 470,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -773,7 +776,9 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
             padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             placeholder: 'Search cached messages…',
             leading: BloatSymbolIcon(BloatSymbol.search, size: 16),
-            onChanged: _changed,
+            onChanged: (input) {
+              if (input.trim() != _query) _changed(input);
+            },
             onSubmitted: (value) {
               if (_debounce?.isActive == true) _changed(value, immediate: true);
             },
@@ -847,10 +852,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                         style: TextStyle(fontSize: 12),
                       ),
                       const SizedBox(height: 12),
-                      if (!_allAccounts &&
-                          !_allRooms &&
-                          _room != null &&
-                          _backend is HistoryBackend) ...[
+                      if (_canLoadRoomHistory) ...[
                         Wrap(
                           spacing: 10,
                           runSpacing: 6,
@@ -908,7 +910,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                         ),
                       if (_error != null)
                         BloatTextButton(
-                          onPressed: () => _changed(_input.text),
+                          onPressed: _retrySearch,
                           child: const Text('Retry search'),
                         ),
                       if (!_searching && _error == null && _snapshot == null)
@@ -934,16 +936,13 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                     ],
                   ),
                 ),
-                if (_snapshot?.complete == true &&
+                if (!_loadingMore &&
+                    _snapshot?.complete == true &&
                     _snapshot?.results.isEmpty == true)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 20),
-                      child: Text(
-                        _error != null || _snapshot!.limited
-                            ? 'No matches in the available results'
-                            : 'No matches in cached messages',
-                      ),
+                      child: Text(_emptyMessage),
                     ),
                   ),
                 if (_snapshot?.results.isNotEmpty == true)
@@ -1029,15 +1028,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                                 ],
                               ),
                               const SizedBox(height: 4),
-                              Text(
-                                searchMatchExcerpt(
-                                  match.body,
-                                  _input.text.trim(),
-                                ),
-                                textAlign: TextAlign.left,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              _SearchExcerpt(body: match.body, query: _query),
                               const SizedBox(height: 4),
                               Text(
                                 match.timestampKnown
@@ -1082,6 +1073,36 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
         child: const Text('Done'),
       ),
     ],
+  );
+}
+
+// Formatting a long paste can scan its entire body. Keep the excerpt for
+// the lifetime of its visible row across indexing and pagination updates.
+class _SearchExcerpt extends StatefulWidget {
+  const _SearchExcerpt({required this.body, required this.query});
+  final String body, query;
+
+  @override
+  State<_SearchExcerpt> createState() => _SearchExcerptState();
+}
+
+class _SearchExcerptState extends State<_SearchExcerpt> {
+  late String excerpt = searchMatchExcerpt(widget.body, widget.query);
+
+  @override
+  void didUpdateWidget(_SearchExcerpt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.body != widget.body || oldWidget.query != widget.query) {
+      excerpt = searchMatchExcerpt(widget.body, widget.query);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(
+    excerpt,
+    textAlign: TextAlign.left,
+    maxLines: 3,
+    overflow: TextOverflow.ellipsis,
   );
 }
 

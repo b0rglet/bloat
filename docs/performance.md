@@ -251,6 +251,21 @@ the result appeared 369 ms after entering the query and the selected row was
 visible 158 ms after the click. This includes the input debounce for the first
 measurement and the test driver’s 100 ms polling interval for both.
 
+### Combining results across accounts on November 19
+
+The dialog adds newly fetched matches to an ordered set and reuses its visible
+rows while another account reports indexing progress. A Flutter host benchmark
+compared this with collecting and sorting every loaded match on each update.
+Both implementations received identical batches and produced the same event
+and account at every visible position. Times are medians of 19 paired runs
+and cover the complete sequence of list updates. Database queries, widget
+layout, and painting are outside the measurement.
+
+| Workload | Previous | Updated |
+| --- | ---: | ---: |
+| Five devices return 100 matches each, then a sixth reports progress 100 times. Show the newest 100. | 8.10 ms | 0.20 ms |
+| Six devices return interleaved timestamps in 60 pages of 100. Extend the visible limit through all 6,000 matches. | 49.32 ms | 6.18 ms |
+
 ## Deferred profiling: temporary receipt timelines (C5)
 
 Deferred by user decision on 2026-11-06. The

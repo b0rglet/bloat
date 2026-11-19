@@ -95,6 +95,11 @@ void main() {
       expect(find.text('An apricot'), findsOneWidget);
       expect(find.text('2026-01-01 00:00:00'), findsOneWidget);
       expect(find.textContaining('50 indexed messages'), findsOneWidget);
+      await tester.enterText(input, '  apricot ');
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(backend.calls.length, 1);
+      expect(backend.cancelled, 0);
+      expect(find.text('An apricot'), findsOneWidget);
       await tester.enterText(input, 'pear');
       await tester.pump();
       expect(backend.cancelled, 1);

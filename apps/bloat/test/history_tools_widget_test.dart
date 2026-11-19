@@ -263,7 +263,10 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pumpAndSettle();
-      expect(find.text('No matches in cached messages'), findsOneWidget);
+      expect(
+        find.textContaining('Load older history to search further back'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Load older history'));
       backend.searchResult = CachedSearchSnapshot(
         results: [

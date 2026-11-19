@@ -7,6 +7,7 @@ import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/maintenance_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/search/cached_search_dialog.dart';
+import 'package:bloat/features/search/combined_search_results.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glass/glass.dart';
 
@@ -62,6 +63,55 @@ CachedSearchSnapshot _page(
   invalidated: invalidated,
 );
 void main() {
+  test('combined results retain device ownership, ordering and the last nonempty page boundary', () {
+    final results = CombinedSearchResults();
+    final first = _page(0, 'Shared message');
+    results.update('device-b', first);
+    results.update('device-a', first);
+    final visible = results.visible(100);
+    expect(visible.owners, ['device-a', 'device-b']);
+    expect(visible.matches, [first.results.single, first.results.single]);
+    results.update(
+      'device-c',
+      const CachedSearchSnapshot(
+        results: [],
+        scannedEvents: 1024,
+        scannedRooms: 1,
+        pendingEvents: 1024,
+        complete: false,
+        limited: false,
+        searchId: 8,
+      ),
+    );
+    expect(identical(results.visible(100).matches, visible.matches), isTrue);
+    results.update(
+      'device-b',
+      const CachedSearchSnapshot(
+        results: [],
+        scannedEvents: 3000,
+        scannedRooms: 1,
+        complete: true,
+        limited: true,
+        searchId: 9,
+        page: 1,
+      ),
+    );
+    expect(
+      results.entries.firstWhere((e) => e.key == 'device-b').value.tail,
+      first.results.single,
+    );
+    results.update('device-b', _page(2, 'Older'));
+    results.update('device-b', _page(1, 'Superseded page'));
+    expect(results.visible(100).matches.map((m) => m.body), [
+      'Shared message',
+      'Shared message',
+      'Older',
+    ]);
+    results.remove('device-a');
+    expect(results.visible(100).owners, ['device-b', 'device-b']);
+    results.update('device-b', _page(0, 'Replacement'));
+    expect(results.visible(100).matches.single.body, 'Replacement');
+  });
   test('long excerpts contain late matches without breaking Unicode', () {
     final body = '${'😀 ' * 500}the important needle${' tail' * 100}';
     final snippet = searchMatchExcerpt(body, 'needle');
@@ -162,7 +212,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('No matches in cached messages'), findsNothing);
-      backend.stream.add(_page(0, 'First needle'));
+      final firstPage = _page(0, 'First needle');
+      backend.stream.add(firstPage);
       await tester.pump();
       final first = find.text('First needle');
       final offset = tester.getTopLeft(first);
@@ -170,12 +221,19 @@ void main() {
       await tester.pump();
       expect(backend.requests, [9]);
       expect(first, findsOneWidget);
-      backend.stream.add(_page(1, 'Second needle', more: false));
+      final secondPage = _page(1, 'Second needle');
+      backend.stream.add(secondPage);
       await tester.pump();
       expect(first, findsOneWidget);
       expect(find.text('Second needle'), findsOneWidget);
       expect(tester.getTopLeft(first), offset);
-      backend.stream.add(_page(1, '', more: false, invalidated: true));
+      await tester.tap(find.byKey(const ValueKey('cached-search-load-more')));
+      backend.stream.add(_page(2, 'Third needle', more: false));
+      await tester.pump();
+      expect(find.textContaining('3 matches loaded'), findsOneWidget);
+      expect(firstPage.results.single.body, 'First needle');
+      expect(secondPage.results.single.body, 'Second needle');
+      backend.stream.add(_page(2, '', more: false, invalidated: true));
       // An idle view needs a frame after the asynchronous stream event has
       // scheduled its rebuild; the first pump only delivers that event.
       await tester.pump();
@@ -303,7 +361,9 @@ void main() {
             findsOneWidget,
           );
         } else {
-          b.search.streams.last.add(page('B', 1000));
+          b.search.streams.last.add(
+            page('B', ending == 'invalidation' ? 0 : 1000),
+          );
           await tester.pump();
           expect(find.text('A needle 0'), findsOneWidget);
           expect(a.requests, isEmpty);
@@ -323,14 +383,40 @@ void main() {
           expect(a.requests, [9]);
           expect(b.requests, isEmpty);
           if (ending == 'invalidation') {
-            b.search.streams.last.add(_page(0, '', invalidated: true));
+            final stale = b.search.streams.last;
+            stale.add(_page(0, '', invalidated: true));
             await tester.pump();
-            a.search.streams.last.add(_page(1, 'obsolete needle'));
+            expect(stale.hasListener, isFalse);
+            final scroll = tester
+                .widget<CustomScrollView>(find.byType(CustomScrollView))
+                .controller!;
+            scroll.jumpTo(0);
+            await tester.pump();
+            expect(find.text('A needle 0'), findsOneWidget);
+            expect(find.text('B needle 0'), findsNothing);
+            stale.add(_page(1, 'obsolete needle'));
+            a.search.streams.last.add(
+              _page(1, 'Valid continuation', more: false),
+            );
             await tester.pump();
             expect(find.text('obsolete needle'), findsNothing);
+            expect(find.text('A needle 0'), findsOneWidget);
             expect(
               find.textContaining('Message history changed'),
               findsOneWidget,
+            );
+            await tester.tap(find.text('Retry search'));
+            await tester.pump();
+            expect(a.search.streams.length, 1);
+            expect(a.requests, [9]);
+            expect(b.search.streams.length, 2);
+            b.search.streams.last.add(_page(0, 'Fresh B result', more: false));
+            await tester.pump();
+            expect(find.text('Fresh B result'), findsOneWidget);
+            expect(find.text('A needle 0'), findsOneWidget);
+            expect(
+              find.textContaining('Message history changed'),
+              findsNothing,
             );
           } else {
             if (ending == 'error') {
@@ -370,6 +456,53 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'an empty filtered page can continue before reporting no matches',
+    (tester) async {
+      final account = _MultiPaged('@alice:test');
+      final controller = ChatController(account);
+      final navigation = AccountNavigation()
+        ..updateAccounts([
+          AccountView(id: 'a', userId: account.userId, controller: controller),
+        ]);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CachedSearchDialog(
+            navigation: navigation,
+            initialAllAccounts: true,
+          ),
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('cached-search-query')),
+        'needle',
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      final source = account.search.streams.single;
+      source.add(
+        const CachedSearchSnapshot(
+          results: [],
+          scannedEvents: 1000,
+          scannedRooms: 1,
+          complete: true,
+          limited: true,
+          page: 0,
+          searchId: 9,
+        ),
+      );
+      await tester.pump();
+      expect(account.requests, [9]);
+      expect(find.textContaining('No matches'), findsNothing);
+      source.add(_page(1, 'Retained match', more: false));
+      await tester.pumpAndSettle();
+      expect(find.text('Retained match'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      navigation.dispose();
+      await tester.runAsync(controller.dispose);
+      unawaited(source.close());
+    },
+  );
   for (final ending in ['error', 'done']) {
     testWidgets('single-account page $ending clears the loading state', (
       tester,

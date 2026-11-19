@@ -619,10 +619,12 @@ without keys cannot be searched. The SDK maintains an authenticated encrypted
 index derived from its protected event store. First-use preparation reports
 progress, resumes after interruption, and rebuilds missing derived data.
 
-Results arrive in pages without moving existing rows. New arrivals appear after
-Refresh results; edits, redactions, late decryption and ignore-policy changes
-invalidate the old view so it cannot keep showing stale text. Results open the
-original event through SDK context, using locally stored context while offline.
+Results arrive in pages. **Refresh results** includes new messages. Edits,
+redactions, late decryption and ignore-policy changes invalidate the affected
+account's results. In an all-account search, other accounts keep their rows
+and continue paging. **Retry search** refreshes the affected accounts.
+Results open the original event through SDK context, using locally stored
+context while offline.
 See [search validation](performance.md) for the measured large-history costs.
 
 Current-room search also offers **Load older history**. This is explicit,
