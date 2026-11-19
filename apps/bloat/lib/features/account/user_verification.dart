@@ -172,7 +172,7 @@ String messageSecurityExplanation(MessageAuthenticity authenticity) =>
       MessageAuthenticity.authenticityNotGuaranteed => 'This device does not have enough trusted information to confirm the original sending device. This can happen with restored or forwarded encryption keys. Verifying the person alone may not clear this warning; stronger key information can update the message’s status later.',
       MessageAuthenticity.unknownDevice => 'The sending device is unknown to this account or has been deleted. Check with the sender through a trusted channel before relying on sensitive content. Verifying their identity alone may not establish which device sent this message.',
       MessageAuthenticity.unsignedDevice => 'The sender’s identity has not signed the sending device. Ask the sender to verify that device from a trusted Matrix client. Verifying their identity here may not resolve this device warning.',
-      MessageAuthenticity.unverifiedIdentity => 'This message’s encryption key has not been marked as belonging to a verified identity. You can verify the person by comparing a code over a trusted channel. Messages using older keys may retain this status after verification.',
+      MessageAuthenticity.unverifiedIdentity => 'Matrix linked this message to the sender’s identity. Its encryption session records that identity as unverified. Messages using the same session can keep this status after you verify the sender.',
       MessageAuthenticity.verificationViolation => 'The sender’s identity differs from the one this account previously verified. This may follow an account recovery or reset. Confirm the change with the person through a trusted channel before verifying the new identity.',
       MessageAuthenticity.mismatchedSender => 'The claimed sender does not match the identity associated with the encryption key. Confirm the message with the person through a trusted channel. Verifying an identity does not resolve this mismatch by itself.',
       MessageAuthenticity.sentInClear => 'This message was sent without encryption in an encrypted conversation. Verifying its sender will not encrypt the message or make its contents private.',
@@ -235,6 +235,7 @@ class _MessageSecurityDialogState extends State<_MessageSecurityDialog> {
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context);
     final backend = widget.backend;
+    final warning = widget.authenticity.warning;
     final panel = switch (_page) {
       _SecurityPage.verifyUser => PopScope(
         canPop: false,
@@ -268,16 +269,26 @@ class _MessageSecurityDialogState extends State<_MessageSecurityDialog> {
                           padding: const EdgeInsets.only(top: 2, right: 10),
                           child: ExcludeSemantics(
                             child: Icon(
-                              CupertinoIcons.exclamationmark_triangle,
+                              warning == null
+                                  ? CupertinoIcons.info_circle
+                                  : CupertinoIcons.exclamationmark_triangle,
                               size: 20,
-                              color: theme.colors.error,
+                              color: warning == null
+                                  ? theme.colors.secondaryText
+                                  : theme.colors.error,
                             ),
                           ),
                         ),
                         Expanded(
                           child: Text(
-                            widget.authenticity.warning ??
-                                'Message security information',
+                            warning ??
+                                switch (widget.authenticity) {
+                                  MessageAuthenticity.unverifiedIdentity =>
+                                    'Sender verification for this message',
+                                  MessageAuthenticity.verified =>
+                                    'Verified sender identity',
+                                  _ => 'Message security information',
+                                },
                             style: theme.text.title.copyWith(
                               fontSize: 15,
                               height: 1.35,

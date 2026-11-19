@@ -87,11 +87,16 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final warning = authenticity.warning;
-        if (warning == null) {
+        if (const {
+          MessageAuthenticity.unknown,
+          MessageAuthenticity.verified,
+          MessageAuthenticity.unverifiedIdentity,
+        }.contains(authenticity)) {
+          expect(authenticity.warning, isNull);
           expect(find.byType(MessageWarningIcon), findsNothing);
           continue;
         }
+        final warning = authenticity.warning!;
         expect(find.byType(MessageWarningIcon), findsOneWidget);
         expect(findGlassTooltip(warning), findsOneWidget);
         expect(find.text(warning), findsNothing);
@@ -179,7 +184,7 @@ void main() {
                     children: [
                       for (final authenticity in [
                         MessageAuthenticity.verified,
-                        MessageAuthenticity.unverifiedIdentity,
+                        MessageAuthenticity.verificationViolation,
                       ])
                         MessageRow(
                           key: ValueKey(authenticity),
@@ -198,14 +203,14 @@ void main() {
           find.byKey(const ValueKey(MessageAuthenticity.verified)),
         );
         final warning = tester.getRect(
-          find.byKey(const ValueKey(MessageAuthenticity.unverifiedIdentity)),
+          find.byKey(const ValueKey(MessageAuthenticity.verificationViolation)),
         );
         expect(warning.size, verified.size);
         final verifiedBody = tester.getRect(
           find.byKey(const ValueKey('message-body-verified')),
         );
         final warningBody = tester.getRect(
-          find.byKey(const ValueKey('message-body-unverifiedIdentity')),
+          find.byKey(const ValueKey('message-body-verificationViolation')),
         );
         expect(
           warningBody.shift(-warning.topLeft),
@@ -218,7 +223,7 @@ void main() {
           ),
         );
         expect(
-          senderRect(MessageAuthenticity.unverifiedIdentity).right,
+          senderRect(MessageAuthenticity.verificationViolation).right,
           senderRect(MessageAuthenticity.verified).right,
         );
         expect(tester.takeException(), isNull);
@@ -239,7 +244,7 @@ void main() {
                 message:
                     message(
                       'reply',
-                      MessageAuthenticity.unverifiedIdentity,
+                      MessageAuthenticity.verificationViolation,
                     ).copyWith(
                       reply: const ReplyPreview(
                         eventId: r'$original',
@@ -260,7 +265,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MessageWarningIcon), findsNWidgets(2));
     expect(
-      findGlassTooltip('Sender identity was not verified for this message'),
+      findGlassTooltip('Previously verified sender identity has changed'),
       findsOneWidget,
     );
     final quote = find.byKey(const ValueKey('reply-preview-reply'));

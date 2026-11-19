@@ -220,6 +220,38 @@ void main() {
   }
 
   verificationTest(
+    'a never-verified sender has neutral details and no inline warning',
+    (tester) async {
+      await open(
+        tester,
+        home: () => row(
+          controller,
+          authenticity: MessageAuthenticity.unverifiedIdentity,
+        ),
+      );
+      expect(find.byType(MessageWarningIcon), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('message-body-peer')),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Message security…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sender verification for this message'), findsOneWidget);
+      expect(
+        find.textContaining('after you verify the sender'),
+        findsOneWidget,
+      );
+      expect(find.text('Your account: @local:a.test'), findsOneWidget);
+      expect(
+        find.byIcon(CupertinoIcons.exclamationmark_triangle),
+        findsNothing,
+      );
+      expect(backend.requests, isEmpty);
+    },
+  );
+
+  verificationTest(
     'sender verification is explicit, scoped, and needs both SAS confirmations',
     (tester) async {
       await open(tester);
@@ -528,7 +560,7 @@ void main() {
               senderId: '@alice:test',
               body: 'hello',
               timestamp: DateTime(2026),
-              authenticity: MessageAuthenticity.unverifiedIdentity,
+              authenticity: MessageAuthenticity.unsignedDevice,
             ),
           ],
           scannedEvents: 1,
@@ -553,7 +585,7 @@ void main() {
       expect(find.text('Your account: @local:b.test'), findsOneWidget);
       expect(
         find.textContaining(
-          'Messages using older keys may retain this status after verification',
+          'The sender’s identity has not signed the sending device',
         ),
         findsOneWidget,
       );
@@ -569,8 +601,12 @@ void main() {
   );
 }
 
-Widget row(ChatController controller) {
-  final peer = message('peer', MessageAuthenticity.authenticityNotGuaranteed);
+Widget row(
+  ChatController controller, {
+  MessageAuthenticity authenticity =
+      MessageAuthenticity.authenticityNotGuaranteed,
+}) {
+  final peer = message('peer', authenticity);
   return Align(
     alignment: Alignment.topLeft,
     child: MessageActions(

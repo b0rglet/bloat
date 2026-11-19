@@ -916,6 +916,10 @@ and drafts exist only in memory.
   new room keys only with devices signed by their owner's cross-signing identity;
   recipients without that identity cannot receive them. Message warnings report
   the SDK's authenticity status independently of the room's encryption setting.
+  A sender whose identity this account has never verified gets no inline
+  warning. Right-click the message and choose **Message security…** to inspect it.
+  A previously verified identity change, unsigned or unknown device, sender
+  mismatch, uncertain key source, or cleartext in an encrypted room still warns.
 - Tokens, device identity, and a random local store secret are saved in OS
   credential storage. The password is not saved. A storage check runs before
   login, and failures never fall back to plaintext.

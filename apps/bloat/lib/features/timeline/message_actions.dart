@@ -145,6 +145,11 @@ class _MessageActionsState extends State<MessageActions> {
           !message.isOwn &&
           message.eventId != null)
         const BloatMenuItem(value: 'report', child: Text('Report message…')),
+      if (message.authenticity != MessageAuthenticity.unknown)
+        const BloatMenuItem(
+          value: 'security',
+          child: Text('Message security…'),
+        ),
       if (canVerifyUser(controller.accountBackend, message.senderId))
         const BloatMenuItem(value: 'verify-user', child: Text('Verify user…')),
       if (message.kind == MessageKind.text)
@@ -235,6 +240,19 @@ class _MessageActionsState extends State<MessageActions> {
         );
       } else if (action == 'copy') {
         await Clipboard.setData(ClipboardData(text: message.body));
+      } else if (action == 'security') {
+        if (!identical(widget.controller, controller) ||
+            widget.roomId != room ||
+            widget.message.id != message.id) {
+          return;
+        }
+        await showMessageSecurityDetails(
+          context,
+          authenticity: widget.message.authenticity,
+          senderId: widget.message.senderId,
+          backend: controller.accountBackend,
+          controller: controller,
+        );
       } else if (action == 'verify-user') {
         await showUserVerification(
           context,
@@ -329,6 +347,7 @@ class _MessageActionsState extends State<MessageActions> {
   Widget build(BuildContext context) {
     final message = widget.message;
     final hasActions =
+        message.authenticity != MessageAuthenticity.unknown ||
         message.kind == MessageKind.text ||
         _canOpenThread ||
         widget.controller.canActOnMessages &&

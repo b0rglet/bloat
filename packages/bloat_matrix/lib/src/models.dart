@@ -24,7 +24,10 @@ enum MessageAuthenticity {
 
 extension MessageAuthenticityPresentation on MessageAuthenticity {
   String? get warning => switch (this) {
-    MessageAuthenticity.unknown || MessageAuthenticity.verified => null,
+    // The SDK records a never-verified identity separately from a changed one.
+    MessageAuthenticity.unknown ||
+    MessageAuthenticity.verified ||
+    MessageAuthenticity.unverifiedIdentity => null,
     MessageAuthenticity.sentInClear =>
       'Unencrypted message in an encrypted conversation',
     MessageAuthenticity.authenticityNotGuaranteed =>
@@ -33,8 +36,6 @@ extension MessageAuthenticityPresentation on MessageAuthenticity {
       'Message sent by an unknown or deleted device',
     MessageAuthenticity.unsignedDevice =>
       'Sending device is not verified by its owner',
-    MessageAuthenticity.unverifiedIdentity =>
-      'Sender identity was not verified for this message',
     MessageAuthenticity.verificationViolation =>
       'Previously verified sender identity has changed',
     MessageAuthenticity.mismatchedSender =>

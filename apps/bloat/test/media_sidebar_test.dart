@@ -225,7 +225,7 @@ void main() {
             senderName: 'Someone with a particularly long display name',
             body: original.body,
             timestamp: original.timestamp,
-            authenticity: MessageAuthenticity.unverifiedIdentity,
+            authenticity: MessageAuthenticity.verificationViolation,
             attachment: const Attachment(
               name: 'A very long attachment filename that must wrap without pushing the controls outside the sidebar.png',
               mime: 'image/png',
@@ -255,11 +255,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Sender identity was not verified for this message'),
+        find.text('Previously verified sender identity has changed'),
         findsNothing,
       );
       expect(
-        findGlassTooltip('Sender identity was not verified for this message'),
+        findGlassTooltip('Previously verified sender identity has changed'),
         findsWidgets,
       );
       final before = tester.getRect(findGlassTooltip('Earlier'));
