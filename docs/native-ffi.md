@@ -158,6 +158,17 @@ cancelling releases pending buffers and waits for a terminal message after
 native subscription cleanup. Existing timeline generation/sequence checks
 remain in the SDK adapter and app.
 
+Account profile/setup, room administration/discovery and history operations are
+implemented in dedicated Rust API modules and Dart client parts. They use the
+same owner, cancellation and wire-validation paths. Setup eligibility is separate
+from identity presence, so partially published setup can resume without resetting
+an existing identity. Timeline snapshots carry optional SDK-sanitized formatted
+text; the UI applies its own restricted formatting renderer. Room snapshots carry
+the SDK favourite tag. History preparation and cached-text export are bounded,
+finite streams; cancellation stops further pages and releases their subscriptions.
+All these account/room/history control operations are rejected on timeline-only
+handles. The codecs, C header and dispatch define the current ABI version.
+
 `ChatSession.createTimelineView()` opens one bounded side view.
 It clones the SDK Client handle and shares sync, encryption, the durable queue,
 room mutation locks and read serialization. It creates no additional SDK event
@@ -323,6 +334,27 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 26 adds an owned local archive handle. Operation 208 takes a store path,
+protected store key, user ID and device ID. Operation 209 takes the query and
+optional room ID and streams the existing cached-search batch schema. Operation
+210 takes a search ID to request the next page. Operation 211 takes room ID,
+event ID and optional thread root and returns the bounded local context as a
+list of cached-search results. Only these archive operations read the handle.
+The reader validates the saved crypto identity and opens SDK stores without
+constructing a Matrix client. Stream cancellation and handle release use the
+ordinary transport lifecycle.
+
+ABI 25 adds operation 207, a bounded watch stream for the account search index.
+Each subscriber receives the current ready, indexing or retrying state and then
+changes, including when the search dialog is closed. Cancellation releases the
+watcher independently of the sync-owned background worker.
+
+ABI 24 adds account notification rules, room policies, Space membership, pins,
+typing, forwarding and link-preview operations. The sync owner handles account
+and room state. A timeline view can forward a selected event through its
+account's SDK send queue. Cached search hits also carry the original event's
+optional thread root so clients can open the matching reply directly.
+
 Attachment records carry `contentRevision`, an opaque SDK-source-derived digest
 including validated replacement identity and metadata. It contains no media URL
 or key. Previews and saves carry that revision to the download call, which
@@ -454,3 +486,38 @@ See [thread operations](../packages/bloat_matrix/rust/src/api/threads.rs),
 See [room media](../packages/bloat_matrix/rust/src/api/media.rs) and its
 [real history fixture](../tool/test_media_history.dart).
 [Original introduction and validation](history/native-ffi-checkpoints-20261106.md#abi-v12-paginated-room-media).
+
+### Complete history and streamed attachments
+
+Cached search keeps a native immutable snapshot behind its stream. The response
+includes a search identifier, page number and indexing progress; requesting the
+next page continues that snapshot. Preparation batches and result pages bound
+working memory, not the number or age of searchable stored events. Export reads
+the same SDK index chronologically in bounded batches and the app writes each
+batch to a native atomic Save transaction.
+
+Attachment upload uses an opaque transfer resource: begin validates metadata and
+the homeserver limit, writes append contiguous chunks of at most 256 KiB, and
+finish transfers ownership to the SDK durable queue. Releasing unfinished work
+removes its protected staging. Download preparation is a cancellable stream,
+including before it produces its first item. Its item is a transfer resource
+with the verified file size; reads use bounded chunks. The Dart decoder returns
+the resource itself, with size stored on it, so normal reply-buffer claiming
+owns it. Returning a tuple containing a resource would leave it unclaimed and
+cause native cleanup.
+
+The complete native schemas remain in the Rust/Dart sources linked above.
+Preview byte buffers retain their independent safety limits; full-file Save
+and upload use the streaming APIs.
+
+### Search dependency advisory review
+
+The search dependency audit also reports
+[RUSTSEC-2026-0253](https://rustsec.org/advisories/RUSTSEC-2026-0253.html) for
+Tantivy's `lru` 0.16.4 dependency. The defect requires `LruCache::pop()` and a key
+whose destructor panics. Tantivy 0.26.2's sole LRU use is its document-store cache
+(`src/store/reader.rs`), keyed by `usize`; it calls `get`, `put`, `len` and
+`peek_lru`, with no `pop` call or user-defined key destructor. That trigger is
+not reachable through this usage. Keep the advisory visible in audits and
+recheck this reasoning when changing Tantivy or introducing another `lru` user;
+do not treat it as a blanket dependency exemption.

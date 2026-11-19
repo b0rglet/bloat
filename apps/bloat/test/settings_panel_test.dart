@@ -9,6 +9,7 @@ import 'package:bloat/core/account_navigation.dart';
 import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/features/account/account_panel.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -224,7 +225,10 @@ void main() {
       expect(find.byType(BloatDialog), findsNothing);
       expect(find.byType(CupertinoPageScaffold), findsOneWidget);
       expect(tester.getSize(find.byType(SettingsPanel)), const Size(760, 560));
-      expect(find.text('Settings').hitTestable(), findsOneWidget);
+      final titleCount = defaultTargetPlatform == TargetPlatform.macOS
+          ? findsNothing
+          : findsOneWidget;
+      expect(find.text('Settings').hitTestable(), titleCount);
       expect(
         find.byKey(const ValueKey('settings-section')).hitTestable(),
         findsOneWidget,
@@ -237,7 +241,7 @@ void main() {
       await tester.tap(find.text('Reduce motion'));
       await tester.pumpAndSettle();
       expect(fixture.appearance.value.reduceMotion, isTrue);
-      expect(find.text('Settings').hitTestable(), findsOneWidget);
+      expect(find.text('Settings').hitTestable(), titleCount);
       expect(
         find.byKey(const ValueKey('settings-section')).hitTestable(),
         findsOneWidget,
@@ -248,7 +252,19 @@ void main() {
       expect(dismissed, 2);
       expect(tester.takeException(), isNull);
     },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
   );
+
+  testWidgets('in-app Settings keeps its heading on macOS', (tester) async {
+    await _Fixture().open(tester);
+    expect(find.byType(BloatDialog), findsOneWidget);
+    expect(find.text('Settings').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant({TargetPlatform.macOS}));
 
   testWidgets(
     'standalone requests preserve active chat and report busy changes after frames',

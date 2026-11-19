@@ -2,6 +2,17 @@
   "schema": 1,
   "components": [
     {
+      "id": "One Dark Vivid",
+      "version": "1bd06dbd827bd78c97b9662c19e5c1fd64469ec9",
+      "source_url": "https://github.com/one-dark/jetbrains-one-dark-theme/blob/1bd06dbd827bd78c97b9662c19e5c1fd64469ec9/src/main/resources/one_dark_vivid.xml",
+      "license": "ISC",
+      "license_file": "licenses/source-assets/one-dark-vivid.txt",
+      "license_sha256": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
+      "description": "Syntax colors and token roles adapted for Bloat's code blocks; no JetBrains plugin code is bundled.",
+      "adapted_in": "apps/bloat/lib/features/timeline/message_code_block.dart",
+      "files": []
+    },
+    {
       "id": "flutter-template-images",
       "version": "5.0.0",
       "source_url": "https://pub.dev/packages/flutter_template_images/versions/5.0.0",

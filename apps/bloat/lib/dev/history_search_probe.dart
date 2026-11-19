@@ -14,6 +14,7 @@ import '../core/event_navigation_backend.dart';
 import '../core/models.dart';
 import '../core/preview_backend.dart';
 import '../core/thread_backend.dart';
+import '../features/search/cached_search_dialog.dart' show searchMatchExcerpt;
 import '../features/timeline/conversation_view.dart';
 import '../platform/desktop_services.dart';
 import 'performance_histogram.dart';
@@ -118,6 +119,37 @@ class _HistoryBackend extends PreviewBackend
     _streams.clear();
     await super.shutdown();
   }
+}
+
+// Time one screen of snippets separately from room and thread frame timings.
+Map<String, Object> _excerptTimings() {
+  const query = 'search result';
+  final results = <String, Object>{};
+  for (final entry in {
+    'ascii': 'A fairly short log line for this task.\n' * 1250 + query,
+    'multilingual': 'Alpha, İ, ñ, 😀 and some text in a line.\n' * 1050 + query,
+  }.entries) {
+    final samples = <int>[];
+    for (var round = 0; round <= 25; round++) {
+      final timer = Stopwatch()..start();
+      for (var row = 0; row < 8; row++) {
+        if (!searchMatchExcerpt(entry.value, query).contains(query)) {
+          throw StateError('A result excerpt lost its match.');
+        }
+      }
+      timer.stop();
+      if (round > 0) samples.add(timer.elapsedMicroseconds);
+    }
+    samples.sort();
+    results[entry.key] = {
+      'body_bytes': utf8.encode(entry.value).length,
+      'samples': samples.length,
+      'rows_per_sample': 8,
+      'median_micros': samples[12],
+      'p95_micros': samples[23],
+    };
+  }
+  return results;
 }
 
 Future<void> main() async {
@@ -264,7 +296,7 @@ Future<void> main() async {
     }
     binding.removeTimingsCallback(timing);
     debugPrint(
-      'BLOAT_HISTORY_END ${jsonEncode({'cycles': cycles, 'two_pane_cycles': wideCycles, 'failed_targets': failures, 'builds': builds.report(), 'rasters': rasters.report(), 'room_target_visible': roomJumps.report(), 'thread_target_visible': threadJumps.report()})}',
+      'BLOAT_HISTORY_END ${jsonEncode({'cycles': cycles, 'two_pane_cycles': wideCycles, 'failed_targets': failures, 'builds': builds.report(), 'rasters': rasters.report(), 'room_target_visible': roomJumps.report(), 'thread_target_visible': threadJumps.report(), 'search_excerpts': _excerptTimings()})}',
     );
   } catch (error) {
     failed = true;

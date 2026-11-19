@@ -12,12 +12,14 @@ import '../../app/native_widgets.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/chat_controller.dart';
+import '../../core/conversation_tools_backend.dart';
 import '../../core/models.dart';
 import '../../core/message_actions_backend.dart';
 import '../../core/media_backend.dart';
 import '../../core/room_directory_backend.dart';
 import 'mention_query.dart';
 import 'poll_dialog.dart';
+import 'markdown_editing.dart';
 import '../../platform/desktop_services.dart';
 import '../../platform/desktop_shortcuts.dart';
 
@@ -50,6 +52,57 @@ class _MessageComposerState extends State<MessageComposer> {
   MentionQuery? _query;
   List<RoomPerson> _suggestions = const [];
   String? _mentionError;
+  StreamSubscription<List<String>>? _typing;
+  Timer? _typingExpiry;
+  int _typingGeneration = 0;
+  late bool _showTyping;
+  List<String> _typists = const [];
+  String _previousText = '';
+  void _watchTypists() {
+    final generation = ++_typingGeneration;
+    final previous = _typing;
+    _typing = null;
+    unawaited(previous?.cancel());
+    _typingExpiry?.cancel();
+    _typists = const [];
+    final source = widget.controller.accountBackend;
+    _showTyping = widget.controller.typingPreferences.value.show;
+    if (widget.active && _showTyping && source is ConversationToolsBackend) {
+      _typing = (source as ConversationToolsBackend)
+          .watchTyping(widget.room.id)
+          .listen(
+            (ids) {
+              if (!mounted || generation != _typingGeneration) return;
+              _typingExpiry?.cancel();
+              setState(() => _typists = ids);
+              if (ids.isNotEmpty) {
+                _typingExpiry = Timer(const Duration(seconds: 30), () {
+                  if (mounted && generation == _typingGeneration) {
+                    setState(() => _typists = const []);
+                  }
+                });
+              }
+            },
+            onError: (Object e) {
+              if (mounted && generation == _typingGeneration) {
+                setState(() => _typists = const []);
+              }
+            },
+            onDone: () {
+              if (mounted && generation == _typingGeneration) {
+                setState(() => _typists = const []);
+              }
+            },
+          );
+    }
+  }
+
+  void _typingPreferenceChanged() {
+    if (_showTyping != widget.controller.typingPreferences.value.show) {
+      setState(_watchTypists);
+    }
+  }
+
   bool get _isComposing =>
       _text.value.composing.isValid && !_text.value.composing.isCollapsed;
 
@@ -71,7 +124,7 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   void _updateMentions() {
-    final backend = widget.controller.backend;
+    final backend = widget.controller.accountBackend;
     final next = mentionQuery(_text.value);
     if (next == _query) return;
     _mentionTimer?.cancel();
@@ -88,15 +141,38 @@ class _MessageComposerState extends State<MessageComposer> {
           query: next.query,
         );
         if (!mounted || generation != _mentionGeneration) return;
+        final tools = widget.controller.accountBackend;
+        var roomCandidate = false;
+        if (next.query.isNotEmpty &&
+            'room'.startsWith(next.query.toLowerCase()) &&
+            tools is ConversationToolsBackend) {
+          try {
+            roomCandidate =
+                (await (tools as ConversationToolsBackend).roomPolicy(
+                  widget.room.id,
+                )).notifyRoom;
+          } on ChatFailure {
+            // Member completions still come from the room directory when the
+            // homeserver cannot confirm permission to notify everyone.
+          }
+        }
+        if (!mounted || generation != _mentionGeneration) return;
         setState(
-          () => _suggestions = directory.members
-              .where(
-                (m) =>
-                    m.membership == 'join' &&
-                    m.id != widget.controller.backend.userId,
-              )
-              .take(5)
-              .toList(),
+          () => _suggestions = [
+            if (roomCandidate)
+              const RoomPerson(
+                id: '@room',
+                name: 'Everyone in this room',
+                membership: 'join',
+              ),
+            ...directory.members
+                .where(
+                  (m) =>
+                      m.membership == 'join' &&
+                      m.id != widget.controller.backend.userId,
+                )
+                .take(roomCandidate ? 4 : 5),
+          ],
         );
       } catch (_) {
         if (mounted && generation == _mentionGeneration) {
@@ -148,6 +224,7 @@ class _MessageComposerState extends State<MessageComposer> {
   final _attachments = <DesktopFile>[];
   StreamSubscription<DesktopEvent>? _desktopEvents;
   bool _queuingAttachments = false;
+  DesktopFile? _transferringAttachment;
 
   Future<void> _pick({bool paste = false}) async {
     widget.controller.recordComposerInteraction();
@@ -157,7 +234,7 @@ class _MessageComposerState extends State<MessageComposer> {
       _attachmentError(
         error is PlatformException && error.code == 'unsupported'
             ? 'File attachments are unavailable on this platform.'
-            : 'Could not read the attachment. Files must be at most 16 MiB.',
+            : 'Could not open the attachment. Select the file again.',
       );
     }
   }
@@ -169,8 +246,16 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   void _stage(List<DesktopFile> values) {
-    if (!mounted || values.isEmpty) return;
+    if (!mounted || values.isEmpty) {
+      for (final file in values) {
+        unawaited(file.close().catchError((Object _) {}));
+      }
+      return;
+    }
     if (_attachments.length + values.length > 4) {
+      for (final file in values) {
+        unawaited(file.close().catchError((Object _) {}));
+      }
       _attachmentError('Choose up to four attachments at a time.');
       return;
     }
@@ -198,7 +283,17 @@ class _MessageComposerState extends State<MessageComposer> {
     try {
       for (final attachment in _attachments.toList()) {
         if (!widget.controller.acceptingSends) return;
-        if (widget.threadRootId case final root?) {
+        _transferringAttachment = attachment;
+        if (backend is MediaTransferBackend) {
+          await (backend as MediaTransferBackend).sendAttachmentStream(
+            widget.room.id,
+            attachment.name,
+            attachment.mime,
+            attachment.size,
+            attachment.openRead(),
+            threadRoot: widget.threadRootId,
+          );
+        } else if (widget.threadRootId case final root?) {
           await (backend as ThreadMediaBackend).sendThreadAttachment(
             widget.room.id,
             root,
@@ -214,6 +309,8 @@ class _MessageComposerState extends State<MessageComposer> {
             attachment.bytes,
           );
         }
+        await attachment.close().catchError((Object _) {});
+        _transferringAttachment = null;
         if (!mounted) return;
         setState(() => _attachments.remove(attachment));
       }
@@ -228,6 +325,10 @@ class _MessageComposerState extends State<MessageComposer> {
             : 'Could not queue the attachment. Your selection has been kept.',
       );
     } finally {
+      if (!mounted) {
+        await _transferringAttachment?.close().catchError((Object _) {});
+      }
+      _transferringAttachment = null;
       if (mounted) setState(() => _queuingAttachments = false);
     }
   }
@@ -239,6 +340,9 @@ class _MessageComposerState extends State<MessageComposer> {
       text: widget.controller.composerTextFor(_draftKey),
     )..addListener(_changed);
     _composition = widget.controller.compositionFor(_draftKey);
+    _previousText = _text.text;
+    widget.controller.typingPreferences.addListener(_typingPreferenceChanged);
+    _watchTypists();
     _focus.addListener(_attachmentFocusChanged);
     if (_canAttach) {
       _desktopEvents = widget.desktop.events.listen(
@@ -263,7 +367,7 @@ class _MessageComposerState extends State<MessageComposer> {
             _stage(event.files);
           } else if (event is DesktopDropFailed) {
             _attachmentError(
-              'Could not read dropped files. Choose up to four files, each up to 16 MiB.',
+              'Could not open dropped files. Choose up to four nonempty files.',
             );
           }
         },
@@ -280,6 +384,7 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   void _attachmentFocusChanged() {
+    if (!_focus.hasFocus) widget.controller.stopTyping(this);
     if (_focus.hasFocus && widget.active) {
       widget.controller.focusAttachmentComposer(_draftKey);
     }
@@ -303,11 +408,32 @@ class _MessageComposerState extends State<MessageComposer> {
   @override
   void didUpdateWidget(MessageComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.typingPreferences.removeListener(
+        _typingPreferenceChanged,
+      );
+      widget.controller.typingPreferences.addListener(_typingPreferenceChanged);
+    }
+    if (oldWidget.active != widget.active ||
+        oldWidget.controller != widget.controller ||
+        oldWidget.room.id != widget.room.id) {
+      oldWidget.controller.stopTyping(this);
+      _watchTypists();
+    }
     if (oldWidget.active != widget.active) _syncFocus();
   }
 
   void _changed() {
+    final changed = _previousText != _text.text;
+    _previousText = _text.text;
     if (_syncing) return;
+    if (changed && _focus.hasFocus && widget.active) {
+      if (_text.text.isEmpty) {
+        widget.controller.stopTyping(this);
+      } else {
+        widget.controller.recordTyping(this, widget.room.id);
+      }
+    }
     if (!widget.controller.saveComposerText(_draftKey, _text.text)) {
       _syncFromController();
       _attachmentError(
@@ -382,14 +508,39 @@ class _MessageComposerState extends State<MessageComposer> {
       return;
     }
     final body = _text.text;
+    widget.controller.stopTyping(this);
     widget.controller.recordComposerInteraction();
     try {
-      await widget.controller.submitMessage(
-        widget.room.id,
-        body,
-        draftKey: _draftKey,
-        threadRootId: widget.threadRootId,
-      );
+      if (_composition == null && RegExp(r'^/poll(?:\s|$)').hasMatch(body)) {
+        if (body.trimRight() != '/poll') {
+          throw const ChatFailure(
+            'Use /poll on its own to open the poll editor.',
+          );
+        }
+        if (!widget.controller.canUsePolls ||
+            !widget.controller.acceptingSends) {
+          throw const ChatFailure(
+            'Poll creation is unavailable in this conversation.',
+          );
+        }
+        // Consume the command before opening the form. A later dismissal or
+        // account switch must never clear a replacement draft.
+        if (!widget.controller.saveComposerText(_draftKey, '')) return;
+        setState(_syncFromController);
+        await showPollDialog(
+          context,
+          widget.controller,
+          widget.room.id,
+          threadRootId: widget.threadRootId,
+        );
+      } else {
+        await widget.controller.submitMessage(
+          widget.room.id,
+          body,
+          draftKey: _draftKey,
+          threadRootId: widget.threadRootId,
+        );
+      }
       if (!mounted) return;
       _syncFromController();
       _focus.requestFocus();
@@ -407,9 +558,21 @@ class _MessageComposerState extends State<MessageComposer> {
 
   @override
   void dispose() {
+    for (final file in _attachments.where(
+      (file) => !identical(file, _transferringAttachment),
+    )) {
+      unawaited(file.close().catchError((Object _) {}));
+    }
     unawaited(_desktopEvents?.cancel());
     _mentionTimer?.cancel();
     _mentionGeneration++;
+    _typingGeneration++;
+    _typingExpiry?.cancel();
+    unawaited(_typing?.cancel());
+    widget.controller.typingPreferences.removeListener(
+      _typingPreferenceChanged,
+    );
+    widget.controller.stopTyping(this);
     _text.removeListener(_changed);
     widget.controller.compositions.removeListener(_composerChanged);
     widget.controller.pendingSubmissions.removeListener(_composerChanged);
@@ -432,6 +595,52 @@ class _MessageComposerState extends State<MessageComposer> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
         children: [
+          if (_typists.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${_typists.take(3).join(", ")} ${_typists.length == 1 ? "is" : "are"} typing…',
+                style: theme.text.small,
+              ),
+            ),
+          if (_composition == null &&
+              _text.text.startsWith('/') &&
+              !_text.text.contains(RegExp(r'\s')))
+            Wrap(
+              children: [
+                for (final cmd in [
+                  if (widget.controller.accountBackend
+                      is ConversationToolsBackend) ...const [
+                    '/me',
+                    '/dm',
+                    '/invite',
+                    '/join',
+                    '/topic',
+                    '/slap',
+                  ],
+                  if (widget.controller.canUsePolls) '/poll',
+                ].where((c) => c.startsWith(_text.text)))
+                  BloatTextButton(
+                    onPressed: blocked || _sending
+                        ? null
+                        : () {
+                            final completion = cmd == '/poll' ? cmd : '$cmd ';
+                            _text.value = TextEditingValue(
+                              text: completion,
+                              selection: TextSelection.collapsed(
+                                offset: completion.length,
+                              ),
+                            );
+                            if (cmd == '/poll') {
+                              unawaited(_send());
+                            } else {
+                              _focus.requestFocus();
+                            }
+                          },
+                    child: Text(cmd),
+                  ),
+              ],
+            ),
           if (_suggestions.isNotEmpty || _mentionError != null)
             TextFieldTapRegion(
               child: Container(
@@ -519,6 +728,9 @@ class _MessageComposerState extends State<MessageComposer> {
                                     widget.controller
                                         .recordComposerInteraction();
                                     setState(() => _attachments.remove(file));
+                                    unawaited(
+                                      file.close().catchError((Object _) {}),
+                                    );
                                   },
                           ),
                       ],
@@ -624,26 +836,32 @@ class _MessageComposerState extends State<MessageComposer> {
                       icon: const BloatSymbolIcon(BloatSymbol.attach, size: 17),
                     ),
                   ),
-                if (widget.controller.canUsePolls)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: BloatIconButton(
-                      tooltip: 'Create poll',
-                      onPressed:
-                          blocked ||
-                              _sending ||
-                              _composition != null ||
-                              !widget.controller.acceptingSends
-                          ? null
-                          : () => showPollDialog(
-                              context,
-                              widget.controller,
-                              widget.room.id,
-                              threadRootId: widget.threadRootId,
-                            ),
-                      icon: const Icon(CupertinoIcons.chart_bar, size: 17),
-                    ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: BloatMenuButton<MessageFormat>(
+                    tooltip: 'Format message (Markdown)',
+                    icon: const Icon(CupertinoIcons.textformat, size: 17),
+                    itemBuilder: (_) => [
+                      for (final (format, label) in const [
+                        (MessageFormat.bold, 'Bold'),
+                        (MessageFormat.italic, 'Italic'),
+                        (MessageFormat.code, 'Inline code'),
+                        (MessageFormat.codeBlock, 'Code block'),
+                        (MessageFormat.quote, 'Quote'),
+                      ])
+                        BloatMenuItem(
+                          value: format,
+                          enabled: !blocked && !_isComposing,
+                          child: Text(label),
+                        ),
+                    ],
+                    onSelected: (format) {
+                      if (blocked || _isComposing) return;
+                      _text.value = formatMessageSelection(_text.value, format);
+                      _focus.requestFocus();
+                    },
                   ),
+                ),
                 Expanded(
                   child: Focus(
                     onFocusChange: (focused) {

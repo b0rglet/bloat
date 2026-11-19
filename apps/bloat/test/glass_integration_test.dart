@@ -277,6 +277,7 @@ void main() {
       await showApp(tester);
       await tester.tap(findGlassTooltip('Appearance'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Reduce transparency'));
       await tester.tap(find.text('Reduce transparency'));
       await tester.pumpAndSettle();
       expect(find.byType(BackdropFilter), findsNothing);

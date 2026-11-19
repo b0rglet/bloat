@@ -199,7 +199,11 @@ void main() {
     test('$name removal skips deletion when the item is absent', () async {
       await remove();
       await remove();
-      expect(calls, [('read', key), ('read', key)]);
+      expect(calls.where((call) => call.$2 == key), [
+        ('read', key),
+        ('read', key),
+      ]);
+      expect(calls.every((call) => call.$1 == 'read'), isTrue);
     });
   }
 

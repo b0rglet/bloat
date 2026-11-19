@@ -29,6 +29,16 @@ xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_se
 # Prohibited activation and hidden synthetic controls; no AutoFill/vault access.
 .tools/desktop-services/test-credentials
 
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopMediaView.swift \
+  packages/desktop_services/test/native_media.swift -o .tools/desktop-services/test-media
+# Generated silence/video only; prohibited activation, hidden view and muted playback.
+.tools/desktop-services/test-media
+
+xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopClipboardImage.swift \
+  packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopFileTransfer.swift \
+  packages/desktop_services/test/native_files.swift -o .tools/desktop-services/test-files
+.tools/desktop-services/test-files
+
 xcrun swiftc packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopWindowMaterial.swift \
   packages/desktop_services/test/native_window_material.swift -o .tools/desktop-services/test-window-material
 .tools/desktop-services/test-window-material

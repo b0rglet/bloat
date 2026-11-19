@@ -24,7 +24,10 @@ class NotificationCoordinator {
       <({Map<dynamic, dynamic> action, int navigation, int edits})>[];
   StreamSubscription<IncomingMessageNotification>? _messages;
   StreamSubscription<DesktopEvent>? _events;
-  bool _focused = false, _disposed = false, _ready = false;
+  bool _focused = false, _disposed = false, _ready = false, _started = false;
+  Future<void>? _refreshing;
+  Timer? _startupRetry;
+  bool _startupOpensPending = false;
   int _focusRevision = 0;
   bool _quitting = false;
   ChatController? _pane;
@@ -68,8 +71,11 @@ class NotificationCoordinator {
 
   Future<void> start() async {
     if (_disposed || source == null) return;
-    final navigation = controller.navigationIntent;
-    final edits = controller.composerEditRevision;
+    if (_started) return refresh();
+    _started = true;
+    _startupOpensPending = true;
+    _startupOpenNavigation = controller.navigationIntent;
+    _startupOpenEdits = controller.composerEditRevision;
     controller.rooms.addListener(_roomsChanged);
     for (final signal in [..._viewSignals(controller), ..._sidebarSignals]) {
       signal.addListener(_viewChanged);
@@ -105,39 +111,85 @@ class NotificationCoordinator {
       }
     }, onError: (Object _) {});
     try {
-      await desktop.invoke<void>('account', {
-        'id': source!.notificationAccountId,
-      });
-      if (_disposed) return;
       await refresh();
-      _ready = true;
-      _viewChanged();
-      await _takeOpens(
-        navigation: _startupOpenNavigation ?? navigation,
-        edits: _startupOpenEdits ?? edits,
-      );
     } catch (_) {
       if (!_disposed) {
-        notice.value = 'Could not connect to desktop notifications. Check notification settings.';
+        notice.value = 'Could not connect to desktop notifications. Retrying automatically.';
       }
     }
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh() {
+    // Only startup needs one owner for registration and queued click draining.
+    // An established account must still refresh status while an older native
+    // preference repair is pending; the router owns those revision fences.
+    if (_ready && !_startupOpensPending) return _refresh();
+    return _refreshing ??= _refresh().whenComplete(() {
+      _refreshing = null;
+    });
+  }
+
+  Future<void> _refresh() async {
+    if (_disposed) return;
+    try {
+      await _refreshStatus();
+    } catch (_) {
+      if (_started &&
+          (!_ready || _startupOpensPending) &&
+          !_disposed &&
+          !_quitting) {
+        _startupRetry ??= Timer(const Duration(seconds: 5), () {
+          _startupRetry = null;
+          if (!_disposed && !_quitting) {
+            unawaited(refresh().catchError(_nativeError));
+          }
+        });
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _refreshStatus() async {
+    final initializing = _started && !_ready;
+    if (initializing) {
+      await desktop.invoke<void>('account', {
+        'id': source!.notificationAccountId,
+      });
+      if (_disposed) return;
+    }
     final focusRevision = _focusRevision;
     final next = await desktop.status();
     if (_disposed) return;
     _applyStatus(next);
+    if (initializing) {
+      _ready = true;
+      _startupRetry?.cancel();
+      _startupRetry = null;
+      notice.value = null;
+    }
     // A queued status reply cannot undo a newer native focus transition.
     if (focusRevision == _focusRevision) _focused = next.focused;
     _viewChanged();
     _readsChanged();
     _roomsChanged();
+    if (_startupOpensPending) {
+      await _takeOpens(
+        navigation: _startupOpenNavigation,
+        edits: _startupOpenEdits,
+      );
+      if (_disposed) return;
+      _startupOpensPending = false;
+      _startupRetry?.cancel();
+      _startupRetry = null;
+      notice.value = null;
+    }
   }
 
   Future<void> pauseForQuit() async {
     if (_disposed || _quitting) return;
     _quitting = true;
+    _startupRetry?.cancel();
+    _startupRetry = null;
     _cancelPending();
     _badgeTimer?.cancel();
     _badgeTimer = null;
@@ -161,6 +213,9 @@ class NotificationCoordinator {
       }
     }
     _quitting = false;
+    if (_started && (!_ready || _startupOpensPending)) {
+      unawaited(refresh().catchError(_nativeError));
+    }
     _roomsChanged();
   }
 
@@ -525,6 +580,7 @@ class NotificationCoordinator {
   Future<void> dispose({bool logout = false}) async {
     if (_disposed) return;
     _disposed = true;
+    _startupRetry?.cancel();
     _cancelPending();
     _clearTimer?.cancel();
     _badgeTimer?.cancel();

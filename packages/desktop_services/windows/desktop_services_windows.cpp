@@ -47,10 +47,15 @@ std::vector<std::string> Strings(const M& map, const char* key,
 }
 V FileValues(const std::vector<NativeFile>& files) {
   L values;
-  for (const auto& file : files)
-    values.emplace_back(M{{V("name"), V(file.name)},
-                          {V("mime"), V(file.mime)},
-                          {V("bytes"), V(file.bytes)}});
+  for (const auto& file : files) {
+    M value{{V("name"), V(file.name)}, {V("mime"), V(file.mime)}};
+    if (file.id.empty()) value[V("bytes")] = V(file.bytes);
+    else {
+      value[V("id")] = V(file.id);
+      value[V("size")] = V(static_cast<std::int64_t>(file.size));
+    }
+    values.emplace_back(std::move(value));
+  }
   return V(values);
 }
 constexpr auto kSeen = "desktop_services.notifications.seen.v1";
@@ -375,6 +380,59 @@ struct WindowsDesktopServices::Impl {
           if (epoch < 0) throw StoreFailure(StoreError::kInvalid);
           files->SetDropContext(DropContext{Text(context, "context"), epoch});
         }
+      } else if (method == "files.read" || method == "files.closeRead") {
+        const auto id = Text(a, "id", 128);
+        const bool close = method == "files.closeRead";
+        const auto offset = close ? 0 : Number(a, "offset");
+        const auto length = close ? 0 : Number(a, "length");
+        if (!close && (offset < 0 || length <= 0 || length > 256 * 1024))
+          throw StoreFailure(StoreError::kInvalid);
+        auto reply = std::shared_ptr<R>(std::move(result));
+        auto completion = [reply, close](FileResult value) {
+          if (value.status() == FileResult::Status::kFailed)
+            reply->Error("failed", value.error);
+          else if (value.status() == FileResult::Status::kCancelled)
+            reply->Error("cancelled", "The file operation was cancelled.");
+          else if (close) reply->Success();
+          else if (!value.files.empty()) reply->Success(V(value.files[0].bytes));
+          else reply->Error("failed", "The file source could not be read.");
+        };
+        try {
+          if (!files->ReadSource(id, static_cast<std::uint64_t>(offset),
+                static_cast<std::uint32_t>(length), close, completion))
+            reply->Error("notReady", "File operations are unavailable.");
+        } catch (...) {
+          reply->Error("failed", "The file operation could not start.");
+        }
+        return;
+      } else if (method == "files.beginSave" || method == "files.writeSave" ||
+                 method == "files.commitSave" || method == "files.cancelSave") {
+        const bool begin = method == "files.beginSave";
+        const auto key = Text(a, begin ? "name" : "id", 1024);
+        StoreBytes bytes;
+        if (method == "files.writeSave") {
+          bytes = std::get<StoreBytes>(Field(a, "bytes"));
+          if (bytes.empty() || bytes.size() > 256 * 1024)
+            throw StoreFailure(StoreError::kLimit);
+        }
+        auto reply = std::shared_ptr<R>(std::move(result));
+        auto completion = [reply, begin](FileResult value) {
+          if (value.status() == FileResult::Status::kFailed)
+            reply->Error("failed", value.error);
+          else if (!begin && value.status() == FileResult::Status::kCancelled)
+            reply->Error("cancelled", "The file operation was cancelled.");
+          else if (begin && value.status() == FileResult::Status::kSucceeded)
+            reply->Success(V(value.transfer));
+          else reply->Success();
+        };
+        try {
+          const bool started = begin ? files->BeginSave(key, completion)
+            : files->UpdateSave(method, key, std::move(bytes), completion);
+          if (!started) reply->Error("notReady", "File operations are unavailable.");
+        } catch (...) {
+          reply->Error("failed", "The file operation could not start.");
+        }
+        return;
       } else if (method == "files.pick" || method == "files.paste" ||
                  method == "files.save") {
         // Validate inputs before transferring reply ownership to an operation.
@@ -403,7 +461,7 @@ struct WindowsDesktopServices::Impl {
                          : method == "files.pick" ? files->Pick(completion)
                                                   : files->Paste(completion);
           if (!started)
-            reply->Error("notReady", "Another file operation is active.");
+            reply->Error("notReady", "File operations are unavailable.");
         } catch (...) {
           reply->Error("failed", "The file operation could not start.");
         }

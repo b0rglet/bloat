@@ -15,6 +15,13 @@
 
 //! High-level media API.
 
+#[cfg(all(
+    feature = "sqlite",
+    feature = "e2e-encryption",
+    not(target_family = "wasm")
+))]
+mod chunked;
+
 #[cfg(feature = "e2e-encryption")]
 use std::io::Read;
 use std::{fmt, time::Duration};
@@ -93,7 +100,10 @@ impl MediaFileHandle {
     pub fn persist(self, path: &Path) -> Result<File, PersistError> {
         self.file.persist(path).map_err(|e| PersistError {
             error: e.error,
-            file: Self { file: e.file, _directory: self._directory },
+            file: Self {
+                file: e.file,
+                _directory: self._directory,
+            },
         })
     }
 }
@@ -217,14 +227,19 @@ impl Media {
         request_config: Option<RequestConfig>,
     ) -> SendMediaUploadRequest {
         let request_config = request_config.unwrap_or_else(|| {
-            self.client.request_config().timeout(Self::reasonable_upload_timeout(&data))
+            self.client
+                .request_config()
+                .timeout(Self::reasonable_upload_timeout(&data))
         });
 
         let request = assign!(media::create_content::v3::Request::new(data), {
             content_type: Some(content_type.essence_str().to_owned()),
         });
 
-        let request = self.client.send(request).with_request_config(request_config);
+        let request = self
+            .client
+            .send(request)
+            .with_request_config(request_config);
         SendMediaUploadRequest::new(request)
     }
 
@@ -307,7 +322,12 @@ impl Media {
 
         let request_config = self.client.request_config().timeout(timeout);
 
-        if let Err(err) = self.client.send(request).with_request_config(request_config).await {
+        if let Err(err) = self
+            .client
+            .send(request)
+            .with_request_config(request_config)
+            .await
+        {
             match err.client_api_error_kind() {
                 Some(ErrorKind::CannotOverwriteMedia) => {
                     Err(Error::Media(MediaError::CannotOverwriteMedia))
@@ -375,47 +395,53 @@ impl Media {
             (None, false)
         };
 
-        let (temp_file, temp_dir) =
-            match (sanitized_filename, filename_has_extension, inferred_extension) {
-                // If the file name has an extension use that
-                (Some(filename_with_extension), true, _) => {
-                    // Use an intermediary directory to avoid conflicts
-                    let temp_dir = temp_dir.map(TempDir::new_in).unwrap_or_else(TempDir::new)?;
-                    let temp_file = TempFileBuilder::new()
-                        .prefix(filename_with_extension)
-                        .rand_bytes(0)
-                        .tempfile_in(&temp_dir)?;
-                    (temp_file, Some(temp_dir))
-                }
-                // If the file name doesn't have an extension try inferring one for it
-                (Some(filename), false, Some(inferred_extension)) => {
-                    // Use an intermediary directory to avoid conflicts
-                    let temp_dir = temp_dir.map(TempDir::new_in).unwrap_or_else(TempDir::new)?;
-                    let temp_file = TempFileBuilder::new()
-                        .prefix(filename)
-                        .suffix(&(".".to_owned() + inferred_extension))
-                        .rand_bytes(0)
-                        .tempfile_in(&temp_dir)?;
-                    (temp_file, Some(temp_dir))
-                }
-                // If the only thing we have is an inferred extension then use that together with a
-                // randomly generated file name
-                (None, _, Some(inferred_extension)) => (
-                    TempFileBuilder::new()
-                        .suffix(&&(".".to_owned() + inferred_extension))
-                        .tempfile()?,
-                    None,
-                ),
-                // Otherwise just use a completely random file name
-                _ => (TempFileBuilder::new().tempfile()?, None),
-            };
+        let (temp_file, temp_dir) = match (
+            sanitized_filename,
+            filename_has_extension,
+            inferred_extension,
+        ) {
+            // If the file name has an extension use that
+            (Some(filename_with_extension), true, _) => {
+                // Use an intermediary directory to avoid conflicts
+                let temp_dir = temp_dir.map(TempDir::new_in).unwrap_or_else(TempDir::new)?;
+                let temp_file = TempFileBuilder::new()
+                    .prefix(filename_with_extension)
+                    .rand_bytes(0)
+                    .tempfile_in(&temp_dir)?;
+                (temp_file, Some(temp_dir))
+            }
+            // If the file name doesn't have an extension try inferring one for it
+            (Some(filename), false, Some(inferred_extension)) => {
+                // Use an intermediary directory to avoid conflicts
+                let temp_dir = temp_dir.map(TempDir::new_in).unwrap_or_else(TempDir::new)?;
+                let temp_file = TempFileBuilder::new()
+                    .prefix(filename)
+                    .suffix(&(".".to_owned() + inferred_extension))
+                    .rand_bytes(0)
+                    .tempfile_in(&temp_dir)?;
+                (temp_file, Some(temp_dir))
+            }
+            // If the only thing we have is an inferred extension then use that together with a
+            // randomly generated file name
+            (None, _, Some(inferred_extension)) => (
+                TempFileBuilder::new()
+                    .suffix(&&(".".to_owned() + inferred_extension))
+                    .tempfile()?,
+                None,
+            ),
+            // Otherwise just use a completely random file name
+            _ => (TempFileBuilder::new().tempfile()?, None),
+        };
 
         let mut file = TokioFile::from_std(temp_file.reopen()?);
         file.write_all(&data).await?;
         // Make sure the file metadata is flushed to disk.
         file.sync_all().await?;
 
-        Ok(MediaFileHandle { file: temp_file, _directory: temp_dir })
+        Ok(MediaFileHandle {
+            file: temp_file,
+            _directory: temp_dir,
+        })
     }
 
     /// Get a media file's content.
@@ -444,22 +470,34 @@ impl Media {
                 format: MediaFormat::File,
             };
 
-            if let Some(content) =
-                self.client.media_store().lock().await?.get_media_content(request).await?
+            if let Some(content) = self
+                .client
+                .media_store()
+                .lock()
+                .await?
+                .get_media_content(request)
+                .await?
             {
                 return Ok(content);
             } else {
-                return Err(Error::MediaStore(Box::new(store::MediaStoreError::InvalidData {
-                    details: format!("Media does not exist: `{request:?}`"),
-                })));
+                return Err(Error::MediaStore(Box::new(
+                    store::MediaStoreError::InvalidData {
+                        details: format!("Media does not exist: `{request:?}`"),
+                    },
+                )));
             }
         }
 
         // Read from the cache: if it doesn't exist, the execution continues by reading
         // the media from the network.
         if use_cache
-            && let Some(content) =
-                self.client.media_store().lock().await?.get_media_content(request).await?
+            && let Some(content) = self
+                .client
+                .media_store()
+                .lock()
+                .await?
+                .get_media_content(request)
+                .await?
         {
             return Ok(content);
         }
@@ -491,7 +529,13 @@ impl Media {
     ///
     /// * `request` - The `MediaRequest` of the content.
     pub async fn remove_media_content(&self, request: &MediaRequestParameters) -> Result<()> {
-        Ok(self.client.media_store().lock().await?.remove_media_content(request).await?)
+        Ok(self
+            .client
+            .media_store()
+            .lock()
+            .await?
+            .remove_media_content(request)
+            .await?)
     }
 
     /// Delete all the media content corresponding to the given
@@ -501,7 +545,13 @@ impl Media {
     ///
     /// * `uri` - The `MxcUri` of the files.
     pub async fn remove_media_content_for_uri(&self, uri: &MxcUri) -> Result<()> {
-        Ok(self.client.media_store().lock().await?.remove_media_content_for_uri(uri).await?)
+        Ok(self
+            .client
+            .media_store()
+            .lock()
+            .await?
+            .remove_media_content_for_uri(uri)
+            .await?)
     }
 
     /// Get the file of the given media event content.
@@ -524,10 +574,15 @@ impl Media {
         event_content: &impl MediaEventContent,
         use_cache: bool,
     ) -> Result<Option<Vec<u8>>> {
-        let Some(source) = event_content.source() else { return Ok(None) };
+        let Some(source) = event_content.source() else {
+            return Ok(None);
+        };
         let file = self
             .get_media_content(
-                &MediaRequestParameters { source, format: MediaFormat::File },
+                &MediaRequestParameters {
+                    source,
+                    format: MediaFormat::File,
+                },
                 use_cache,
             )
             .await?;
@@ -578,10 +633,15 @@ impl Media {
         settings: MediaThumbnailSettings,
         use_cache: bool,
     ) -> Result<Option<Vec<u8>>> {
-        let Some(source) = event_content.thumbnail_source() else { return Ok(None) };
+        let Some(source) = event_content.thumbnail_source() else {
+            return Ok(None);
+        };
         let thumbnail = self
             .get_media_content(
-                &MediaRequestParameters { source, format: MediaFormat::Thumbnail(settings) },
+                &MediaRequestParameters {
+                    source,
+                    format: MediaFormat::Thumbnail(settings),
+                },
                 use_cache,
             )
             .await?;
@@ -708,13 +768,23 @@ impl Media {
     ///
     /// * `policy` - The `MediaRetentionPolicy` to use.
     pub async fn set_media_retention_policy(&self, policy: MediaRetentionPolicy) -> Result<()> {
-        self.client.media_store().lock().await?.set_media_retention_policy(policy).await?;
+        self.client
+            .media_store()
+            .lock()
+            .await?
+            .set_media_retention_policy(policy)
+            .await?;
         Ok(())
     }
 
     /// Get the current `MediaRetentionPolicy`.
     pub async fn media_retention_policy(&self) -> Result<MediaRetentionPolicy> {
-        Ok(self.client.media_store().lock().await?.media_retention_policy())
+        Ok(self
+            .client
+            .media_store()
+            .lock()
+            .await?
+            .media_retention_policy())
     }
 
     /// Clean up the media cache with the current [`MediaRetentionPolicy`].
@@ -736,7 +806,9 @@ impl Media {
         let upload_thumbnail = self.upload_thumbnail(thumbnail, send_progress.clone());
 
         let upload_attachment = async move {
-            self.upload(content_type, data, None).with_send_progress_observable(send_progress).await
+            self.upload(content_type, data, None)
+                .with_send_progress_observable(send_progress)
+                .await
         };
 
         let (thumbnail, response) = try_join(upload_thumbnail, upload_attachment).await?;
@@ -795,7 +867,8 @@ impl Media {
             MediaSource::Encrypted(file) => &file.url,
         };
 
-        uri.server_name().is_ok_and(|server_name| server_name == LOCAL_MXC_SERVER_NAME)
+        uri.server_name()
+            .is_ok_and(|server_name| server_name == LOCAL_MXC_SERVER_NAME)
     }
 }
 
@@ -828,11 +901,19 @@ impl MediaFetcher for DefaultMediaFetcher {
                     let content = if use_auth {
                         let request =
                             authenticated_media::get_content::v1::Request::from_uri(&file.url)?;
-                        client.send(request).with_request_config(request_config).await?.file
+                        client
+                            .send(request)
+                            .with_request_config(request_config)
+                            .await?
+                            .file
                     } else {
                         #[allow(deprecated)]
                         let request = media::get_content::v3::Request::from_url(&file.url)?;
-                        client.send(request).with_request_config(request_config).await?.file
+                        client
+                            .send(request)
+                            .with_request_config(request_config)
+                            .await?
+                            .file
                     };
 
                     #[cfg(feature = "e2e-encryption")]
@@ -868,7 +949,11 @@ impl MediaFetcher for DefaultMediaFetcher {
                             request.method = Some(settings.method.clone());
                             request.animated = Some(settings.animated);
 
-                            Ok(client.send(request).with_request_config(request_config).await?.file)
+                            Ok(client
+                                .send(request)
+                                .with_request_config(request_config)
+                                .await?
+                                .file)
                         } else {
                             #[allow(deprecated)]
                             let request = {
@@ -883,15 +968,27 @@ impl MediaFetcher for DefaultMediaFetcher {
                                 request
                             };
 
-                            Ok(client.send(request).with_request_config(request_config).await?.file)
+                            Ok(client
+                                .send(request)
+                                .with_request_config(request_config)
+                                .await?
+                                .file)
                         }
                     } else if use_auth {
                         let request = authenticated_media::get_content::v1::Request::from_uri(uri)?;
-                        Ok(client.send(request).with_request_config(request_config).await?.file)
+                        Ok(client
+                            .send(request)
+                            .with_request_config(request_config)
+                            .await?
+                            .file)
                     } else {
                         #[allow(deprecated)]
                         let request = media::get_content::v3::Request::from_url(uri)?;
-                        Ok(client.send(request).with_request_config(request_config).await?.file)
+                        Ok(client
+                            .send(request)
+                            .with_request_config(request_config)
+                            .await?
+                            .file)
                     }
                 }
             }

@@ -20,6 +20,8 @@ const _licenseNames = {
   'Unicode-3.0',
   'Unlicense',
   'Zlib',
+  // fastdivide is dual-licensed with MIT; retain both supplied notices.
+  'zlib-acknowledgement',
   '0BSD',
   'BSD-2-Clause',
   'BSD-3-Clause',

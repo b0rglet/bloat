@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../core/appearance.dart';
+import '../core/experimental_preferences.dart';
 import '../core/models.dart';
 import '../core/workspace.dart';
 import 'secure_app_storage.dart';
@@ -10,6 +11,7 @@ const _unchanged = Object();
 class AppPreferences {
   const AppPreferences({
     this.appearance = const AppearancePreferences(),
+    this.experimental = const ExperimentalPreferences(),
     this.usernameWidth = 144,
     this.sidebarWidth = 280,
     this.grouped = true,
@@ -19,6 +21,7 @@ class AppPreferences {
   });
 
   final AppearancePreferences appearance;
+  final ExperimentalPreferences experimental;
   final double usernameWidth, sidebarWidth;
   final bool grouped;
   final String? selectedAccountId, selectedSpaceAccountId, selectedSpaceId;
@@ -32,6 +35,7 @@ class AppPreferences {
 
   AppPreferences copyWith({
     AppearancePreferences? appearance,
+    ExperimentalPreferences? experimental,
     double? usernameWidth,
     double? sidebarWidth,
     bool? grouped,
@@ -40,6 +44,7 @@ class AppPreferences {
     Object? selectedSpaceId = _unchanged,
   }) => AppPreferences(
     appearance: appearance ?? this.appearance,
+    experimental: experimental ?? this.experimental,
     usernameWidth: usernameWidth ?? this.usernameWidth,
     sidebarWidth: sidebarWidth ?? this.sidebarWidth,
     grouped: grouped ?? this.grouped,
@@ -57,6 +62,7 @@ class AppPreferences {
   Map<String, Object?> toJson() => {
     'version': 1,
     'appearance': appearance.toJson(),
+    'experimental': experimental.toJson(),
     'usernameWidth': usernameWidth,
     'sidebarWidth': sidebarWidth,
     'grouped': grouped,
@@ -86,6 +92,9 @@ class AppPreferences {
       throw const FormatException();
     }
     return AppPreferences(
+      experimental: ExperimentalPreferences.fromJson(
+        Map<String, dynamic>.from(value['experimental'] as Map? ?? const {}),
+      ),
       appearance: AppearancePreferences.fromJson(
         Map<String, dynamic>.from(value['appearance'] as Map),
       ),

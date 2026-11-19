@@ -334,6 +334,7 @@ check-cfg = [
 # Keep upstream regression dependencies outside the Bloat runtime workspace.
 [workspace]
 [patch.crates-io]
+matrix-sdk-search = { path = "../matrix-sdk-search" }
 matrix-sdk-sqlite = { path = "../matrix-sdk-sqlite" }
 matrix-sdk = { path = "../matrix-sdk" }
 matrix-sdk-common = { path = "../matrix-sdk-common" }

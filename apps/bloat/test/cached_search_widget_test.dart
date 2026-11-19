@@ -12,12 +12,14 @@ class SearchFake implements CachedSearchBackend {
   final calls = <({String query, String? room})>[];
   final streams = <StreamController<CachedSearchSnapshot>>[];
   int cancelled = 0;
+  Object? failure;
   @override
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
   }) {
     calls.add((query: query, room: roomId));
+    if (failure case final error?) throw error;
     final stream = StreamController<CachedSearchSnapshot>(
       onCancel: () => cancelled++,
     );
@@ -27,12 +29,12 @@ class SearchFake implements CachedSearchBackend {
 }
 
 void main() {
-  Future<SearchFake> open(WidgetTester tester) async {
+  Future<SearchFake> open(WidgetTester tester, {SearchFake? source}) async {
     tester.view.physicalSize = const Size(900, 750);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final backend = SearchFake();
+    final backend = source ?? SearchFake();
     await tester.pumpWidget(
       GlassTheme(
         data: bloatGlassTheme(const AppearancePreferences()),
@@ -67,7 +69,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(backend.calls, isEmpty);
       await tester.enterText(input, 'apricot');
-      await tester.pump(const Duration(milliseconds: 249));
+      await tester.pump(const Duration(milliseconds: 99));
       expect(backend.calls, isEmpty);
       await tester.pump(const Duration(milliseconds: 1));
       expect(backend.calls.single, (query: 'apricot', room: '!room:test'));
@@ -92,7 +94,7 @@ void main() {
       await tester.pump();
       expect(find.text('An apricot'), findsOneWidget);
       expect(find.text('2026-01-01 00:00:00'), findsOneWidget);
-      expect(find.textContaining('50 cached events'), findsOneWidget);
+      expect(find.textContaining('50 indexed messages'), findsOneWidget);
       await tester.enterText(input, 'pear');
       await tester.pump();
       expect(backend.cancelled, 1);
@@ -106,7 +108,7 @@ void main() {
     },
   );
   testWidgets(
-    'search explains cache coverage and reports limits and redaction refresh',
+    'a backend without pagination reports coverage without a dead continuation button',
     (tester) async {
       final backend = await open(tester);
       expect(
@@ -128,8 +130,63 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.textContaining('Limit reached'), findsOneWidget);
-      expect(find.text('No matches in cached messages'), findsOneWidget);
+      expect(find.text('Load more matches'), findsNothing);
+      expect(find.textContaining('Limit reached'), findsNothing);
+      expect(find.text('No matches in the available results'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('synchronous search failure is visible and retryable', (
+    tester,
+  ) async {
+    final backend = await open(
+      tester,
+      source: SearchFake()
+        ..failure = const ChatFailure('Search is unavailable.'),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('cached-search-query')),
+      'pear',
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(find.text('Search is unavailable.'), findsOneWidget);
+    backend.failure = null;
+    await tester.tap(find.text('Retry search'));
+    await tester.pump(const Duration(milliseconds: 250));
+    backend.streams.single.add(
+      const CachedSearchSnapshot(
+        results: [],
+        scannedEvents: 5,
+        scannedRooms: 1,
+        complete: true,
+        limited: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(backend.calls.length, 2);
+    expect(find.text('Search is unavailable.'), findsNothing);
+    expect(find.text('No matches in cached messages'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'search ending without a snapshot leaves a retry instead of a spinner',
+    (tester) async {
+      final backend = await open(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('cached-search-query')),
+        'pear',
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      await backend.streams.single.close();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Search ended before results arrived. Try again.'),
+        findsOneWidget,
+      );
+      expect(find.text('Retry search'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

@@ -4,6 +4,15 @@ import 'package:flutter/services.dart';
 /// IME preedit, selected text, emails and existing complete IDs are untouched.
 typedef MentionQuery = ({int start, int end, String query});
 
+final _mentionToken = RegExp(
+  r'(?:^|[\s(\[{])@([\p{L}\p{M}\p{N}._=+/\-]*)$',
+  unicode: true,
+);
+final _mentionContinuation = RegExp(
+  r'[\p{L}\p{M}\p{N}_=+/@:\-]|\.[\p{L}\p{M}\p{N}]',
+  unicode: true,
+);
+
 MentionQuery? mentionQuery(TextEditingValue value) {
   if (!value.selection.isValid ||
       !value.selection.isCollapsed ||
@@ -12,13 +21,13 @@ MentionQuery? mentionQuery(TextEditingValue value) {
   }
   final end = value.selection.extentOffset;
   if (end > value.text.length) return null;
-  final match = RegExp(r'(^|\s)@([^\s@:]*)$')
-      .firstMatch(value.text.substring(0, end));
+  if (_mentionContinuation.matchAsPrefix(value.text, end) != null) return null;
+  final match = _mentionToken.firstMatch(value.text.substring(0, end));
   if (match == null) return null;
   return (
-    start: end - match.group(2)!.length - 1,
+    start: end - match.group(1)!.length - 1,
     end: end,
-    query: match.group(2)!,
+    query: match.group(1)!,
   );
 }
 

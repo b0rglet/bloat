@@ -50,6 +50,7 @@ media-store = ["dep:matrix-sdk-base"]
 state-store = ["dep:matrix-sdk-base"]
 testing = ["matrix-sdk-crypto?/testing"]
 uniffi = ["dep:uniffi"]
+unstable-msc4274 = ["matrix-sdk-base?/unstable-msc4274"]
 
 [lib]
 name = "matrix_sdk_sqlite"
@@ -197,6 +198,14 @@ version = "1.9.0"
 [dependencies.sha2]
 version = "=0.10.9"
 
+[dependencies.matrix-sdk-search]
+version = "=0.19.1"
+
+[dependencies.tantivy]
+version = "=0.26.2"
+default-features = false
+features = ["mmap", "lz4-compression"]
+
 [dev-dependencies.assert_matches]
 version = "1.5.0"
 default-features = false
@@ -275,5 +284,6 @@ check-cfg = [
 
 [workspace]
 [patch.crates-io]
+matrix-sdk-search = { path = "../matrix-sdk-search" }
 matrix-sdk-common = { path = "../matrix-sdk-common" }
 eyeball = { path = "../eyeball" }

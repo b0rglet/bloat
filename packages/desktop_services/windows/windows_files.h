@@ -4,14 +4,28 @@
 #include <atomic>
 #include <functional>
 namespace desktop_services {
+struct NativeFileSource {
+  virtual ~NativeFileSource() = default;
+  virtual std::uint64_t Size() const = 0;
+  virtual StoreBytes Read(std::uint64_t offset, std::uint32_t length) = 0;
+};
 struct NativeFile {
   std::string name, mime;
   StoreBytes bytes;
+  std::shared_ptr<NativeFileSource> source;
+  std::string id;
+  std::uint64_t size = 0;
 };
 struct FileResult {
   std::vector<NativeFile> files;
   bool cancelled = false;
   std::string error;
+  std::string transfer;
+  enum class Status { kSucceeded, kCancelled, kFailed };
+  Status status() const {
+    if (!error.empty()) return Status::kFailed;
+    return cancelled ? Status::kCancelled : Status::kSucceeded;
+  }
 };
 struct DropContext {
   std::string context;
@@ -29,6 +43,11 @@ class WindowsFiles {
   bool Pick(Completion completion);
   bool Paste(Completion completion);
   bool Save(std::string name, StoreBytes bytes, Completion completion);
+  bool BeginSave(std::string name, Completion completion);
+  bool UpdateSave(std::string operation, std::string id, StoreBytes bytes,
+                  Completion completion);
+  bool ReadSource(std::string id, std::uint64_t offset, std::uint32_t length,
+                  bool close, Completion completion);
   void SetDropContext(std::optional<DropContext> context);
   void SetSuspended(bool suspended);
   void Poll();

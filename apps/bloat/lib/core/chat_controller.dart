@@ -3,6 +3,7 @@ import 'chat_account_state.dart';
 import 'attachment_drop_state.dart';
 
 import 'appearance.dart';
+import 'conversation_tools_backend.dart';
 
 import 'dart:async';
 
@@ -10,6 +11,7 @@ import 'package:flutter/foundation.dart';
 
 import 'chat_backend.dart';
 import 'thread_backend.dart';
+import 'thread_names.dart';
 import 'account_backend.dart';
 import 'event_navigation_backend.dart';
 import 'models.dart';
@@ -49,6 +51,8 @@ class ChatController {
   }
 
   final ChatBackend backend;
+  late final ThreadNamesController threadNames =
+      _parent?.threadNames ?? ThreadNamesController(backend);
 
   /// Account security belongs to the original account owner, even when this
   /// controller renders a restricted, independently numbered timeline view.
@@ -153,6 +157,33 @@ class ChatController {
   }
 
   late final ReadTracker reads;
+  ValueNotifier<({bool send, bool show})> get typingPreferences =>
+      _account.typingPreferences;
+  void recordTyping(Object owner, String room) {
+    final source = accountBackend;
+    if (!_disposed &&
+        typingPreferences.value.send &&
+        source is ConversationToolsBackend) {
+      _account.typingActivity.edited(
+        owner,
+        source as ConversationToolsBackend,
+        room,
+      );
+    }
+  }
+
+  void stopTyping(Object owner) => _account.typingActivity.stop(owner);
+  void setTypingPreferences({bool? send, bool? show}) {
+    if (_disposed) return;
+    final current = typingPreferences.value;
+    typingPreferences.value = (
+      send: send ?? current.send,
+      show: show ?? current.show,
+    );
+    if (!typingPreferences.value.send) _account.typingActivity.clear();
+    _saveWorkspace();
+  }
+
   ValueNotifier<bool> get shareReadReceipts => _account.shareReadReceipts;
   int get readReceiptSharingRevision => _account.readReceiptSharingRevision;
   ValueNotifier<String?> get readWarning => _account.readWarning;
@@ -302,6 +333,65 @@ class ChatController {
     final key = draftKey ?? room;
     final composition = compositionFor(key);
     final generation = _generation;
+    if (composition == null &&
+        body.startsWith('/') &&
+        !body.startsWith('//') &&
+        accountBackend is ConversationToolsBackend) {
+      final split = RegExp(r'^/(\w+)(?: +([\s\S]*))?$').firstMatch(body);
+      if (split == null) {
+        throw const ChatFailure(
+          'Choose a slash command or use // to send a literal slash.',
+        );
+      }
+      final command = split.group(1)!, argument = split.group(2)?.trim() ?? '';
+      if (command != 'me' && command != 'slap') {
+        final intent = _composer.draftIntentFor(key);
+        final account = accountBackend;
+        switch (command) {
+          case 'invite':
+            if (argument.isEmpty) {
+              throw const ChatFailure('Use /invite @user:server.');
+            }
+            await (account as RoomDirectoryBackend).inviteRoomMember(
+              room,
+              argument,
+            );
+          case 'topic':
+            if (argument.isEmpty) {
+              throw const ChatFailure('Use /topic followed by the new topic.');
+            }
+            await (account as RoomDirectoryBackend).setRoomTopic(
+              room,
+              argument,
+            );
+          case 'join':
+            if (argument.isEmpty) {
+              throw const ChatFailure(
+                'Use /join followed by a room address or ID.',
+              );
+            }
+            await (_parent ?? this).joinRoom(argument);
+          case 'dm':
+            if (argument.isEmpty) {
+              throw const ChatFailure('Use /dm @user:server.');
+            }
+            await (_parent ?? this).startDirectMessage(argument);
+          default:
+            throw const ChatFailure(
+              'Unknown command. Use // to send a literal slash.',
+            );
+        }
+        await _acknowledgeDraft(key, intent, body);
+        return;
+      }
+      if (argument.isEmpty) {
+        throw ChatFailure(
+          command == 'slap'
+              ? 'Use /slap followed by a name.'
+              : 'Use /me followed by an action.',
+        );
+      }
+    }
     if (composition == null) {
       if (threadRootId == null) return _sendText(room, body);
       if (backend is! ThreadBackend) {
@@ -415,6 +505,30 @@ class ChatController {
     await revealQueuedMessages(room, generation: generation);
   }, isSend: true);
 
+  Future<void> forwardMessage(
+    String source,
+    ChatMessage message,
+    String destination,
+  ) => finishBeforeShutdown(() async {
+    final owner = backendForMessage(message);
+    if (_disposed || owner is! ConversationToolsBackend) {
+      throw const ChatFailure(
+        'This conversation is no longer available for forwarding.',
+      );
+    }
+    if (!rooms.value.any((room) => room.id == destination && !room.isSpace) ||
+        roomActions.value[destination]?.blocksSending == true) {
+      throw const ChatFailure(
+        'This destination is unavailable for forwarding.',
+      );
+    }
+    await (owner as ConversationToolsBackend).forwardMessage(
+      source,
+      message.id,
+      destination,
+    );
+  }, isSend: true);
+
   Future<void> votePoll(
     String room,
     ChatMessage message,
@@ -516,6 +630,7 @@ class ChatController {
   StreamSubscription<TimelineBatch>? _timelineSubscription;
   int _generation = 0;
   int _lastSequence = -1;
+  bool _timelineWindowFull = false;
   bool _disposed = false;
   Future<void>? _disposal;
   final _disposalSteps = <Future<void> Function()>[];
@@ -681,6 +796,8 @@ class ChatController {
       usernameWidth: usernameWidth ?? _workspace.usernameWidth,
       sidebarWidth: sidebarWidth ?? _workspace.sidebarWidth,
       readProgress: reads.progress,
+      sendTyping: typingPreferences.value.send,
+      showTyping: typingPreferences.value.show,
       shareReadReceipts: shareReadReceipts.value,
       scrollAnchors: _workspace.scrollAnchors,
     );
@@ -712,6 +829,8 @@ class ChatController {
       usernameWidth: _workspace.usernameWidth,
       sidebarWidth: _workspace.sidebarWidth,
       readProgress: _workspace.readProgress,
+      sendTyping: typingPreferences.value.send,
+      showTyping: typingPreferences.value.show,
       shareReadReceipts: _workspace.shareReadReceipts,
       scrollAnchors: Map.unmodifiable(anchors),
     );
@@ -742,6 +861,8 @@ class ChatController {
       usernameWidth: _workspace.usernameWidth,
       sidebarWidth: _workspace.sidebarWidth,
       readProgress: reads.progress,
+      sendTyping: typingPreferences.value.send,
+      showTyping: typingPreferences.value.show,
       shareReadReceipts: shareReadReceipts.value,
       scrollAnchors: _workspace.scrollAnchors,
     );
@@ -769,10 +890,38 @@ class ChatController {
     await _openTimeline(room);
   }
 
-  Future<void> navigateToCachedEvent(ChatRoom room, String eventId) async {
-    if (_parent != null) return _parent.navigateToCachedEvent(room, eventId);
+  Future<void> navigateToCachedEvent(
+    ChatRoom room,
+    String eventId, {
+    String? threadRoot,
+  }) async {
+    if (_parent != null) {
+      return _parent.navigateToCachedEvent(
+        room,
+        eventId,
+        threadRoot: threadRoot,
+      );
+    }
     _navigationIntent++;
     if (_disposed || eventId.isEmpty) return;
+    threadRoot ??= _threadTargets[(room.id, eventId)];
+    if (threadRoot != null && threadRoot != eventId && canUseThreads) {
+      if (inspectorBusy.value) {
+        throw const ChatFailure(
+          'Finish the open room action before opening this thread.',
+        );
+      }
+      await openThread(room, threadRoot, eventId: eventId);
+      return;
+    }
+    if (selection.value?.id == room.id &&
+        timeline.value.error == null &&
+        timeline.value.threadRootId == null &&
+        timeline.value.messages.any((m) => m.eventId == eventId)) {
+      _uncoverConversation(room, _threadIntent, _navigationIntent);
+      messageReveal.value = MessageRevealRequest(eventId);
+      return;
+    }
     final navigation = _navigationIntent,
         beforeThread = _threadIntent,
         beforeGeneration = _generation;
@@ -1193,6 +1342,7 @@ class ChatController {
     if (_parent == null) attachmentComposer.value = room.id;
     _saveWorkspace(selectedRoom: room.id);
     _lastSequence = -1;
+    _timelineWindowFull = false;
     final previousSubscription = _timelineSubscription;
     _timelineSubscription = null;
     timeline.value = TimelineState(
@@ -1254,6 +1404,7 @@ class ChatController {
           return;
         }
         _lastSequence = batch.sequence;
+        _timelineWindowFull = batch.messages.length >= 500;
         _rememberThreadTargets(room.id, batch.messages);
         if (_parent == null &&
             eventId != null &&
@@ -1296,12 +1447,12 @@ class ChatController {
           canLoadNewer:
               previous.canLoadNewer &&
               (batch.messages.length < 500 ||
-                  threadRootId != null && backend is EventNavigationBackend),
+                  backend is EventNavigationBackend),
           loadingEarlier: previous.loadingEarlier,
           canLoadEarlier:
               previous.canLoadEarlier &&
               (batch.messages.length < 500 ||
-                  threadRootId != null && backend is EventNavigationBackend),
+                  backend is EventNavigationBackend),
         );
         reads.timelineUpdate(timeline.value);
         if (_parent == null) _refreshThreadOrigin();
@@ -1491,18 +1642,15 @@ class ChatController {
       return;
     }
     final generation = _generation;
-    if (state.isThread &&
-        state.messages.length >= 500 &&
-        backend is EventNavigationBackend) {
+    if (_timelineWindowFull && backend is EventNavigationBackend) {
       final candidates = state.messages
           .where((m) => m.eventId != null && m.eventId != state.threadRootId)
           .toList();
       if (candidates.isNotEmpty) {
-        final saved = workspace.scrollAnchors[state.draftKey]?.eventId;
-        final target =
-            saved != null && candidates.any((m) => m.eventId == saved)
-            ? saved
-            : (newer ? candidates.last : candidates.first).eventId!;
+        // The presentation window is bounded, not the room's history. Move
+        // its boundary through SDK event context; reopening an arbitrary
+        // saved viewport anchor can repeatedly reopen the same history page.
+        final target = (newer ? candidates.last : candidates.first).eventId!;
         await _openTimeline(
           state.room!,
           threadRootId: state.threadRootId,
@@ -1529,11 +1677,11 @@ class ChatController {
             ? current.canLoadEarlier
             : !end &&
                   (current.messages.length < 500 ||
-                      current.isThread && backend is EventNavigationBackend),
+                      backend is EventNavigationBackend),
         canLoadNewer: newer
             ? !end &&
                   (current.messages.length < 500 ||
-                      current.isThread && backend is EventNavigationBackend)
+                      backend is EventNavigationBackend)
             : current.canLoadNewer,
       );
       reads.timelineUpdate(timeline.value);
@@ -1743,6 +1891,39 @@ class ChatController {
         if (!_disposed) await selectRoom(_joined(change));
       });
 
+  Future<void> createConversation(
+    String name,
+    String topic, {
+    required bool public,
+    required bool space,
+    required bool encrypted,
+    required String alias,
+  }) => _runRoomAction('create-room', 'Creating conversation', () async {
+    final tools = backend as ConversationToolsBackend;
+    final change = await tools.createConversation(
+      name.trim(),
+      topic,
+      public: public,
+      space: space,
+      encrypted: encrypted,
+      alias: alias.trim(),
+    );
+    if (!_disposed) await selectRoom(_joined(change));
+  });
+
+  Future<void> changeRoomNotifications(String id, NotificationOverride mode) {
+    if (_parent != null) return _parent.changeRoomNotifications(id, mode);
+    return _runRoomAction(id, 'Updating notifications', () async {
+      final change = await (backend as ConversationToolsBackend)
+          .setNotificationOverride(id, mode);
+      if (!_disposed &&
+          _account.acceptingChanges &&
+          _rawRooms.any((room) => room.id == id)) {
+        _joined(change);
+      }
+    }, blocksSending: false);
+  }
+
   Future<void> createPrivateRoom(String name, String topic) =>
       _runRoomAction('create-room', 'Creating room', () async {
         if (backend is! RoomDirectoryBackend) {
@@ -1937,6 +2118,9 @@ class ChatController {
     supplementalVisibility.dispose();
     invitations.dispose();
     invitation.dispose();
-    if (_parent == null) _account.dispose();
+    if (_parent == null) {
+      threadNames.dispose();
+      _account.dispose();
+    }
   }
 }

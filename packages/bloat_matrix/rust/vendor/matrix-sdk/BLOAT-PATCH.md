@@ -86,3 +86,33 @@ maintenance policy adds no restriction to those license grants. Publication is
 a separate repository action requiring authorization. Re-evaluate the ordering
 and controlled regressions when updating the pinned SDK rather than carrying
 the patch blindly.
+
+The SQLite client builder retains a shared handle to its existing event store
+for local encrypted search (and enables persistent message history across
+all-room topology resets). `Client::local_search_index` supplies SDK-known room
+IDs and the current ignore policy. This is the same SDK store, not a second
+sync/crypto owner. Its SQLite dirty outbox, encrypted index and stable paged
+readers are described in the SQLite/search patch notes.
+
+The streamed-media extension retains a concrete protected SQLite media-store
+handle in the SDK client. `Media` exposes bounded staging/read operations, and
+`RoomSendQueue::send_attachment_from_cache` claims completed staging once and
+owns enqueue completion even if the caller is cancelled. Startup cleanup reads
+both primary and dependent queue references before deleting abandoned protected
+chunks. Ambiguous storage failures preserve queued content. Buffered callers
+remain supported; arbitrary files are not reconstructed as a single `Vec`.
+
+Uploads read protected chunks through the SDK `AttachmentEncryptor` on a bounded
+worker/channel. The configured SDK HTTP client supplies routing, TLS policy,
+authentication and typed response handling; retries reopen the source and token
+recovery shares the existing SDK helper. Homeserver upload limits still apply.
+The producer completes after its exact declared byte count, so a transport that
+drops its body at Content-Length cannot misclassify a completed upload as
+cancelled. Regressions cover that deterministic completion race, partial
+cancellation, premature EOF, encrypted 20 MiB round-trip, retry and server-size
+rejection. This adds no exit helper or graceful-quit wait.
+
+The focused timeline persists messages first seen through remote context or
+directional pagination in the SDK event store. Opening a permalink can make its
+message available to offline search. Account shutdown explicitly releases the
+encrypted search writer before another client can restore the same store.

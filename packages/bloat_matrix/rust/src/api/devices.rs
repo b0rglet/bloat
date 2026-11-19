@@ -162,20 +162,51 @@ impl Drop for DeviceRemovalAttempt {
 
 impl ChatSession {
     pub async fn account_devices(&self) -> Result<Vec<AccountDevice>, CoreError> {
+        Ok(self.account_device_list(None, false).await?.devices)
+    }
+
+    pub async fn account_devices_page(
+        &self,
+        from: Option<String>,
+    ) -> Result<AccountDevicePage, CoreError> {
+        self.account_device_list(from, true).await
+    }
+
+    async fn account_device_list(
+        &self,
+        from: Option<String>,
+        paged: bool,
+    ) -> Result<AccountDevicePage, CoreError> {
         self.ensure_open()?;
+        if let Some(from) = &from {
+            device_id(from)?;
+        }
         let own = self.client.user_id().ok_or_else(failed)?;
         let response = self.client.devices().await.map_err(|_| failed())?;
         let mut devices = response.devices;
-        // Keep this session visible even if a very large server list reaches
-        // the presentation bound.
+        let total = devices.len().min(u32::MAX as usize) as u32;
+        // Stable IDs keep live last-seen updates from moving devices between
+        // pages. The current session is pinned to the first page.
         devices.sort_by(|a, b| {
             let current = self.client.device_id();
             (current == Some(b.device_id.as_ref()))
                 .cmp(&(current == Some(a.device_id.as_ref())))
-                .then_with(|| b.last_seen_ts.cmp(&a.last_seen_ts))
+                .then_with(|| a.device_id.cmp(&b.device_id))
         });
+        if let Some(from) = from {
+            devices.retain(|device| {
+                self.client.device_id() != Some(device.device_id.as_ref())
+                    && device.device_id.as_str() > from.as_str()
+            });
+        }
+        let has_more = paged && devices.len() > 200;
+        if paged {
+            devices.truncate(200);
+        }
+        let next_cursor =
+            has_more.then(|| devices.last().expect("nonempty page").device_id.to_string());
         let mut output = Vec::new();
-        for device in devices.into_iter().take(512) {
+        for device in devices {
             let current = self.client.device_id() == Some(device.device_id.as_ref());
             let trust = if current {
                 if self.client.encryption().verification_state().get()
@@ -209,13 +240,11 @@ impl ChatSession {
                 last_seen_ip: device.last_seen_ip,
             });
         }
-        output.sort_by(|a, b| {
-            b.current
-                .cmp(&a.current)
-                .then_with(|| b.last_seen_ms.cmp(&a.last_seen_ms))
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        Ok(output)
+        Ok(AccountDevicePage {
+            devices: output,
+            total,
+            next_cursor,
+        })
     }
     pub async fn begin_device_removal(
         &self,

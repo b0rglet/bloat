@@ -19,6 +19,7 @@ state_test(startup_router_test startup_router_test.cpp ../startup_router.cpp ../
 state_test(startup_arguments_test startup_arguments_test.cpp
   ../../../../apps/bloat/windows/runner/startup_arguments.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
 state_test(desktop_codec_test desktop_codec_test.cpp ../desktop_codec.cpp ../protected_store.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
+state_test(file_operation_queue_test file_operation_queue_test.cpp)
 if(WIN32)
   state_test(windows_store_native_test windows_store_native_test.cpp ../protected_store.cpp ../windows_store.cpp ../desktop_codec.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
   target_link_libraries(windows_store_native_test PRIVATE crypt32 advapi32)

@@ -368,6 +368,7 @@ void main() {
           'BLOAT_NOTIFICATION_ACCEPTANCE',
           'BLOAT_WINDOWING_MODE',
           'BLOAT_WINDOWS_RESULT',
+          'BLOAT_LINUX_WINDOWS_RESULT',
           'IntegrationTestWidgetsFlutterBinding',
         ]) {
           await framework.writeAsString('compiled fixture $marker');

@@ -37,8 +37,9 @@ Future<LocalMatrixServer> selectedMatrixServer(
 
 Future<T> withPeerFixture<T>(
   String prefix,
-  Future<T> Function(PeerFixture) action,
-) async {
+  Future<T> Function(PeerFixture) action, {
+  FixtureCredentialStore? credentials,
+}) async {
   final root = await Directory.systemTemp.createTemp(prefix);
   await fixturePrivateDirectory(root);
   LocalMatrixServer? server;
@@ -54,6 +55,7 @@ Future<T> withPeerFixture<T>(
       server,
       Directory('${root.path}/clients'),
       {'alice': password, 'bob': password},
+      keychain: credentials,
     );
     return await action(PeerFixture(root, server, clients, password));
   } finally {

@@ -133,5 +133,137 @@
       "source_url": "https://registry.npmjs.org/decancer/-/decancer-1.0.0.tgz",
       "provenance": "Original MIT license published in decancer npm 1.0.0, preserved unchanged. decancer 3.3.3 Cargo.toml declares MIT and author null; both npm releases are from the same decancer package and maintainer vierofernando. The current Rust and npm archives omit LICENSE. This is historical upstream provenance, not verification of the current Git repository LICENSE. Source archive: https://registry.npmjs.org/decancer/-/decancer-1.0.0.tgz; SHA-256: 1be5cb3246cab58a4e6f1a7f9ee4ff66bcb133f7a9d6a673c257a439858bac5a; archive path: package/LICENSE."
     }
+  ],
+  "datasketches@0.2.0": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+    },
+    {
+      "path": "licenses/native/supplements/datasketches-NOTICE.txt",
+      "sha256": "624b424b930d7ce49f8856323c6aa5ffbcaa71a474d60bf8f60852f8aa20bcfa",
+      "source_url": "https://raw.githubusercontent.com/apache/datasketches-rust/fdb38b85d22e6549ab283bf3b9b133659267d19f/NOTICE",
+      "provenance": "Exact Apache DataSketches NOTICE from the commit identified by datasketches 0.2.0 .cargo_vcs_info.json."
+    }
+  ],
+  "htmlescape@0.3.1": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+    }
+  ],
+  "tantivy-bitpacker@0.10.0": [
+    {
+      "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+      "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+      "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    },
+    {
+      "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+      "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+      "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+    }
+  ],
+  "tantivy-columnar@0.7.0": [
+    {
+      "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+      "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+      "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    },
+    {
+      "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+      "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+      "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+    }
+  ],
+  "tantivy-common@0.11.0": [
+    {
+      "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+      "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+      "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    },
+    {
+      "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+      "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+      "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+    }
+  ],
+  "tantivy-query-grammar@0.26.0": [
+    {
+      "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+      "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+      "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    },
+    {
+      "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+      "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+      "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+    }
+  ],
+  "tantivy-sstable@0.7.0": [
+    {
+      "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+      "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+      "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    },
+    {
+      "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+      "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+      "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+    }
+  ],
+  "tantivy-stacker@0.7.0": [
+    {
+      "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+      "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+      "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    },
+    {
+      "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+      "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+      "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+    }
+  ],
+  "tantivy-tokenizer-api@0.7.0": [
+    {
+      "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+      "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+      "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    },
+    {
+      "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+      "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+      "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+    }
+  ],
+  "ownedbytes@0.9.0": [
+    {
+      "path": "licenses/native/supplements/ownedbytes-LICENSE.txt",
+      "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/c6e77d27c605cb3cea1a933fa7d68632aeb7865e/LICENSE",
+      "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    },
+    {
+      "path": "licenses/native/supplements/ownedbytes-AUTHORS.txt",
+      "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+      "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/c6e77d27c605cb3cea1a933fa7d68632aeb7865e/AUTHORS",
+      "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+    }
   ]
 }

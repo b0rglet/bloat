@@ -1,54 +1,63 @@
 # Encrypted attachments
 
-Bloat supports images and files (including downloadable audio/video files without playback controls) up to 16 MiB each, with up to four files staged
-for review. Attach files through the paperclip, drop files onto the window, or
-paste images/files with Command-V (Command-Shift-V also opens attachment paste).
-Ordinary text paste keeps Flutter's text-editing behavior. Press **Send attachments**
-to put the selection on the SDK's durable queue. Text drafts remain independent;
-attachments are sent separately from replies/edits in this first version.
+Bloat can attach images, audio, video and files through the paperclip, a file
+drop, or image/file paste. Up to four selections can be reviewed together. Text
+paste keeps Flutter's text-editing behavior. **Send attachments** hands each
+selection to the SDK's durable send queue; retry/cancel use the message menu.
 
-Staged selections are memory-only and are discarded when leaving that composer.
-Once queued, the SDK owns encrypted uploads, local echoes, progress, retry/cancel
-and process-restart recovery. Cancel/retry use the existing message action menu.
-Attachment metadata crosses timeline snapshots; URLs, keys and payload bytes do
-not. Queue/storage errors retain files that have not successfully been queued.
+Ordinary macOS and Windows files use opaque native read handles. The platform
+plugin retains the selected file's grant/descriptor and reads bounded chunks;
+Dart receives no filesystem path. Leaving the composer closes selections that
+have not been queued. The SDK checks a cached homeserver limit when queuing a
+file. With no cached limit it can still queue the file offline and fetch the
+limit when upload begins. Available local storage also limits staging.
 
-Images load on request and are limited to 16 megapixels, at most 8192 pixels on
-either dimension, with a bounded inline decode. This avoids automatic downloads
-while scrolling. Clipboard images are converted to PNG with a maximum 2048-pixel
-edge. Unsupported/oversized previews fail without preventing an explicit file
-save, provided the file itself fits the byte limit.
+Queued bytes live in the SDK's encrypted SQLite media store, in chunks of at
+most 256 KiB. The SDK owns queue persistence, encrypted upload, local echoes,
+retry and restart recovery. Enqueue takes ownership before its caller can be
+cancelled; an uncertain storage failure must not delete possibly queued data.
+On startup, abandoned protected staging is removed only after all primary and
+dependent queue references have been read successfully. This adds no helper
+process or wait to user-initiated quit.
 
-Downloads stay on the account's homeserver and negotiate the SDK's supported
-media endpoints. Redirects are disabled. At most two network media downloads run
-per account; declared lengths and streamed bytes are both limited. The Matrix
-SDK decryptor verifies encrypted attachments. The account's existing Keychain
-store secret encrypts the SQLite media cache, including cached upload bytes and
-downloaded plaintext. Cache retention is configured for 256 MiB and hourly
-cleanup; SDK-pinned unsent uploads are retained even if cache limits are exceeded.
-Retention is a cleanup target, not a hard cap on total disk use or queued uploads.
+Clipboard images keep their original pixel dimensions. PNG input is preserved;
+other supported clipboard image formats can be converted losslessly to PNG.
+Clipboard decoding and encoded-image buffers still have safety bounds, and
+oversized clipboard images report an error rather than silently downsampling.
+Windows virtual-file providers that require a buffered COM payload still have a
+bounded import path; save a larger virtual attachment to disk and attach that
+file instead.
 
-An authenticated download rejected with `M_UNKNOWN_TOKEN` asks the SDK to refresh
-the session and retries once with its current token. Concurrent downloads share
-successful recovery; token rotation and session-change persistence remain owned
-by the SDK. Authentication error bodies have an 8 KiB limit, and the retry keeps
-the same redirect and 16 MiB download limits. A missing/rejected refresh token
-reports an expired session; temporary refresh failures remain retryable. This
-recovery adds no wait to process quit.
+Previews are separate from full-file transfer. Inline images use a bounded
+resize/decode and reject unsafe encoded dimensions. Preview and embedded-player
+bytes remain limited to 16 MiB; a larger or unsupported preview does not prevent
+**Save…** from exporting the full file. Playback is offered only where the native
+player supports it.
 
-The macOS adapter reads files while their security-scoped grant is held. It
-rejects directories and over-limit reads, creates no staging files, and releases
-the grant afterward. Plaintext is written only by **Save…** to the user-selected
-NSSavePanel destination. Bloat does not make persistent plaintext temporary files
-for previews or open attachments in external applications automatically.
+Downloads stay on the account's homeserver, negotiate supported Matrix media
+endpoints, and reject redirects. The SDK decryptor verifies encrypted content
+before a completed download becomes readable. Bounded network/decoder channels
+feed encrypted staging; there is no plaintext attachment cache. Small existing
+SDK cache entries and completed chunked cache entries remain usable offline.
+Authenticated downloads retain the SDK token-refresh recovery path; this does
+not delay quit.
 
-The new native UI adapter is macOS-specific. Linux/Windows file dialogs,
-clipboard images, drag/drop and export remain platform work; see the
+**Save…** streams to an explicitly chosen destination. Native save transactions
+stage the export on the destination volume and publish it atomically after
+successful completion. macOS uses Foundation’s private item replacement
+directory for the save-panel grant. Cancellation before final commit, or a failed transfer,
+preserves an existing destination. Once final commit has been submitted, closing
+the view does not undo the save.
+Closing or replacing an attachment view cancels the native download, including
+while it is preparing its first readable chunk. User-selected exports are
+plaintext. The SDK encrypts its own staging and cache.
+
+SDK cache retention is a cleanup target, not a hard limit on queued uploads.
+Pinned unsent files survive cleanup, and retention accounts for encrypted chunk
+storage. No external application opens automatically.
+
+File selection/export are implemented for macOS and Windows; Linux keeps those
+controls unavailable until its native file services are implemented. Native
+runtime validation is recorded separately from portable/widget checks; see
+[Windows support](windows-support.md) and the
 [desktop package assessment](desktop-services-assessment.md).
-
-Validation includes encrypted peer round-trip, at-rest payload checks, offline
-SIGKILL/reopen, in-flight progress/cancel, retry, tampered ciphertext and declared/chunked oversized
-downloads. The macOS desktop integration additionally exercises actual FFI
-payloads larger than the ordinary snapshot collection limit and bounded previews.
-Chooser/drop visual behavior still benefits from a manual pass on physical
-hardware, alongside the notification checklist.

@@ -26,6 +26,7 @@ import 'package:bloat/features/timeline/irc_message_row.dart';
 import 'package:bloat/features/timeline/username_column_handle.dart';
 import 'package:bloat/platform/desktop_services.dart';
 import 'package:bloat/platform/session_vault.dart';
+import 'package:bloat/platform/desktop_shortcuts.dart';
 
 // Real Matrix notification events; no changes to the user's OS permission,
 // badge, notification preferences, or delivered alerts.
@@ -335,7 +336,9 @@ Future<void> main() async {
       );
       await tester.tap(findGlassTooltip('Room details'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Members and room settings…'));
+      final membersRow = find.byKey(const ValueKey('room-info-members'));
+      await tester.ensureVisible(membersRow);
+      await tester.tap(membersRow);
       await until(
         () =>
             find.byKey(const ValueKey('member-search')).evaluate().isNotEmpty &&
@@ -449,6 +452,15 @@ Future<void> main() async {
         reason: 'Incoming history retains the draft.',
       );
       await firstController.flushLocalState();
+      Future<List<String>> storedHistory(NativeBackend account) async {
+        final page = await account
+            .searchCachedMessages(historyPrefix, roomId: roomId)
+            .firstWhere((v) => v.complete);
+        return page.results.map((result) => result.eventId).toList();
+      }
+
+      final indexedBeforeRestore = await storedHistory(alice);
+      expect(indexedBeforeRestore, isNotEmpty);
       final storeId = alice.notificationAccountId,
           saved = await aliceVault.read();
       expect(
@@ -459,6 +471,7 @@ Future<void> main() async {
       await firstController.dispose();
       alice = await NativeBackend.restore(vault: aliceVault, storageRoot: root);
       expect(alice!.notificationAccountId, storeId);
+      expect(await storedHistory(alice), containsAll(indexedBeforeRestore));
       expect(
         alice.initialWorkspace.drafts[roomId],
         draft,
@@ -1182,6 +1195,11 @@ Future<void> main() async {
         'encrypted event context outside live window',
       );
       await tester.pumpAndSettle();
+      const query = 'Encrypted historical jump target';
+      final historicalTarget = controller.timeline.value.messages.singleWhere(
+        (m) => m.eventId == targetEvent,
+      );
+      expect(historicalTarget.body, query);
       final targetFinder = find.byKey(ValueKey('target-message-$targetEvent'));
       expect(targetFinder, findsOneWidget);
       final targetRect = tester.getRect(targetFinder);
@@ -1213,6 +1231,63 @@ Future<void> main() async {
         reason:
             'Returning to a warm live timeline must retain its loaded history.',
       );
+      // The target is in encrypted storage but outside the 500-row live pane.
+      // Exercise the real toolbar, result button, SDK lookup and painted row.
+      expect(
+        controller.timeline.value.messages.any((m) => m.eventId == targetEvent),
+        isFalse,
+      );
+      await network(false);
+      await tester.tap(
+        findGlassTooltip('Search messages (${desktopShortcutLabel('F')})'),
+      );
+      final searchInput = find.byKey(const ValueKey('cached-search-query'));
+      await until(
+        () => searchInput.evaluate().isNotEmpty,
+        'search dialog open',
+      );
+      final searchTimer = Stopwatch()..start();
+      await tester.enterText(searchInput, query);
+      final hit = find.byWidgetPredicate((widget) {
+        final key = widget.key;
+        return key is ValueKey<String> &&
+            key.value.endsWith('/$historyRoom/$targetEvent');
+      });
+      await until(
+        () => hit.evaluate().isNotEmpty,
+        'offline encrypted search result',
+      );
+      searchTimer.stop();
+      final navigationTimer = Stopwatch()..start();
+      await tester.tap(hit);
+      await until(
+        () =>
+            controller.timeline.value.focusEventId == targetEvent &&
+            targetFinder.evaluate().isNotEmpty &&
+            searchInput.evaluate().isEmpty,
+        'clicked offline search result highlighted',
+      );
+      await until(() {
+        final content = find.byKey(const ValueKey('timeline-content'));
+        if (content.evaluate().isEmpty ||
+            tester.widget<Opacity>(content).opacity != 1) {
+          return false;
+        }
+        final viewport = tester.getRect(
+          find.byKey(const ValueKey('timeline-viewport')),
+        );
+        return targetFinder.evaluate().isNotEmpty &&
+            viewport.contains(tester.getRect(targetFinder).center);
+      }, 'the selected encrypted message is painted in the viewport');
+      navigationTimer.stop();
+      final timing = jsonEncode({
+        'queryToResultMs': searchTimer.elapsedMilliseconds,
+        'clickToVisibleMs': navigationTimer.elapsedMilliseconds,
+        'retainedBeforeRestore': indexedBeforeRestore.length,
+      });
+      debugPrint('BLOAT_OFFLINE_SEARCH_TIMES $timing');
+      expect(controller.selection.value?.id, historyRoom);
+      await network(true);
       expect(tester.takeException(), isNull);
       // Complete fixture logout before reporting integration success. The
       // runner may request native app exit as soon as the test body completes.

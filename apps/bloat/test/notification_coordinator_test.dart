@@ -38,6 +38,7 @@ class TestDesktop extends DesktopServices {
   final opens = <Map<String, dynamic>>[];
   Future<List<dynamic>>? delayedOpens;
   bool failStatus = false;
+  int failedOpenReads = 0;
   List<Map<String, dynamic>> get delivered => calls
       .where((call) => call.$1 == 'deliver')
       .map((call) => call.$2!)
@@ -57,6 +58,10 @@ class TestDesktop extends DesktopServices {
   Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
     calls.add((method, args));
     if (method == 'takeOpens') {
+      if (failedOpenReads > 0) {
+        failedOpenReads--;
+        throw PlatformException(code: 'temporarily-unavailable');
+      }
       if (delayedOpens != null) return await delayedOpens as T;
       final values = List.of(opens);
       opens.clear();
@@ -124,6 +129,27 @@ void main() {
       isTrue,
     );
   });
+  testWidgets(
+    'startup action recovery does not suspend fresh notification delivery',
+    (tester) async {
+      desktop.failedOpenReads = 1;
+      desktop.opens.add({
+        'account': 'account-a',
+        'room': firstRoom.id,
+        'event': 'clicked',
+      });
+      controller.rooms.value = [firstRoom];
+      await coordinator.start();
+      expect(coordinator.notice.value, isNotNull);
+      backend.incoming.add(message('fresh-during-recovery'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(desktop.delivered, hasLength(1));
+      await tester.pump(const Duration(seconds: 5));
+      expect(coordinator.notice.value, isNull);
+      expect(desktop.opens, isEmpty);
+      expect(controller.selection.value?.id, firstRoom.id);
+    },
+  );
   testWidgets(
     'a focus refresh failure is contained instead of becoming an unhandled future',
     (tester) async {

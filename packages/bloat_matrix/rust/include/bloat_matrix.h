@@ -7,7 +7,11 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v20; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v26; 64-bit only. See docs/native-ffi.md for the wire schema.
+ * 208 opens a local archive (path, key, user, device) -> archive handle.
+ * 209 streams cached search batches (query, optional room); 210 requests its next page (u32).
+ * 211 returns local context (room, event, optional thread) -> list of cached results.
+ * Operation 207: session with empty input -> streaming u32 search index state.
  * Operation 97: session + one user-ID string -> owned Verification resource.
  * Arguments are exclusively owned input buffers. request consumes them even
  * on rejection. Free only inputs that were never submitted; never libc-free.

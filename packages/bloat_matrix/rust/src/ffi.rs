@@ -2,7 +2,8 @@
 use crate::{
     api::{
         auth::BrowserSignIn, benchmark, devices::DeviceRemovalAttempt,
-        security::DeviceVerification, session::ChatSession, types::*,
+        media_transfer::AttachmentTransfer, security::DeviceVerification, session::ChatSession,
+        types::*,
     },
     wire::Wire,
 };
@@ -66,7 +67,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 20;
+const ABI_VERSION: u32 = 26;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -79,9 +80,11 @@ fn jobs() -> &'static Mutex<HashMap<u64, CancellationToken>> {
 #[derive(Clone)]
 enum Resource {
     Session(Arc<ChatSession>),
+    Archive(Arc<crate::api::archive::HistoryArchive>),
     Browser(Arc<BrowserSignIn>),
     Verification(Arc<DeviceVerification>),
     DeviceRemoval(Arc<DeviceRemovalAttempt>),
+    AttachmentTransfer(Arc<AttachmentTransfer>),
 }
 fn error(message: &str) -> CoreError {
     CoreError::new(CoreErrorKind::InvalidInput, message, false)
@@ -112,6 +115,12 @@ fn session(id: u64) -> Result<Arc<ChatSession>, CoreError> {
         _ => Err(closed()),
     }
 }
+fn archive(id: u64) -> Result<Arc<crate::api::archive::HistoryArchive>, CoreError> {
+    match resource(id)? {
+        Resource::Archive(value) => Ok(value),
+        _ => Err(closed()),
+    }
+}
 fn browser(id: u64) -> Result<Arc<BrowserSignIn>, CoreError> {
     match resource(id)? {
         Resource::Browser(v) => Ok(v),
@@ -130,6 +139,12 @@ fn device_removal(id: u64) -> Result<Arc<DeviceRemovalAttempt>, CoreError> {
         _ => Err(closed()),
     }
 }
+fn attachment_transfer(id: u64) -> Result<Arc<AttachmentTransfer>, CoreError> {
+    match resource(id)? {
+        Resource::AttachmentTransfer(value) => Ok(value),
+        _ => Err(closed()),
+    }
+}
 
 fn release(id: u64) {
     let value = handles().lock().unwrap().remove(&id);
@@ -139,6 +154,7 @@ fn release(id: u64) {
         match &value {
             Resource::Session(session) => session.stop.cancel(),
             Resource::DeviceRemoval(attempt) => attempt.cancel(),
+            Resource::Archive(owner) => owner.stop.cancel(),
             _ => {}
         }
         runtime().spawn(async move {
@@ -149,7 +165,8 @@ fn release(id: u64) {
                     v.stop.cancel();
                     let _ = v.cancel(false).await;
                 }
-                Resource::DeviceRemoval(_) => {}
+                Resource::DeviceRemoval(_) | Resource::Archive(_) => {}
+                Resource::AttachmentTransfer(value) => value.cancel().await,
             }
             drop(value);
         });
@@ -271,12 +288,39 @@ impl Flow {
         self.post(RESULT, Some(Buffer::new(bytes)));
     }
     fn handle(&self, value: Resource) {
+        self.handle_with(value, ());
+    }
+    fn handle_with<T: Wire>(&self, value: Resource, metadata: T) {
         let id = insert(value);
         let mut bytes = vec![ABI_VERSION as u8];
         id.write(&mut bytes);
+        metadata.write(&mut bytes);
         let mut b = Buffer::new(bytes);
         *b.handle.get_mut().unwrap() = Some(id);
         self.post(RESULT, Some(b));
+    }
+    async fn stream_handle_with<T: Wire>(
+        &self,
+        value: Resource,
+        metadata: T,
+    ) -> Result<(), SinkClosed> {
+        let permit = tokio::select! {
+            _ = self.cancel.cancelled() => return Err(SinkClosed),
+            permit = self.capacity.clone().acquire_owned() => permit.map_err(|_| SinkClosed)?,
+        };
+        if self.cancel.is_cancelled() {
+            return Err(SinkClosed);
+        }
+        let id = insert(value);
+        let mut bytes = vec![ABI_VERSION as u8];
+        id.write(&mut bytes);
+        metadata.write(&mut bytes);
+        let mut buffer = Buffer::new(bytes);
+        *buffer.handle.get_mut().unwrap() = Some(id);
+        *buffer.permit.get_mut().unwrap() = Some(permit);
+        self.post(DATA, Some(buffer))
+            .then_some(())
+            .ok_or(SinkClosed)
     }
     fn fail(&self, error: CoreError) {
         let mut bytes = vec![ABI_VERSION as u8];
@@ -322,6 +366,10 @@ impl Drop for Reader {
     }
 }
 impl Reader {
+    fn u64(&mut self) -> Result<u64, CoreError> {
+        let b = self.take(8)?;
+        Ok(u64::from_le_bytes(b.try_into().unwrap()))
+    }
     fn u32(&mut self) -> Result<u32, CoreError> {
         let b = self.take(4)?;
         Ok(u32::from_le_bytes(b.try_into().unwrap()))
@@ -371,7 +419,17 @@ impl Reader {
     }
 }
 
-async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Result<(), CoreError> {
+enum Completion {
+    Replied,
+    StreamEnded,
+}
+
+async fn dispatch(
+    op: u32,
+    handle: u64,
+    mut r: Reader,
+    flow: &Arc<Flow>,
+) -> Result<Completion, CoreError> {
     if let Ok(Resource::Session(owner)) = resource(handle)
         && !owner.allows_operation(op)
     {
@@ -386,7 +444,220 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
         }};
     }
     match op {
+        174 => {
+            let room = r.string()?;
+            let root = r.string()?;
+            let name = r.string()?;
+            reply!(session(handle)?.set_thread_name(room, root, name).await?);
+        }
+        175 => {
+            let room = r.string()?;
+            let root = r.string()?;
+            let retry = r.boolean()?;
+            reply!(
+                session(handle)?
+                    .update_thread_name_send(room, root, retry)
+                    .await?
+            );
+        }
+        208 => {
+            let path = r.string()?;
+            let secret = r.string()?;
+            let user = r.string()?;
+            let device = r.string()?;
+            r.end()?;
+            flow.handle(Resource::Archive(Arc::new(
+                crate::api::archive::HistoryArchive::open(path, secret, user, device).await?,
+            )));
+        }
+        210 => {
+            let id = r.u32()?;
+            reply!(archive(handle)?.next_page(id)?);
+        }
+        211 => {
+            let room = r.string()?;
+            let event = r.string()?;
+            let thread = r.optional()?;
+            reply!(archive(handle)?.context(room, event, thread).await?);
+        }
         0 => reply!(crate::api::core_version()),
+        110 => reply!(session(handle)?.account_profile().await?),
+        111 => {
+            let value = r.string()?;
+            reply!(session(handle)?.set_profile_name(value).await?);
+        }
+        112 => {
+            let value = r.string()?;
+            reply!(session(handle)?.set_device_name(value).await?);
+        }
+        113 => {
+            let mime = r.string()?;
+            let length = r.u32()? as usize;
+            if length > 4 * 1024 * 1024 {
+                return Err(error("Profile images must be at most 4 MiB."));
+            }
+            let bytes = r.take(length)?.to_vec();
+            reply!(session(handle)?.set_profile_avatar(mime, bytes).await?);
+        }
+        114 => {
+            let password = r.optional()?;
+            reply!(session(handle)?.initialize_encryption(password).await?);
+        }
+        115 => reply!(session(handle)?.rotate_recovery_key().await?),
+        116 => reply!(session(handle)?.account_management_url().await?),
+        190 => {
+            let room = r.string()?;
+            reply!(session(handle)?.room_notification_override(room).await?);
+        }
+        191 => {
+            let room = r.string()?;
+            let mode = r.string()?;
+            reply!(
+                session(handle)?
+                    .set_notification_override(room, mode)
+                    .await?
+            );
+        }
+        192 => {
+            reply!(session(handle)?.notification_keywords().await?);
+        }
+        193 => {
+            let keyword = r.string()?;
+            let add = r.boolean()?;
+            reply!(
+                session(handle)?
+                    .change_notification_keyword(keyword, add)
+                    .await?
+            );
+        }
+        194 => {
+            let source = r.string()?;
+            let row = r.string()?;
+            let destination = r.string()?;
+            reply!(
+                session(handle)?
+                    .forward_message(source, row, destination)
+                    .await?
+            );
+        }
+        195 => {
+            let room = r.string()?;
+            let typing = r.boolean()?;
+            reply!(session(handle)?.typing_notice(room, typing).await?);
+        }
+        197 => {
+            let name = r.string()?;
+            let topic = r.string()?;
+            let public = r.boolean()?;
+            let space = r.boolean()?;
+            let encrypted = r.boolean()?;
+            let alias = r.string()?;
+            reply!(
+                session(handle)?
+                    .create_conversation(name, topic, public, space, encrypted, alias)
+                    .await?
+            );
+        }
+        198 => {
+            let room = r.string()?;
+            reply!(session(handle)?.room_policy(room).await?);
+        }
+        199 => {
+            let room = r.string()?;
+            let field = r.string()?;
+            let expected = r.string()?;
+            let value = r.string()?;
+            reply!(
+                session(handle)?
+                    .change_room_policy(room, field, expected, value)
+                    .await?
+            );
+        }
+        200 => {
+            let room = r.string()?;
+            let child = r.string()?;
+            let add = r.boolean()?;
+            reply!(session(handle)?.set_space_child(room, child, add).await?);
+        }
+        201 => {
+            let room = r.string()?;
+            reply!(session(handle)?.pinned_messages(room).await?);
+        }
+        202 => {
+            let room = r.string()?;
+            let event = r.string()?;
+            let pin = r.boolean()?;
+            reply!(session(handle)?.set_message_pin(room, event, pin).await?);
+        }
+        203 => {
+            let url = r.string()?;
+            reply!(session(handle)?.url_preview(url).await?);
+        }
+        204 => reply!(session(handle)?.notification_defaults().await?),
+        206 => {
+            let room = r.string()?;
+            let event = r.string()?;
+            reply!(session(handle)?.pin_preview(room, event).await?);
+        }
+        205 => {
+            let encrypted = r.boolean()?;
+            let direct = r.boolean()?;
+            let all = r.boolean()?;
+            reply!(
+                session(handle)?
+                    .set_notification_default(encrypted, direct, all)
+                    .await?
+            );
+        }
+        130 => {
+            let room = r.string()?;
+            let user = r.string()?;
+            reply!(session(handle)?.member_actions(room, user).await?);
+        }
+        131 => {
+            let room = r.string()?;
+            let user = r.string()?;
+            let action = r.string()?;
+            let reason = r.string()?;
+            let power = r.string()?;
+            reply!(
+                session(handle)?
+                    .moderate_member(room, user, action, reason, power)
+                    .await?
+            );
+        }
+        132 => {
+            let user = r.string()?;
+            let ignored = r.boolean()?;
+            reply!(session(handle)?.set_user_ignored(user, ignored).await?);
+        }
+        133 => reply!(session(handle)?.ignored_users().await?),
+        134 => {
+            let room = r.string()?;
+            let event = r.string()?;
+            let reason = r.string()?;
+            reply!(session(handle)?.report_message(room, event, reason).await?);
+        }
+        135 => {
+            let room = r.string()?;
+            let favourite = r.boolean()?;
+            reply!(session(handle)?.set_room_favourite(room, favourite).await?);
+        }
+        136 => {
+            let query = r.string()?;
+            let server = r.optional()?;
+            let cursor = r.optional()?;
+            reply!(
+                session(handle)?
+                    .public_room_directory(query, server, cursor)
+                    .await?
+            );
+        }
+        137 => {
+            let room = r.string()?;
+            let cursor = r.optional()?;
+            reply!(session(handle)?.space_directory(room, cursor).await?);
+        }
         1 => {
             let a = r.string()?;
             let b = r.string()?;
@@ -409,26 +680,6 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
             )));
         }
         3 => reply!(session(handle)?.session_record().await?),
-        4 => {
-            r.end()?;
-            session(handle)?.watch_rooms(flow.sink()).await?;
-        }
-        5 => {
-            let room = r.string()?;
-            let sub = r.u32()?;
-            let event = r.optional()?;
-            let thread = r.optional()?;
-            r.end()?;
-            if let Some(root) = thread {
-                session(handle)?
-                    .watch_thread(room, sub, root, event, flow.sink())
-                    .await?;
-            } else {
-                session(handle)?
-                    .watch_timeline(room, sub, event, flow.sink())
-                    .await?;
-            }
-        }
         6 => {
             let sub = r.u32()?;
             reply!(session(handle)?.close_timeline(sub).await);
@@ -482,10 +733,6 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
         90 => reply!(session(handle)?.prepare_shutdown().await?),
         91 => reply!(session(handle)?.cancel_shutdown().await),
         11 => reply!(session(handle)?.logout().await?),
-        12 => {
-            r.end()?;
-            session(handle)?.watch_notifications(flow.sink()).await;
-        }
         13 => {
             let a = r.string()?;
             let b = r.string()?;
@@ -510,10 +757,6 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
             reply!(session(handle)?.recover_keys(a).await?);
         }
         17 => reply!(session(handle)?.enable_key_recovery().await?),
-        18 => {
-            r.end()?;
-            session(handle)?.watch_session_records(flow.sink()).await?;
-        }
         19 => {
             let a = r.string()?;
             reply!(session(handle)?.start_direct_message(a).await?);
@@ -597,6 +840,34 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
             )));
         }
         33 => reply!(browser(handle)?.cancel().await),
+        180 => {
+            let room = r.string()?;
+            let name = r.string()?;
+            let mime = r.string()?;
+            let size = r.u64()?;
+            let root = r.optional()?;
+            r.end()?;
+            flow.handle(Resource::AttachmentTransfer(Arc::new(
+                session(handle)?
+                    .begin_attachment_upload(room, name, mime, size, root)
+                    .await?,
+            )));
+        }
+        181 => {
+            let offset = r.u64()?;
+            let length = r.u32()? as usize;
+            if length == 0 || length > crate::api::media_transfer::CHUNK_BYTES {
+                return Err(error("Invalid attachment chunk."));
+            }
+            let bytes = r.take(length)?.to_vec();
+            reply!(attachment_transfer(handle)?.write(offset, bytes).await?);
+        }
+        182 => reply!(attachment_transfer(handle)?.enqueue().await?),
+        185 => {
+            let offset = r.u64()?;
+            let length = r.u32()?;
+            reply!(attachment_transfer(handle)?.read(offset, length).await?);
+        }
         36 => {
             let room = r.string()?;
             let name = r.string()?;
@@ -638,10 +909,6 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
                     .await?
             );
         }
-        40 => {
-            r.end()?;
-            verification(handle)?.watch(flow.sink()).await?;
-        }
         41 => reply!(verification(handle)?.confirm().await?),
         42 => {
             let a = r.boolean()?;
@@ -658,6 +925,26 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
         75 => reply!(session(handle)?.media_storage_usage().await?),
         76 => reply!(session(handle)?.clear_downloaded_media().await?),
         77 => reply!(session(handle)?.account_devices().await?),
+        170 => {
+            let from = r.optional()?;
+            reply!(session(handle)?.account_devices_page(from).await?);
+        }
+        171 => {
+            let room = r.string()?;
+            let query = r.string()?;
+            let from = r.optional()?;
+            reply!(
+                session(handle)?
+                    .room_directory_page(room, query, from)
+                    .await?
+            );
+        }
+        172 => {
+            let room = r.string()?;
+            let row = r.string()?;
+            let from = r.optional()?;
+            reply!(session(handle)?.reaction_details(room, row, from).await?);
+        }
         78 => {
             let id = r.string()?;
             r.end()?;
@@ -715,13 +1002,10 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
                 session(handle)?.timeline_view()?,
             )));
         }
-        80 => {
-            let query = r.string()?;
-            let room = r.optional()?;
+        162 => {
+            let search_id = r.u32()?;
             r.end()?;
-            session(handle)?
-                .search_cached_messages(query, room, flow.sink())
-                .await?;
+            reply!(session(handle)?.next_cached_search_page(search_id)?);
         }
         60 => {
             let a = r.u32()?;
@@ -739,20 +1023,7 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
             let a = r.u32()?;
             reply!(benchmark::benchmark_rooms(a).await?);
         }
-        63 => {
-            let a = r.u32()?;
-            let b = r.u32()?;
-            let c = r.u32()?;
-            r.end()?;
-            benchmark::benchmark_stream(a, b, c, flow.sink()).await?;
-        }
         64 => reply!(()),
-        72 => {
-            r.end()?;
-            session(handle)?
-                .watch_verification_offers(flow.sink())
-                .await?;
-        }
         73 => {
             let id = r.string()?;
             r.end()?;
@@ -780,6 +1051,129 @@ async fn dispatch(op: u32, handle: u64, mut r: Reader, flow: &Arc<Flow>) -> Resu
                     .mark_thread_read(room, root, event, public)
                     .await?
             );
+        }
+        _ => {
+            dispatch_stream(op, handle, r, flow).await?;
+            return Ok(Completion::StreamEnded);
+        }
+    }
+    Ok(Completion::Replied)
+}
+
+async fn dispatch_stream(
+    op: u32,
+    handle: u64,
+    mut r: Reader,
+    flow: &Arc<Flow>,
+) -> Result<(), CoreError> {
+    match op {
+        4 => {
+            r.end()?;
+            session(handle)?.watch_rooms(flow.sink()).await?;
+        }
+        5 => {
+            let room = r.string()?;
+            let sub = r.u32()?;
+            let event = r.optional()?;
+            let thread = r.optional()?;
+            r.end()?;
+            if let Some(root) = thread {
+                session(handle)?
+                    .watch_thread(room, sub, root, event, flow.sink())
+                    .await?;
+            } else {
+                session(handle)?
+                    .watch_timeline(room, sub, event, flow.sink())
+                    .await?;
+            }
+        }
+        12 => {
+            r.end()?;
+            session(handle)?.watch_notifications(flow.sink()).await;
+        }
+        18 => {
+            r.end()?;
+            session(handle)?.watch_session_records(flow.sink()).await?;
+        }
+        40 => {
+            r.end()?;
+            verification(handle)?.watch(flow.sink()).await?;
+        }
+        63 => {
+            let a = r.u32()?;
+            let b = r.u32()?;
+            let c = r.u32()?;
+            r.end()?;
+            benchmark::benchmark_stream(a, b, c, flow.sink()).await?;
+        }
+        72 => {
+            r.end()?;
+            session(handle)?
+                .watch_verification_offers(flow.sink())
+                .await?;
+        }
+        80 => {
+            let query = r.string()?;
+            let room = r.optional()?;
+            r.end()?;
+            session(handle)?
+                .search_cached_messages(query, room, flow.sink())
+                .await?;
+        }
+        160 => {
+            let room = r.string()?;
+            let pages = r.u32()?;
+            r.end()?;
+            session(handle)?
+                .load_history(room, pages, flow.sink())
+                .await?;
+        }
+        161 => {
+            let room = r.string()?;
+            r.end()?;
+            session(handle)?
+                .export_cached_history(room, flow.sink())
+                .await?;
+        }
+        209 => {
+            let query = r.string()?;
+            let room = r.optional()?;
+            r.end()?;
+            let owner = archive(handle)?;
+            tokio::select! {
+                _=owner.stop.cancelled()=>{},
+                result=owner.search(query, room, flow.sink())=>result?,
+            }
+        }
+        207 => {
+            r.end()?;
+            session(handle)?.watch_search_index(flow.sink()).await?;
+        }
+        196 => {
+            let id = r.string()?;
+            r.end()?;
+            session(handle)?.watch_typing(id, flow.sink()).await?;
+        }
+        173 => {
+            let room = r.string()?;
+            let root = r.string()?;
+            r.end()?;
+            session(handle)?
+                .watch_thread_name(room, root, flow.sink())
+                .await?;
+        }
+        184 => {
+            let room = r.string()?;
+            let row = r.string()?;
+            let revision = r.optional()?;
+            r.end()?;
+            let transfer = session(handle)?
+                .begin_attachment_download(room, row, revision)
+                .await?;
+            let size = transfer.size();
+            let _ = flow
+                .stream_handle_with(Resource::AttachmentTransfer(Arc::new(transfer)), size)
+                .await;
         }
         _ => return Err(error("Unknown native operation.")),
     }
@@ -901,15 +1295,30 @@ pub unsafe extern "C" fn bloat_request(
         None
     };
     runtime().spawn(async move {
-        let future=AssertUnwindSafe(dispatch(op,handle,Reader{bytes,offset:0},&flow)).catch_unwind();
-        let outcome=tokio::select! {
-            _=cancel.cancelled()=>Some(None),
-            result=future=>match result {Ok(Ok(()))=>None,Ok(Err(e))=>Some(Some(e)),Err(_)=>Some(Some(CoreError::new(CoreErrorKind::Storage,"A native Matrix operation failed.",true)))},
+        let future = AssertUnwindSafe(dispatch(op, handle, Reader { bytes, offset: 0 }, &flow))
+            .catch_unwind();
+        let outcome = tokio::select! {
+            _ = cancel.cancelled() => Ok(Completion::StreamEnded),
+            result = future => result.unwrap_or_else(|_| Err(CoreError::new(
+                CoreErrorKind::Storage, "A native Matrix operation failed.", true,
+            ))),
         };
-        if let Some(sub)=cleanup && let Ok(session)=session(handle){session.close_timeline(sub).await;}
+        if let Some(sub) = cleanup
+            && let Ok(session) = session(handle)
+        {
+            session.close_timeline(sub).await;
+        }
         jobs().lock().unwrap().remove(&token);
-        match outcome { Some(Some(e))=>{e.record_operation(op);flow.fail(e)}, Some(None)=>{flow.post(DONE,None);}, None=>{if matches!(op,4|5|12|18|40|63|72|80){flow.post(DONE,None);}} }
-
+        match outcome {
+            Ok(Completion::Replied) => {}
+            Ok(Completion::StreamEnded) => {
+                flow.post(DONE, None);
+            }
+            Err(error) => {
+                error.record_operation(op);
+                flow.fail(error);
+            }
+        }
     });
     token
 }
@@ -1015,8 +1424,11 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 20);
-        assert!(include_str!("../include/bloat_matrix.h").contains("Desktop ABI v20;"));
+        assert_eq!(bloat_abi_version(), 26);
+        assert!(
+            include_str!("../include/bloat_matrix.h")
+                .contains(&format!("Desktop ABI v{};", bloat_abi_version()))
+        );
     }
 
     #[test]

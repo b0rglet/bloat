@@ -50,12 +50,12 @@ Future<void> main() => toolMain(
       }
       final bob = fixture.clients.workers['bob']!, room = fixture.room;
       await bob.call(
-        'attachment',
+        'attachment_generated_stream',
         args: {
           'room': room,
           'name': 'tls-download.bin',
           'mime': 'application/octet-stream',
-          'bytes': List.generate(32768, (index) => index % 251),
+          'size': 20 * 1024 * 1024 + 13,
         },
       );
       final original = await eventually(
@@ -130,6 +130,12 @@ Future<void> main() => toolMain(
             if (mode != 'untrusted') 'BLOAT_MATRIX_TEST_CA': tls.ca.path,
           },
           onRecord: (record, _) {
+            if ((record['stage'] as String?)?.startsWith('upload_failed_') ==
+                true) {
+              stdout.writeln(
+                'TLS media response counts: ${tls.mediaResponses}',
+              );
+            }
             if (record['passed'] == true && mode == 'transfer') {
               uploadedEvent = record['uploaded_event'] as String?;
             }
@@ -150,20 +156,26 @@ Future<void> main() => toolMain(
       );
       if (received['attachment']['encrypted'] != true ||
           received['attachment']['name'] != 'tls-upload.bin' ||
-          received['attachment']['size'] != 49152) {
+          received['attachment']['size'] != 20 * 1024 * 1024 + 13) {
         throw const ToolFailure('The TLS upload lost encrypted metadata.');
       }
-      final bytes = await bob.call(
-        'download',
-        args: {'room': room, 'row': received['id']},
-      ) as List;
-      if (bytes.length != 49152 ||
-          bytes.indexed.any((pair) => pair.$2 != (pair.$1 * 7 + 19) % 251)) {
-        throw const ToolFailure('The encrypted TLS upload changed file bytes.');
+      final verified = await bob.call(
+        'download_check_stream',
+        args: {
+          'room': room,
+          'row': received['id'],
+          'size': 20 * 1024 * 1024 + 13,
+        },
+      ) as Map;
+      if (verified['size'] != 20 * 1024 * 1024 + 13 ||
+          verified['matches'] != true) {
+        throw const ToolFailure(
+          'The streamed encrypted TLS upload changed file bytes.',
+        );
       }
       stdout.writeln(
         'PASS untrusted CA and wrong hostname rejected; trusted account, '
-        'uncached encrypted download and peer-verified upload preserve bytes',
+        'uncached encrypted20MiB download, cancellation and peer-verified streamed upload preserve bytes',
       );
     } finally {
       await tls.close();

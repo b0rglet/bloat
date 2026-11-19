@@ -16,6 +16,10 @@ enum GlassButtonStyle {
   /// Uses a solid, lightly tinted fill without another backdrop blur.
   tinted,
 
+  /// A neutral desktop action on an existing surface, without accent tint or
+  /// backdrop blur. Selection and primary actions use their own styles.
+  secondary,
+
   /// A menu row whose pointer and keyboard highlight share the focus node.
   /// Its enclosing menu owns arrow navigation and type-to-select.
   menu,
@@ -132,6 +136,7 @@ class _GlassButtonState extends State<GlassButton> {
     final showFocusRing = _showFocusRing && active;
     final filled = widget.style == GlassButtonStyle.filled;
     final tinted = widget.style == GlassButtonStyle.tinted;
+    final secondary = widget.style == GlassButtonStyle.secondary;
     final menu = widget.style == GlassButtonStyle.menu;
     final menuSelected = menu && _hasFocus && active;
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
@@ -148,7 +153,7 @@ class _GlassButtonState extends State<GlassButton> {
         fontSize: widget.size.fontSize(context),
         height: 1.2,
         leadingDistribution: TextLeadingDistribution.even,
-        fontWeight: FontWeight.w600,
+        fontWeight: macOS && !filled ? FontWeight.w400 : FontWeight.w600,
         color: color,
       ),
       child: IconTheme.merge(
@@ -181,6 +186,24 @@ class _GlassButtonState extends State<GlassButton> {
                         theme.disabledForeground.withValues(alpha: .12),
                         theme.solidSurface,
                       )
+              : secondary
+              ? Color.alphaBlend(
+                  (theme.isDark
+                          ? const Color(0xffffffff)
+                          : const Color(0xff000000))
+                      .withValues(
+                        alpha: !_enabled || !active
+                            ? .025
+                            : pressed
+                            ? .14
+                            : hovered
+                            ? .10
+                            : theme.isDark
+                            ? .07
+                            : 0,
+                      ),
+                  theme.isDark ? theme.palette.material : theme.solidSurface,
+                )
               : tinted
               ? Color.alphaBlend(
                   (!_enabled
@@ -215,13 +238,22 @@ class _GlassButtonState extends State<GlassButton> {
                   color: filled ? theme.accentForeground : theme.focusRing,
                   width: 2,
                 )
-              : tinted
+              : tinted || secondary
               ? Border.all(
                   color: highContrast ? theme.foreground : theme.palette.border,
                   width: highContrast ? 2 : 1,
                 )
               : null,
-          boxShadow: filled && _enabled && widget.shadow
+          boxShadow: secondary && _enabled && widget.shadow && !highContrast
+              ? [
+                  BoxShadow(
+                    color: const Color(0xff000000)
+                        .withValues(alpha: active ? .12 : .06),
+                    blurRadius: 1.5,
+                    offset: const Offset(0, .5),
+                  ),
+                ]
+              : filled && _enabled && widget.shadow
               ? [
                   BoxShadow(
                     color: theme.accent.withValues(alpha: .20),

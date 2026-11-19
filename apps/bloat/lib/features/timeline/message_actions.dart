@@ -9,6 +9,10 @@ import 'package:flutter/services.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../account/user_verification.dart';
+import '../../core/room_features_backend.dart';
+import '../rooms/member_safety_dialog.dart';
+import '../rooms/conversation_tools_dialog.dart';
+import '../../core/conversation_tools_backend.dart';
 
 /// Context actions stay outside the IRC columns. The button occupies the
 /// existing right gutter; pointer scrolling and text selection remain native.
@@ -119,7 +123,28 @@ class _MessageActionsState extends State<MessageActions> {
     final count = message.threadReplyCount > visibleReplies
         ? message.threadReplyCount
         : visibleReplies;
+    final targetRoom = controller.rooms.value
+        .where((r) => r.id == room)
+        .firstOrNull;
     final entries = <BloatMenuEntry<String>>[
+      if (targetRoom != null &&
+          message.eventId != null &&
+          controller.accountBackend is ConversationToolsBackend) ...[
+        if (message.kind == MessageKind.text &&
+            controller.backendForMessage(message) is ConversationToolsBackend)
+          const BloatMenuItem(value: 'forward', child: Text('Forward…')),
+        const BloatMenuItem(value: 'pins', child: Text('Pinned messages…')),
+      ],
+      if (controller.accountBackend is RoomAdministrationBackend &&
+          !message.isOwn)
+        const BloatMenuItem(
+          value: 'member-safety',
+          child: Text('User actions…'),
+        ),
+      if (controller.accountBackend is RoomAdministrationBackend &&
+          !message.isOwn &&
+          message.eventId != null)
+        const BloatMenuItem(value: 'report', child: Text('Report message…')),
       if (canVerifyUser(controller.accountBackend, message.senderId))
         const BloatMenuItem(value: 'verify-user', child: Text('Verify user…')),
       if (message.kind == MessageKind.text)
@@ -198,13 +223,37 @@ class _MessageActionsState extends State<MessageActions> {
         items: entries,
       );
       if (!mounted || action == null) return;
-      if (action == 'copy') {
+      if ((action == 'forward' || action == 'pins') && targetRoom != null) {
+        await _run(
+          () => showConversationTool(
+            context,
+            controller,
+            targetRoom,
+            action == 'forward' ? RoomTool.forwarding : RoomTool.pins,
+            message: message,
+          ),
+        );
+      } else if (action == 'copy') {
         await Clipboard.setData(ClipboardData(text: message.body));
       } else if (action == 'verify-user') {
         await showUserVerification(
           context,
           backend: controller.accountBackend,
           userId: message.senderId,
+        );
+      } else if (action == 'member-safety') {
+        await showMemberSafety(
+          context,
+          backend: controller.accountBackend as RoomAdministrationBackend,
+          roomId: room,
+          userId: message.senderId,
+        );
+      } else if (action == 'report') {
+        await showReportMessage(
+          context,
+          backend: controller.accountBackend as RoomAdministrationBackend,
+          roomId: room,
+          eventId: message.eventId!,
         );
       } else if (action == 'thread') {
         final targetRoom = controller.rooms.value
@@ -245,7 +294,9 @@ class _MessageActionsState extends State<MessageActions> {
         final confirmed = await showBloatDialog<bool>(
           context: context,
           builder: (context) => BloatDialog(
-            title: const Text('Remove your message?'),
+            title: Text(
+              message.isOwn ? 'Remove your message?' : 'Remove this message?',
+            ),
             content: const Text(
               'This removes the message for everyone in the conversation.',
             ),

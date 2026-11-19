@@ -12,6 +12,7 @@ export 'package:desktop_services/desktop_services.dart'
         DesktopDropFailed,
         DesktopEvent,
         DesktopFile,
+        DesktopFileSave,
         DesktopFilesDropped,
         DesktopFocusChanged,
         NotificationActionsAvailable;
@@ -449,10 +450,16 @@ class DesktopServices {
       DesktopStatus.fromMap(
         await invoke<Map>('preferences', value.toMap()) ?? {},
       );
-  Future<List<os.DesktopFile>> pickAttachments({bool paste = false}) async {
+  Future<List<os.DesktopFile>> pickAttachments({
+    bool paste = false,
+    int? viewId,
+  }) async {
     _requireFiles();
     try {
-      return await (paste ? _platform.files.paste() : _platform.files.pick());
+      final files = viewId == null
+          ? _platform.files
+          : os.DesktopServices(viewId: viewId).files;
+      return await (paste ? files.paste() : files.pick());
     } on os.DesktopException catch (error) {
       if (!paste && error.code == os.DesktopErrorCode.cancelled) {
         return const [];
@@ -464,6 +471,11 @@ class DesktopServices {
         message: error.message,
       );
     }
+  }
+
+  Future<os.DesktopFileSave?> beginFileSave(String name, {int? viewId}) {
+    _requireFiles();
+    return os.DesktopServices(viewId: viewId).files.beginSave(name);
   }
 
   Future<bool> saveAttachment(

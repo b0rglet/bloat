@@ -9,9 +9,11 @@ class SecurityInfo {
     required this.recovery,
     required this.backup,
     required this.hasIdentity,
+    this.canInitialize = false,
   });
   final String deviceId, recovery, backup;
   final bool verified, hasIdentity;
+  final bool canInitialize;
 }
 
 class VerificationState {

@@ -20,7 +20,9 @@ Widget polishHost(
 );
 
 void main() {
-  testWidgets('grouped selection uses one material plane', (tester) async {
+  testWidgets('Mac grouped selection uses a solid control surface', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       polishHost(
         GlassSegmentedControl<int>(
@@ -30,7 +32,7 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
     await tester.pumpWidget(
       polishHost(
         GlassNavigationBar(

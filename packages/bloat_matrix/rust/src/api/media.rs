@@ -49,6 +49,22 @@ pub(super) struct BoundedMediaFetcher {
     refresh: Mutex<()>,
 }
 impl BoundedMediaFetcher {
+    pub(super) fn streaming(
+        homeserver: &url::Url,
+        certificates: Option<Vec<reqwest::Certificate>>,
+    ) -> Result<Arc<Self>, CoreError> {
+        let http = transport_client_builder(homeserver, certificates)
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|_| CoreError::invalid("Could not initialize attachment downloads."))?;
+        Ok(Arc::new(Self {
+            http,
+            slots: Semaphore::new(2),
+            refresh: Mutex::new(()),
+        }))
+    }
     pub fn new(
         homeserver: &url::Url,
         certificates: Option<Vec<reqwest::Certificate>>,
@@ -66,12 +82,12 @@ impl BoundedMediaFetcher {
         }))
     }
 
-    async fn download(
+    pub(super) async fn response(
         &self,
         client: &Client,
         url: url::Url,
         authenticated: bool,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<reqwest::Response, Error> {
         for attempt in 0..=1 {
             let token = if authenticated {
                 Some(Zeroizing::new(
@@ -126,7 +142,7 @@ impl BoundedMediaFetcher {
             if !response.status().is_success() {
                 return Err(media_error());
             }
-            return bounded_bytes(response, MAX_MEDIA_BYTES).await;
+            return Ok(response);
         }
         unreachable!("the second download attempt always returns")
     }
@@ -181,7 +197,11 @@ impl MediaFetcher for BoundedMediaFetcher {
                 .pop_if_empty()
                 .extend(prefix.iter().filter(|part| !part.is_empty()).copied())
                 .extend([server.as_str(), media_id]);
-            let bytes = self.download(client, url, authenticated).await?;
+            let bytes = bounded_bytes(
+                self.response(client, url, authenticated).await?,
+                MAX_MEDIA_BYTES,
+            )
+            .await?;
             if let MediaSource::Encrypted(file) = &request.source {
                 let mut cursor = std::io::Cursor::new(bytes);
                 let mut decryptor = matrix_sdk_crypto::AttachmentDecryptor::new(
@@ -314,8 +334,9 @@ fn is_original_message(event: &TimelineEvent) -> bool {
 
 /// Resolve edits through SDK-decrypted, room-scoped relations and the exact
 /// validator used by the SDK timeline. A replacement is never a gallery item.
-/// Newest-first SDK relations preserve timeline order; reject malformed cursor
-/// loops or excessive invalid revisions rather than silently serving old media.
+/// Relations have topological ordering, which is not replacement ordering.
+/// Choose the greatest raw server timestamp, breaking ties by event ID, across
+/// every returned page. Reject incomplete traversal rather than serve old media.
 async fn canonical_media(
     room: &Room,
     original: TimelineEvent,
@@ -358,6 +379,7 @@ async fn canonical_media(
     }
     let mut from = None;
     let mut cursors = HashSet::new();
+    let mut newest: Option<((u64, String), CanonicalMedia)> = None;
     for _ in 0..8 {
         let result = room
             .relations(
@@ -383,18 +405,35 @@ async fn canonical_media(
             ));
         }
         for edit in result.chunk {
+            let (Ok(Some(timestamp)), Some(edit_id)) = (
+                edit.raw().get_field::<u64>("origin_server_ts"),
+                edit.event_id(),
+            ) else {
+                continue;
+            };
+            let order = (timestamp, edit_id.to_string());
+            if newest
+                .as_ref()
+                .is_some_and(|(current, _)| current >= &order)
+            {
+                continue;
+            }
             // Do not show older plaintext when the most recent same-sender
             // replacement is still awaiting its SDK decryption keys.
             if edit.kind.is_utd() && edit.sender() == original.sender() {
                 let Some(content) = TimelineItemContent::from_event(room, edit).await else {
                     continue;
                 };
-                return Ok(Some(CanonicalMedia {
-                    content,
-                    authenticity,
-                    edit_id: None,
-                    thread_root,
-                }));
+                newest = Some((
+                    order,
+                    CanonicalMedia {
+                        content,
+                        authenticity,
+                        edit_id: None,
+                        thread_root: thread_root.clone(),
+                    },
+                ));
+                continue;
             }
             if check_validity_of_replacement_events(
                 original.raw(),
@@ -412,21 +451,26 @@ async fn canonical_media(
             if content.as_message().is_none() {
                 continue;
             }
-            return Ok(Some(CanonicalMedia {
-                content,
-                authenticity: super::presentation::event_authenticity(&edit, room),
-                edit_id: edit.event_id().map(ToString::to_string),
-                thread_root,
-            }));
+            newest = Some((
+                order,
+                CanonicalMedia {
+                    content,
+                    authenticity: super::presentation::event_authenticity(&edit, room),
+                    edit_id: edit.event_id().map(ToString::to_string),
+                    thread_root: thread_root.clone(),
+                },
+            ));
         }
         match result.next_batch_token {
             None => {
-                return Ok(Some(CanonicalMedia {
-                    content,
-                    authenticity,
-                    edit_id: None,
-                    thread_root,
-                }));
+                return Ok(Some(newest.map(|(_, media)| media).unwrap_or(
+                    CanonicalMedia {
+                        content,
+                        authenticity,
+                        edit_id: None,
+                        thread_root,
+                    },
+                )));
             }
             Some(token)
                 if !token.is_empty() && token.len() <= 4096 && cursors.insert(token.clone()) =>
@@ -690,6 +734,54 @@ impl ChatSession {
         row_id: String,
         expected_revision: Option<String>,
     ) -> Result<Vec<u8>, CoreError> {
+        let (request, projected) = self
+            .attachment_request(room_id, row_id, expected_revision)
+            .await?;
+        let media = self.client.media();
+        let cached_size = media
+            .chunked_media_size(&request)
+            .await
+            .map_err(super::media_transfer::transfer_error)?;
+        if projected.size > MAX_MEDIA_BYTES as u64
+            || cached_size.is_some_and(|size| size > MAX_MEDIA_BYTES as u64)
+        {
+            return Err(CoreError::invalid(
+                "This attachment exceeds the in-app preview limit. Save the original file instead.",
+            ));
+        }
+        if let Some(size) = cached_size {
+            let size = size as usize;
+            let mut bytes = Vec::with_capacity(size);
+            while bytes.len() < size {
+                let count = (size - bytes.len()).min(super::media_transfer::CHUNK_BYTES);
+                let chunk = media
+                    .read_chunked_media(&request, bytes.len() as u64, count)
+                    .await
+                    .map_err(super::media_transfer::transfer_error)?
+                    .filter(|chunk| !chunk.is_empty() && chunk.len() <= count)
+                    .ok_or_else(|| {
+                        CoreError::invalid("The cached attachment changed. Reload its preview.")
+                    })?;
+                bytes.extend_from_slice(&chunk);
+            }
+            return Ok(bytes);
+        }
+        media.get_media_content(&request, true).await
+            .map_err(|error| {
+                if super::session::session_token_is_invalid(&error) {
+                    CoreError::new(CoreErrorKind::SessionExpired, "Your session has expired. Sign in again before downloading attachments.", false)
+                } else {
+                    CoreError::new(CoreErrorKind::Network, "Could not download or verify this attachment. Check your connection and retry; it may also be unavailable or too large for an in-app preview.", true)
+                }
+            })
+    }
+
+    pub(super) async fn attachment_request(
+        &self,
+        room_id: String,
+        row_id: String,
+        expected_revision: Option<String>,
+    ) -> Result<(MediaRequestParameters, Attachment), CoreError> {
         self.ensure_open()?;
         let room = self.room(&room_id)?;
         let (content, edit_id) = if let Ok((_, item)) = self.message_target(&room_id, &row_id).await
@@ -741,19 +833,13 @@ impl ChatSession {
                 ));
             }
         };
-        if projected.size > MAX_MEDIA_BYTES as u64 {
-            return Err(CoreError::invalid(
-                "Attachments larger than 16 MiB are not supported yet.",
-            ));
-        }
-        self.client.media().get_media_content(&MediaRequestParameters { source, format: MediaFormat::File }, true).await
-            .map_err(|error| {
-                if super::session::session_token_is_invalid(&error) {
-                    CoreError::new(CoreErrorKind::SessionExpired, "Your session has expired. Sign in again before downloading attachments.", false)
-                } else {
-                    CoreError::new(CoreErrorKind::Network, "Could not download or verify this attachment. Check your connection and retry; it may also be unavailable or larger than 16 MiB.", true)
-                }
-            })
+        Ok((
+            MediaRequestParameters {
+                source,
+                format: MediaFormat::File,
+            },
+            projected,
+        ))
     }
 }
 

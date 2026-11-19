@@ -6,14 +6,92 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
 
 import '../../app/native_widgets.dart';
+import '../../app/settings_form.dart';
 
 import '../../core/account_backend.dart';
+import '../../core/account_profile_backend.dart';
 import '../../core/maintenance_backend.dart';
 import 'maintenance_panel.dart';
+import 'profile_settings.dart';
+import 'notification_rules.dart';
+import '../rooms/conversation_tools_dialog.dart';
+import '../../core/conversation_tools_backend.dart';
 import '../../core/chat_backend.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/notification_coordinator.dart';
+
+class _AccountSecretDialog extends StatefulWidget {
+  const _AccountSecretDialog({
+    required this.title,
+    required this.description,
+    required this.label,
+    required this.action,
+    this.allowWhitespace = false,
+  });
+
+  final String title, description, label, action;
+  final bool allowWhitespace;
+
+  @override
+  State<_AccountSecretDialog> createState() => _AccountSecretDialogState();
+}
+
+class _AccountSecretDialogState extends State<_AccountSecretDialog> {
+  final _password = TextEditingController();
+
+  bool get _canSubmit => widget.allowWhitespace
+      ? _password.text.isNotEmpty
+      : _password.text.trim().isNotEmpty;
+
+  void _submit() {
+    if (_canSubmit) Navigator.pop(context, _password.text);
+  }
+
+  @override
+  Widget build(BuildContext context) => BloatDialog(
+    title: Text(widget.title),
+    scrollable: true,
+    content: SizedBox(
+      width: 440,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(widget.description),
+          const SizedBox(height: 16),
+          BloatTextField(
+            controller: _password,
+            label: widget.label,
+            obscureText: true,
+            autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            maxLength: 4096,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      BloatTextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      BloatButton(
+        onPressed: _canSubmit ? _submit : null,
+        child: Text(widget.action),
+      ),
+    ],
+  );
+
+  @override
+  void dispose() {
+    _password.clear();
+    _password.dispose();
+    super.dispose();
+  }
+}
 
 class AccountPanel extends StatefulWidget {
   const AccountPanel({
@@ -91,6 +169,7 @@ class AccountContent extends StatefulWidget {
 class _AccountContentState extends State<AccountContent> {
   SecurityInfo? _security;
   bool _busy = false;
+  bool _showProfile = false;
   String? _error;
   AccountBackend? get account => widget.backend is AccountBackend
       ? widget.backend as AccountBackend
@@ -163,59 +242,85 @@ class _AccountContentState extends State<AccountContent> {
     );
   });
   Future<void> _recover() => _run(() async {
-    final input = TextEditingController();
     final key = await showBloatDialog<String>(
       context: context,
-      builder: (context) => BloatDialog(
-        title: const Text('Restore encryption keys'),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Enter your existing Matrix recovery key or recovery passphrase. This restores your identity and access to backed-up messages.',
-              ),
-              const SizedBox(height: 20),
-              BloatTextField(
-                controller: input,
-                autofocus: true,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                label: 'Recovery key or passphrase',
-                onSubmitted: (value) {
-                  if (value.trim().isNotEmpty) Navigator.pop(context, value);
-                },
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          BloatTextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          BloatButton(
-            onPressed: () {
-              if (input.text.trim().isNotEmpty) {
-                Navigator.pop(context, input.text);
-              }
-            },
-            child: const Text('Restore keys'),
-          ),
-        ],
+      builder: (_) => const _AccountSecretDialog(
+        title: 'Restore encryption keys',
+        description: 'Enter your existing Matrix recovery key or recovery passphrase. This restores your identity and access to backed-up messages.',
+        label: 'Recovery key or passphrase',
+        action: 'Restore keys',
       ),
     );
-    // The route may still be animating while its TextField is mounted.
-    await Future<void>.delayed(const Duration(milliseconds: 250));
-    input.clear();
-    input.dispose();
     if (key != null && mounted) await account!.recoverKeys(key);
+  });
+
+  Future<void> _initializeEncryption() => _run(() async {
+    final setup = widget.backend as EncryptionSetupBackend;
+    var complete = await setup.initializeEncryption();
+    if (!mounted) return;
+    if (!complete) {
+      final password = await showBloatDialog<String>(
+        context: context,
+        builder: (_) => const _AccountSecretDialog(
+          title: 'Confirm encryption setup',
+          description: 'Your homeserver requires your account password to create its encryption identity. Bloat will not save this password.',
+          label: 'Account password',
+          action: 'Set up encryption',
+          allowWhitespace: true,
+        ),
+      );
+      if (password == null || !mounted) return;
+      complete = await setup.initializeEncryption(password: password);
+    }
+    if (!complete) {
+      throw const ChatFailure(
+        'The server still requires account authentication. Try setup again.',
+      );
+    }
+    final status = await account!.securityStatus();
+    if (!mounted) return;
+    if (status.recovery == 'disabled') {
+      final key = await account!.enableRecovery();
+      if (mounted) await _showRecoveryKey(key);
+    }
   });
 
   Future<void> _enableRecovery() => _run(() async {
     final key = await account!.enableRecovery();
+    if (mounted) await _showRecoveryKey(key);
+  });
+
+  Future<void> _rotateRecovery() => _run(() async {
+    final confirmed = await showBloatDialog<bool>(
+      context: context,
+      builder: (context) => BloatDialog(
+        title: const Text('Change recovery key?'),
+        scrollable: true,
+        content: const SizedBox(
+          width: 440,
+          child: Text(
+            'This replaces the key used to restore your account. Your message backup and verified identity are kept. Save the new key before closing this window.',
+          ),
+        ),
+        actions: [
+          BloatTextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          BloatButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Change key'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final key = await (widget.backend as EncryptionSetupBackend)
+        .rotateRecoveryKey();
+    if (mounted) await _showRecoveryKey(key);
+  });
+
+  Future<void> _showRecoveryKey(String key) async {
     if (!mounted) return;
     var saved = false;
     await showBloatDialog<void>(
@@ -226,6 +331,7 @@ class _AccountContentState extends State<AccountContent> {
           canPop: false,
           child: BloatDialog(
             title: const Text('Save your recovery key'),
+            scrollable: true,
             content: SizedBox(
               width: 460,
               child: Column(
@@ -263,7 +369,7 @@ class _AccountContentState extends State<AccountContent> {
         ),
       ),
     );
-  });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -273,44 +379,66 @@ class _AccountContentState extends State<AccountContent> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        BloatSelectableText(widget.backend.userId),
-        if (!widget.backend.isPreview) ...[
-          const SizedBox(height: 10),
-          const Text(
-            'Encrypted messages are shared only with devices signed by their owner’s identity. People without a published identity, or using unsigned devices, may not receive keys. Verify devices in a trusted client; Bloat does not automatically weaken this policy.',
-            style: TextStyle(fontSize: 12),
-          ),
-        ],
-        if (widget.backend is MaintenanceBackend) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              BloatTextButton(
-                onPressed: _busy
-                    ? null
-                    : () => showBloatDialog<void>(
-                        context: context,
-                        builder: (_) => StoragePanel(
-                          backend: widget.backend as MaintenanceBackend,
-                        ),
+        BloatSettingsGroup(
+          title: 'Account',
+          children: [
+            BloatSelectableText(widget.backend.userId),
+            if (widget.backend is AccountProfileBackend ||
+                widget.backend is MaintenanceBackend)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (widget.backend is AccountProfileBackend)
+                    BloatSecondaryButton(
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() => _showProfile = !_showProfile),
+                      child: Text(
+                        _showProfile
+                            ? 'Hide profile and account'
+                            : 'Profile and account…',
                       ),
-                child: const Text('Storage…'),
+                    ),
+                  if (widget.backend is MaintenanceBackend) ...[
+                    BloatSecondaryButton(
+                      onPressed: _busy
+                          ? null
+                          : () => showBloatDialog<void>(
+                              context: context,
+                              builder: (_) => StoragePanel(
+                                backend: widget.backend as MaintenanceBackend,
+                              ),
+                            ),
+                      child: const Text('Storage…'),
+                    ),
+                    BloatSecondaryButton(
+                      onPressed: _busy
+                          ? null
+                          : () => showBloatDialog<void>(
+                              context: context,
+                              builder: (_) => DevicesPanel(
+                                backend: widget.backend as MaintenanceBackend,
+                              ),
+                            ),
+                      child: const Text('Devices…'),
+                    ),
+                  ],
+                ],
               ),
-              BloatTextButton(
-                onPressed: _busy
-                    ? null
-                    : () => showBloatDialog<void>(
-                        context: context,
-                        builder: (_) => DevicesPanel(
-                          backend: widget.backend as MaintenanceBackend,
-                        ),
-                      ),
-                child: const Text('Devices…'),
-              ),
-            ],
+          ],
+        ),
+        if (widget.backend is AccountProfileBackend && _showProfile)
+          ProfileSettings(
+            backend: widget.backend as AccountProfileBackend,
+            userId: widget.backend.userId,
+            showIdentity: false,
+            enabled: !_busy,
+            onBusyChanged: (busy) {
+              setState(() => _busy = busy);
+              widget.onBusyChanged?.call(busy);
+            },
           ),
-        ],
         if (widget.controller != null &&
             widget.backend is IncomingVerificationBackend)
           ValueListenableBuilder<List<DeviceVerificationOffer>>(
@@ -394,100 +522,192 @@ class _AccountContentState extends State<AccountContent> {
             ),
           ),
         if (widget.controller != null)
-          ValueListenableBuilder<bool>(
-            valueListenable: widget.controller!.shareReadReceipts,
-            builder: (_, value, _) => BloatSwitchTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Share read receipts'),
-              subtitle: const Text(
-                'Let other people see what you have read. Private read progress works with this turned off.',
-              ),
-              value: value,
-              onChanged: widget.controller!.setPublicReadReceipts,
-            ),
-          ),
-        const SizedBox(height: 24),
-        Text('Encryption', style: BloatTheme.of(context).text.title),
-        if (account == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-              'Account security is available when signed in to Matrix.',
-            ),
-          )
-        else ...[
-          BloatListRow(
-            padding: EdgeInsets.zero,
-            leading: Icon(
-              security?.verified == true
-                  ? CupertinoIcons.checkmark_shield
-                  : CupertinoIcons.shield,
-            ),
-            title: Text(
-              security == null
-                  ? 'Checking this device…'
-                  : security.verified
-                  ? 'This device is verified'
-                  : 'Verify this device',
-            ),
-            subtitle: Text(
-              security == null
-                  ? 'Wait for sync to finish, then refresh.'
-                  : 'Device ${security.deviceId}',
-            ),
-            trailing: BloatIconButton(
-              tooltip: 'Refresh security status',
-              onPressed: _busy ? null : () => _run(_refresh),
-              icon: const Icon(CupertinoIcons.arrow_clockwise),
-            ),
-          ),
-          if (security != null && !security.verified)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
-                'This login has not been verified. Verify it from a trusted Matrix client, or restore your existing recovery key to sign this device.',
-                style: BloatTheme.of(context).text.small,
-              ),
-            ),
-          if (security?.verified != true)
-            BloatSecondaryButton.icon(
-              onPressed: _busy ? null : _verify,
-              icon: const Icon(CupertinoIcons.desktopcomputer, size: 18),
-              label: const Text('Verify with another device'),
-            ),
-          const SizedBox(height: 12),
-          Text(switch (security?.recovery) {
-            'enabled' => 'Recovery is enabled. Your encryption keys can be restored on another device.',
-            'incomplete' => 'Recovery needs attention. Restore your existing recovery key to finish setup.',
-            'disabled' => 'Recovery is not enabled on this device.',
-            _ => 'Recovery status is not available yet. Wait for sync and refresh.',
-          }),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
+          BloatSettingsGroup(
+            title: 'Privacy',
             children: [
-              BloatSecondaryButton(
-                onPressed: _busy ? null : _recover,
-                child: const Text('Restore existing keys'),
-              ),
-              if (security?.recovery == 'disabled' &&
-                  security?.verified == true)
-                BloatSecondaryButton(
-                  onPressed: _busy ? null : _enableRecovery,
-                  child: const Text('Set up recovery'),
+              ValueListenableBuilder<bool>(
+                valueListenable: widget.controller!.shareReadReceipts,
+                builder: (_, value, _) => BloatSwitchTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Share read receipts'),
+                  subtitle: const Text(
+                    'Let other people see what you have read. Private read progress works with this turned off.',
+                  ),
+                  value: value,
+                  onChanged: widget.controller!.setPublicReadReceipts,
                 ),
+              ),
             ],
           ),
-        ],
-        const SizedBox(height: 24),
-        const BloatDivider(),
-        const SizedBox(height: 16),
-        Text('Desktop notifications', style: BloatTheme.of(context).text.title),
+        BloatSettingsGroup(
+          title: 'Encryption',
+          footer: widget.backend.isPreview
+              ? null
+              : const Text(
+                  'Encrypted messages are shared only with devices signed by their owner’s identity. People without a published identity, or using unsigned devices, may not receive keys. Verify devices in a trusted client; Bloat does not automatically weaken this policy.',
+                ),
+          children: [
+            if (account == null)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'Account security is available when signed in to Matrix.',
+                ),
+              )
+            else ...[
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  BloatListRow(
+                    padding: EdgeInsets.zero,
+                    leading: Icon(
+                      security?.verified == true
+                          ? CupertinoIcons.checkmark_shield
+                          : CupertinoIcons.shield,
+                    ),
+                    title: Text(
+                      security == null
+                          ? 'Checking this device…'
+                          : !security.hasIdentity
+                          ? 'Set up account encryption'
+                          : security.verified
+                          ? 'This device is verified'
+                          : 'Verify this device',
+                    ),
+                    subtitle: Text(
+                      security == null
+                          ? 'Wait for sync to finish, then refresh.'
+                          : 'Device ${security.deviceId}',
+                    ),
+                    trailing: BloatIconButton(
+                      tooltip: 'Refresh security status',
+                      onPressed: _busy ? null : () => _run(_refresh),
+                      icon: const Icon(CupertinoIcons.arrow_clockwise),
+                    ),
+                  ),
+                  if (security != null && !security.verified)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        security.hasIdentity
+                            ? 'This login has not been verified. Verify it from a trusted Matrix client, or restore your existing recovery key to sign this device.'
+                            : 'Set up an encryption identity and recovery key for this account. If you already have a recovery key, restore it instead.',
+                        style: BloatTheme.of(context).text.small,
+                      ),
+                    ),
+                  if ((security?.hasIdentity == false ||
+                          security?.canInitialize == true) &&
+                      widget.backend is EncryptionSetupBackend)
+                    BloatButton.icon(
+                      onPressed: _busy ? null : _initializeEncryption,
+                      icon: const Icon(CupertinoIcons.shield, size: 18),
+                      label: Text(
+                        security?.hasIdentity == true
+                            ? 'Finish encryption setup'
+                            : 'Set up encryption',
+                      ),
+                    ),
+                  if (security?.verified != true &&
+                      security?.hasIdentity != false)
+                    BloatSecondaryButton.icon(
+                      onPressed: _busy ? null : _verify,
+                      icon: const Icon(
+                        CupertinoIcons.desktopcomputer,
+                        size: 18,
+                      ),
+                      label: const Text('Verify with another device'),
+                    ),
+                ],
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(switch (security?.recovery) {
+                    'enabled' => 'Recovery is enabled. Your encryption keys can be restored on another device.',
+                    'incomplete' => 'Recovery needs attention. Restore your existing recovery key to finish setup.',
+                    'disabled' => 'Recovery is not enabled on this device.',
+                    _ => 'Recovery status is not available yet. Wait for sync and refresh.',
+                  }),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      BloatSecondaryButton(
+                        onPressed: _busy ? null : _recover,
+                        child: const Text('Restore existing keys'),
+                      ),
+                      if (security?.recovery == 'disabled' &&
+                          security?.verified == true)
+                        BloatSecondaryButton(
+                          onPressed: _busy ? null : _enableRecovery,
+                          child: const Text('Set up recovery'),
+                        ),
+                      if (security?.recovery == 'enabled' &&
+                          security?.verified == true &&
+                          widget.backend is EncryptionSetupBackend)
+                        BloatSecondaryButton(
+                          onPressed: _busy ? null : _rotateRecovery,
+                          child: const Text('Change recovery key'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+        if (widget.backend is ConversationToolsBackend &&
+            widget.controller != null)
+          BloatSettingsGroup(
+            title: 'Conversation preferences',
+            children: [
+              BloatTextButton(
+                onPressed: _busy
+                    ? null
+                    : () => conversationToolDialog<void>(
+                        context,
+                        widget.controller!,
+                        (_) => NotificationRulesDialog(
+                          backend: widget.backend as ConversationToolsBackend,
+                        ),
+                      ),
+                child: const Text('Account notification rules…'),
+              ),
+              ValueListenableBuilder(
+                valueListenable: widget.controller!.typingPreferences,
+                builder: (context, prefs, _) => Column(
+                  children: [
+                    BloatSwitchTile(
+                      dense: true,
+                      title: const Text('Share my typing status'),
+                      value: prefs.send,
+                      onChanged: _busy
+                          ? null
+                          : (v) => widget.controller!.setTypingPreferences(
+                              send: v,
+                            ),
+                    ),
+                    BloatSwitchTile(
+                      dense: true,
+                      title: const Text('Show who is typing'),
+                      value: prefs.show,
+                      onChanged: _busy
+                          ? null
+                          : (v) => widget.controller!.setTypingPreferences(
+                              show: v,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         if (notifications == null || account == null)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text('Notifications are available when signed in.'),
+          const BloatSettingsGroup(
+            title: 'Desktop notifications',
+            children: [Text('Notifications are available when signed in.')],
           )
         else
           ValueListenableBuilder(
@@ -495,14 +715,14 @@ class _AccountContentState extends State<AccountContent> {
             builder: (context, status, _) {
               final prefs = status.preferences;
               final linux = defaultTargetPlatform == TargetPlatform.linux;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              return BloatSettingsGroup(
+                title: 'Desktop notifications',
+                footer: const Text(
+                  'Matrix mute and notification rules apply. The conversation you are reading stays quiet. Your system controls alert delivery.\n\nMinimize Bloat to keep syncing in the background. Notifications stop when you quit the app.',
+                ),
                 children: [
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Matrix mute and notification rules apply. The conversation you are reading stays quiet. Your system controls alert delivery.',
-                  ),
                   BloatSwitchTile(
+                    dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Enable notifications'),
                     value: prefs.enabled,
@@ -537,6 +757,7 @@ class _AccountContentState extends State<AccountContent> {
                       ),
                   ],
                   BloatSwitchTile(
+                    dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Show names and message previews'),
                     subtitle: const Text(
@@ -552,6 +773,7 @@ class _AccountContentState extends State<AccountContent> {
                           ),
                   ),
                   BloatSwitchTile(
+                    dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Play notification sounds'),
                     value: prefs.sound,
@@ -565,6 +787,7 @@ class _AccountContentState extends State<AccountContent> {
                   ),
                   if (!linux)
                     BloatSwitchTile(
+                      dense: true,
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Unread count on app icon'),
                       value: prefs.badge,
@@ -577,6 +800,7 @@ class _AccountContentState extends State<AccountContent> {
                             ),
                     ),
                   BloatSwitchTile(
+                    dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Only highlighted messages'),
                     value: prefs.mentionsOnly,
@@ -587,11 +811,6 @@ class _AccountContentState extends State<AccountContent> {
                               prefs.copyWith(mentionsOnly: value),
                             ),
                           ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Minimize Bloat to keep syncing in the background. Notifications stop when you quit the app.',
-                    style: TextStyle(fontSize: 12),
                   ),
                 ],
               );

@@ -19,12 +19,13 @@ class DirectoryFake extends ControlledBackend implements RoomDirectoryBackend {
   final sent = <String>[];
   final changes = <String>[];
   bool allowed = true;
+  String roomName = 'Room', roomTopic = 'Topic';
   List<RoomPerson>? people;
   String? failure;
   Completer<void>? gate;
   RoomDirectory result(String name) => RoomDirectory(
-    name: 'Room',
-    topic: 'Topic',
+    name: roomName,
+    topic: roomTopic,
     encrypted: true,
     canInvite: allowed,
     canSetName: allowed,
@@ -78,6 +79,43 @@ class DirectoryFake extends ControlledBackend implements RoomDirectoryBackend {
       change('topic:$topic');
 }
 
+class PagedDirectoryFake extends DirectoryFake
+    implements PagedRoomDirectoryBackend {
+  final cursors = <String?>[];
+  Object? pageError;
+  @override
+  Future<RoomDirectory> roomDirectoryPage(
+    String roomId, {
+    String query = '',
+    String? from,
+  }) async {
+    cursors.add(from);
+    lookups.add(query);
+    if (pageError case final error?) throw error;
+    final start = from == null ? 0 : int.parse(from);
+    final end = (start + 200).clamp(0, 405);
+    return RoomDirectory(
+      name: 'Room',
+      topic: '',
+      encrypted: true,
+      canInvite: false,
+      canSetName: false,
+      canSetTopic: false,
+      total: 405,
+      matched: 405,
+      members: [
+        for (var i = start; i < end; i++)
+          RoomPerson(
+            id: '@member$i:test',
+            name: 'Member $i',
+            membership: 'join',
+          ),
+      ],
+      nextCursor: end == 405 ? null : '$end',
+    );
+  }
+}
+
 Future<void> frames(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 250));
@@ -99,6 +137,85 @@ Future<void> open(WidgetTester tester, Widget child) async {
 }
 
 void main() {
+  testWidgets('member browsing has continuation beyond the first 200 matches', (
+    tester,
+  ) async {
+    final backend = PagedDirectoryFake();
+    await open(tester, RoomDirectoryDialog(backend: backend, room: firstRoom));
+    await tester.tap(find.text('Next'));
+    await frames(tester);
+    expect(find.text('Member 200'), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await frames(tester);
+    expect(find.text('Member 400'), findsOneWidget);
+    expect(backend.cursors, [null, '200', '400']);
+    await tester.tap(find.text('Previous'));
+    await frames(tester);
+    expect(find.text('Member 200'), findsOneWidget);
+  });
+  testWidgets('editing the member query pauses paging until its first page', (
+    tester,
+  ) async {
+    final backend = PagedDirectoryFake();
+    await open(tester, RoomDirectoryDialog(backend: backend, room: firstRoom));
+    await tester.tap(find.text('Next'));
+    await frames(tester);
+    expect(find.text('Member 200'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('member-search')),
+      'new query',
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Previous'), findsNothing);
+    expect(find.text('Next'), findsNothing);
+    expect(backend.cursors, [null, '200']);
+    expect(backend.lookups, ['', '']);
+    expect(find.text('Member 200'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(backend.cursors, [null, '200', null]);
+    expect(backend.lookups, ['', '', 'new query']);
+    expect(find.text('Member 0'), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await frames(tester);
+    expect(backend.cursors.last, '200');
+    expect(backend.lookups.last, 'new query');
+    expect(find.text('Member 200'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('a failed member query cannot reuse the previous query cursors', (
+    tester,
+  ) async {
+    final backend = PagedDirectoryFake();
+    await open(tester, RoomDirectoryDialog(backend: backend, room: firstRoom));
+    await tester.tap(find.text('Next'));
+    await frames(tester);
+    backend.pageError = const ChatFailure('Member lookup failed.');
+    await tester.enterText(
+      find.byKey(const ValueKey('member-search')),
+      'new query',
+    );
+    await frames(tester);
+    expect(find.text('Member lookup failed.'), findsOneWidget);
+    expect(find.text('Member 200'), findsOneWidget);
+    expect(find.text('Previous'), findsNothing);
+    expect(find.text('Next'), findsNothing);
+    expect(backend.cursors, [null, '200', null]);
+    expect(backend.lookups, ['', '', 'new query']);
+    backend.pageError = null;
+    await tester.tap(find.text('Refresh'));
+    await frames(tester);
+    expect(backend.cursors.last, isNull);
+    expect(backend.lookups.last, 'new query');
+    expect(find.text('Member lookup failed.'), findsNothing);
+    expect(find.text('Member 0'), findsOneWidget);
+    await tester.tap(find.text('Next'));
+    await frames(tester);
+    expect(backend.cursors.last, '200');
+    expect(backend.lookups.last, 'new query');
+    expect(find.text('Member 200'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('Tab completes without sending; Enter then sends the full ID', (
     tester,
   ) async {
@@ -216,6 +333,36 @@ void main() {
             .widget<BloatTextField>(find.byKey(const ValueKey('room-name')))
             .readOnly,
         isTrue,
+      );
+      expect(backend.changes, isEmpty);
+    },
+  );
+  testWidgets(
+    'refresh updates untouched room settings and preserves unsaved edits',
+    (tester) async {
+      final backend = DirectoryFake();
+      await open(
+        tester,
+        RoomDirectoryDialog(backend: backend, room: firstRoom),
+      );
+      final name = find.byKey(const ValueKey('room-name'));
+      final topic = find.byKey(const ValueKey('room-topic'));
+      await tester.ensureVisible(topic);
+      await tester.enterText(topic, 'My unfinished topic');
+      backend
+        ..roomName = 'Renamed remotely'
+        ..roomTopic = 'Topic from another client';
+      final search = find.byKey(const ValueKey('member-search'));
+      await tester.ensureVisible(search);
+      await tester.enterText(search, 'alice');
+      await frames(tester);
+      expect(
+        tester.widget<BloatTextField>(name).controller!.text,
+        'Renamed remotely',
+      );
+      expect(
+        tester.widget<BloatTextField>(topic).controller!.text,
+        'My unfinished topic',
       );
       expect(backend.changes, isEmpty);
     },

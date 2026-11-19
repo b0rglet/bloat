@@ -154,6 +154,31 @@ void main() {
     ];
   }
 
+  for (final automatic in [false, true]) {
+    testWidgets(
+      'notification startup recovers ${automatic ? 'automatically' : 'on refresh'}',
+      (tester) async {
+        setUpFixture();
+        desktop.failStatus = true;
+        await router.registerAccounts({'a'});
+        final coordinator = await router.attach('a', a, preferences: enabled);
+        expect(coordinator.notice.value, isNotNull);
+        desktop.failStatus = false;
+        if (automatic) {
+          await tester.pump(const Duration(seconds: 5));
+        } else {
+          await coordinator.refresh();
+        }
+        expect(coordinator.notice.value, isNull);
+        incoming(aBackend, 'after-recovery');
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(desktop.delivered.map((value) => value['event']), [
+          'after-recovery',
+        ]);
+      },
+    );
+  }
+
   test(
     'same-room accounts isolate focus, seen markers and native visibility',
     () async {

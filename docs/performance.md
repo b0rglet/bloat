@@ -103,22 +103,153 @@ Reproduce with `dart tool/setup_tuwunel.dart`,
 [driver](../tool/profile_media_history.dart) creates disposable local accounts
 and writes a private aggregate report under `.tools/media-history-profile/`.
 
-## Deferred profiling: bounded live-search rescans (C4)
+## Complete local search and bounded processing
 
-Deferred by user decision on 2026-11-06. Repeated scanning is confirmed in
-source, but no search slowdown or resource regression has been measured.
+The earlier repeated-scan profiling item (C4, deferred on 2026-11-06) was
+superseded by the complete-history correctness work on 2026-11-14. The
+[native search](../packages/bloat_matrix/rust/src/api/search.rs) now uses an
+SDK-owned encrypted index of all stored room and thread text. Initial indexing
+and catch-up use resumable batches. Results use immutable snapshots with keyset
+pages; page size is a memory/transport bound, not a total result or history cap.
 
-The [native cached search](../packages/bloat_matrix/rust/src/api/search.rs)
-rescans after relevant room-cache updates or receiver lag, coalescing updates
-for 300 ms. Each scan is bounded to 100,000 events or 100 results. The
-[search dialog](../apps/bloat/lib/features/search/cached_search_dialog.dart)
-defaults to the selected room when available, offers an all-room scope, and
-cancels its stream when the query/scope changes or the dialog closes. Quiet
-searches do not poll.
-If revisited, measure busy-room and all-room searches before introducing
-incremental state; reuse must preserve edits, redactions, newly decrypted
-content and room-membership changes. No profiling or implementation change is
-part of this deferral.
+The [search dialog](../apps/bloat/lib/features/search/cached_search_dialog.dart)
+reports preparation progress and offers more results without replacing earlier
+pages. New arrivals do not move existing results. Content, redaction, decryption
+or ignore-policy changes invalidate stale results and offer an explicit refresh.
+Cancelling the query releases its native snapshot and stream.
+
+Scale checks use a real encrypted SQLite cache with 365,250 synthetic stored
+events (five years at 200 messages/day). This is local-store/index validation;
+it does not claim that many encrypted events were fetched from a homeserver.
+Record release timings and memory separately from debug tests, including initial
+indexing, cold reopen, common/sparse queries and subsequent pages.
+The [measurement record](benchmarks/local-search-index-macos-arm64-20261114.json)
+includes the reproduction command, binary identities and coverage limitations.
+
+The 2026-11-14 Release run built the current index over all 365,250 events in
+255.8 seconds, with peak process RSS about 557 MiB. Initial indexing is a
+resumable first-use cost. A subsequent process using that persisted index
+prepared it in 284 ms and returned the first 100 common-query matches in 428 ms.
+It exhaustively paged all 365,250 matches in 79.9 seconds; peak process RSS for
+that run was about 113 MiB. Applying a list of 4,097 ignored sender IDs that
+excluded the entire corpus returned an empty page in 58 ms without decoding it.
+
+The same run traversed all 365,250 export records chronologically in 66.9
+seconds using the app's 32-record page size. Export snapshots prefetch at most
+1,024 address/order pairs, decrypt records on demand, and the Dart writer
+coalesces output into 64 KiB writes. The traversal measurement excludes Dart
+encoding and destination writes. These checks ran alongside native builds;
+they are neither homeserver ingestion nor idle-machine/p99 latency benchmarks.
+Reopening the SDK store within the same process was measured separately and
+must not be interpreted as a cold filesystem-cache measurement.
+
+### Search and result navigation on November 18
+
+During account sync, committed event-cache writes wake the encrypted indexer.
+The worker groups arrivals over 150 ms, drains up to 1,024 changes at a time,
+and checks immediately at startup and every 30 seconds when idle. Foreground
+search can use the same writer between batches.
+Typing a query waits 100 ms for a pause. Pressing Enter starts a pending query
+immediately. An all-account search publishes matches from ready accounts while
+the others prepare their indexes. The combined list settles into chronological
+order as accounts respond. Finishing a history load, or stopping it after a
+page arrives, reruns the active query with the newly cached messages.
+
+A click on a loaded message scrolls the existing conversation to that event.
+An older result opens a focused context. Indexed thread replies carry the parent
+ID from the original event, including when newer text came from an edit. In a
+multi-account search the selected result also carries its owning account.
+
+Three release processes searched a persisted encrypted SDK cache of 365,250
+synthetic messages on the Apple Silicon VM. The figures exclude the typing
+delay, Flutter rendering and network history retrieval. [Benchmark record](benchmarks/conversation-search-macos-arm64-20261118.json)
+
+| Indexed operation | Run 1 | Run 2 | Run 3 |
+| --- | ---: | ---: | ---: |
+| First 100 matches for a term in every message | 92 ms | 62 ms | 53 ms |
+| All 37 matches for a sparse term | 122 ms | 67 ms | 67 ms |
+| First 100 common matches after reopening the store | 66 ms | 52 ms | 56 ms |
+| No-match query after reopening the store | 9 ms | 9 ms | 10 ms |
+
+Building the index from an already-populated encrypted store took 126.6 seconds
+in a separate foreground run. An immediate first search can still wait for
+that backlog. Idle preparation reduces how often the user encounters it.
+
+The previous SQLite cache counted every event link in a room to initialize
+the SDK's timeline ordering. Two fresh-process measurements on independent
+fixture copies took 1,239 and 1,816 ms to open the first selected event. The
+timeline trace placed 1,235 ms of the first sample inside the native builder.
+Schema v20 maintains the item count when a chunk changes. Opening an event
+in the same room now reads 2,854 chunk summaries for its 365,250 stored
+messages. The upgrade backfills existing counts once. The stand-alone SQL
+backfill took 1,351 ms on a separate copy. A release retest on schema v20
+returned the first 100 common matches in 82 ms, all 37 sparse matches in
+106 ms and an empty result in 11 ms. It paged all 365,250 common matches and
+exported all 365,250 records.
+
+Two fresh processes on separate copies of the upgraded store returned the first
+selected event in **232 and 299 ms**. The next four selections took 44–101 ms.
+Each found the original event in the first timeline batch, with zero history
+requests. A third process that subscribed to room sync for four seconds before
+searching opened its first selection in 184 ms. OS filesystem caches remained
+enabled, and other builds were running.
+
+The first broad query through Dart took **548 and 524 ms** in the two
+fresh processes. Across 38 subsequent broad queries, the median was 45 ms
+and p95 was 51 ms. The four-second idle run returned its first broad page in
+269 ms. Restoring the account took 3,558 ms when upgrading the schema and
+976–1,043 ms on the two upgraded copies. The UI typing delay and the first
+build of a missing search index are separate costs.
+
+The final library also ran against the same encrypted corpus after fixing
+search ownership on account shutdown and persistence of network event context.
+
+| Final packaged run | First broad page | Median of next 19 broad queries | p95 of next 19 | First selected event |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh app process | 395 ms | 50 ms | 59 ms | 213 ms |
+| Four seconds of room sync before searching | 148 ms | 46 ms | 50 ms | 56 ms |
+| Restore after a room timeline and search in the same process | 168 ms | 44 ms | 50 ms | 50 ms |
+
+Each run opened the exact event from all five years without a network history
+request. These are first native batches decoded by Dart. The desktop tests
+measure when Flutter actually displays the target.
+
+Building the result list could also stall the UI after the search had
+finished. Formatting eight excerpts for long pasted messages used to allocate
+and lowercase individual characters across each entire body. In three paired
+Dart AOT runs, median time per eight excerpts fell from **34–35 ms to 1.3 ms**
+for an ASCII log and from **38–39 ms to 5.2–5.3 ms** for multilingual text.
+The match was near the end in both cases. The result row now locates the match
+and formats the visible slice, with Unicode-aware offsets and collapsed
+whitespace. These measurements exclude text layout and painting.
+
+Before the excerpt change, a one-minute Release rendering run used 1,000
+generated rooms, 100,000 virtual messages and up to 500 loaded rows per pane. All 367 room
+jumps and 367 thread jumps brought the intended message on screen. The p95
+time to visible was at most 36 ms for room results and 21 ms for thread
+results. Of 2,473 frames, 146 exceeded 16.7 ms during build and one during
+rasterization. These timings cover navigation and rendering with generated
+content, independently of the real encrypted desktop test.
+
+To reproduce the public-ABI check, make a writable copy of the marked
+five-year fixture and run `dart run tool/profile_cached_search.dart <copy>`
+from `packages/bloat_matrix`. The benchmark times account restoration, the
+first decoded page and the first focused event batch. It checks an exact event
+ID in each of five years and fails if the SDK requests network history.
+`dart tool/profile_history_search.dart` from the repository root times the
+separate Flutter rendering workload and checks the selected row intersects
+its visible viewport. Pass `--idle` to the public-ABI benchmark to give room
+sync four seconds to prepare the index. Pass `--reopen` to open a room, search,
+shut down the account and restore it in the same process before measuring.
+
+The local Matrix desktop test records searchable messages before shutting down
+an encrypted account, then requires those same events after restore. It opens
+a historical permalink beyond the live pane, disconnects the homeserver, and
+checks that tapping its search result visibly highlights the exact event.
+All 60 pre-restore search matches survived. In one debug integration run,
+the result appeared 369 ms after entering the query and the selected row was
+visible 158 ms after the click. This includes the input debounce for the first
+measurement and the test driver’s 100 ms polling interval for both.
 
 ## Deferred profiling: temporary receipt timelines (C5)
 

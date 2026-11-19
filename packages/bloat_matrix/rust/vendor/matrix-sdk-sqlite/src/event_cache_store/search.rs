@@ -1,0 +1,921 @@
+//! Durable local search. SQLite transactions record opaque dirty keys; an
+//! authenticated encrypted Tantivy index acknowledges them only after commit.
+//! Thus interrupted indexing resumes, including events stored only in threads
+//! and decryption updates which never reach an in-memory timeline.
+
+use super::{Encryption, SqliteEventCacheStore, keys};
+use crate::{
+    error::{Error, Result},
+    utils::SqliteAsyncConnExt,
+};
+use matrix_sdk_base::deserialized_responses::TimelineEvent;
+use matrix_sdk_search::EncryptedMmapDirectory;
+use ruma::OwnedRoomId;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    ops::Bound,
+    sync::Arc,
+};
+use tantivy::{
+    Index, IndexReader, IndexWriter, Searcher, SegmentReader, TantivyDocument, Term,
+    collector::TopDocs,
+    query::{AllQuery, BooleanQuery, Occur, Query, RangeQuery, TermQuery, TermSetQuery},
+    schema::{
+        FAST, Field, INDEXED, IndexRecordOption, STORED, STRING, Schema, TextFieldIndexing,
+        TextOptions, Value,
+    },
+    tokenizer::NgramTokenizer,
+};
+use zeroize::Zeroizing;
+
+#[path = "search_merge_policy.rs"]
+mod merge_policy;
+#[path = "search_projection.rs"]
+mod projection;
+pub use projection::current_body_and_source;
+
+/// Hydrate only unsigned replacement metadata. Preserve the original event's
+/// identity, timestamp and encryption provenance; the SDK timeline still owns
+/// applying the replacement and deciding its visible message type.
+pub(super) fn hydrate_current_edit(
+    conn: &rusqlite::Connection,
+    encryption: &Encryption,
+    room: &ruma::RoomId,
+    original: &TimelineEvent,
+) -> Result<TimelineEvent> {
+    use matrix_sdk_base::deserialized_responses::{
+        TimelineEventKind, UnsignedDecryptionResult, UnsignedEventLocation,
+    };
+    let Some(state) = stored_projection(conn, encryption, room, original)? else {
+        return Ok(original.clone());
+    };
+    let source = state.into_source();
+    let replacement = (source.event_id() != original.event_id()).then_some(source);
+    let mut raw: serde_json::Value = serde_json::from_str(original.raw().json().get())?;
+    if let Some(relations) = raw
+        .get_mut("unsigned")
+        .and_then(|value| value.get_mut("m.relations"))
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        relations.remove("m.replace");
+    }
+    if let Some(replacement) = &replacement
+        && let Some(object) = raw.as_object_mut()
+    {
+        let unsigned = object
+            .entry("unsigned")
+            .or_insert_with(|| serde_json::json!({}));
+        if !unsigned.is_object() {
+            *unsigned = serde_json::json!({});
+        }
+        let relations = unsigned
+            .as_object_mut()
+            .expect("object above")
+            .entry("m.relations")
+            .or_insert_with(|| serde_json::json!({}));
+        if !relations.is_object() {
+            *relations = serde_json::json!({});
+        }
+        relations["m.replace"] = serde_json::from_str(replacement.raw().json().get())?;
+    }
+    let mut hydrated = original.clone();
+    hydrated.replace_raw(ruma::serde::Raw::new(&raw)?.cast_unchecked());
+    if let TimelineEventKind::Decrypted(decrypted) = &mut hydrated.kind {
+        let map = decrypted
+            .unsigned_encryption_info
+            .get_or_insert_with(Default::default);
+        map.remove(&UnsignedEventLocation::RelationsReplace);
+        if let Some(info) = replacement
+            .as_ref()
+            .and_then(|replacement| replacement.encryption_info())
+        {
+            map.insert(
+                UnsignedEventLocation::RelationsReplace,
+                UnsignedDecryptionResult::Decrypted(info.clone()),
+            );
+        }
+    }
+    Ok(hydrated)
+}
+
+fn stored_projection(
+    conn: &rusqlite::Connection,
+    encryption: &Encryption,
+    room: &ruma::RoomId,
+    original: &TimelineEvent,
+) -> Result<Option<projection::MessageProjection>> {
+    let Some(id) = original.event_id() else {
+        return Ok(None);
+    };
+    let room_key = encryption.encode_room_id(keys::EVENTS, room);
+    let event_key = encryption.encode_event_id(keys::EVENTS, id);
+    let direct_bundle = if let Some(id) = projection::bundled_edit_id(original) {
+        conn.query_row(
+            "SELECT content FROM events WHERE room_id=? AND event_id=?",
+            params![room_key, encryption.encode_event_id(keys::EVENTS, &id)],
+            |row| row.get::<_, Vec<u8>>(0),
+        )
+        .optional()?
+        .map(|bytes| encryption.decode_event(&bytes))
+        .transpose()?
+    } else {
+        None
+    };
+    let Some(mut state) =
+        projection::MessageProjection::new(original, room, direct_bundle.as_ref())
+    else {
+        return Ok(None);
+    };
+    let mut related = conn.prepare_cached(
+        "SELECT content FROM events WHERE room_id=? AND relates_to=? AND rel_type='m.replace'",
+    )?;
+    for row in related.query_map(params![room_key, event_key], |row| row.get::<_, Vec<u8>>(0))? {
+        state.apply(&encryption.decode_event(&row?)?);
+    }
+    Ok(Some(state))
+}
+
+const BATCH: usize = 1024;
+// Room IDs in the event store are keyed hashes. A handle cannot decode events
+// for a room the SDK did not know when it created the handle. Leave those
+// dirty keys intact for a later handle, without blocking this catch-up. A
+// temporary opaque-key table also avoids SQLite's bind-parameter room limit.
+fn prepare_known_rooms(
+    conn: &rusqlite::Connection,
+    rooms: &HashMap<Vec<u8>, OwnedRoomId>,
+) -> Result<()> {
+    conn.execute_batch("CREATE TEMP TABLE IF NOT EXISTS local_search_known_rooms(room_id BLOB PRIMARY KEY) WITHOUT ROWID; DELETE FROM local_search_known_rooms;")?;
+    let mut insert =
+        conn.prepare_cached("INSERT INTO local_search_known_rooms(room_id) VALUES (?)")?;
+    for key in rooms.keys() {
+        insert.execute([key])?;
+    }
+    Ok(())
+}
+fn index_error(error: impl std::fmt::Display) -> Error {
+    Error::LocalSearch(error.to_string())
+}
+
+/// Counts for resumable preparation, not an artificial history limit.
+#[derive(Clone, Debug)]
+pub struct IndexProgress {
+    /// Effective text messages in the durable index.
+    pub indexed_events: u64,
+    /// Stored changes still awaiting indexing.
+    pub pending_events: u64,
+}
+
+/// An effective message with its current SDK decryption/authenticity metadata.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LocalSearchMessage {
+    /// Stable tie-breaker within this immutable snapshot.
+    pub order_key: u64,
+    /// Owning Matrix room.
+    pub room_id: OwnedRoomId,
+    /// Original event (and thread metadata).
+    pub event: TimelineEvent,
+    /// Valid replacement supplying the body, or the original event.
+    pub source: TimelineEvent,
+    /// Current searchable text.
+    pub body: String,
+}
+
+/// Chronological page direction.
+#[derive(Clone, Copy, Debug)]
+pub enum SearchOrder {
+    /// Most recent first.
+    Newest,
+    /// Oldest first, for exports.
+    Oldest,
+}
+
+/// A bounded page; the snapshot retains the continuation.
+pub struct LocalSearchPage {
+    /// Messages in stable chronological order.
+    pub messages: Vec<LocalSearchMessage>,
+    /// Whether another page may contain messages.
+    pub has_more: bool,
+}
+
+#[derive(Clone)]
+struct Fields {
+    key: Field,
+    room: Field,
+    sender: Field,
+    grams: Field,
+    date: Field,
+    sequence: Field,
+    message: Field,
+}
+impl Fields {
+    fn schema() -> (Schema, Self) {
+        let mut builder = Schema::builder();
+        let key = builder.add_bytes_field("key", INDEXED);
+        let room = builder.add_text_field("room", STRING);
+        let sender = builder.add_text_field("sender", STRING);
+        let grams = builder.add_text_field(
+            "grams",
+            TextOptions::default().set_indexing_options(
+                TextFieldIndexing::default()
+                    .set_tokenizer("substring")
+                    .set_index_option(IndexRecordOption::Basic),
+            ),
+        );
+        let date = builder.add_u64_field("date", FAST | INDEXED);
+        let sequence = builder.add_u64_field("sequence", FAST | INDEXED);
+        let message = builder.add_bytes_field("message", STORED);
+        (
+            builder.build(),
+            Self {
+                key,
+                room,
+                sender,
+                grams,
+                date,
+                sequence,
+                message,
+            },
+        )
+    }
+}
+
+#[derive(Default)]
+pub(super) struct SearchState {
+    pub(super) writer: Option<SearchWriter>,
+    pub(super) closed: bool,
+}
+
+pub(super) struct SearchWriter {
+    writer: IndexWriter,
+    reader: IndexReader,
+    fields: Fields,
+}
+
+/// Handle to the event store's encrypted search index. Clones share its writer.
+#[derive(Clone)]
+pub struct LocalSearchIndex {
+    store: SqliteEventCacheStore,
+    rooms: Arc<HashMap<Vec<u8>, OwnedRoomId>>,
+    excluded_senders: Vec<String>,
+}
+
+impl SqliteEventCacheStore {
+    /// Build a search handle using the rooms known by the SDK state store.
+    pub fn local_search_index(&self, rooms: Vec<OwnedRoomId>) -> LocalSearchIndex {
+        let rooms = rooms
+            .into_iter()
+            .map(|id| {
+                (
+                    self.encryption.encode_room_id(keys::EVENTS, &id).to_vec(),
+                    id,
+                )
+            })
+            .collect();
+        LocalSearchIndex {
+            store: self.clone(),
+            rooms: Arc::new(rooms),
+            excluded_senders: Vec::new(),
+        }
+    }
+}
+
+impl LocalSearchIndex {
+    /// Coalesced wake-up for the single maintenance owner after event writes commit.
+    /// The durable outbox remains authoritative across cancellation and restarts.
+    pub fn change_notifier(&self) -> Arc<tokio::sync::Notify> {
+        self.store.search_changes.clone()
+    }
+
+    /// Revision of replacements/deletions; appending ordinary new events
+    /// does not invalidate an existing snapshot's stable pages.
+    pub async fn change_revision(&self) -> Result<u64> {
+        self.store
+            .read()
+            .await?
+            .interact(|conn| {
+                conn.query_row("SELECT revision FROM local_search_revision", [], |row| {
+                    row.get(0)
+                })
+            })
+            .await
+            .map_err(index_error)?
+            .map_err(Into::into)
+    }
+    /// Apply the SDK's current ignore policy when presenting retained history.
+    pub fn excluding_senders(mut self, senders: Vec<String>) -> Self {
+        self.excluded_senders = senders;
+        self
+    }
+    /// Apply one bounded durable batch. Cancellation cannot lose an update:
+    /// acknowledgement follows the encrypted index commit and checks sequence.
+    pub async fn catch_up_batch(&self) -> Result<IndexProgress> {
+        let mut guard = self.store.search.clone().lock_owned().await;
+        if guard.closed {
+            return Err(Error::StoreClosed);
+        }
+        if guard.writer.is_none() {
+            let path = self.store.db_path.with_file_name("local-message-search-v3");
+            let fresh = !path.join("meta.json").exists();
+            let password = self
+                .store
+                .encryption
+                .cipher
+                .as_ref()
+                .map(|cipher| {
+                    Zeroizing::new(
+                        cipher
+                            .hash_key("local-message-search-v3", b"directory-password")
+                            .iter()
+                            .map(|byte| format!("{byte:02x}"))
+                            .collect::<String>(),
+                    )
+                })
+                .ok_or_else(|| index_error("Search requires an encrypted SDK event store"))?;
+            // Missing derived data is recoverable from SDK-owned event content.
+            // Never acknowledge the existing outbox before rebuilding it.
+            if fresh {
+                self.store.write().await?.with_transaction(|txn| -> Result<()> {
+                    txn.execute("INSERT OR IGNORE INTO local_search_outbox(event_id,room_id) SELECT event_id,room_id FROM events", [])?;
+                    Ok(())
+                }).await?;
+            }
+            guard = tokio::task::spawn_blocking(move || -> Result<_> {
+                std::fs::create_dir_all(&path).map_err(index_error)?;
+                // The input is a 256-bit derived key, not a user password.
+                let directory = EncryptedMmapDirectory::open_or_create(&path, &password, 1)
+                    .map_err(index_error)?;
+                let (schema, fields) = Fields::schema();
+                let index = Index::open_or_create(directory, schema).map_err(index_error)?;
+                index.tokenizers().register(
+                    "substring",
+                    NgramTokenizer::new(2, 3, false).map_err(index_error)?,
+                );
+                let writer = index
+                    .writer_with_num_threads(1, 32_000_000)
+                    .map_err(index_error)?;
+                writer.set_merge_policy(Box::new(merge_policy::BoundedMergePolicy::new(path)));
+                let reader = index.reader().map_err(index_error)?;
+                guard.writer = Some(SearchWriter {
+                    writer,
+                    reader,
+                    fields,
+                });
+                Ok(guard)
+            })
+            .await
+            .map_err(index_error)??;
+        }
+        let encryption = self.store.encryption.clone();
+        let rooms = self.rooms.clone();
+        let (batch,digest_upgrades) = self.store.read().await?.interact(move |conn| -> Result<_> {
+            prepare_known_rooms(conn, &rooms)?;
+            let mut pending = conn.prepare("SELECT o.sequence,o.event_id,o.room_id,e.content,e.search_digest FROM local_search_outbox o JOIN local_search_known_rooms k ON k.room_id=o.room_id LEFT JOIN events e ON e.event_id=o.event_id AND e.room_id=o.room_id ORDER BY o.sequence LIMIT ?")?;
+            let rows = pending.query_map([BATCH], |row| Ok((row.get::<_,u64>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,Vec<u8>>(2)?,row.get::<_,Option<Vec<u8>>>(3)?,row.get::<_,Option<Vec<u8>>>(4)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut result = Vec::with_capacity(rows.len());
+            let mut upgrades = Vec::new();
+            for (sequence,key,room,content,digest) in rows {
+                let message = if let (Some(room_id),Some(content)) = (rooms.get(&room),content) {
+                    let original = encryption.decode_event(&content)?;
+                    if digest.is_none() {upgrades.push((key.clone(),content.clone(),encryption.search_digest(&original)?));}
+stored_projection(conn,&encryption,room_id,&original)?.and_then(|state|state.finish())
+    .map(|(body,source)| LocalSearchMessage {order_key:sequence,room_id:room_id.clone(),event:original,source,body})
+                } else { None };
+                result.push((sequence,key,message));
+            }
+            Ok((result,upgrades))
+        }).await.map_err(index_error)??;
+        // A search against an up-to-date index must not create another commit
+        // or re-open every segment just to acknowledge an empty outbox.
+        if batch.is_empty() {
+            return Ok(IndexProgress {
+                indexed_events: guard
+                    .writer
+                    .as_ref()
+                    .expect("initialized above")
+                    .reader
+                    .searcher()
+                    .num_docs(),
+                pending_events: 0,
+            });
+        }
+        let ack: Vec<_> = batch
+            .iter()
+            .map(|(sequence, key, _)| (*sequence, key.clone()))
+            .collect();
+        let (returned, indexed) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let index = guard.writer.as_mut().expect("initialized above");
+            for (sequence, key, message) in batch {
+                index
+                    .writer
+                    .delete_term(Term::from_field_bytes(index.fields.key, &key));
+                if let Some(message) = message {
+                    let mut doc = TantivyDocument::default();
+                    doc.add_bytes(index.fields.key, &key);
+                    doc.add_text(index.fields.room, message.room_id.as_str());
+                    if let Some(sender) = message.event.sender() {
+                        doc.add_text(index.fields.sender, sender.as_str());
+                    }
+                    doc.add_text(index.fields.grams, message.body.to_lowercase());
+                    doc.add_u64(
+                        index.fields.date,
+                        message
+                            .event
+                            .timestamp()
+                            .map(|t| u64::from(t.0))
+                            .unwrap_or(0),
+                    );
+                    doc.add_u64(index.fields.sequence, sequence);
+                    doc.add_bytes(index.fields.message, &serde_json::to_vec(&message)?);
+                    index.writer.add_document(doc).map_err(index_error)?;
+                }
+            }
+            index.writer.commit().map_err(index_error)?;
+            index.reader.reload().map_err(index_error)?;
+            let count = index.reader.searcher().num_docs();
+            Ok((guard, count))
+        })
+        .await
+        .map_err(index_error)??;
+        guard = returned;
+        let rooms = self.rooms.clone();
+        let pending = self.store.write().await?.with_transaction(move |txn| -> Result<u64> {
+            prepare_known_rooms(txn, &rooms)?;
+            let mut upgrade=txn.prepare("UPDATE events SET search_digest=? WHERE event_id=? AND content=? AND search_digest IS NULL")?;
+            for (key,content,digest) in digest_upgrades {upgrade.execute(params![digest,key,content])?;}
+            let mut remove = txn.prepare("DELETE FROM local_search_outbox WHERE event_id=? AND sequence=?")?;
+            for (sequence,key) in ack { remove.execute(params![key,sequence])?; }
+            Ok(txn.query_row("SELECT COUNT(*) FROM local_search_outbox o JOIN local_search_known_rooms k ON k.room_id=o.room_id", [], |row| row.get(0))?)
+        }).await?;
+        drop(guard);
+        Ok(IndexProgress {
+            indexed_events: indexed,
+            pending_events: pending,
+        })
+    }
+
+    /// Capture immutable readers. New sync/index commits cannot move an
+    /// existing page; an explicit refresh creates a new snapshot.
+    pub async fn snapshot(
+        &self,
+        rooms: Vec<OwnedRoomId>,
+        query: Option<String>,
+        order: SearchOrder,
+    ) -> Result<LocalSearchSnapshot> {
+        let guard = self.store.search.lock().await;
+        let index = guard
+            .writer
+            .as_ref()
+            .ok_or_else(|| index_error("Search index is not prepared"))?;
+        let query = query.map(|query| query.to_lowercase());
+        Ok(LocalSearchSnapshot {
+            searcher: index.reader.searcher(),
+            fields: index.fields.clone(),
+            rooms,
+            query,
+            order,
+            before: None,
+            finished: false,
+            pending: VecDeque::new(),
+            excluded_senders: self.excluded_senders.clone(),
+        })
+    }
+
+    /// Enumerate effective stored text chronologically for a complete export.
+    pub async fn snapshot_oldest(&self, rooms: Vec<OwnedRoomId>) -> Result<LocalSearchSnapshot> {
+        self.snapshot(rooms, None, SearchOrder::Oldest).await
+    }
+
+    /// Search effective stored text, most recent first.
+    pub async fn snapshot_newest(
+        &self,
+        rooms: Vec<OwnedRoomId>,
+        query: String,
+    ) -> Result<LocalSearchSnapshot> {
+        self.snapshot(rooms, Some(query), SearchOrder::Newest).await
+    }
+}
+
+/// Immutable encrypted-index view with keyset continuation, without offsets or
+/// an account-wide result vector. Pages have no total-message/year limit.
+pub struct LocalSearchSnapshot {
+    searcher: Searcher,
+    fields: Fields,
+    rooms: Vec<OwnedRoomId>,
+    query: Option<String>,
+    order: SearchOrder,
+    before: Option<(u64, u64)>,
+    finished: bool,
+    // Export callers can emit small wire chunks without ranking the entire
+    // remaining corpus again for every chunk. These are only addresses/keys;
+    // bodies are decrypted on demand, and ordinary search does not prefetch.
+    pending: VecDeque<((u64, u64), tantivy::DocAddress)>,
+    excluded_senders: Vec<String>,
+}
+
+fn term(field: Field, text: &str) -> Box<dyn Query> {
+    Box::new(TermQuery::new(
+        Term::from_field_text(field, text),
+        IndexRecordOption::Basic,
+    ))
+}
+fn range(field: Field, value: u64, newer: bool) -> Box<dyn Query> {
+    let bound = Bound::Excluded(Term::from_field_u64(field, value));
+    Box::new(if newer {
+        RangeQuery::new(bound, Bound::Unbounded)
+    } else {
+        RangeQuery::new(Bound::Unbounded, bound)
+    })
+}
+impl LocalSearchSnapshot {
+    /// Read one bounded page; work is CPU/disk bound, so callers should run it
+    /// on a blocking worker rather than an async runtime/UI thread.
+    pub fn next_page(&mut self, page_size: usize) -> Result<LocalSearchPage> {
+        if self.rooms.is_empty() {
+            self.finished = true;
+            return Ok(LocalSearchPage {
+                messages: Vec::new(),
+                has_more: false,
+            });
+        }
+        let page_size = page_size.clamp(1, 1024);
+        let mut messages = Vec::with_capacity(page_size);
+        let oldest = matches!(self.order, SearchOrder::Oldest);
+        while messages.len() < page_size {
+            if self.pending.is_empty() {
+                if self.finished {
+                    break;
+                }
+                let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+                if !self.rooms.is_empty() {
+                    clauses.push((
+                        Occur::Must,
+                        Box::new(BooleanQuery::union(
+                            self.rooms
+                                .iter()
+                                .map(|room| term(self.fields.room, room.as_str()))
+                                .collect(),
+                        )),
+                    ));
+                }
+                if let Some(query) = &self.query {
+                    let chars: Vec<_> = query.chars().collect();
+                    let width = chars.len().min(3);
+                    if width < 2 {
+                        return Err(index_error("Search needs at least two characters"));
+                    }
+                    for gram in chars
+                        .windows(width)
+                        .map(|chars| chars.iter().collect::<String>())
+                        .collect::<HashSet<_>>()
+                    {
+                        clauses.push((Occur::Must, term(self.fields.grams, &gram)));
+                    }
+                }
+                if !self.excluded_senders.is_empty() {
+                    clauses.push((
+                        Occur::MustNot,
+                        Box::new(TermSetQuery::new(
+                            self.excluded_senders
+                                .iter()
+                                .map(|sender| Term::from_field_text(self.fields.sender, sender)),
+                        )),
+                    ));
+                }
+                if let Some((date, sequence)) = self.before {
+                    let same_date: Box<dyn Query> = Box::new(TermQuery::new(
+                        Term::from_field_u64(self.fields.date, date),
+                        IndexRecordOption::Basic,
+                    ));
+                    let tie = BooleanQuery::intersection(vec![
+                        same_date,
+                        range(self.fields.sequence, sequence, oldest),
+                    ]);
+                    clauses.push((
+                        Occur::Must,
+                        Box::new(BooleanQuery::union(vec![
+                            range(self.fields.date, date, oldest),
+                            Box::new(tie),
+                        ])),
+                    ));
+                }
+                let query: Box<dyn Query> = if clauses.is_empty() {
+                    Box::new(AllQuery)
+                } else {
+                    Box::new(BooleanQuery::new(clauses))
+                };
+                let take = if self.query.is_none() {
+                    1024
+                } else {
+                    page_size - messages.len()
+                };
+                let hits = self
+                    .searcher
+                    .search(
+                        &query,
+                        &TopDocs::with_limit(take).tweak_score(move |segment: &SegmentReader| {
+                            let dates = segment
+                                .fast_fields()
+                                .u64("date")
+                                .expect("fixed index schema")
+                                .first_or_default_col(0);
+                            let sequences = segment
+                                .fast_fields()
+                                .u64("sequence")
+                                .expect("fixed index schema")
+                                .first_or_default_col(0);
+                            move |doc, _score| {
+                                let key = (dates.get_val(doc), sequences.get_val(doc));
+                                if oldest {
+                                    (u64::MAX - key.0, u64::MAX - key.1)
+                                } else {
+                                    key
+                                }
+                            }
+                        }),
+                    )
+                    .map_err(index_error)?;
+                self.finished = hits.len() < take;
+                self.pending.extend(hits);
+            }
+            let Some((mut key, address)) = self.pending.pop_front() else {
+                break;
+            };
+            if oldest {
+                key = (u64::MAX - key.0, u64::MAX - key.1);
+            }
+            self.before = Some(key);
+            let doc: TantivyDocument = self.searcher.doc(address).map_err(index_error)?;
+            let bytes = doc
+                .get_first(self.fields.message)
+                .and_then(|value| value.as_bytes())
+                .ok_or_else(|| index_error("Missing indexed message"))?;
+            let message: LocalSearchMessage = serde_json::from_slice(bytes)?;
+            if message.event.sender().is_some_and(|sender| {
+                self.excluded_senders
+                    .iter()
+                    .any(|excluded| excluded == sender.as_str())
+            }) {
+                continue;
+            }
+            if self
+                .query
+                .as_ref()
+                .is_none_or(|query| message.body.to_lowercase().contains(query))
+            {
+                messages.push(message);
+            }
+        }
+        Ok(LocalSearchPage {
+            messages,
+            has_more: !self.finished || !self.pending.is_empty(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use matrix_sdk_base::event_cache::store::EventCacheStore;
+    use matrix_sdk_test::{async_test, event_factory::EventFactory};
+    use ruma::{event_id, room_id, user_id};
+
+    #[async_test]
+    async fn test_export_small_pages_cross_prefetch_boundary_without_live_changes() {
+        use serde_json::json;
+        let root = tempfile::tempdir().unwrap();
+        let store = SqliteEventCacheStore::open(root.path(), Some("synthetic-search-index-key"))
+            .await
+            .unwrap();
+        let room = room_id!("!export:test");
+        let event = |number, body: String| {
+            TimelineEvent::from_plaintext(
+                ruma::serde::Raw::new(&json!({
+                    "type":"m.room.message", "event_id":format!("$item{number:04}"),
+                    "sender":"@peer:test", "origin_server_ts":number,
+                    "content":{"msgtype":"m.text","body":body}
+                }))
+                .unwrap()
+                .cast_unchecked(),
+            )
+        };
+        for number in 0..1200 {
+            store
+                .save_event(room, event(number, format!("Original {number}")))
+                .await
+                .unwrap();
+        }
+        let index = store.local_search_index(vec![room.to_owned()]);
+        while index.catch_up_batch().await.unwrap().pending_events != 0 {}
+        let mut snapshot = index.snapshot_oldest(vec![room.to_owned()]).await.unwrap();
+        let first = snapshot.next_page(32).unwrap();
+        assert_eq!(first.messages.len(), 32);
+        assert!(first.has_more);
+        assert_eq!(snapshot.pending.len(), 1024 - 32);
+        store
+            .save_event(room, event(100, "Changed after snapshot".into()))
+            .await
+            .unwrap();
+        store
+            .save_event(room, event(1200, "Arrived after snapshot".into()))
+            .await
+            .unwrap();
+        while index.catch_up_batch().await.unwrap().pending_events != 0 {}
+        let mut seen = first.messages;
+        loop {
+            let page = snapshot.next_page(32).unwrap();
+            assert!(page.messages.len() <= 32);
+            seen.extend(page.messages);
+            if !page.has_more {
+                break;
+            }
+        }
+        assert_eq!(seen.len(), 1200);
+        for (number, message) in seen.iter().enumerate() {
+            assert_eq!(
+                message.event.event_id().unwrap().as_str(),
+                format!("$item{number:04}")
+            );
+            assert_eq!(message.body, format!("Original {number}"));
+        }
+        assert!(snapshot.next_page(32).unwrap().messages.is_empty());
+    }
+
+    #[async_test]
+    async fn test_search_prefix_unicode_and_large_sender_exclusion() {
+        let root = tempfile::tempdir().unwrap();
+        let store = SqliteEventCacheStore::open(root.path(), Some("synthetic-search-index-key"))
+            .await
+            .unwrap();
+        let room = room_id!("!unicode:test");
+        let factory = EventFactory::new().sender(user_id!("@peer:test"));
+        store
+            .save_event(
+                room,
+                factory
+                    .text_msg("İstanbul CAFÉ Straße 🐈‍⬛ 最後 application")
+                    .event_id(event_id!("$unicode"))
+                    .into_event(),
+            )
+            .await
+            .unwrap();
+        let index = store.local_search_index(vec![room.to_owned()]);
+        assert_eq!(index.catch_up_batch().await.unwrap().pending_events, 0);
+        for query in ["İSTANBUL", "caf", "STRAẞE", "🐈‍⬛", "最後", "applic"] {
+            let page = index
+                .snapshot_newest(vec![room.to_owned()], query.into())
+                .await
+                .unwrap()
+                .next_page(100)
+                .unwrap();
+            assert_eq!(page.messages.len(), 1, "query {query}");
+        }
+        let excluded = std::iter::once("@peer:test".to_owned())
+            .chain((0..4096).map(|number| format!("@ignored{number}:test")))
+            .collect();
+        let mut snapshot = index
+            .excluding_senders(excluded)
+            .snapshot_newest(vec![room.to_owned()], "applic".into())
+            .await
+            .unwrap();
+        let page = snapshot.next_page(100).unwrap();
+        assert!(page.messages.is_empty());
+        assert!(!page.has_more);
+        // The excluded event never entered the fetched candidate page.
+        assert!(snapshot.before.is_none());
+    }
+
+    #[async_test]
+    async fn test_search_revision_ignores_bundled_age_but_tracks_text_and_trust() {
+        use matrix_sdk_base::deserialized_responses::{
+            AlgorithmInfo, DecryptedRoomEvent, EncryptionInfo, UnsignedDecryptionResult,
+            UnsignedEventLocation, VerificationLevel, VerificationState,
+        };
+        use serde_json::json;
+        use std::collections::BTreeMap;
+        let root = tempfile::tempdir().unwrap();
+        let store = SqliteEventCacheStore::open(root.path(), Some("synthetic-search-index-key"))
+            .await
+            .unwrap();
+        let room = room_id!("!edits:test");
+        let info = |state| {
+            Arc::new(EncryptionInfo {
+                sender: user_id!("@peer:test").to_owned(),
+                sender_device: None,
+                forwarder: None,
+                algorithm_info: AlgorithmInfo::MegolmV1AesSha2 {
+                    curve25519_key: "fixture".into(),
+                    sender_claimed_keys: Default::default(),
+                    session_id: None,
+                },
+                verification_state: state,
+            })
+        };
+        let event = |raw: &serde_json::Value, trust| {
+            TimelineEvent::from_decrypted(
+                DecryptedRoomEvent {
+                    event: ruma::serde::Raw::new(raw).unwrap().cast_unchecked(),
+                    encryption_info: info(VerificationState::Verified),
+                    unsigned_encryption_info: Some(BTreeMap::from([(
+                        UnsignedEventLocation::RelationsReplace,
+                        UnsignedDecryptionResult::Decrypted(info(trust)),
+                    )])),
+                },
+                None,
+            )
+        };
+        let mut raw = json!({"type":"m.room.message","event_id":"$original","sender":"@peer:test","origin_server_ts":1,"content":{"msgtype":"m.text","body":"original"},"unsigned":{"age":10,"m.relations":{"m.replace":{"type":"m.room.message","event_id":"$edit","sender":"@peer:test","origin_server_ts":2,"content":{"msgtype":"m.text","body":"* current","m.new_content":{"msgtype":"m.text","body":"current"},"m.relates_to":{"rel_type":"m.replace","event_id":"$original"}},"unsigned":{"age":10}}}}});
+        store
+            .save_event(room, event(&raw, VerificationState::Verified))
+            .await
+            .unwrap();
+        let index = store.local_search_index(vec![room.to_owned()]);
+        let revision = index.change_revision().await.unwrap();
+        raw["unsigned"]["age"] = json!(500);
+        raw["unsigned"]["m.relations"]["m.replace"]["unsigned"]["age"] = json!(500);
+        store
+            .save_event(room, event(&raw, VerificationState::Verified))
+            .await
+            .unwrap();
+        assert_eq!(index.change_revision().await.unwrap(), revision);
+        store
+            .save_event(
+                room,
+                event(
+                    &raw,
+                    VerificationState::Unverified(VerificationLevel::VerificationViolation),
+                ),
+            )
+            .await
+            .unwrap();
+        let changed_trust = index.change_revision().await.unwrap();
+        assert!(changed_trust > revision);
+        raw["unsigned"]["m.relations"]["m.replace"]["content"]["m.new_content"]["body"] =
+            json!("changed");
+        store
+            .save_event(
+                room,
+                event(
+                    &raw,
+                    VerificationState::Unverified(VerificationLevel::VerificationViolation),
+                ),
+            )
+            .await
+            .unwrap();
+        assert!(index.change_revision().await.unwrap() > changed_trust);
+    }
+
+    #[async_test]
+    async fn test_search_handle_preserves_events_from_rooms_joined_during_catch_up() {
+        let root = tempfile::tempdir().unwrap();
+        let store = SqliteEventCacheStore::open(root.path(), Some("synthetic-search-index-key"))
+            .await
+            .unwrap();
+        let first = room_id!("!first:test");
+        let later = room_id!("!joined-during-catch-up:test");
+        let factory = EventFactory::new().sender(user_id!("@peer:test"));
+        store
+            .save_event(
+                first,
+                factory
+                    .text_msg("initial searchable message")
+                    .event_id(event_id!("$initial"))
+                    .into_event(),
+            )
+            .await
+            .unwrap();
+        let older_handle = store.local_search_index(vec![first.to_owned()]);
+        assert_eq!(
+            older_handle.catch_up_batch().await.unwrap().pending_events,
+            0
+        );
+        store
+            .save_event(
+                later,
+                factory
+                    .text_msg("new room searchable message")
+                    .event_id(event_id!("$later"))
+                    .into_event(),
+            )
+            .await
+            .unwrap();
+        // Finishes its known-room work but must retain the new room's key.
+        assert_eq!(
+            older_handle.catch_up_batch().await.unwrap().pending_events,
+            0
+        );
+        let refreshed = store.local_search_index(vec![first.to_owned(), later.to_owned()]);
+        assert_eq!(refreshed.catch_up_batch().await.unwrap().pending_events, 0);
+        let mut snapshot = refreshed
+            .snapshot_newest(vec![later.to_owned()], "searchable".into())
+            .await
+            .unwrap();
+        let page = snapshot.next_page(100).unwrap();
+        assert_eq!(page.messages.len(), 1);
+        assert_eq!(
+            page.messages[0].event.event_id(),
+            Some(event_id!("$later"))
+        );
+    }
+}

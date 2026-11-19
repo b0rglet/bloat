@@ -138,7 +138,12 @@ Retain platform channels for low-frequency OS operations. Rust FFI remains appro
 
 Avoid new wrappers around working credential storage/path providers just to collect every native dependency into one package. Do not add six empty federated packages, new build generators or speculative tray/menu/global-hotkey APIs. Native platform dependencies may still be necessary on Windows/Linux; manual bindings do not remove those OS requirements.
 
-Attachment payloads currently cross a platform channel into Dart and then FFI into Rust. They are bounded, with at most four staged 16 MiB files. If profiling shows copies matter, add scoped native file handles or streaming later, with explicit lifetime and sandbox guarantees; do not move decrypted media into persistent plaintext temporary files to avoid a copy.
+Attachment transfer now uses opaque native file handles and bounded chunks
+across the platform channel and Matrix FFI. Up to four selections are reviewed
+together; the SDK's protected media store owns queued content. Explicit Save
+uses an atomic native transaction. Full files are not accumulated in Dart, and
+decrypted media is never staged in an app-owned plaintext cache. See
+[encrypted attachments](encrypted-attachments.md) for platform and preview limits.
 
 ## Existing packages versus maintaining native implementations
 

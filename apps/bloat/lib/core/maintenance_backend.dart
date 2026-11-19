@@ -22,6 +22,21 @@ class AccountDeviceInfo {
   final String? lastSeenIp;
 }
 
+class AccountDevicePage {
+  const AccountDevicePage({
+    required this.devices,
+    required this.total,
+    this.nextCursor,
+  });
+  final List<AccountDeviceInfo> devices;
+  final int total;
+  final String? nextCursor;
+}
+
+abstract interface class PagedDevicesBackend {
+  Future<AccountDevicePage> accountDevicesPage({String? from});
+}
+
 abstract interface class MaintenanceBackend {
   Future<MediaStorageInfo> mediaStorageUsage();
   Future<MediaStorageInfo> clearDownloadedMedia();
@@ -42,8 +57,11 @@ abstract interface class DeviceRemovalAttempt {
 
 class CachedMessageMatch {
   const CachedMessageMatch({
+    this.orderKey = 0,
+    this.threadRoot,
     this.authenticity = MessageAuthenticity.unknown,
     this.timestampKnown = true,
+    this.sortTimestampMs,
     required this.roomId,
     required this.roomName,
     required this.eventId,
@@ -52,8 +70,15 @@ class CachedMessageMatch {
     required this.timestamp,
   });
   final MessageAuthenticity authenticity;
+  final int orderKey;
   final bool timestampKnown;
+  // Preserve native chronological order even when an invalid display date is
+  // represented as "Unknown message time" by the UI.
+  final int? sortTimestampMs;
+  int get chronologicalOrder =>
+      sortTimestampMs ?? timestamp.millisecondsSinceEpoch;
   final String roomId, roomName, eventId, senderId, body;
+  final String? threadRoot;
   final DateTime timestamp;
 }
 
@@ -64,10 +89,31 @@ class CachedSearchSnapshot {
     required this.scannedRooms,
     required this.complete,
     required this.limited,
+    this.searchId = 0,
+    this.page = 0,
+    this.pendingEvents = 0,
+    this.invalidated = false,
   });
   final List<CachedMessageMatch> results;
   final int scannedEvents, scannedRooms;
   final bool complete, limited;
+  final int searchId, page, pendingEvents;
+  final bool invalidated;
+}
+
+abstract interface class ArchivedHistoryBackend
+    implements PagedCachedSearchBackend {
+  String get storeId;
+  String get userId;
+  String get deviceId;
+  Future<List<CachedMessageMatch>> contextFor(CachedMessageMatch match);
+  void dispose();
+}
+
+enum SearchIndexStatus { ready, indexing, retrying }
+
+abstract interface class SearchIndexStatusBackend {
+  Stream<SearchIndexStatus> watchSearchIndex();
 }
 
 abstract interface class CachedSearchBackend {
@@ -75,4 +121,10 @@ abstract interface class CachedSearchBackend {
     String query, {
     String? roomId,
   });
+}
+
+/// A demand-paged immutable result snapshot, released by stream cancellation.
+abstract interface class PagedCachedSearchBackend
+    implements CachedSearchBackend {
+  Future<void> nextCachedSearchPage(int searchId);
 }

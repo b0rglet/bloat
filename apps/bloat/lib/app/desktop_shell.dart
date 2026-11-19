@@ -353,13 +353,21 @@ class _DesktopShellState extends State<DesktopShell> {
       );
       return;
     }
+    final priorSpace = controller.selectedSpace.value;
     void opened() {
       final navigation = widget.navigation;
       final room = controller.selection.value;
-      if (mounted &&
-          room != null &&
-          identical(navigation?.account(accountId)?.controller, controller)) {
-        navigation!.selectAccount(accountId, revealSelection: true);
+      if (!mounted ||
+          navigation == null ||
+          !identical(navigation.account(accountId)?.controller, controller)) {
+        return;
+      }
+      final space = controller.selectedSpace.value;
+      if (action == 'create' && space != null && space != priorSpace) {
+        navigation.selectAccount(accountId);
+        navigation.selectSpace((accountId: accountId, spaceId: space));
+      } else if (room != null) {
+        navigation.selectAccount(accountId, revealSelection: true);
       }
     }
 

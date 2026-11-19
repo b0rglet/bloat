@@ -111,6 +111,24 @@ scene, preserving its controller and drop host; `false` restores opaque backing.
 The app chooses which parts of its scene are transparent. These APIs return
 `unsupported` on Windows and Linux and should be called only on macOS.
 
+`DesktopMediaPlayer` embeds macOS AVPlayer controls for an allowlisted audio or
+video format. Callers fetch and decrypt attachments themselves, then pass at
+most 16 MiB of bytes; the player receives no network URL and writes no plaintext
+temporary file. A memory resource loader supplies byte ranges, forbids external
+container references, and releases the source when its view/window/engine closes.
+Retained panes with a disabled `TickerMode` release playback too; revealing the
+pane creates paused controls again.
+Opening the player does not autoplay. `DesktopMediaPlayer.supports(mime)` gates
+the current macOS implementation; Windows/Linux and other formats need a Save
+workflow instead. Native codecs can still reject a malformed or unsupported
+codec inside an otherwise supported container, reported through `onError`.
+
+The headless native media check creates synthetic silent WAV and H.264 fixtures,
+checks actual player readiness and decoded video output, and verifies resource
+bounds and teardown. It does not replace packaged-app visual or physical-audio
+acceptance. Flutter channel tests cover source replacement, hidden-pane release,
+errors and platform gating.
+
 One file panel and one browser session remain allowed per engine. Their anchors
 are captured when the operation starts; closing/unbinding its window cancels
 the pending replies and its panel/browser session without changing another
@@ -236,11 +254,22 @@ preserved without collisions.
 
 ## Files and authentication
 
-File transfers are bounded to four files and 16 MiB per file. Security-scoped
-grants remain held during background reads/writes. Clipboard image decoding is
-bounded before decode, with a maximum 2,048-pixel output edge. No staging directory
-or persistent plaintext cache is created; save writes only to the explicitly
-selected destination. An engine can have one file dialog at a time.
+File selection accepts up to four nonempty regular files. Native sources expose
+opaque handles and metadata; `DesktopFile.openRead()` reads at most 256 KiB per
+chunk without a total-size cap. Close a selection when it is queued or discarded.
+Security-scoped grants stay held while a source is open. Clipboard PNGs preserve
+their original bytes; TIFF/DIB conversion preserves pixel dimensions. Clipboard
+decoding has a 64-megapixel/256-MiB memory safety bound, separate from file size.
+Windows virtual-file providers currently have a 16-MiB interop buffer limit;
+save larger virtual items to a normal file before attaching them.
+
+`files.beginSave(name)` returns an opaque `DesktopFileSave`, or null on picker
+cancellation. Await each `write(chunk)` (at most 256 KiB), then `commit()`; always
+`cancel()` if the operation does not finish. After all writes succeed, commit publishes the file atomically. macOS uses
+Foundation’s private replacement directory on the destination volume. Windows
+stages a private sibling in the selected directory. No app-owned persistent plaintext cache is created. An
+engine can have one file dialog at a time. Linux file services explicitly report
+unsupported until implemented; browser sign-in is similarly gated in Bloat.
 
 Drops remain disabled until `files.setDropContext` binds a
 `DesktopDropContext(context: opaqueOwner, epoch: destinationRevision)`. Change

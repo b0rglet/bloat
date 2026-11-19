@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'matrix_fixture.dart';
+import 'lib/media_proxy.dart';
 import 'lib/tool_runtime.dart';
 
 class OAuthTlsProxy {
@@ -130,6 +131,7 @@ class OAuthTlsProxy {
   final SecurityContext clientContext;
   late final StreamSubscription<HttpRequest> _subscription;
   final _clients = <HttpClient>{};
+  final mediaResponses = <String, int>{};
   String get url => 'https://127.0.0.1:${server.port}/';
   Future<void> _forward(HttpRequest request) async {
     // This is an origin server for one owned fixture, never a forward proxy.
@@ -154,6 +156,19 @@ class OAuthTlsProxy {
     client.findProxy = (_) => 'DIRECT';
     _clients.add(client);
     try {
+      if (isFixtureMediaPath(target.path)) {
+        await forwardFixtureMedia(
+          request,
+          client,
+          target,
+          requestHeaders: {'X-Forwarded-Proto': 'https'},
+          onResponse: (status) {
+            final key = '${request.method} $status';
+            mediaResponses.update(key, (count) => count + 1, ifAbsent: () => 1);
+          },
+        );
+        return;
+      }
       List<int> body;
       try {
         body = await readBounded(request, 2 * 1024 * 1024);

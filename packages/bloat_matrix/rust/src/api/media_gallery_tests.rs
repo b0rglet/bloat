@@ -43,6 +43,8 @@ enum Relations {
     RepeatedCursor,
     RevisionCap,
     Edited,
+    EditedOutOfOrder,
+    EditedTimestampTie,
     EditedWithThread,
     Unavailable,
     Disconnected,
@@ -360,20 +362,28 @@ impl ServerState {
                     )],
                     Some(format!("revision-{count}")),
                 ),
-                Relations::Edited | Relations::EditedWithThread => {
+                Relations::Edited
+                | Relations::EditedWithThread
+                | Relations::EditedOutOfOrder
+                | Relations::EditedTimestampTie => {
                     let mut latest = edit(&id, "$latest", SENDER, "latest");
+                    latest["origin_server_ts"] = json!(3);
+                    if matches!(self.relations.get(&id), Some(Relations::EditedTimestampTie)) {
+                        latest["origin_server_ts"] = json!(2);
+                    }
                     if matches!(self.relations.get(&id), Some(Relations::EditedWithThread)) {
                         latest["content"]["m.new_content"]["m.relates_to"] =
                             thread_relation("$replacement-thread");
                     }
-                    (
-                        vec![
-                            edit(&id, "$wrong-sender", "@other:localhost", "invalid"),
-                            latest,
-                            edit(&id, "$older-edit", SENDER, "older"),
-                        ],
-                        None,
-                    )
+                    let mut edits = vec![
+                        edit(&id, "$wrong-sender", "@other:localhost", "invalid"),
+                        latest,
+                        edit(&id, "$older-edit", SENDER, "older"),
+                    ];
+                    if matches!(self.relations.get(&id), Some(Relations::EditedOutOfOrder)) {
+                        edits.reverse();
+                    }
+                    (edits, None)
                 }
                 Relations::Unavailable => {
                     return Some((
@@ -492,6 +502,21 @@ async fn download(
     )
     .await
     .expect("gallery download exceeded the fixture deadline")
+}
+
+#[tokio::test]
+async fn gallery_replacements_use_timestamp_and_event_id_not_relations_order() {
+    for (relations, expected) in [
+        (Relations::EditedOutOfOrder, "latest.bin"),
+        (Relations::EditedTimestampTie, "older.bin"),
+    ] {
+        let fixture = Fixture::new(&["$item"], &[("$item", relations)]);
+        let session = fixture.session().await;
+        let result = page(&session, "initial-page").await.unwrap();
+        assert_eq!(result.items.len(), 1);
+        assert_eq!(result.items[0].attachment.name, expected);
+        session.shutdown().await;
+    }
 }
 
 #[tokio::test]

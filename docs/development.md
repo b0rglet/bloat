@@ -37,7 +37,7 @@ and local session/environment files stay out of Git. Do not copy caches or
 generated app bundles into the source tree for distribution.
 
 Keep the vendored SDK sources and their `rust/patches` together. From the repo
-root, `dart tool/sdk_patches.dart --offline` verifies all five crates against
+root, `dart tool/sdk_patches.dart --offline` verifies the vendored crates against
 locally cached, hash-pinned upstream archives plus their patches. Use the
 [native build workflow](native-ffi.md#source-only-dnix) when changing native
 inputs; a successful compile alone does not replace hash verification.
@@ -94,6 +94,13 @@ encrypted workspace must finish its initial preference migration before Settings
 permits changes, so an early edit cannot replace its saved layout. The account selected in Settings is
 independent of the conversation being viewed. Sensitive account operations block
 switching or dismissing Settings until they finish.
+
+Settings uses bounded, grouped forms with label/control rows that stack in
+narrow windows or with larger text. macOS gets compact Glass switches, sliders
+and neutral secondary buttons; Windows/Linux retain their control sizing.
+Keyboard, selection and accessibility behavior remain owned by the underlying
+Flutter controls. `settings_visual_test.dart` covers all three desktop layouts
+and can capture synthetic-account previews with `BLOAT_CAPTURE_SETTINGS=true`.
 
 On macOS, **Bloat → About Bloat** opens a separate About window. The sign-in
 screen and sidebar omit their About buttons on macOS; other platforms retain
@@ -186,6 +193,25 @@ Live-account sign-out uses the existing server logout path. A failed account's
 encrypted history and archived store key; it does not claim server revocation.
 A durable intent prevents a restart from reopening the account if local removal
 was interrupted. Other accounts remain connected.
+
+**Search archived messages** on the sign-in screen opens retained device history
+offline. In a signed-in window, **Search messages → All accounts** includes the
+same archives. The account and device label identifies which copy of a message
+will open. Selecting an archived match shows the stored event and its available
+neighbors in a read-only view. Its contents reflect the last history and keys
+saved on this computer. Opening it leaves read receipts, sync and the send queue
+untouched. Older sign-outs are discovered from their local store directories
+and matching protected key records.
+
+Run `dart tool/test_archived_search.dart` for the two-device acceptance check.
+It signs both devices out and stops the homeserver. A fresh process finds the
+same encrypted message on each device, opens its saved neighbors and a thread
+reply, checks that edited and redacted text stays out of results, and verifies
+that opening a store with the other device’s identity fails.
+From `packages/bloat_matrix`, run
+`dart run tool/profile_cached_search.dart <synthetic-fixture-copy> --archive`
+to time opening a retained store, finding five yearly markers, opening exact
+events with their neighbors, and paging through 300 distinct matches.
 
 One app notification router owns OS activation and the combined badge; native
 services receive opaque scopes and clear only the intended account. Only the
@@ -586,11 +612,38 @@ material restoration, auxiliary-window lifecycle, focus, and quit acceptance.
 ## Cached search and account maintenance
 
 Use the conversation's Search control or Cmd/Ctrl F for cached-message search.
-The initial scope is the current room, with an All rooms option. Coverage and
-limits are shown explicitly; unloaded history and messages without keys cannot
-be searched. Results open the original event using SDK event context. Queries
-and results are ephemeral; the encrypted SDK event cache is the only search
-source. Edits and redactions refresh an open query.
+The initial scope is the current room, with All rooms and multi-account options.
+Search covers all locally stored, decrypted text, including thread history;
+there is no message-count, age or total-result cap. Unloaded history and messages
+without keys cannot be searched. The SDK maintains an authenticated encrypted
+index derived from its protected event store. First-use preparation reports
+progress, resumes after interruption, and rebuilds missing derived data.
+
+Results arrive in pages without moving existing rows. New arrivals appear after
+Refresh results; edits, redactions, late decryption and ignore-policy changes
+invalidate the old view so it cannot keep showing stale text. Results open the
+original event through SDK context, using locally stored context while offline.
+See [search validation](performance.md) for the measured large-history costs.
+
+Current-room search also offers **Load older history**. This is explicit,
+cancellable SDK pagination into the existing protected event cache; opening a
+room or adding an account does not start background history downloads. Search
+includes newly loaded history after refreshing the query. Loading history does
+not advance receipts. **Export text…** chooses a native Save destination and
+streams all locally stored, decrypted room and thread text as text or JSON.
+Bounded batches keep memory independent of the export size. The destination is
+replaced atomically only after the complete stream succeeds; cancellation or
+failure preserves the original file. Attachments, unloaded history and messages
+without keys are excluded, and the file labels that scope. Exported files are
+unencrypted. Linux Save remains explicitly unavailable.
+
+Account settings offers display-name, avatar and device-name editing. Fresh
+accounts can initialize encryption through the SDK and then set up recovery.
+Password confirmation is supported when required by the server; unsupported
+authentication stages fail explicitly. Interrupted setup can resume without
+resetting an existing account identity. Existing identities still use verification
+or recovery. OAuth providers that advertise an HTTPS account-management page
+can open that page for password and account administration.
 
 Account settings contains Storage and Devices. Storage reports SDK media-store
 size and can remove downloaded media after confirmation, preserving encryption
@@ -607,9 +660,48 @@ transport and disposable local accounts. `MaintenanceTests` in the process
 suite checks offline cache search, edits/redactions, cleanup with queued media
 and authenticated removal of another device.
 
+`dart run tool/feature_acceptance.dart` exercises the newer profile, setup-resume,
+room-safety, discovery and history operations through the public ABI with
+disposable loopback accounts. It also covers room creation and permissions,
+Space membership links, server-acknowledged notification rules, pins, forwarding
+edited encrypted text and an encrypted attachment, typing start and stop,
+mentions, emotes and on-demand link previews. The receiving account downloads
+the forwarded attachment and checks its bytes.
+
+## Message presentation and room tools
+
+Messages support SDK-generated Markdown and a bounded set of incoming HTML
+formatting, including lists, code blocks and click-to-reveal spoilers. The app
+renders native selectable spans; it never executes HTML, applies remote CSS or
+loads remote images from formatted message bodies. Web links open explicitly in
+the system browser; Matrix links retain in-app routing. The composer provides
+Markdown insertion controls. Message content stays on solid surfaces.
+
+Fenced code uses syntax colours, a language picker, horizontal scrolling and a
+copy button. Its line-number gutter and toolbar are excluded from selection.
+Highlighting runs in cancellable isolates with bounded concurrency, queue,
+input length and execution time; oversized or timed-out snippets retain plain
+selectable code. Rich panels are capped per message, with additional fences
+rendered as ordinary monospace text. The Dart highlighter's license appears in
+the app's framework/dependency license list.
+
+Image attachments have a zoom/pan viewer. Supported macOS audio and video
+attachments play using the system player from SDK-downloaded bytes held in
+memory; no decrypted temporary file or external media reference is used.
+Playback is explicitly unavailable on Windows/Linux and for unsupported formats.
+Native decoder checks and packaged-app visual/audio acceptance remain distinct.
+
+The room sidebar offers All, Unread, Mentions and Favourites filters. Favourites
+use Matrix room tags. **Join a room → Browse public rooms** opens discovery;
+selected Spaces offer hierarchy browsing beyond already joined rooms. Joins
+target immutable room IDs with routing hints. Member actions expose ignore,
+kick/ban/unban and role editing according to current SDK/server permissions;
+message actions expose reporting and permitted moderator removal. Mutations
+retain their originating account and recheck permissions at the native boundary.
+
 ## Room polls
 
-The composer's **Create poll** action sends an
+Enter `/poll` in a room or thread to open the poll editor. Confirming the form sends an
 [MSC3381](https://github.com/matrix-org/matrix-spec-proposals/blob/main/proposals/3381-polls.md)
 poll with 2–20 distinct
 answers. It supports one or multiple selections and results hidden until closing.
@@ -863,6 +955,38 @@ and drafts exist only in memory.
 - Timeline subscriptions have generation IDs and sequences. Dart discards stale
   room updates; Rust cancels the previous timeline and rejects late opens from
   older generations.
+- Account settings let you choose all messages or mentions and keywords for
+  each combination of encrypted or unencrypted rooms and two-person or group conversations. Room
+  details offer an explicit override, including mute and return to the account
+  default. Personal keywords use the homeserver's Matrix push rules.
+- Typing indicators have separate account controls for sending and displaying
+  status. Sending starts disabled. The main and thread composers share one
+  room-scoped typing notice. Typing stops on send, blur or inactivity.
+- The composer supports member mentions, permission-checked `@room`,
+  `/me`, `/dm`, `/invite`, `/join`, `/topic` and `/poll`. Use `/slap <name>` for
+  the IRC large-trout emote. A leading `//` sends a literal
+  slash. Code spans, code blocks, block quotes and link labels are excluded
+  when extracting mentions.
+  Incoming messages that match the account's highlight rules carry an @ beside
+  the sender. The sidebar's Mentions filter finds rooms with unread mentions.
+- Each active account checks its encrypted search index as soon as room sync starts.
+  Committed event-cache writes wake the indexer. A 150 ms window groups a burst
+  of messages into one pass. It processes up to 1,024 changes per batch and
+  yields for 100 ms between backlog batches. A 30-second idle check also picks
+  up changes from another process or newly known rooms. The account footer
+  shows a spinner for a multi-batch backlog or a batch taking over 500 ms.
+  Its tooltip explains that searches can take longer. A failed pass shows a
+  retry indicator and retries after five seconds. Searches still check the
+  outbox before opening a result snapshot.
+- Use the message menu to forward the current text or attachment to another
+  joined room on the same account, or to pin the event. Room details list
+  pinned messages and open them in context. An external HTTP or HTTPS link
+  offers an inline text preview when the homeserver provides a title or
+  description. Loading a preview sends the selected URL to the homeserver.
+- Room creation supports public and private rooms, encryption, local aliases
+  and Spaces. Use the selected Space's management menu to add or remove rooms
+  and invite people. Room details expose join and history rules and the power
+  levels required for messaging, moderation and individual room settings.
 - The bridge sends complete snapshots of at most 500 visible messages. Flutter
   builds only visible rows, and the decoded-image cache is capped at 64 MiB.
 - Native macOS Notification Center integration: explicit opt-in, OS permission
@@ -923,8 +1047,8 @@ and drafts exist only in memory.
 
 On sign-out, the prototype revokes the remote session and removes active login
 credentials. It retains the local crypto database and archives its store secret
-in OS credential storage, without an access token, for future export/recovery
-tools. Downloaded-media controls are available in Storage; a separate interface for removing archived account/crypto data is still required. An error restoring an account
+in OS credential storage. Local search can open that device’s cached history
+after sign-out. Downloaded-media controls are available in Storage; a separate interface for removing archived account/crypto data is still required. An error restoring an account
 preserves local data and offers retry instead of silently creating a new device.
 
 ## Local checks
@@ -1099,8 +1223,10 @@ Action failure tests reject an edit once, retry its same transaction, and cancel
 a rejected removal. A forced-kill case restores a queued edit and proves that a
 cancelled send stays cancelled after reopening the same encrypted store.
 
-The desktop test uses private `bloat.integration.<run>` Keychain namespaces and
-an isolated directory under the app's sandboxed Application Support path. It
+The desktop test uses the isolated `dev.slopbot.bloat.matrix-fixture` bundle,
+private `bloat.integration.<run>` Keychain namespaces and its own sandboxed
+Application Support directory. After a killed run, the host removes the two
+disposable Keychain scopes for that run without reading credentials. It
 checks encrypted draft/selected-room/column and message-anchor restoration, keyboard sending to a
 second real client, live public receipts, foreground notification suppression,
 background notification dispatch, offline local echoes, and reconnect delivery.
@@ -1320,13 +1446,14 @@ Typing `@name` at a token boundary offers up to five joined members (excluding
  and existing complete IDs do not trigger completion. Stale async query results
  are ignored. Selecting inserts the full Matrix ID; it persists as ordinary
  encrypted draft text and remains meaningful in restored replies/edits/threads.
- Sending uses explicit SDK `m.mentions`; `@room` does not broadcast a room mention.
+ Sending uses explicit SDK `m.mentions`. Bloat includes a room mention only when
+ the sender has the room's notification power level.
 
-The compose menu can create a private encrypted room with a name and optional
- topic. People are invited afterward from room settings. Failed requests retain
- input; room creation errors advise checking the room list before retrying a
- potentially successful server creation. Names/topics save separately. There is
- no plaintext-room creation fallback or app-side member/permission database.
+The compose menu creates rooms and Spaces with a name and optional topic. Rooms
+ default to private and encrypted. The creator can choose public visibility, a
+ local alias or an unencrypted room. People can be invited afterward from room
+ settings. Failed requests retain their inputs and prompt the creator to check
+ the room list before retrying. Names and topics save separately.
 
 ## Local sync and federation compatibility
 

@@ -4,6 +4,13 @@ import 'dart:typed_data';
 import 'ffi/transport.dart';
 import 'ffi/wire.dart';
 import 'models.dart';
+import 'room_features.dart';
+
+part 'account_profile.dart';
+part 'client_room_features.dart';
+part 'history.dart';
+part 'archive.dart';
+part 'media_transfer.dart';
 
 class MatrixSdk {
   static Future<void> initialize() async {
@@ -103,6 +110,38 @@ class ChatSession extends NativeHandle {
     readThreadPage,
   );
 
+  Stream<ThreadNameState> watchThreadName(String roomId, String rootEventId) =>
+      _watch(
+        173,
+        WireWriter()
+          ..string(roomId)
+          ..string(rootEventId),
+        readThreadNameState,
+      );
+
+  Future<void> setThreadName(String roomId, String rootEventId, String name) =>
+      _call(
+        174,
+        WireWriter()
+          ..string(roomId)
+          ..string(rootEventId)
+          ..string(name),
+        (_) {},
+      );
+
+  Future<void> updateThreadNameSend(
+    String roomId,
+    String rootEventId, {
+    required bool retry,
+  }) => _call(
+    175,
+    WireWriter()
+      ..string(roomId)
+      ..string(rootEventId)
+      ..boolean(retry),
+    (_) {},
+  );
+
   Future<MediaStorageUsage> mediaStorageUsage() =>
       _call(75, null, readMediaStorageUsage);
 
@@ -117,6 +156,21 @@ class ChatSession extends NativeHandle {
       _call(76, null, readMediaStorageUsage);
   Future<List<AccountDevice>> accountDevices() =>
       _call(77, null, (r) => r.list(() => readAccountDevice(r)));
+  Future<AccountDevicePage> accountDevicesPage({String? from}) =>
+      _call(170, WireWriter()..optionalString(from), readAccountDevicePage);
+
+  Future<ReactionDetailsPage> reactionDetails(
+    String roomId,
+    String rowId, {
+    String? from,
+  }) => _call(
+    172,
+    WireWriter()
+      ..string(roomId)
+      ..string(rowId)
+      ..optionalString(from),
+    readReactionDetailsPage,
+  );
 
   /// Null means the device was removed without additional authentication.
   /// Dispose a returned attempt when its password dialog is cancelled.
@@ -151,6 +205,9 @@ class ChatSession extends NativeHandle {
     readCachedSearchBatch,
   );
 
+  Future<void> nextCachedSearchPage(int searchId) =>
+      _call(162, WireWriter()..u32(searchId), (_) {});
+
   Future<RoomDirectory> roomDirectory(String roomId, {String query = ''}) =>
       _call(
         81,
@@ -159,6 +216,18 @@ class ChatSession extends NativeHandle {
           ..string(query),
         readRoomDirectory,
       );
+  Future<RoomDirectory> roomDirectoryPage(
+    String roomId, {
+    String query = '',
+    String? from,
+  }) => _call(
+    171,
+    WireWriter()
+      ..string(roomId)
+      ..string(query)
+      ..optionalString(from),
+    readRoomDirectory,
+  );
   Future<RoomChange> createPrivateRoom(String name, String topic) => _call(
     82,
     WireWriter()
@@ -205,6 +274,10 @@ class ChatSession extends NativeHandle {
   );
   Future<void> rejectVerificationOffer(String id) =>
       _call(74, WireWriter()..string(id), (r) {});
+
+  /// Current background indexing status, followed by changes for this account.
+  Stream<SearchIndexStatus> watchSearchIndex() =>
+      _watch(207, null, (r) => SearchIndexStatus.values[r.u32()]);
 
   Stream<RoomUpdate> watchRooms() => _watch(4, null, readRoomUpdate);
 

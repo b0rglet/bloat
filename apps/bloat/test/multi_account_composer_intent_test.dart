@@ -381,7 +381,13 @@ void main() {
           await tester.tap(find.byKey(const ValueKey('send-message')));
           await tester.pump();
         } else if (action == 'Create poll') {
-          await tester.tap(findGlassTooltip('Create poll'));
+          expect(findGlassTooltip('Create poll'), findsNothing);
+          await tester.enterText(
+            find.byKey(const ValueKey('message-input')),
+            '/poll',
+          );
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('send-message')));
           await tester.pumpAndSettle();
           expect(find.text('Create a poll'), findsOneWidget);
         } else if (action == 'Cancel reply') {

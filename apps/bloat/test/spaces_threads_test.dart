@@ -50,6 +50,39 @@ class ThreadFixture extends ControlledBackend
 }
 
 void main() {
+  test(
+    'Space filtering keeps joined children beyond the former 2000-room cutoff',
+    () async {
+      final backend = ThreadFixture();
+      final controller = ChatController(backend)..start();
+      final children = [
+        for (var i = 0; i < 2005; i++)
+          ChatRoom(id: '!child-$i:test', name: 'Child $i'),
+      ];
+      backend.updates.add(
+        RoomListUpdate(
+          status: ConnectionStatus.online,
+          rooms: [
+            ChatRoom(
+              id: '!space:test',
+              name: 'Space',
+              isSpace: true,
+              spaceChildren: children.map((room) => room.id).toList(),
+            ),
+            ...children,
+          ],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      controller.selectSpace('!space:test');
+      expect(
+        controller.visibleRooms.map((room) => room.id),
+        children.map((room) => room.id),
+      );
+      await controller.dispose();
+      await backend.updates.close();
+    },
+  );
   testWidgets(
     'a visible thread tail reports its own live end and event exposure',
     (tester) async {

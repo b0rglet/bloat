@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include "windows_files.h"
+#include "file_operation_queue.h"
 #include "windows_file_selection.h"
 #include "windows_data_transfer.h"
 #include "windows_shell.h"
@@ -13,6 +14,7 @@
 #include <atomic>
 #include <cstring>
 #include <mutex>
+#include <map>
 #include <shellapi.h>
 #include <shldisp.h>
 #include <shlobj.h>
@@ -23,6 +25,7 @@
 namespace desktop_services {
 namespace {
 constexpr DWORD kMaxBytes = 16 * 1024 * 1024;
+constexpr DWORD kMaxClipboardBytes = 256 * 1024 * 1024;
 constexpr DWORD kMaxCount = 4;
 constexpr UINT kCancel = WM_APP + 57;
 struct FileFailure {
@@ -93,35 +96,96 @@ std::string Mime(std::string name) {
   if (ext == ".pdf") return "application/pdf";
   if (ext == ".mp4") return "video/mp4";
   if (ext == ".mp3") return "audio/mpeg";
+  // Windows' registered types vary with installed applications. Supply stable
+  // media types for common containers, then consult the system for other files.
+  if (ext == ".m4a" || ext == ".m4b") return "audio/mp4";
+  if (ext == ".wav" || ext == ".wave") return "audio/wav";
+  if (ext == ".flac") return "audio/flac";
+  if (ext == ".ogg" || ext == ".oga" || ext == ".opus") return "audio/ogg";
+  if (ext == ".aac") return "audio/aac";
+  if (ext == ".aif" || ext == ".aiff" || ext == ".aifc") return "audio/aiff";
+  if (ext == ".amr") return "audio/amr";
+  if (ext == ".weba") return "audio/webm";
+  if (ext == ".wma") return "audio/x-ms-wma";
+  if (ext == ".mov" || ext == ".qt") return "video/quicktime";
+  if (ext == ".m4v") return "video/mp4";
+  if (ext == ".webm") return "video/webm";
+  if (ext == ".mkv") return "video/x-matroska";
+  if (ext == ".avi") return "video/x-msvideo";
+  if (ext == ".wmv") return "video/x-ms-wmv";
+  if (ext == ".mpg" || ext == ".mpeg" || ext == ".mpe") return "video/mpeg";
+  if (ext == ".ogv") return "video/ogg";
+  if (ext == ".3gp") return "video/3gpp";
+  if (ext == ".3g2") return "video/3gpp2";
+  if (ext == ".avif") return "image/avif";
+  if (ext == ".heic") return "image/heic";
+  if (ext == ".heif") return "image/heif";
+  if (ext == ".bmp") return "image/bmp";
+  if (ext == ".tif" || ext == ".tiff") return "image/tiff";
+  if (ext == ".svg" || ext == ".svgz") return "image/svg+xml";
+  if (!ext.empty()) {
+    wchar_t type[256]{};
+    DWORD length = sizeof(type);
+    const auto extension = Wide(ext);
+    if (RegGetValueW(HKEY_CLASSES_ROOT, extension.c_str(), L"Content Type",
+                     RRF_RT_REG_SZ, nullptr, type, &length) == ERROR_SUCCESS) {
+      const auto value = Utf8(type);
+      if (value.find('/') != std::string::npos &&
+          value.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$&^_.+-/") == std::string::npos)
+        return value;
+    }
+  }
   return "application/octet-stream";
 }
+class DiskFileSource final : public NativeFileSource {
+ public:
+  explicit DiskFileSource(const std::wstring& path)
+      : file_{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                          OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr)} {
+    LARGE_INTEGER size{};
+    if (file_.value == INVALID_HANDLE_VALUE || GetFileType(file_.value) != FILE_TYPE_DISK ||
+        !GetFileSizeEx(file_.value, &size) || size.QuadPart <= 0)
+      throw FileFailure{"Choose a nonempty regular file."};
+    size_ = static_cast<std::uint64_t>(size.QuadPart);
+  }
+  std::uint64_t Size() const override { return size_; }
+  StoreBytes Read(std::uint64_t offset, std::uint32_t length) override {
+    if (!length || length > 256 * 1024 || offset >= size_ || length > size_ - offset)
+      throw FileFailure{"Invalid file read range."};
+    LARGE_INTEGER position{};
+    position.QuadPart = static_cast<LONGLONG>(offset);
+    if (!SetFilePointerEx(file_.value, position, nullptr, FILE_BEGIN))
+      throw FileFailure{"Could not seek the selected file."};
+    StoreBytes result(length);
+    DWORD read = 0;
+    if (!ReadFile(file_.value, result.data(), length, &read, nullptr) || read != length)
+      throw FileFailure{"Could not read the selected file."};
+    return result;
+  }
+ private:
+  Handle file_;
+  std::uint64_t size_ = 0;
+};
+class MemoryFileSource final : public NativeFileSource {
+ public:
+  explicit MemoryFileSource(StoreBytes bytes) : bytes_(std::move(bytes)) {}
+  std::uint64_t Size() const override { return bytes_.size(); }
+  StoreBytes Read(std::uint64_t offset, std::uint32_t length) override {
+    if (!length || length > 256 * 1024 || offset >= bytes_.size() || length > bytes_.size() - offset)
+      throw FileFailure{"Invalid clipboard read range."};
+    const auto start = bytes_.begin() + static_cast<std::size_t>(offset);
+    return StoreBytes(start, start + length);
+  }
+ private:
+  StoreBytes bytes_;
+};
 NativeFile Read(const std::wstring& path, const std::atomic_bool& alive) {
+  if (!alive) throw FileFailure{"The file operation was cancelled."};
   NativeFile result;
   result.name = Name(path);
   result.mime = Mime(result.name);
-  if (!alive) throw FileFailure{"The file operation was cancelled."};
-  Handle file{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-                          OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr)};
-  LARGE_INTEGER size{};
-  if (file.value == INVALID_HANDLE_VALUE ||
-      GetFileType(file.value) != FILE_TYPE_DISK ||
-      !GetFileSizeEx(file.value, &size))
-    throw FileFailure{"The selected file is unavailable."};
-  if (size.QuadPart <= 0 || size.QuadPart > kMaxBytes)
-    throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
-  result.bytes.resize(static_cast<std::size_t>(size.QuadPart));
-  DWORD at = 0;
-  while (at < result.bytes.size()) {
-    DWORD read = 0;
-    if (!alive ||
-        !ReadFile(file.value, result.bytes.data() + at,
-                  std::min<DWORD>(64 * 1024,
-                                  static_cast<DWORD>(result.bytes.size()) - at),
-                  &read, nullptr) ||
-        !read)
-      throw FileFailure{"The selected file could not be read."};
-    at += read;
-  }
+  result.source = std::make_shared<DiskFileSource>(path);
+  result.size = result.source->Size();
   return result;
 }
 std::wstring ItemPath(IShellItem* item) {
@@ -153,11 +217,12 @@ bool Data(IDataObject* object, CLIPFORMAT format, Medium& medium,
   return true;
 }
 StoreBytes GlobalBytes(HGLOBAL global,
-                       std::optional<std::size_t> length = std::nullopt) {
+                       std::optional<std::size_t> length = std::nullopt,
+                       std::size_t maximum = kMaxBytes) {
   const auto capacity = GlobalSize(global);
   const auto size = length.value_or(capacity);
-  if (!size || size > kMaxBytes || size > capacity)
-    throw FileFailure{"Clipboard data has an invalid size or exceeds 16 MiB."};
+  if (!size || size > maximum || size > capacity)
+    throw FileFailure{"Clipboard data exceeds its safe memory limit. Save it as a file, then attach that file."};
   auto* data = static_cast<const BYTE*>(GlobalLock(global));
   if (!data) throw FileFailure{"Clipboard data is unavailable."};
   StoreBytes bytes(data, data + size);
@@ -228,16 +293,9 @@ NativeFile Png(StoreBytes source, bool dib) {
       static_cast<std::uint64_t>(width) * height > 64 * 1024 * 1024)
     throw FileFailure{"Clipboard image dimensions are too large."};
   auto bitmap = frame.as<IWICBitmapSource>();
-  if (width > 2048 || height > 2048) {
-    const auto scale = 2048.0 / std::max(width, height);
-    width = std::max(1u, static_cast<UINT>(width * scale));
-    height = std::max(1u, static_cast<UINT>(height * scale));
-    winrt::com_ptr<IWICBitmapScaler> scaler;
-    Check(factory->CreateBitmapScaler(scaler.put()));
-    Check(scaler->Initialize(bitmap.get(), width, height,
-                             WICBitmapInterpolationModeFant));
-    bitmap = scaler.as<IWICBitmapSource>();
-  }
+  // Clipboard PNG data already contains the original pixels. Keep those bytes
+  // intact; a pasted DIB is losslessly encoded at its original dimensions.
+  if (!dib) return {"Clipboard image.png", "image/png", std::move(source)};
   winrt::com_ptr<IWICFormatConverter> converter;
   Check(factory->CreateFormatConverter(converter.put()));
   Check(converter->Initialize(bitmap.get(), GUID_WICPixelFormat32bppBGRA,
@@ -260,8 +318,8 @@ NativeFile Png(StoreBytes source, bool dib) {
   Check(encoder->Commit());
   STATSTG stat{};
   Check(output->Stat(&stat, STATFLAG_NONAME));
-  if (!stat.cbSize.QuadPart || stat.cbSize.QuadPart > kMaxBytes)
-    throw FileFailure{"Clipboard image exceeds 16 MiB."};
+  if (!stat.cbSize.QuadPart || stat.cbSize.QuadPart > kMaxClipboardBytes)
+    throw FileFailure{"Clipboard image exceeds its safe memory limit. Save it as a file, then attach that file."};
   StoreBytes bytes(static_cast<std::size_t>(stat.cbSize.QuadPart));
   Check(output->Seek({}, STREAM_SEEK_SET, nullptr));
   ULONG read = 0;
@@ -363,15 +421,23 @@ std::vector<NativeFile> ReadWindowsFileSelection(
   Medium png;
   if (Data(object, static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"PNG")),
            png))
-    return {Png(GlobalBytes(png.value.hGlobal), false)};
+    return {Png(GlobalBytes(png.value.hGlobal, std::nullopt, kMaxClipboardBytes), false)};
   Medium dib;
   if (Data(object, CF_DIBV5, dib) || Data(object, CF_DIB, dib))
-    return {Png(GlobalBytes(dib.value.hGlobal), true)};
+    return {Png(GlobalBytes(dib.value.hGlobal, std::nullopt, kMaxClipboardBytes), true)};
   return {};
 }
 namespace {
+struct ExportWriter;
+struct SaveRegistry {
+  using Readers = std::map<std::string, std::shared_ptr<NativeFileSource>>;
+  std::mutex mutex;
+  std::map<std::string, std::shared_ptr<ExportWriter>> writers;
+  Readers readers;
+};
 struct Worker {
   std::atomic_bool alive{true};
+  bool cleanup = false;
   std::mutex mutex;
   HWND cancel = nullptr;
   HWND notify = nullptr;
@@ -455,25 +521,93 @@ class DropTarget final : public IDropTarget {
 };
 }  // namespace
 struct WindowsFiles::Impl {
+  using Operation = std::function<FileResult(Worker&)>;
+  using Reply = std::pair<Completion, FileResult>;
   HWND parent, view;
   Drop drop;
   std::optional<DropContext> context;
   std::shared_ptr<Worker> worker;
+  std::shared_ptr<SaveRegistry> saves = std::make_shared<SaveRegistry>();
   Completion completion;
+  FileOperationQueue<Operation, Completion> pending;
   winrt::com_ptr<DropTarget> target;
   bool registered = false, disposed = false, suspended = false;
   void CompleteDrop(FileResult result, const DropContext& captured) {
     if (disposed || suspended || !context ||
         context->context != captured.context ||
-        context->epoch != captured.epoch)
+        context->epoch != captured.epoch) {
+      Discard(std::move(result));
       return;
+    }
     // The consumer may dispose this owner while handling the event.
     auto callback = drop;
     if (callback) callback(std::move(result), captured);
   }
-  bool Start(std::function<FileResult(Worker&)> operation, Completion done) {
-    if (disposed || suspended || worker) return false;
+  void RegisterFiles(FileResult& result) {
+    std::lock_guard<std::mutex> lock(saves->mutex);
+    std::vector<SaveRegistry::Readers::iterator> inserted;
+    inserted.reserve(result.files.size());
+    try { for (auto& file : result.files) {
+      if (!file.source && file.bytes.size() > kMaxBytes)
+        file.source = std::make_shared<MemoryFileSource>(std::move(file.bytes));
+      if (!file.source) continue;
+      GUID guid{};
+      Check(CoCreateGuid(&guid));
+      wchar_t value[40]{};
+      if (!StringFromGUID2(guid, value, 40)) throw FileFailure{"Could not open the file source."};
+      file.id = Utf8(value);
+      file.size = file.source->Size();
+      auto [entry, added] = saves->readers.emplace(file.id, std::move(file.source));
+      if (!added)
+        throw FileFailure{"Could not identify the file source."};
+      inserted.push_back(entry);
+    } } catch (...) {
+      for (const auto& entry : inserted) saves->readers.erase(entry);
+      throw;
+    }
+  }
+  void Discard(FileResult result) {
+    auto registry = saves;
+    if (!registry) return;
+    if (result.transfer.empty() && std::none_of(
+          result.files.begin(), result.files.end(),
+          [](const auto& file) { return !file.id.empty(); })) return;
+    auto cleanup = [registry, result = std::move(result)] {
+      std::lock_guard<std::mutex> lock(registry->mutex);
+      for (const auto& file : result.files) registry->readers.erase(file.id);
+      if (!result.transfer.empty()) registry->writers.erase(result.transfer);
+    };
+    try {
+      if (Start([cleanup](Worker&) { cleanup(); return FileResult{}; },
+                nullptr, true)) return;
+    } catch (...) {
+      // If a worker cannot start, release the orphaned grants here rather
+      // than retaining a hidden plaintext export until engine teardown.
+    }
+    cleanup();
+  }
+  bool Start(Operation operation, Completion done, bool cleanup = false) {
+    if (!pending.Allows(cleanup)) return false;
+    if (worker)
+      return pending.Push(std::move(operation), std::move(done), cleanup);
+    return Launch(std::move(operation), std::move(done), cleanup);
+  }
+  void RunQueued(std::vector<Reply>& failures) {
+    while (!worker) {
+      auto next = pending.Next();
+      if (!next) return;
+      auto reply = next->completion;
+      try {
+        Launch(std::move(next->operation), std::move(next->completion), next->cleanup);
+      } catch (...) {
+        failures.emplace_back(std::move(reply), FileResult{{}, false,
+            "The file operation could not start."});
+      }
+    }
+  }
+  bool Launch(Operation operation, Completion done, bool cleanup) {
     auto state = std::make_shared<Worker>();
+    state->cleanup = cleanup;
     state->notify = parent;
     worker = state;
     completion = std::move(done);
@@ -525,7 +659,7 @@ struct WindowsFiles::Impl {
     return true;
   }
   bool FromObject(IDataObject* object, Completion done) {
-    if (disposed || suspended || worker) return false;
+    if (disposed || suspended) return false;
     // Capture path lists before returning from Drop. Ordinary file reads then
     // need no COM producer to remain alive, and always happen off the UI
     // thread.
@@ -552,9 +686,9 @@ struct WindowsFiles::Impl {
       StoreBytes image;
       if (Data(object,
                static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"PNG")), png))
-        image = GlobalBytes(png.value.hGlobal);
+        image = GlobalBytes(png.value.hGlobal, std::nullopt, kMaxClipboardBytes);
       else if (Data(object, CF_DIBV5, dib) || Data(object, CF_DIB, dib)) {
-        image = GlobalBytes(dib.value.hGlobal);
+        image = GlobalBytes(dib.value.hGlobal, std::nullopt, kMaxClipboardBytes);
         is_dib = true;
       }
       if (!image.empty())
@@ -653,14 +787,17 @@ bool WindowsFiles::Paste(Completion done) {
   Check(OleGetClipboard(object.put()));
   return impl_->FromObject(object.get(), std::move(done));
 }
-FileResult WindowsFiles::SaveToPath(const std::wstring& path,
-                                   const StoreBytes& bytes,
-                                   const std::atomic_bool& alive,
-                                   const SaveOperations& operations) {
-  try {
-    if (bytes.empty() || bytes.size() > kMaxBytes)
-      throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
-    if (!alive) return FileResult{{}, true, {}};
+namespace {
+struct ExportWriter {
+  Handle destination{INVALID_HANDLE_VALUE};
+  ExportStage stage;
+  std::wstring path, staging;
+  bool replacing = false;
+  bool failed = false;
+};
+std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
+  auto writer = std::make_shared<ExportWriter>();
+  writer->path = path;
     const auto slash = path.find_last_of(L"/\\");
     if (slash == std::wstring::npos || slash + 1 == path.size() ||
         path.find(L':', slash + 1) != std::wstring::npos)
@@ -668,10 +805,11 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
 
     // Open without truncating and exclude other data writers on this file.
     // Sharing delete access permits our final same-directory replacement.
-    Handle destination{CreateFileW(
+    writer->destination.value = CreateFileW(
         path.c_str(), GENERIC_WRITE | READ_CONTROL,
         FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-        FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    auto& destination = writer->destination;
     const auto open_error = GetLastError();
     const bool replacing = destination.value != INVALID_HANDLE_VALUE;
     ExportSecurity security;
@@ -721,8 +859,8 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), security.value,
                                     FALSE};
     static std::atomic_uint64_t next{0};
-    ExportStage stage;
-    std::wstring staging;
+    auto& stage = writer->stage;
+    auto& staging = writer->staging;
     const auto file_attributes = replacing ? previous.dwFileAttributes
                                            : FILE_ATTRIBUTE_NORMAL;
     for (int attempt = 0; attempt < 32; ++attempt) {
@@ -762,26 +900,121 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
     if (replacing && !SetFileTime(stage.value, &previous.ftCreationTime,
                                   nullptr, nullptr))
       throw FileFailure{"The destination's creation time could not be preserved."};
+  writer->replacing = replacing;
+  return writer;
+}
+void CommitExport(ExportWriter& writer) {
+  if (writer.failed || !FlushFileBuffers(writer.stage.value))
+    throw FileFailure{"The selected destination could not be fully saved."};
+  if (!MoveFileExW(writer.staging.c_str(), writer.path.c_str(), MOVEFILE_WRITE_THROUGH |
+                       (writer.replacing ? MOVEFILE_REPLACE_EXISTING : 0)))
+    throw FileFailure{"The completed file could not replace the selected destination."};
+  writer.stage.published = true;
+}
+}
+FileResult WindowsFiles::SaveToPath(const std::wstring& path,
+                                   const StoreBytes& bytes,
+                                   const std::atomic_bool& alive,
+                                   const SaveOperations& operations) {
+  try {
+    if (bytes.empty() || bytes.size() > kMaxBytes)
+      throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
+    if (!alive) return FileResult{{}, true, {}};
+    auto writer = OpenExport(path);
     DWORD written = 0;
     const bool wrote = operations.write
-        ? operations.write(stage.value, bytes)
-        : (WriteFile(stage.value, bytes.data(), static_cast<DWORD>(bytes.size()),
+        ? operations.write(writer->stage.value, bytes)
+        : (WriteFile(writer->stage.value, bytes.data(), static_cast<DWORD>(bytes.size()),
                       &written, nullptr) && written == bytes.size());
-    if (!wrote || !(operations.flush ? operations.flush(stage.value)
-                                    : FlushFileBuffers(stage.value)))
+    if (!wrote || (operations.flush && !operations.flush(writer->stage.value)))
       throw FileFailure{"The selected destination could not be fully saved."};
     if (!alive) return FileResult{{}, true, {}};
-    // No copy/delete fallback and no pre-emptive destination deletion. For a
-    // new path, do not overwrite a file that appeared after the dialog closed.
-    if (!MoveFileExW(staging.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH |
-                         (replacing ? MOVEFILE_REPLACE_EXISTING : 0)))
-      throw FileFailure{"The completed file could not replace the selected destination."};
-    stage.published = true;
-    // Publication is the commit point: a later cancellation cannot undo it.
+    CommitExport(*writer);
     return FileResult{};
   } catch (const FileFailure& error) {
     return FileResult{{}, false, error.message};
   }
+}
+bool WindowsFiles::BeginSave(std::string name, Completion done) {
+  auto parent = impl_->parent;
+  auto saves = impl_->saves;
+  auto suggested = Wide(Name(Wide(name)));
+  return impl_->Start([parent, suggested, saves](Worker& state) {
+    winrt::com_ptr<IFileSaveDialog> dialog;
+    Check(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
+                           IID_PPV_ARGS(dialog.put())));
+    FILEOPENDIALOGOPTIONS options{};
+    Check(dialog->GetOptions(&options));
+    Check(dialog->SetOptions(options | FOS_FORCEFILESYSTEM |
+                             FOS_OVERWRITEPROMPT | FOS_NOCHANGEDIR));
+    Check(dialog->SetFileName(suggested.c_str()));
+    state.dialog = dialog.get();
+    auto hr = state.alive ? dialog->Show(parent)
+                          : HRESULT_FROM_WIN32(ERROR_CANCELLED);
+    state.dialog = nullptr;
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return FileResult{{}, true, {}};
+    Check(hr);
+    winrt::com_ptr<IShellItem> item;
+    Check(dialog->GetResult(item.put()));
+    auto writer = OpenExport(ItemPath(item.get()));
+    GUID guid{};
+    Check(CoCreateGuid(&guid));
+    wchar_t value[40]{};
+    if (!StringFromGUID2(guid, value, 40)) throw FileFailure{"Could not create the file export."};
+    const auto id = Utf8(value);
+    FileResult result;
+    result.transfer = id;
+    std::lock_guard<std::mutex> lock(saves->mutex);
+    if (!state.alive) return FileResult{{}, true, {}};
+    if (!saves->writers.emplace(id, std::move(writer)).second)
+      throw FileFailure{"Could not identify the file export."};
+    return result;
+  }, std::move(done));
+}
+bool WindowsFiles::ReadSource(std::string id, std::uint64_t offset,
+                              std::uint32_t length, bool close, Completion done) {
+  auto saves = impl_->saves;
+  return impl_->Start([saves, id, offset, length, close](Worker&) {
+    std::lock_guard<std::mutex> lock(saves->mutex);
+    if (close) { saves->readers.erase(id); return FileResult{}; }
+    auto found = saves->readers.find(id);
+    if (found == saves->readers.end()) throw FileFailure{"The file source is closed."};
+    NativeFile chunk;
+    chunk.bytes = found->second->Read(offset, length);
+    return FileResult{{std::move(chunk)}, false, {}};
+  }, std::move(done), close);
+}
+bool WindowsFiles::UpdateSave(std::string operation, std::string id,
+                              StoreBytes bytes, Completion done) {
+  auto saves = impl_->saves;
+  return impl_->Start([saves, operation, id, bytes = std::move(bytes)](Worker& state) {
+    std::lock_guard<std::mutex> lock(saves->mutex);
+    auto found = saves->writers.find(id);
+    if (operation == "files.cancelSave") {
+      if (found != saves->writers.end()) saves->writers.erase(found);
+      return FileResult{};
+    }
+    if (found == saves->writers.end()) throw FileFailure{"The file export is closed."};
+    try {
+      auto& writer = *found->second;
+      if (!state.alive) throw FileFailure{"The file export was cancelled."};
+      if (operation == "files.writeSave") {
+        if (bytes.empty() || bytes.size() > 256 * 1024)
+          throw FileFailure{"Invalid file export chunk."};
+        DWORD written = 0;
+        if (!WriteFile(writer.stage.value, bytes.data(), static_cast<DWORD>(bytes.size()),
+                        &written, nullptr) || written != bytes.size())
+          throw FileFailure{"Could not write the file export."};
+      } else if (operation == "files.commitSave") {
+        CommitExport(writer);
+        saves->writers.erase(found);
+      } else throw FileFailure{"Unknown file export operation."};
+      return FileResult{};
+    } catch (...) {
+      saves->writers.erase(id);
+      throw;
+    }
+  }, std::move(done), operation == "files.cancelSave");
 }
 bool WindowsFiles::Save(std::string name, StoreBytes bytes, Completion done) {
   if (bytes.empty() || bytes.size() > kMaxBytes)
@@ -819,15 +1052,17 @@ void WindowsFiles::SetDropContext(std::optional<DropContext> context) {
 }
 void WindowsFiles::SetSuspended(bool suspended) {
   impl_->suspended = suspended;
-  if (!suspended) return;
-  if (impl_->worker) {
+  auto cancelled = impl_->pending.Suspend(suspended);
+  if (suspended && impl_->worker && !impl_->worker->cleanup) {
     impl_->worker->alive = false;
     std::lock_guard<std::mutex> lock(impl_->worker->mutex);
     if (impl_->worker->cancel)
       PostMessageW(impl_->worker->cancel, kCancel, 0, 0);
+    cancelled.push_back(std::move(impl_->completion));
   }
-  auto completion = std::move(impl_->completion);
-  if (completion) completion(FileResult{{}, true, {}});
+  // All owner access precedes callbacks: a callback can dispose this object.
+  for (auto& completion : cancelled)
+    if (completion) completion(FileResult{{}, true, {}});
 }
 void WindowsFiles::Poll() {
   if (!impl_->worker || impl_->disposed) return;
@@ -839,7 +1074,17 @@ void WindowsFiles::Poll() {
   if (!result) return;
   impl_->worker.reset();
   auto completion = std::move(impl_->completion);
-  if (completion) completion(std::move(*result));
+  std::vector<Impl::Reply> replies;
+  if (completion) {
+    try { impl_->RegisterFiles(*result); }
+    catch (...) { result->error = "Could not open the selected file source."; }
+    replies.emplace_back(std::move(completion), std::move(*result));
+  } else {
+    impl_->Discard(std::move(*result));
+  }
+  impl_->RunQueued(replies);
+  // Launch the next worker before callbacks, which may destroy this owner.
+  for (auto& [reply, value] : replies) if (reply) reply(std::move(value));
 }
 void WindowsFiles::Dispose() {
   if (!impl_ || impl_->disposed) return;
@@ -853,12 +1098,22 @@ void WindowsFiles::Dispose() {
     impl_->target->enabled = nullptr;
     impl_->target = nullptr;
   }
-  SetSuspended(true);
+  impl_->suspended = true;
+  auto cancelled = impl_->pending.Close();
   if (impl_->worker) {
+    impl_->worker->alive = false;
     std::lock_guard<std::mutex> lock(impl_->worker->mutex);
     impl_->worker->notify = nullptr;
+    if (impl_->worker->cancel)
+      PostMessageW(impl_->worker->cancel, kCancel, 0, 0);
   }
+  cancelled.push_back(std::move(impl_->completion));
   impl_->drop = nullptr;
   impl_->context.reset();
+  // Active workers hold their own registry reference. It is released after
+  // their bounded I/O ends; no queued or idle grant survives engine disposal.
+  impl_->saves.reset();
+  for (auto& completion : cancelled)
+    if (completion) completion(FileResult{{}, true, {}});
 }
 }  // namespace desktop_services

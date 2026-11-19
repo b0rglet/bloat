@@ -231,7 +231,11 @@ impl ChatSession {
         // Timeline adds the thread relationship and retains durable SDK queue
         // ownership, including local echoes and retry/cancellation semantics.
         timeline
-            .send(super::room_directory::message_content(body)?.into())
+            .send(
+                super::room_directory::composed_content(timeline.room(), body, true)
+                    .await?
+                    .into(),
+            )
             .await
             .map_err(|_| {
                 CoreError::new(
@@ -348,7 +352,10 @@ async fn bundled_replacement(
     Some(edit)
 }
 
-async fn thread_preview(room: &matrix_sdk::Room, event: TimelineEvent) -> Option<ThreadPreview> {
+pub(super) async fn thread_preview(
+    room: &matrix_sdk::Room,
+    event: TimelineEvent,
+) -> Option<ThreadPreview> {
     let event_id = event.event_id()?.to_string();
     let sender = event.sender()?;
     let timestamp_ms = u64::from(event.timestamp()?.get()).min(i64::MAX as u64) as i64;

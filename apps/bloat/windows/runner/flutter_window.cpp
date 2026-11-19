@@ -70,6 +70,10 @@ bool FlutterWindow::OnCreate() {
             preferences += std::get<bool>(args.at(V(name))) ? '1' : '0';
           startup_->store().Put(key, preferences);
           result->Success();
+        } else if (call.method_name() == "accountDirectories") {
+          flutter::EncodableList directories;
+          for (const auto& path : startup_->AccountDirectories()) directories.emplace_back(path);
+          result->Success(V(directories));
         } else if (call.method_name() == "dataPath") {
           if (!call.arguments())
             throw desktop_services::StoreFailure(

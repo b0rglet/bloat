@@ -1,21 +1,33 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:html/dom.dart' as html;
+import 'package:html/parser.dart' as html;
 
 import '../../app/native_widgets.dart';
+import '../../app/glass_widgets.dart';
+import '../../core/conversation_tools_backend.dart';
+import '../../platform/external_links.dart';
+import 'message_code_block.dart';
 
-/// Selectable text with internal Matrix links. Recognizers belong to the row
-/// and are released when its body changes or the lazy row leaves the viewport.
+/// Native selectable spans, never a web view. HTML contributes only formatting;
+/// no CSS, remote images, scripts or embedded media are loaded or executed.
 class MessageText extends StatefulWidget {
   const MessageText({
     super.key,
     required this.body,
     required this.style,
+    this.formattedBody,
     this.edited = false,
     this.onMessageLink,
+    this.onWebLink,
+    this.previewBackend,
   });
+  final ConversationToolsBackend? previewBackend;
   final String body;
+  final String? formattedBody;
   final TextStyle style;
   final bool edited;
-  final ValueChanged<String>? onMessageLink;
+  final ValueChanged<String>? onMessageLink, onWebLink;
 
   @override
   State<MessageText> createState() => _MessageTextState();
@@ -23,11 +35,48 @@ class MessageText extends StatefulWidget {
 
 class _MessageTextState extends State<MessageText> {
   static final _links = RegExp(
-    r'(?<![\p{L}\p{M}\p{N}_+.-])(?:https://matrix\.to/#/[^\s<>]+|matrix:[^\s<>]+)',
+    r'(?<![\p{L}\p{M}\p{N}_+.-])(?:https?://[^\s<>]+|matrix:[^\s<>]+)',
     unicode: true,
+    caseSensitive: false,
   );
+  static const _discard = {
+    'script',
+    'style',
+    'iframe',
+    'object',
+    'embed',
+    'svg',
+    'math',
+    'img',
+    'audio',
+    'video',
+    'source',
+    'mx-reply',
+    'template',
+  };
+  static const _blocks = {
+    'p',
+    'div',
+    'pre',
+    'blockquote',
+    'ul',
+    'ol',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'table',
+    'tr',
+  };
   final _recognizers = <TapGestureRecognizer>[];
+  final _revealed = <String>{};
   List<InlineSpan>? _spans;
+  int _nodes = 0, _linkCount = 0, _codeBlocks = 0;
+  bool _truncated = false;
+  Uri? _previewTarget;
+  final _selection = _MessageSelectionDelegate();
 
   void _clear() {
     for (final recognizer in _recognizers) {
@@ -35,63 +84,504 @@ class _MessageTextState extends State<MessageText> {
     }
     _recognizers.clear();
     _spans = null;
+    _previewTarget = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _clear();
   }
 
   @override
   void didUpdateWidget(covariant MessageText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.body != widget.body ||
+    final contentChanged =
+        oldWidget.body != widget.body ||
+        oldWidget.formattedBody != widget.formattedBody;
+    if (contentChanged) {
+      _revealed.clear();
+    }
+    if (contentChanged ||
+        oldWidget.style != widget.style ||
         (oldWidget.onMessageLink == null) != (widget.onMessageLink == null)) {
       _clear();
     }
   }
 
-  List<InlineSpan> _body() {
-    if (_spans != null) return _spans!;
-    final spans = <InlineSpan>[];
+  TapGestureRecognizer _tap(VoidCallback action) {
+    final recognizer = TapGestureRecognizer()..onTap = action;
+    _recognizers.add(recognizer);
+    return recognizer;
+  }
+
+  bool _matrixLink(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        (uri.scheme == 'matrix' ||
+            (uri.scheme == 'https' &&
+                uri.host == 'matrix.to' &&
+                uri.userInfo.isEmpty &&
+                uri.path == '/'));
+  }
+
+  InlineSpan _link(String label, String target, {TextStyle? style}) {
+    if (label.trim().isEmpty) return TextSpan(text: label, style: style);
+    final matrix = _matrixLink(target);
+    final web = externalWebUri(target);
+    if (_linkCount >= 32 ||
+        (matrix ? widget.onMessageLink == null : web == null)) {
+      return TextSpan(text: label, style: style);
+    }
+    _linkCount++;
+    // A fragment belongs to the reader's browser. Only the document URL
+    // should be sent to the homeserver when the reader requests a preview.
+    if (!matrix && web != null) _previewTarget ??= web.removeFragment();
+    // A named HTML link cannot conceal its host behind a trusted label.
+    final shown = !matrix && label != target && label != web!.host
+        ? '$label (${web.host})'
+        : label;
+    return TextSpan(
+      text: shown,
+      style: (style ?? const TextStyle()).copyWith(
+        decoration: TextDecoration.underline,
+      ),
+      mouseCursor: SystemMouseCursors.click,
+      recognizer: _tap(() {
+        if (matrix) {
+          widget.onMessageLink!(target);
+        } else if (widget.onWebLink != null) {
+          widget.onWebLink!(target);
+        } else {
+          openExternalWebLink(context, target);
+        }
+      }),
+    );
+  }
+
+  List<InlineSpan> _plain(String value, {TextStyle? style, bool links = true}) {
+    if (!links) return [TextSpan(text: value, style: style)];
+    final result = <InlineSpan>[];
     var offset = 0;
-    if (widget.onMessageLink != null) {
-      for (final match in _links.allMatches(widget.body).take(32)) {
-        final link = match.group(0)!.replaceFirst(RegExp(r'[),.;]+$'), '');
-        spans.add(TextSpan(text: widget.body.substring(offset, match.start)));
-        final recognizer = TapGestureRecognizer()
-          ..onTap = () => widget.onMessageLink?.call(link);
-        _recognizers.add(recognizer);
-        spans.add(
-          TextSpan(
-            text: link,
-            recognizer: recognizer,
-            style: const TextStyle(decoration: TextDecoration.underline),
+    for (final match in _links.allMatches(value).take(32)) {
+      var link = match.group(0)!.replaceFirst(RegExp(r'[,.;!?:]+$'), '');
+      for (final pair in const [('(', ')'), ('[', ']'), ('{', '}')]) {
+        var excess =
+            pair.$2.allMatches(link).length - pair.$1.allMatches(link).length;
+        var end = link.length;
+        while (excess > 0 && end > 0 && link[end - 1] == pair.$2) {
+          end--;
+          excess--;
+        }
+        link = link.substring(0, end);
+      }
+      result.add(
+        TextSpan(text: value.substring(offset, match.start), style: style),
+      );
+      result.add(_link(link, link, style: style));
+      offset = match.start + link.length;
+    }
+    result.add(TextSpan(text: value.substring(offset), style: style));
+    return result;
+  }
+
+  List<InlineSpan> _node(
+    html.Node node,
+    TextStyle style,
+    int depth, {
+    bool code = false,
+    String path = '',
+    int ordinal = 1,
+  }) {
+    if (++_nodes > 2048 || depth > 32) {
+      _truncated = true;
+      return const [];
+    }
+    if (node is html.Text) {
+      return _plain(
+        code ? node.data : node.data.replaceAll(RegExp(r'\s+'), ' '),
+        style: style,
+        links: !code,
+      );
+    }
+    if (node is! html.Element || _discard.contains(node.localName)) {
+      return const [];
+    }
+    final tag = node.localName!;
+    if (tag == 'br') return const [TextSpan(text: '\n')];
+    if (tag == 'hr') return const [TextSpan(text: '\n────────\n')];
+    if (tag == 'span' && node.attributes.containsKey('data-mx-spoiler')) {
+      final id = path;
+      if (!_revealed.contains(id)) {
+        final reason = node.attributes['data-mx-spoiler'] ?? '';
+        return [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: CupertinoButton(
+              minimumSize: Size.zero,
+              padding: EdgeInsets.zero,
+              onPressed: () => setState(() {
+                _revealed.add(id);
+                _clear();
+              }),
+              child: Text(
+                reason.isEmpty
+                    ? '[Spoiler — reveal]'
+                    : '[Spoiler: ${reason.substring(0, reason.length.clamp(0, 120))} — reveal]',
+                style: widget.style
+                    .merge(style)
+                    .copyWith(decoration: TextDecoration.underline),
+              ),
+            ),
           ),
-        );
-        offset = match.start + link.length;
+        ];
       }
     }
-    spans.add(TextSpan(text: widget.body.substring(offset)));
-    return _spans = spans;
+    if (tag == 'a' &&
+        !code &&
+        node.querySelector('[data-mx-spoiler]') == null) {
+      final label = StringBuffer();
+      for (final child in node.nodes) {
+        _anchorText(child, depth + 1, label);
+      }
+      return [
+        _link(label.toString(), node.attributes['href'] ?? '', style: style),
+      ];
+    }
+    // A message can contain many tiny fences. Bound the expensive panels;
+    // additional fences still render as ordinary selectable monospace text.
+    if (tag == 'pre' &&
+        _codeBlocks < 8 &&
+        node.querySelector('[data-mx-spoiler]') == null) {
+      _codeBlocks++;
+      final source = StringBuffer();
+      for (final child in node.nodes) {
+        _codeText(child, depth + 1, source);
+      }
+      final codeElement = node.querySelector('code');
+      final hint = (codeElement?.classes ?? node.classes)
+          .where((name) => name.startsWith('language-'))
+          .firstOrNull
+          ?.substring('language-'.length);
+      // Markdown renderers terminate fenced code with one structural newline.
+      // Keep all other whitespace, including intentional trailing blank lines.
+      final text = source.toString().replaceAll('\r\n', '\n');
+      return [
+        _CodeBlockSpan(
+          code: text.endsWith('\n') ? text.substring(0, text.length - 1) : text,
+          language: hint,
+          style: widget.style,
+        ),
+      ];
+    }
+    var next = style;
+    if (const {
+      'strong',
+      'b',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+    }.contains(tag)) {
+      next = next.copyWith(fontWeight: FontWeight.w600);
+    }
+    if (tag == 'em' || tag == 'i' || tag == 'blockquote') {
+      next = next.copyWith(fontStyle: FontStyle.italic);
+    }
+    if (tag == 's' || tag == 'del' || tag == 'strike') {
+      next = next.copyWith(decoration: TextDecoration.lineThrough);
+    }
+    if (tag == 'u') next = next.copyWith(decoration: TextDecoration.underline);
+    final isCode = code || tag == 'pre' || tag == 'code';
+    if (isCode) {
+      next = next.copyWith(
+        fontFamily: 'monospace',
+        backgroundColor: BloatTheme.of(context).colors.secondaryText
+            .withValues(alpha: .10),
+      );
+    }
+    final result = <InlineSpan>[];
+    if (_blocks.contains(tag)) result.add(const TextSpan(text: '\n'));
+    if (tag == 'blockquote') result.add(TextSpan(text: '│ ', style: next));
+    if (tag == 'li') {
+      final parent = node.parent;
+      final ordered = parent?.localName == 'ol';
+      result.add(
+        TextSpan(text: ordered ? '\n$ordinal. ' : '\n• ', style: next),
+      );
+    }
+    var listOrdinal = 0;
+    for (final (index, child) in node.nodes.indexed) {
+      if (child is html.Element && child.localName == 'li') listOrdinal++;
+      result.addAll(
+        _node(
+          child,
+          next,
+          depth + 1,
+          code: isCode,
+          path: '$path.$index',
+          ordinal: listOrdinal,
+        ),
+      );
+    }
+    if (_blocks.contains(tag)) result.add(const TextSpan(text: '\n'));
+    if (tag == 'td' || tag == 'th') result.add(const TextSpan(text: '  '));
+    return result;
+  }
+
+  void _anchorText(html.Node node, int depth, StringBuffer output) {
+    if (++_nodes > 2048 || depth > 32) {
+      _truncated = true;
+      return;
+    }
+    if (node is html.Text) {
+      output.write(node.data.replaceAll(RegExp(r'\s+'), ' '));
+    } else if (node is html.Element && !_discard.contains(node.localName)) {
+      if (node.localName == 'br') output.write(' ');
+      for (final child in node.nodes) {
+        _anchorText(child, depth + 1, output);
+      }
+    }
+  }
+
+  void _codeText(html.Node node, int depth, StringBuffer output) {
+    if (++_nodes > 2048 || depth > 32) {
+      _truncated = true;
+      return;
+    }
+    if (node is html.Text) {
+      output.write(node.data);
+    } else if (node is html.Element && !_discard.contains(node.localName)) {
+      if (node.localName == 'br') output.write('\n');
+      for (final child in node.nodes) {
+        _codeText(child, depth + 1, output);
+      }
+    }
+  }
+
+  List<InlineSpan> _body() {
+    if (_spans != null) return _spans!;
+    _nodes = _linkCount = _codeBlocks = 0;
+    _truncated = false;
+    final markup = widget.formattedBody;
+    if (markup == null || markup.length > 64000) {
+      return _spans = _plain(widget.body);
+    }
+    final spans = <InlineSpan>[];
+    try {
+      for (final (index, node) in html.parseFragment(markup).nodes.indexed) {
+        spans.addAll(_node(node, const TextStyle(), 0, path: '$index'));
+      }
+      while (spans.isNotEmpty &&
+          spans.first is TextSpan &&
+          (spans.first as TextSpan).text == '\n') {
+        spans.removeAt(0);
+      }
+      while (spans.isNotEmpty &&
+          spans.last is TextSpan &&
+          (spans.last as TextSpan).text == '\n') {
+        spans.removeLast();
+      }
+      if (_truncated) {
+        spans.add(
+          const TextSpan(
+            text: '\n[Additional formatting omitted; use Copy text to read the plain message.]',
+          ),
+        );
+      }
+      if (spans.every((span) => span.toPlainText().trim().isEmpty)) {
+        return _spans = _plain(widget.body);
+      }
+      return _spans = spans;
+    } catch (_) {
+      _clear();
+      return _spans = _plain(widget.body);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Text.rich(
-    TextSpan(
-      children: [
-        ..._body(),
-        if (widget.edited)
-          TextSpan(
-            text: ' (edited)',
-            style: TextStyle(
-              fontSize: 10,
-              color: BloatTheme.of(context).colors.secondaryText,
-            ),
+  Widget build(BuildContext context) {
+    final spans = <InlineSpan>[
+      ..._body(),
+      if (widget.edited)
+        TextSpan(
+          text: ' (edited)',
+          style: TextStyle(
+            fontSize: 10,
+            color: BloatTheme.of(context).colors.secondaryText,
           ),
+        ),
+    ];
+    if (!spans.any((span) => span is _CodeBlockSpan)) {
+      return _withPreview(
+        Text.rich(TextSpan(children: spans), style: widget.style),
+      );
+    }
+    final parts = <Widget>[];
+    var prose = <InlineSpan>[];
+    void flush() {
+      while (prose.isNotEmpty &&
+          prose.first is TextSpan &&
+          (prose.first as TextSpan).text?.trim().isEmpty == true) {
+        prose.removeAt(0);
+      }
+      while (prose.isNotEmpty &&
+          prose.last is TextSpan &&
+          (prose.last as TextSpan).text?.trim().isEmpty == true) {
+        prose.removeLast();
+      }
+      if (prose.isNotEmpty) {
+        parts.add(Text.rich(TextSpan(children: prose), style: widget.style));
+      }
+      prose = [];
+    }
+
+    for (final span in spans) {
+      if (span is _CodeBlockSpan) {
+        flush();
+        parts.add(span.child);
+      } else {
+        prose.add(span);
+      }
+    }
+    flush();
+    // The IRC selection registrar sorts columns horizontally. Register this
+    // structured body once, then order its paragraphs/code vertically inside it.
+    return _withPreview(
+      SelectionContainer(
+        delegate: _selection,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: parts,
+        ),
+      ),
+    );
+  }
+
+  Widget _withPreview(Widget body) {
+    final target = _previewTarget, backend = widget.previewBackend;
+    if (target == null || backend == null) return body;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        body,
+        SelectionContainer.disabled(
+          child: _InlinePreview(
+            key: ValueKey((backend, target)),
+            backend: backend,
+            url: target,
+          ),
+        ),
       ],
-    ),
-    style: widget.style,
-  );
+    );
+  }
 
   @override
   void dispose() {
     _clear();
+    _selection.dispose();
     super.dispose();
+  }
+}
+
+class _CodeBlockSpan extends WidgetSpan {
+  _CodeBlockSpan({
+    required String code,
+    required TextStyle style,
+    String? language,
+  }) : super(
+         child: MessageCodeBlock(code: code, language: language, style: style),
+       );
+}
+
+class _MessageSelectionDelegate extends StaticSelectionContainerDelegate {
+  @override
+  SelectedContent? getSelectedContent() {
+    final selected = [
+      for (final selectable in selectables)
+        if (selectable.getSelectedContent() case final SelectedContent content)
+          if (content.plainText.isNotEmpty) content.plainText,
+    ];
+    if (selected.isEmpty) return null;
+    final output = StringBuffer(selected.first);
+    for (var i = 1; i < selected.length; i++) {
+      if (!selected[i - 1].endsWith('\n') && !selected[i].startsWith('\n')) {
+        output.write('\n');
+      }
+      output.write(selected[i]);
+    }
+    return SelectedContent(plainText: output.toString());
+  }
+}
+
+class _InlinePreview extends StatefulWidget {
+  const _InlinePreview({super.key, required this.backend, required this.url});
+  final ConversationToolsBackend backend;
+  final Uri url;
+  @override
+  State<_InlinePreview> createState() => _InlinePreviewState();
+}
+
+class _InlinePreviewState extends State<_InlinePreview> {
+  WebPreview? preview;
+  bool loading = false;
+  String? error;
+  Future<void> load() async {
+    if (loading) return;
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final data = await widget.backend.urlPreview(widget.url.toString());
+      if (mounted) setState(() => preview = data);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Preview unavailable. Retry');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = preview;
+    if (data == null) {
+      return BloatTextButton(
+        onPressed: loading ? null : load,
+        child: Text(
+          error ??
+              (loading
+                  ? 'Loading preview…'
+                  : 'Load preview from homeserver · ${widget.url.host}'),
+        ),
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          data.title.isEmpty
+              ? (data.description.isEmpty
+                    ? 'No preview available'
+                    : widget.url.host)
+              : data.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (data.description.isNotEmpty)
+          Text(
+            data.description,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: BloatTheme.of(context).text.small,
+          ),
+      ],
+    );
   }
 }

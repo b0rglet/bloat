@@ -26,12 +26,13 @@ class LoginScreen extends StatefulWidget {
     required this.onSignedIn,
     this.browserAttempt,
     this.onAbout,
+    this.onArchives,
     this.onCancel,
   });
   final SignIn signIn;
   final BrowserLoginAttempt Function()? browserAttempt;
   final ValueChanged<ChatBackend> onSignedIn;
-  final VoidCallback? onAbout;
+  final VoidCallback? onAbout, onArchives;
   final VoidCallback? onCancel;
 
   @override
@@ -53,8 +54,13 @@ class _LoginScreenState extends State<LoginScreen> {
   bool get _nativeLogin =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
+  bool get _browserLogin =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows);
+
   Future<void> _browserSignIn() async {
-    if (_busy) return;
+    if (_busy || !_browserLogin) return;
     if (_server.text.trim().isEmpty) {
       setState(() => _error = 'Enter your homeserver.');
       return;
@@ -219,11 +225,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                 : null,
                           ),
                           const SizedBox(height: 16),
-                          BloatButton.icon(
-                            onPressed: _busy ? null : _browserSignIn,
-                            icon: const Icon(CupertinoIcons.globe, size: 18),
-                            label: const Text('Continue in browser'),
-                          ),
+                          if (_browserLogin)
+                            BloatButton.icon(
+                              onPressed: _busy ? null : _browserSignIn,
+                              icon: const Icon(CupertinoIcons.globe, size: 18),
+                              label: const Text('Continue in browser'),
+                            ),
                           if (_browser != null)
                             ValueListenableBuilder<bool>(
                               valueListenable: _browser!.canCancel,
@@ -245,25 +252,27 @@ class _LoginScreenState extends State<LoginScreen> {
                                     child: const Text('Cancel browser sign-in'),
                                   ),
                             ),
-                          BloatDisclosure(
-                            tilePadding: EdgeInsets.zero,
-                            title: const Text(
-                              'Advanced browser settings',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                            children: [
-                              BloatTextField(
-                                controller: _clientId,
-                                enabled: !_busy,
-                                label: 'Registered OAuth client ID (optional)',
-                                helper: 'Only needed if your homeserver requires pre-registration.',
-                                autocorrect: false,
+                          if (_browserLogin)
+                            BloatDisclosure(
+                              tilePadding: EdgeInsets.zero,
+                              title: const Text(
+                                'Advanced browser settings',
+                                style: TextStyle(fontSize: 12),
                               ),
-                            ],
-                          ),
+                              children: [
+                                BloatTextField(
+                                  controller: _clientId,
+                                  enabled: !_busy,
+                                  label:
+                                      'Registered OAuth client ID (optional)',
+                                  helper: 'Only needed if your homeserver requires pre-registration.',
+                                  autocorrect: false,
+                                ),
+                              ],
+                            ),
                           const SizedBox(height: 16),
                           Text(
-                            'Or use your password',
+                            _browserLogin ? 'Or use your password' : 'Sign in with your password. Browser sign-in is not yet available on this platform.',
                             style: TextStyle(
                               color: colors.secondaryText,
                               fontSize: 12,
@@ -391,6 +400,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                   )
                                 : const Text('Sign in'),
                           ),
+                          if (widget.onArchives != null)
+                            BloatTextButton(
+                              onPressed: widget.onArchives,
+                              child: const Text('Search archived messages'),
+                            ),
                           const SizedBox(height: 22),
                           Text(
                             'After signing in, open Account settings to verify this device or restore your encryption keys.',

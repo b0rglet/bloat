@@ -115,15 +115,22 @@ Future<void> main() async {
       throw StateError('Old encrypted file bytes mismatch.');
     }
     await until(
-      () =>
-          results?.results.any(
-                (m) => m.body == 'Live historyneedle while browsing media',
-              ) ==
-              true &&
-          active.any(
-            (m) => m.body == 'Live historyneedle while browsing media',
-          ),
+      () => active.any(
+        (m) => m.body == 'Live historyneedle while browsing media',
+      ),
     );
+    // New arrivals do not reorder an already visible search page. Refresh
+    // explicitly after the live sync, as the app's Refresh results action does.
+    final refreshed = await session
+        .searchCachedMessages('historyneedle', roomId: room)
+        .firstWhere((batch) => batch.complete && !batch.invalidated)
+        .timeout(const Duration(seconds: 30));
+    results = refreshed;
+    if (!refreshed.results.any(
+      (m) => m.body == 'Live historyneedle while browsing media',
+    )) {
+      throw StateError('Refreshed local search missed the live message.');
+    }
     if (summary!.fullyReadEventId != fullyRead) {
       throw StateError('Browsing media advanced the read marker.');
     }

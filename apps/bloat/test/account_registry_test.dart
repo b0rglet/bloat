@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bloat/core/models.dart';
+import 'package:bloat/core/native_history_archive.dart';
 import 'package:bloat/platform/account_registry.dart';
 import 'package:bloat/platform/desktop_services.dart';
 import 'package:bloat/platform/session_vault.dart';
@@ -91,6 +93,101 @@ void main() {
   final registry = AccountRegistry(
     namespace: namespace,
     storage: CallbackSecureAppStorage(handler),
+  );
+  test(
+    'discover readable archives alongside a damaged older record and retry',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'bloat-archive-discovery-',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final store = Directory('${root.path}/accounts/${bob.storeId}');
+      await store.create(recursive: true);
+      await Directory('${root.path}/accounts/${alice.storeId}').create();
+      final brokenKey = '$namespace.archived-store.${alice.storeId}';
+      values[brokenKey] = '{';
+      await registry.vaultForAccount(bob.storeId).preserveStoreKey(bob);
+      final found = await loadHistoryArchives(
+        registry: registry,
+        storageRoot: root.path,
+      );
+      expect(found.unreadable, 1);
+      expect(found.entries.single.deviceId, bob.deviceId);
+      final reader = found.entries.single;
+      addTearDown(reader.dispose);
+      await store.delete();
+      await expectLater(
+        reader.searchCachedMessages('history'),
+        emitsError(
+          isA<ChatFailure>().having(
+            (e) => e.message,
+            'error',
+            contains('local files'),
+          ),
+        ),
+      );
+      await store.create();
+      values.remove('$namespace.archived-store.${bob.storeId}');
+      await expectLater(
+        reader.searchCachedMessages('history'),
+        emitsError(
+          isA<ChatFailure>().having(
+            (e) => e.message,
+            'error',
+            contains('secure key'),
+          ),
+        ),
+      );
+      values[brokenKey] = jsonEncode({
+        'storeId': alice.storeId,
+        'userId': alice.userId,
+        'deviceId': alice.deviceId,
+        'storeSecret': alice.storeSecret,
+      });
+      final recovered = await loadHistoryArchives(
+        registry: registry,
+        storageRoot: root.path,
+      );
+      expect(recovered.unreadable, 0);
+      expect(
+        recovered.entries.map((e) => e.storeId),
+        unorderedEquals([alice.storeId, bob.storeId]),
+      );
+      for (final entry in recovered.entries) {
+        entry.dispose();
+      }
+    },
+  );
+  test(
+    'archive catalog imports old sign-outs and excludes active devices',
+    () async {
+      await registry.register(alice);
+      final a = registry.vaultForAccount(alice.storeId);
+      await a.preserveStoreKey(alice);
+      values['$namespace.archived-store.${bob.storeId}'] = jsonEncode({
+        'storeId': bob.storeId,
+        'storeSecret': bob.storeSecret,
+        'userId': bob.userId,
+        'deviceId': bob.deviceId,
+      });
+      final list = await registry.listArchives([alice.storeId, bob.storeId]);
+      expect(list.entries.single.storeId, bob.storeId);
+      expect(list.unreadable, 0);
+      await a.delete();
+      expect(
+        (await registry.listArchives([])).entries.map((v) => v.storeId),
+        unorderedEquals([alice.storeId, bob.storeId]),
+      );
+      expect(
+        values['$namespace.archives.v1'],
+        isNot(contains(alice.storeSecret)),
+      );
+      await a.deleteArchivedStoreKey(alice.storeId);
+      expect(
+        (await registry.listArchives([])).entries.single.storeId,
+        bob.storeId,
+      );
+    },
   );
 
   SessionVault vault(StoredAccount value) =>

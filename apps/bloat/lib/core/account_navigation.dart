@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'chat_controller.dart';
+import 'maintenance_backend.dart';
 import 'models.dart';
 
 /// Presentation identity. Matrix room IDs remain unchanged inside each account.
@@ -41,6 +42,33 @@ class AccountInvitationEntry {
 class AccountNavigation extends ChangeNotifier {
   AccountNavigation({bool grouped = true}) {
     _grouped = grouped;
+  }
+
+  Map<String, ArchivedHistoryBackend> _archives = const {};
+  Map<String, ArchivedHistoryBackend> get archives => _archives;
+  String? archiveError;
+  Future<void> Function()? retryArchives;
+  void updateArchives(List<ArchivedHistoryBackend>? entries, {String? error}) {
+    archiveError = error;
+    if (entries != null) {
+      final next = <String, ArchivedHistoryBackend>{};
+      for (final entry in entries) {
+        final previous = _archives[entry.storeId];
+        if (previous != null &&
+            previous.userId == entry.userId &&
+            previous.deviceId == entry.deviceId) {
+          next[entry.storeId] = previous;
+          if (!identical(previous, entry)) entry.dispose();
+        } else {
+          next[entry.storeId] = entry;
+        }
+      }
+      for (final entry in _archives.entries) {
+        if (!identical(next[entry.key], entry.value)) entry.value.dispose();
+      }
+      _archives = Map.unmodifiable(next);
+    }
+    notifyListeners();
   }
 
   List<AccountView> _accounts = const [];
@@ -204,7 +232,11 @@ class AccountNavigation extends ChangeNotifier {
     }
   }
 
-  Future<void> openRoom(AccountRoomRef ref, {String? eventId}) async {
+  Future<void> openRoom(
+    AccountRoomRef ref, {
+    String? eventId,
+    String? threadRoot,
+  }) async {
     final owner = account(ref.accountId)?.controller;
     final room = owner?.rooms.value
         .where((room) => room.id == ref.roomId)
@@ -225,7 +257,7 @@ class AccountNavigation extends ChangeNotifier {
     if (eventId == null) {
       await owner.selectRoom(room);
     } else {
-      await owner.navigateToCachedEvent(room, eventId);
+      await owner.navigateToCachedEvent(room, eventId, threadRoot: threadRoot);
     }
   }
 
@@ -243,6 +275,9 @@ class AccountNavigation extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final archive in _archives.values) {
+      archive.dispose();
+    }
     for (final entry in _listeners.entries) {
       entry.key.removeListener(entry.value);
     }

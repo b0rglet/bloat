@@ -21,6 +21,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
   private var files: DesktopFilesNative
   private let storage = DesktopStorageNative()
   private var credentialsFactory: DesktopCredentialsFactory?
+  private var mediaFactory: DesktopMediaFactory?
   private let dropGate = DesktopDropGate()
   private var container: AttachmentDropView?
   private weak var contentHost: DesktopContentHost?
@@ -49,6 +50,9 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       resolveFlutterView: { [weak instance] window in instance?.flutterView(in: window) })
     instance.credentialsFactory = credentialsFactory
     registrar.register(credentialsFactory, withId: DesktopCredentialsFactory.viewType)
+    let mediaFactory = DesktopMediaFactory(messenger: registrar.messenger)
+    instance.mediaFactory = mediaFactory
+    registrar.register(mediaFactory, withId: DesktopMediaFactory.viewType)
     let channel = FlutterMethodChannel(name: "dev.slopbot.desktop_services/methods", binaryMessenger: registrar.messenger)
     channel.setMethodCallHandler { [weak instance] call, result in
       guard let instance = instance else { result(FlutterError(code: "notReady", message: "Desktop engine detached.", details: nil)); return }
@@ -74,7 +78,10 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     }
     _ = ownNotifications()
     files.dropped = { [weak self] context, values in
-      guard let self = self, !self.disposed, self.dropGate.accepts(context) else { return }
+      guard let self = self else { return }
+      guard !self.disposed, self.dropGate.accepts(context), self.sink != nil else {
+        self.files.discard(values); return
+      }
       if let message = values.first?["error"] as? String { self.sink?(["type":"dropError", "message":message, "context":context.wire]) }
       else { self.sink?(["type":"files", "files":values, "context":context.wire]) }
     }
@@ -390,6 +397,9 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     case "files.pick": files.pick(reply, in: targetWindow)
     case "files.paste": files.paste(reply)
     case "files.save": files.save(args, in: targetWindow, result: reply)
+    case "files.beginSave": files.beginSave(args, in: targetWindow, result: reply)
+    case "files.read", "files.closeRead": files.readChunk(args, close: call.method == "files.closeRead", result: reply)
+    case "files.writeSave", "files.commitSave", "files.cancelSave": files.updateSave(call.method, args, in: targetWindow, result: reply)
     case "authentication.start": authenticate(args, in: targetWindow, reply)
     case "authentication.cancel":
       guard browser == nil || browserWindow === targetWindow else { reply(error("notReady", "Another window owns browser authentication.")); return }
@@ -631,7 +641,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     heldResponse = nil; holdNextResponse = false
     #endif
     for observer in observers { NotificationCenter.default.removeObserver(observer) }; observers.removeAll()
-    cancelBrowser(); credentialsFactory?.dispose(); dropGate.bind(nil); files.dispose(); container?.receiveFiles = nil; container?.acceptsFiles = nil
+    cancelBrowser(); credentialsFactory?.dispose(); mediaFactory?.dispose(); dropGate.bind(nil); files.dispose(); container?.receiveFiles = nil; container?.acceptsFiles = nil
     if let window = window { contentHost?.restore(in: window) }
     contentHost = nil
     container = nil
@@ -646,5 +656,6 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
     browser?.cancel()
     credentialsFactory?.dispose()
+    mediaFactory?.dispose()
   }
 }

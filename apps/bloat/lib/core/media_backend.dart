@@ -29,6 +29,23 @@ abstract interface class MediaBackend {
   Future<Uint8List> downloadAttachment(String roomId, String messageId);
 }
 
+/// Bounded transfer API; file size is independent from preview memory limits.
+abstract interface class MediaTransferBackend {
+  Future<void> sendAttachmentStream(
+    String roomId,
+    String name,
+    String mime,
+    int size,
+    Stream<Uint8List> chunks, {
+    String? threadRoot,
+  });
+  Stream<Uint8List> downloadAttachmentStream(
+    String roomId,
+    String messageId,
+    String contentRevision,
+  );
+}
+
 /// Production downloads bind the visible attachment revision to its bytes.
 /// Test/preview backends can keep implementing the simpler MediaBackend.
 abstract interface class RevisionedMediaBackend {

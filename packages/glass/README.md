@@ -137,8 +137,12 @@ is a Glass choice, not an Apple-mandated number. The field reserves its clear
 affordance so typing does not change its height.
 
 `GlassButtonStyle.tinted` provides a lightly tinted, solid selected fill. Use it
-or `.plain` when a control already sits on a shared glass plane. Selected
-segments and navigation items use it so their parent material is blurred once.
+or `.plain` when a control already sits on a shared glass plane. Navigation
+items use it so their parent material is blurred once. `.secondary` provides a
+neutral bordered action without accent tint or blur. On macOS, segmented
+controls use this neutral selection on a shallow solid track, switches and
+sliders use compact pointer proportions, and ordinary button labels use regular
+weight. Other platforms retain their existing control dimensions and styling.
 
 ## Accessibility and material placement
 

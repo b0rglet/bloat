@@ -154,6 +154,51 @@ class SavedNavigationRoomUpdates extends NavigationRoomUpdates
 }
 
 void main() {
+  test('a full main-room window continues into older SDK history', () async {
+    final backend = NavigationBackend();
+    final controller = ChatController(backend)..start();
+    try {
+      await controller.selectRoom(firstRoom);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.timeline.value.messages.length, 500);
+      expect(controller.timeline.value.canLoadEarlier, isTrue);
+      await controller.loadEarlier();
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.focused.single.$3, r'$event-120');
+      expect(controller.timeline.value.messages.first.eventId, r'$event-90');
+      expect(controller.timeline.value.preservePosition, isTrue);
+      expect(controller.timeline.value.canLoadEarlier, isTrue);
+      expect(controller.timeline.value.canLoadNewer, isTrue);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  test('room window rollover accounts for filtered thread replies', () async {
+    final backend = NavigationBackend();
+    backend.history[121] = ChatMessage(
+      id: 'row-121',
+      eventId: r'$event-121',
+      threadRootId: r'$root',
+      senderId: '@peer:test',
+      senderName: 'Peer',
+      body: 'Thread reply',
+      timestamp: DateTime(2026),
+    );
+    final controller = ChatController(backend)..start();
+    try {
+      await controller.selectRoom(firstRoom);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.timeline.value.messages.length, 499);
+      await controller.loadEarlier();
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.focused.single.$3, r'$event-120');
+      expect(controller.timeline.value.messages.first.eventId, r'$event-90');
+    } finally {
+      await controller.dispose();
+    }
+  });
+
   for (final scrollAway in [false, true]) {
     testWidgets(
       'late decryption reveals the target unless the reader scrolled ($scrollAway)',
@@ -246,6 +291,26 @@ void main() {
       await controller.dispose();
     },
   );
+
+  test('a known thread reply opens at its event from a room pin', () async {
+    final backend = ThreadNavigationBackend();
+    backend.history[121] = ChatMessage(
+      id: 'row-121',
+      eventId: r'$reply',
+      threadRootId: r'$thread-root',
+      senderId: '@peer:test',
+      senderName: 'Peer',
+      body: 'Pinned reply',
+      timestamp: DateTime(2026),
+    );
+    final controller = ChatController(backend)..start();
+    addTearDown(controller.dispose);
+    await controller.selectRoom(firstRoom);
+    await Future<void>.delayed(Duration.zero);
+    await controller.navigateToCachedEvent(firstRoom, r'$reply');
+    expect(controller.timeline.value.threadRootId, r'$thread-root');
+    expect(controller.timeline.value.focusEventId, r'$reply');
+  });
 
   testWidgets(
     'the production shell preserves the composer during a same-room event jump',

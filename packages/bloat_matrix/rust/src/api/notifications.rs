@@ -23,7 +23,8 @@ struct NotificationPreview {
 }
 
 fn notification_preview(event: &serde_json::Value) -> Option<NotificationPreview> {
-    if event["content"]["m.relates_to"]["rel_type"] == "m.replace"
+    if super::thread_names::is_name_event(event)
+        || event["content"]["m.relates_to"]["rel_type"] == "m.replace"
         || event["unsigned"].get("redacted_because").is_some()
     {
         return None;

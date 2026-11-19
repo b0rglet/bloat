@@ -1,16 +1,21 @@
 import '../../app/glass_widgets.dart';
 import '../../app/message_warning_icon.dart';
 
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:desktop_services/desktop_services.dart' show DesktopMediaPlayer;
 
 import '../../app/native_widgets.dart';
 
 import '../../core/media_backend.dart';
 import '../../core/models.dart';
 import '../../platform/desktop_services.dart';
+import 'image_viewer.dart';
 
 /// Preview bytes belong only to a mounted, visible row. The SDK owns disk cache.
 class AttachmentView extends StatefulWidget {
@@ -19,6 +24,7 @@ class AttachmentView extends StatefulWidget {
     required this.attachment,
     required this.status,
     required this.load,
+    this.stream,
     this.desktop = const DesktopServices(),
     this.autoPreview = false,
   }) : attribution = null,
@@ -34,6 +40,7 @@ class AttachmentView extends StatefulWidget {
     required this.attachment,
     required this.status,
     required this.load,
+    this.stream,
     required String this.attribution,
     this.timestampLabel,
     this.warning,
@@ -45,6 +52,7 @@ class AttachmentView extends StatefulWidget {
   final Attachment attachment;
   final SendStatus status;
   final Future<Uint8List> Function()? load;
+  final Stream<Uint8List> Function()? stream;
   final DesktopServices desktop;
   final bool autoPreview;
   final String? attribution, timestampLabel, warning;
@@ -56,12 +64,16 @@ class AttachmentView extends StatefulWidget {
 
 class _AttachmentViewState extends State<AttachmentView> {
   Uint8List? _preview;
+  Uint8List? _playback;
   bool _busy = false;
-  String? _error;
+  bool _viewerOpen = false;
+  String? _error, _saved;
   ImageProvider? _image;
   int _previewGeneration = 0;
   int _contentGeneration = 0;
   bool _pendingPreview = false;
+  StreamIterator<Uint8List>? _saveIterator;
+  DesktopFileSave? _saveDestination;
   @override
   void initState() {
     super.initState();
@@ -81,9 +93,11 @@ class _AttachmentViewState extends State<AttachmentView> {
         old.encrypted != current.encrypted;
     if (contentChanged) {
       _contentGeneration++;
+      _cancelSave();
       _previewGeneration++;
       _clearPreview();
-      _error = null;
+      _playback = null;
+      _error = _saved = null;
       _pendingPreview = widget.autoPreview && current.image;
     } else if (!widget.autoPreview && oldWidget.autoPreview) {
       _previewGeneration++;
@@ -118,24 +132,85 @@ class _AttachmentViewState extends State<AttachmentView> {
   @override
   void dispose() {
     _previewGeneration++;
+    _cancelSave();
     _image?.evict();
     super.dispose();
   }
 
-  Future<void> _download({bool preview = false}) async {
+  void _cancelSave() {
+    final iterator = _saveIterator, destination = _saveDestination;
+    _saveIterator = null;
+    _saveDestination = null;
+    if (iterator != null) {
+      unawaited(iterator.cancel().catchError((Object _) {}));
+    }
+    if (destination != null) {
+      unawaited(destination.cancel().catchError((Object _) {}));
+    }
+  }
+
+  Future<void> _download({bool preview = false, bool playback = false}) async {
     if (_busy ||
         widget.load == null ||
-        !preview && !widget.desktop.filesAvailable) {
+        !preview && !playback && !widget.desktop.filesAvailable) {
       return;
     }
     final generation = _previewGeneration,
         contentGeneration = _contentGeneration;
     final attachment = widget.attachment, load = widget.load!;
+    final desktop = widget.desktop;
+    final viewId =
+        !preview && !playback && defaultTargetPlatform == TargetPlatform.macOS
+        ? View.of(context).viewId
+        : null;
+    var saving = false;
     setState(() {
       _busy = true;
-      _error = null;
+      _error = _saved = null;
     });
     try {
+      if (!preview && !playback && widget.stream != null) {
+        final stream = widget.stream!;
+        saving = true;
+        final destination = await desktop.beginFileSave(
+          attachment.name,
+          viewId: viewId,
+        );
+        if (destination == null) return;
+        var committed = false;
+        StreamIterator<Uint8List>? iterator;
+        try {
+          if (!mounted || contentGeneration != _contentGeneration) return;
+          _saveDestination = destination;
+          saving = false;
+          iterator = StreamIterator(stream());
+          _saveIterator = iterator;
+          while (await iterator.moveNext()) {
+            if (!mounted || contentGeneration != _contentGeneration) return;
+            saving = true;
+            await destination.write(iterator.current);
+            saving = false;
+          }
+          if (!mounted || contentGeneration != _contentGeneration) return;
+          saving = true;
+          await destination.commit();
+          committed = true;
+          if (mounted && contentGeneration == _contentGeneration) {
+            setState(() => _saved = 'Attachment saved.');
+          }
+        } finally {
+          if (identical(_saveIterator, iterator)) _saveIterator = null;
+          if (identical(_saveDestination, destination)) _saveDestination = null;
+          if (iterator != null) {
+            unawaited(iterator.cancel().catchError((Object _) {}));
+          }
+          if (!committed) {
+            // Preserve the download/write error if cleanup also fails.
+            await destination.cancel().catchError((Object _) {});
+          }
+        }
+        return;
+      }
       final bytes = await load();
       if (!mounted ||
           contentGeneration != _contentGeneration ||
@@ -173,8 +248,20 @@ class _AttachmentViewState extends State<AttachmentView> {
             );
           });
         }
+      } else if (playback) {
+        if (DesktopMediaPlayer.supports(attachment.mime)) {
+          setState(() => _playback = bytes);
+        }
       } else if (mounted) {
-        await widget.desktop.saveAttachment(attachment.name, bytes);
+        saving = true;
+        final saved = await desktop.saveAttachment(
+          attachment.name,
+          bytes,
+          viewId: viewId,
+        );
+        if (mounted && contentGeneration == _contentGeneration && saved) {
+          setState(() => _saved = 'Attachment saved.');
+        }
       }
     } catch (error) {
       if (mounted &&
@@ -183,9 +270,17 @@ class _AttachmentViewState extends State<AttachmentView> {
         setState(
           () => _error = error is ChatFailure
               ? error.message
-              : error is PlatformException && error.code == 'unsupported'
+              : saving &&
+                    error is PlatformException &&
+                    error.code == 'unsupported'
               ? 'Saving attachments is unavailable on this platform.'
-              : 'Could not load the attachment. It may be unavailable or exceed the preview limits.',
+              : saving
+              ? 'Could not save the attachment. Try again.'
+              : preview
+              ? 'Could not load the attachment. It may be unavailable or exceed the preview limits.'
+              : playback
+              ? 'Could not load playback. Save this file to use another player.'
+              : 'Could not load the attachment. Try again.',
         );
       }
     } finally {
@@ -194,6 +289,122 @@ class _AttachmentViewState extends State<AttachmentView> {
         _startPendingPreview();
       }
     }
+  }
+
+  Future<void> _viewImage() async {
+    final bytes = _preview;
+    if (bytes == null || _viewerOpen) return;
+    final name = widget.attachment.name, desktop = widget.desktop;
+    final viewId = defaultTargetPlatform == TargetPlatform.macOS
+        ? View.of(context).viewId
+        : null;
+    _viewerOpen = true;
+    try {
+      await showBloatDialog<void>(
+        context: context,
+        builder: (_) => ImageViewer(
+          bytes: bytes,
+          name: name,
+          onSave: desktop.filesAvailable
+              ? () => desktop.saveAttachment(name, bytes, viewId: viewId)
+              : null,
+        ),
+      );
+    } finally {
+      _viewerOpen = false;
+    }
+  }
+
+  Widget _previewButton(Widget child) => GlassTooltip(
+    message: 'View image',
+    excludeFromSemantics: true,
+    child: MouseRegion(
+      cursor: SystemMouseCursors.zoomIn,
+      child: CupertinoButton(
+        padding: EdgeInsets.zero,
+        minimumSize: Size.zero,
+        onPressed: _viewImage,
+        child: child,
+      ),
+    ),
+  );
+
+  String get _mime => widget.attachment.mime.toLowerCase();
+  bool get _isPlayableKind =>
+      _mime.startsWith('audio/') || _mime.startsWith('video/');
+
+  Widget? _feedback(BuildContext context) {
+    final theme = BloatTheme.of(context);
+    final unsupported =
+        _isPlayableKind && !DesktopMediaPlayer.supports(widget.attachment.mime);
+    final text =
+        _error ??
+        _saved ??
+        (unsupported
+            ? widget.desktop.filesAvailable
+                  ? 'Playback unavailable. Save this file to use another player.'
+                  : 'Playback is unavailable on this platform.'
+            : null);
+    if (text == null) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Semantics(
+        liveRegion: _error != null || _saved != null,
+        child: Text(
+          text,
+          style: theme.text.small.copyWith(
+            color: _error == null
+                ? theme.colors.secondaryText
+                : theme.colors.error,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _player() => SizedBox(
+    height: _mime.startsWith('video/') ? 240 : 80,
+    child: DesktopMediaPlayer(
+      key: ObjectKey(_playback),
+      bytes: _playback!,
+      mime: widget.attachment.mime,
+      onError: (error) {
+        if (mounted) {
+          setState(() {
+            _playback = null;
+            _error = error.message;
+          });
+        }
+      },
+    ),
+  );
+
+  Widget _playButton({bool compact = false}) {
+    final supported = DesktopMediaPlayer.supports(widget.attachment.mime);
+    final action = _playback != null
+        ? () => setState(() => _playback = null)
+        : _busy || widget.load == null || !supported
+        ? null
+        : () => _download(playback: true);
+    final label = _playback != null ? 'Close player' : 'Open player';
+    final tooltip = supported
+        ? label
+        : 'Playback for this format is unavailable on this platform.';
+    return compact
+        ? BloatIconButton(
+            tooltip: tooltip,
+            onPressed: action,
+            icon: Icon(
+              _playback == null
+                  ? CupertinoIcons.play_circle
+                  : CupertinoIcons.stop_circle,
+              size: 18,
+            ),
+          )
+        : GlassTooltip(
+            message: tooltip,
+            child: BloatTextButton(onPressed: action, child: Text(label)),
+          );
   }
 
   @override
@@ -209,16 +420,20 @@ class _AttachmentViewState extends State<AttachmentView> {
           if (_preview != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Image(
-                image: _image!,
-                width: 256,
-                height: 192,
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) =>
-                    const Text('Image preview unavailable'),
+              child: _previewButton(
+                Image(
+                  image: _image!,
+                  width: 256,
+                  height: 192,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  semanticLabel: 'View image: ${file.name}',
+                  errorBuilder: (_, _, _) =>
+                      const Text('Image preview unavailable'),
+                ),
               ),
             ),
+          if (_playback != null) _player(),
           Wrap(
             spacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -240,6 +455,12 @@ class _AttachmentViewState extends State<AttachmentView> {
                       : () => _download(preview: true),
                   child: const Text('Load preview'),
                 ),
+              if (_preview != null)
+                BloatTextButton(
+                  onPressed: _viewImage,
+                  child: const Text('View image'),
+                ),
+              if (_isPlayableKind) _playButton(),
               GlassTooltip(
                 message: widget.desktop.filesAvailable
                     ? 'Save attachment'
@@ -271,14 +492,7 @@ class _AttachmentViewState extends State<AttachmentView> {
                 ),
             ],
           ),
-          if (_error != null)
-            Text(
-              _error!,
-              style: TextStyle(
-                color: BloatTheme.of(context).colors.error,
-                fontSize: 12,
-              ),
-            ),
+          ?_feedback(context),
         ],
       ),
     );
@@ -289,13 +503,13 @@ class _AttachmentViewState extends State<AttachmentView> {
     final type = file.mime.split('/').last.toUpperCase();
     final kind = file.image
         ? 'Image'
-        : file.mime == 'application/pdf'
+        : _mime == 'application/pdf'
         ? 'PDF'
-        : file.mime.startsWith('audio/')
+        : _mime.startsWith('audio/')
         ? 'Audio'
-        : file.mime.startsWith('video/')
+        : _mime.startsWith('video/')
         ? 'Video'
-        : file.mime.startsWith('text/')
+        : _mime.startsWith('text/')
         ? 'Text'
         : 'File';
     final size = file.size <= 0
@@ -320,9 +534,9 @@ class _AttachmentViewState extends State<AttachmentView> {
               child: Icon(
                 file.image
                     ? CupertinoIcons.photo
-                    : file.mime.startsWith('audio/')
+                    : _mime.startsWith('audio/')
                     ? CupertinoIcons.music_note_2
-                    : file.mime.startsWith('video/')
+                    : _mime.startsWith('video/')
                     ? CupertinoIcons.film
                     : CupertinoIcons.doc_text,
                 color: theme.colors.secondaryText,
@@ -359,24 +573,28 @@ class _AttachmentViewState extends State<AttachmentView> {
         if (_preview != null)
           Padding(
             padding: const EdgeInsets.only(top: 10, bottom: 4),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: ColoredBox(
-                color: theme.colors.mutedSurface,
-                child: AspectRatio(
-                  aspectRatio: 1.6,
-                  child: Image(
-                    image: _image!,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                    semanticLabel: file.name,
-                    errorBuilder: (_, _, _) =>
-                        const Center(child: Text('Image preview unavailable')),
+            child: _previewButton(
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: ColoredBox(
+                  color: theme.colors.mutedSurface,
+                  child: AspectRatio(
+                    aspectRatio: 1.6,
+                    child: Image(
+                      image: _image!,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                      semanticLabel: 'View image: ${file.name}',
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Text('Image preview unavailable'),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+        if (_playback != null) _player(),
         const SizedBox(height: 5),
         Row(
           children: [
@@ -423,6 +641,16 @@ class _AttachmentViewState extends State<AttachmentView> {
                     : () => _download(preview: true),
                 icon: const Icon(CupertinoIcons.eye, size: 15),
               ),
+            if (_preview != null)
+              BloatIconButton(
+                tooltip: 'View image',
+                onPressed: _viewImage,
+                icon: const Icon(
+                  CupertinoIcons.arrow_up_left_arrow_down_right,
+                  size: 15,
+                ),
+              ),
+            if (_isPlayableKind) _playButton(compact: true),
             BloatIconButton(
               tooltip: widget.desktop.filesAvailable
                   ? 'Save attachment'
@@ -453,17 +681,7 @@ class _AttachmentViewState extends State<AttachmentView> {
                 : null,
             semanticsLabel: 'Uploading attachment',
           ),
-        if (_error case final error?)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                error,
-                style: theme.text.small.copyWith(color: theme.colors.error),
-              ),
-            ),
-          ),
+        ?_feedback(context),
       ],
     );
   }
@@ -477,6 +695,13 @@ Widget? attachmentViewFor(Object backend, String roomId, ChatMessage message) {
     status: message.status,
     load: backend is MediaBackend
         ? () => downloadMessageAttachment(backend, roomId, message)
+        : null,
+    stream: backend is MediaTransferBackend
+        ? () => backend.downloadAttachmentStream(
+            roomId,
+            message.id,
+            attachment.contentRevision,
+          )
         : null,
   );
 }

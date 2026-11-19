@@ -129,16 +129,19 @@ checks ownership before changing existing entries or a shortcut. Registration
 failure does not disable messaging or credential storage; notification/browser
 capabilities and calls reflect the failed OS registration.
 
-File selection is limited to four files and 16 MiB per file. PNG/DIB clipboard
-images have bounded source dimensions and are resized to at most 2048 pixels
-before PNG encoding. File reads, image encoding and dialogs run on a worker with
+File selection allows four files at a time. Ordinary files are held by opaque
+native handles and read in bounded chunks, without a fixed total attachment-size
+limit. PNG/DIB clipboard images retain their dimensions within the clipboard
+decode/buffer safety bounds. File reads, image encoding and dialogs run on a worker with
 its own COM apartment. Drops capture the opaque context and epoch at acceptance,
 so switching conversations cannot retarget a pending result. Ordinary paths and
 image bytes are captured before a producer returns. Virtual-file producers with
 `IDataObjectAsyncCapability` negotiate background extraction and receive
 `EndOperation`; other producers supply bounded data synchronously as required by
 OLE. Slow non-async producers can therefore still delay their Drop call.
-Virtual streams are rewound and read with bounded, validated byte counts and
+Virtual-provider imports retain a 16 MiB buffered bound: larger files can be
+saved to disk and attached through the streamed file path. Virtual streams are
+rewound and read with bounded, validated byte counts and
 both EOF conventions. Memory-backed virtual files use the descriptor's valid
 file length to exclude allocation padding; null/mismatched media and invalid
 lengths are rejected.

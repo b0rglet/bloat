@@ -8,7 +8,10 @@ import '../../core/chat_controller.dart';
 import '../../core/chat_backend.dart';
 import '../../core/models.dart';
 import '../../core/room_directory_backend.dart';
+import '../../core/conversation_tools_backend.dart';
+import '../../core/room_features_backend.dart';
 import '../account/user_verification.dart';
+import 'member_safety_dialog.dart';
 
 class RoomDirectoryDialog extends StatefulWidget {
   const RoomDirectoryDialog({
@@ -34,6 +37,8 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
       _topic = TextEditingController(),
       _invite = TextEditingController();
   RoomDirectory? _directory;
+  final _pageCursors = <String?>[null];
+  int _page = 0;
   String? _error, _notice;
   String _savedName = '', _savedTopic = '';
   Timer? _debounce;
@@ -46,24 +51,36 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  Future<void> _load({int page = 0}) async {
     final generation = ++_generation;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final value = await widget.backend.roomDirectory(
-        widget.room.id,
-        query: _search.text,
-      );
+      final backend = widget.backend;
+      final value = backend is PagedRoomDirectoryBackend
+          ? await (backend as PagedRoomDirectoryBackend).roomDirectoryPage(
+              widget.room.id,
+              query: _search.text,
+              from: _pageCursors[page],
+            )
+          : await backend.roomDirectory(widget.room.id, query: _search.text);
       if (!mounted || generation != _generation) return;
       setState(() {
-        if (_directory == null) {
-          _name.text = _savedName = value.name;
-          _topic.text = _savedTopic = value.topic;
+        final previous = _directory;
+        if (previous?.name != value.name) {
+          if (_name.text == _savedName) _name.text = value.name;
+          _savedName = value.name;
+        }
+        if (previous?.topic != value.topic) {
+          if (_topic.text == _savedTopic) _topic.text = value.topic;
+          _savedTopic = value.topic;
         }
         _directory = value;
+        _page = page;
+        _pageCursors.removeRange(page + 1, _pageCursors.length);
+        if (value.nextCursor case final cursor?) _pageCursors.add(cursor);
       });
     } catch (error) {
       if (mounted && generation == _generation) {
@@ -172,6 +189,7 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
   @override
   Widget build(BuildContext context) {
     final value = _directory;
+    final safety = widget.controller?.accountBackend ?? widget.backend;
     return PopScope(
       canPop: !_busy,
       child: _frame(
@@ -216,6 +234,14 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                           onChanged: (_) {
                             _debounce?.cancel();
                             _generation++;
+                            // Existing page cursors belong to the old query.
+                            setState(() {
+                              _loading = true;
+                              _page = 0;
+                              _pageCursors
+                                ..clear()
+                                ..add(null);
+                            });
                             _debounce = Timer(
                               const Duration(milliseconds: 200),
                               _load,
@@ -234,7 +260,7 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Text(
-                        '${value.total} members · ${value.matched} matching${value.matched > value.members.length ? ' · first ${value.members.length} shown; narrow your search' : ''}',
+                        '${value.total} members · ${value.matched} matching${_pageCursors.length > 1 ? ' · page ${_page + 1}' : ''}',
                         style: BloatTheme.of(context).text.small,
                       ),
                     ),
@@ -259,7 +285,11 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        '${person.name}${person.membership == 'invite' ? ' · Invited' : ''}',
+                                        '${person.name}${person.membership == 'invite'
+                                            ? ' · Invited'
+                                            : person.membership == 'ban'
+                                            ? ' · Banned'
+                                            : ''}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -283,13 +313,60 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                                     ),
                                     child: const Text('Verify user…'),
                                   ),
+                                if (safety is RoomAdministrationBackend)
+                                  BloatIconButton(
+                                    tooltip: 'Actions for ${person.id}',
+                                    onPressed: _busy
+                                        ? null
+                                        : () async {
+                                            await showMemberSafety(
+                                              context,
+                                              backend: safety,
+                                              roomId: widget.room.id,
+                                              userId: person.id,
+                                            );
+                                            if (mounted) await _load();
+                                          },
+                                    icon: const Icon(
+                                      CupertinoIcons.ellipsis,
+                                      size: 18,
+                                    ),
+                                  ),
                               ],
                             ),
                           );
                         },
                       ),
                     ),
+                    if (_pageCursors.length > 1)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          BloatTextButton(
+                            onPressed: _loading || _busy || _page == 0
+                                ? null
+                                : () => _load(page: _page - 1),
+                            child: const Text('Previous'),
+                          ),
+                          BloatTextButton(
+                            onPressed:
+                                _loading ||
+                                    _busy ||
+                                    _page + 1 >= _pageCursors.length
+                                ? null
+                                : () => _load(page: _page + 1),
+                            child: const Text('Next'),
+                          ),
+                        ],
+                      ),
                     const BloatDivider(),
+                    if (safety is RoomAdministrationBackend)
+                      BloatTextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => showIgnoredUsers(context, safety),
+                        child: const Text('Manage ignored users…'),
+                      ),
                     _setting(
                       'Name',
                       _name,
@@ -337,7 +414,7 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                                       widget.room.id,
                                       _invite.text.trim(),
                                     );
-                                    _invite.clear();
+                                    if (mounted) _invite.clear();
                                   }, 'Invitation sent.'),
                             child: const Text('Invite'),
                           ),
@@ -374,10 +451,14 @@ class CreateRoomDialog extends StatefulWidget {
 
 class _CreateRoomDialogState extends State<CreateRoomDialog> {
   final _name = TextEditingController(), _topic = TextEditingController();
-  bool _busy = false;
+  final _alias = TextEditingController();
+  bool _busy = false, _public = false, _space = false, _encrypted = true;
+  bool get _options =>
+      widget.controller.accountBackend is ConversationToolsBackend;
   String? _error;
   @override
   void dispose() {
+    _alias.dispose();
     _name.dispose();
     _topic.dispose();
     super.dispose();
@@ -392,7 +473,18 @@ class _CreateRoomDialogState extends State<CreateRoomDialog> {
       _error = null;
     });
     try {
-      await widget.controller.createPrivateRoom(_name.text, _topic.text);
+      if (_options) {
+        await widget.controller.createConversation(
+          _name.text,
+          _topic.text,
+          public: _public,
+          space: _space,
+          encrypted: _encrypted,
+          alias: _alias.text,
+        );
+      } else {
+        await widget.controller.createPrivateRoom(_name.text, _topic.text);
+      }
       if (mounted) {
         widget.onOpened?.call();
         // Close this successful form without dismissing a newer About route.
@@ -417,39 +509,73 @@ class _CreateRoomDialogState extends State<CreateRoomDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
     child: BloatDialog(
-      title: const Text('Create an encrypted room'),
+      title: Text(
+        _options
+            ? (_space ? 'Create a Space' : 'Create a room')
+            : 'Create an encrypted room',
+      ),
       content: SizedBox(
         width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'The room is private and end-to-end encrypted. Invite people from room details after creating it.',
-            ),
-            const SizedBox(height: 16),
-            BloatTextField(
-              key: const ValueKey('create-room-name'),
-              controller: _name,
-              enabled: !_busy,
-              autofocus: true,
-              onChanged: (_) => setState(() {}),
-              label: 'Room name',
-            ),
-            const SizedBox(height: 12),
-            BloatTextField(
-              key: const ValueKey('create-room-topic'),
-              controller: _topic,
-              enabled: !_busy,
-              maxLines: 3,
-              label: 'Topic (optional)',
-            ),
-            if (_busy) const BloatProgress(),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Semantics(liveRegion: true, child: Text(_error!)),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_options) ...[
+                BloatSwitchTile(
+                  dense: true,
+                  title: const Text('Create a Space'),
+                  value: _space,
+                  onChanged: _busy ? null : (v) => setState(() => _space = v),
+                ),
+                BloatSwitchTile(
+                  dense: true,
+                  title: const Text('Public and listed in the room directory'),
+                  value: _public,
+                  onChanged: _busy ? null : (v) => setState(() => _public = v),
+                ),
+                if (!_space)
+                  BloatSwitchTile(
+                    dense: true,
+                    title: const Text('End-to-end encryption'),
+                    value: _encrypted,
+                    onChanged: _busy
+                        ? null
+                        : (v) => setState(() => _encrypted = v),
+                  ),
+                BloatTextField(
+                  controller: _alias,
+                  enabled: !_busy,
+                  label: 'Local room address (optional)',
+                ),
+              ] else
+                const Text(
+                  'The room is private and end-to-end encrypted. Invite people from room details after creating it.',
+                ),
+              const SizedBox(height: 16),
+              BloatTextField(
+                key: const ValueKey('create-room-name'),
+                controller: _name,
+                enabled: !_busy,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                label: 'Room name',
               ),
-          ],
+              const SizedBox(height: 12),
+              BloatTextField(
+                key: const ValueKey('create-room-topic'),
+                controller: _topic,
+                enabled: !_busy,
+                maxLines: 3,
+                label: 'Topic (optional)',
+              ),
+              if (_busy) const BloatProgress(),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Semantics(liveRegion: true, child: Text(_error!)),
+                ),
+            ],
+          ),
         ),
       ),
       actions: [
@@ -460,7 +586,7 @@ class _CreateRoomDialogState extends State<CreateRoomDialog> {
         BloatButton(
           key: const ValueKey('create-room-submit'),
           onPressed: _busy || _name.text.trim().isEmpty ? null : _create,
-          child: const Text('Create room'),
+          child: Text(_space ? 'Create Space' : 'Create room'),
         ),
       ],
     ),

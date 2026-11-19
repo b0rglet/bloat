@@ -19,6 +19,7 @@ import 'account_backend.dart';
 import 'account_lifecycle.dart';
 import 'chat_backend.dart';
 import 'thread_backend.dart';
+import 'thread_names.dart';
 import 'event_navigation_backend.dart';
 import 'models.dart';
 import 'native_model_adapters.dart';
@@ -29,9 +30,14 @@ import 'room_notification_backend.dart';
 import 'room_directory_backend.dart';
 import 'read_state.dart';
 import 'message_actions_backend.dart';
+import 'reaction_details_backend.dart';
 import 'poll_backend.dart';
+import 'native_account_profile.dart';
+import 'native_room_features.dart';
+import 'native_history.dart';
 
 class NativeBackend
+    with NativeAccountProfile, NativeRoomFeatures, NativeHistory
     implements
         ChatBackend,
         AccountBackend,
@@ -45,20 +51,26 @@ class NativeBackend
         RoomManagementBackend,
         RoomNotificationBackend,
         RoomDirectoryBackend,
+        PagedRoomDirectoryBackend,
+        PagedDevicesBackend,
+        ReactionDetailsBackend,
         ReadStateBackend,
         MessageActionsBackend,
         PollBackend,
         MediaBackend,
+        MediaTransferBackend,
         RevisionedMediaBackend,
         EventNavigationBackend,
         ThreadBackend,
+        ThreadNamesBackend,
         ThreadOverviewBackend,
         ConcurrentTimelineBackend,
         ThreadMediaBackend,
         MediaHistoryBackend,
         IncomingVerificationBackend,
         MaintenanceBackend,
-        CachedSearchBackend {
+        SearchIndexStatusBackend,
+        PagedCachedSearchBackend {
   NativeBackend._(
     this._session,
     this._account,
@@ -80,6 +92,33 @@ class NativeBackend
       );
 
   @override
+  Stream<ThreadName> watchThreadName(String roomId, String rootEventId) =>
+      _session
+          .watchThreadName(roomId, rootEventId)
+          .map(
+            (value) => ThreadName(
+              name: value.name,
+              canRename: value.canRename,
+              pendingName: value.pendingName,
+              sendFailed: value.sendFailed,
+              error: value.error,
+            ),
+          );
+
+  @override
+  Future<void> setThreadName(String roomId, String rootEventId, String name) =>
+      coreCall(() => _session.setThreadName(roomId, rootEventId, name));
+
+  @override
+  Future<void> updateThreadNameSend(
+    String roomId,
+    String rootEventId, {
+    required bool retry,
+  }) => coreCall(
+    () => _session.updateThreadNameSend(roomId, rootEventId, retry: retry),
+  );
+
+  @override
   Future<ChatBackend> createTimelineView() => coreCall(
     () async => NativeBackend._(
       await _session.createTimelineView(),
@@ -92,6 +131,12 @@ class NativeBackend
   );
 
   final matrix.ChatSession _session;
+  @override
+  matrix.ChatSession get profileSession => _session;
+  @override
+  matrix.ChatSession get roomFeatureSession => _session;
+  @override
+  matrix.ChatSession get historySession => _session;
   final StoredAccount _account;
   final SessionVault _vault;
   final WorkspaceStore _workspaceStore;
@@ -276,6 +321,34 @@ class NativeBackend
             toRoomDirectory(await _session.roomDirectory(roomId, query: query)),
       );
   @override
+  Future<RoomDirectory> roomDirectoryPage(
+    String roomId, {
+    String query = '',
+    String? from,
+  }) => coreCall(
+    () async => toRoomDirectory(
+      await _session.roomDirectoryPage(roomId, query: query, from: from),
+    ),
+  );
+  @override
+  Future<ReactionDetailsPage> reactionDetails(
+    String roomId,
+    String rowId, {
+    String? from,
+  }) => coreCall(() async {
+    final page = await _session.reactionDetails(roomId, rowId, from: from);
+    return ReactionDetailsPage(
+      participants: List.unmodifiable(
+        page.participants.map(
+          (entry) =>
+              ReactionParticipant(key: entry.key, senderId: entry.senderId),
+        ),
+      ),
+      total: page.total,
+      nextCursor: page.nextCursor,
+    );
+  });
+  @override
   Future<RoomChange> createPrivateRoom(String name, String topic) =>
       _roomChange(() => _session.createPrivateRoom(name, topic));
   @override
@@ -287,6 +360,38 @@ class NativeBackend
   @override
   Future<void> setRoomTopic(String roomId, String topic) =>
       coreCall(() => _session.setRoomTopic(roomId, topic));
+
+  @override
+  Future<void> sendAttachmentStream(
+    String roomId,
+    String name,
+    String mime,
+    int size,
+    Stream<Uint8List> chunks, {
+    String? threadRoot,
+  }) => coreCall(
+    () => _session.sendAttachmentStream(
+      roomId: roomId,
+      name: name,
+      mime: mime,
+      size: size,
+      chunks: chunks,
+      threadRoot: threadRoot,
+    ),
+  );
+
+  @override
+  Stream<Uint8List> downloadAttachmentStream(
+    String roomId,
+    String messageId,
+    String contentRevision,
+  ) => mapCoreErrors(
+    _session.downloadAttachmentStream(
+      roomId: roomId,
+      messageId: messageId,
+      contentRevision: contentRevision,
+    ),
+  );
 
   @override
   Future<void> sendAttachment(
@@ -346,11 +451,31 @@ class NativeBackend
     ),
   );
   @override
+  Future<AccountDevicePage> accountDevicesPage({String? from}) =>
+      coreCall(() async {
+        final page = await _session.accountDevicesPage(from: from);
+        return AccountDevicePage(
+          devices: List.unmodifiable(page.devices.map(toAccountDeviceInfo)),
+          total: page.total,
+          nextCursor: page.nextCursor,
+        );
+      });
+  @override
   Future<DeviceRemovalAttempt?> beginDeviceRemoval(String id) =>
       coreCall(() async {
         final attempt = await _session.beginDeviceRemoval(id);
         return attempt == null ? null : _NativeDeviceRemovalAttempt(attempt);
       });
+  @override
+  Stream<SearchIndexStatus> watchSearchIndex() =>
+      mapCoreErrors(_session.watchSearchIndex()).map(
+        (status) => switch (status) {
+          matrix.SearchIndexStatus.ready => SearchIndexStatus.ready,
+          matrix.SearchIndexStatus.indexing => SearchIndexStatus.indexing,
+          matrix.SearchIndexStatus.retrying => SearchIndexStatus.retrying,
+        },
+      );
+
   @override
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
@@ -358,6 +483,10 @@ class NativeBackend
   }) => mapCachedSearchSnapshots(
     _session.searchCachedMessages(query, roomId: roomId),
   );
+
+  @override
+  Future<void> nextCachedSearchPage(int searchId) =>
+      coreCall(() => _session.nextCachedSearchPage(searchId));
 
   @override
   Future<SecurityInfo> securityStatus() =>

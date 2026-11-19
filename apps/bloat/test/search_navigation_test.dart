@@ -81,7 +81,127 @@ class SearchNavigationBackend extends NavigationBackend
   }
 }
 
+class ThreadResultBackend extends PaneBackend implements CachedSearchBackend {
+  final view = ThreadResultView();
+  @override
+  Stream<TimelineBatch> watchTimeline(String room, int sub) => Stream.value(
+    TimelineBatch(
+      subscriptionId: sub,
+      sequence: 0,
+      messages: [
+        ChatMessage(
+          id: 'recent',
+          eventId: r'$recent',
+          body: 'Recent main conversation',
+          senderId: '@peer:test',
+          senderName: 'Peer',
+          timestamp: DateTime(2026),
+        ),
+      ],
+    ),
+  );
+  @override
+  Future<ChatBackend> createTimelineView() async => view;
+  @override
+  Stream<CachedSearchSnapshot> searchCachedMessages(
+    String query, {
+    String? roomId,
+  }) => Stream.value(
+    CachedSearchSnapshot(
+      results: [
+        CachedMessageMatch(
+          roomId: secondRoom.id,
+          roomName: secondRoom.name,
+          eventId: r'$old-reply',
+          threadRoot: r'$old-thread',
+          senderId: '@peer:test',
+          body: 'A hit inside an old thread',
+          timestamp: DateTime(2025),
+        ),
+      ],
+      scannedEvents: 10000,
+      scannedRooms: 2,
+      complete: true,
+      limited: false,
+    ),
+  );
+}
+
+class ThreadResultView extends PaneBackend {
+  final opened = <(String, String, String?)>[];
+  @override
+  Stream<TimelineBatch> watchThread(
+    String room,
+    int sub,
+    String root, {
+    String? eventId,
+  }) {
+    opened.add((room, root, eventId));
+    return Stream.value(
+      TimelineBatch(
+        subscriptionId: sub,
+        sequence: 0,
+        messages: List.generate(
+          60,
+          (i) => ChatMessage(
+            id: 'row-$i',
+            eventId: i == 17 ? eventId : '\$reply-$i',
+            threadRootId: root,
+            senderName: 'Peer',
+            senderId: '@peer:test',
+            body: 'Thread reply $i',
+            timestamp: DateTime(2025),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 void main() {
+  testWidgets(
+    'clicking a cross-room thread hit highlights the exact reply in the inspector',
+    (tester) async {
+      tester.view.physicalSize = const Size(1250, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final backend = ThreadResultBackend();
+      final main = ChatController(backend)..start();
+      await main.selectRoom(firstRoom);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: DesktopShell(
+            controller: main,
+            onLogout: () async {},
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        findGlassTooltip('Search messages (${desktopShortcutLabel('F')})'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All rooms'));
+      await tester.enterText(
+        find.byKey(const ValueKey('cached-search-query')),
+        'old thread',
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      await tester.tap(find.text('A hit inside an old thread'));
+      await tester.pumpAndSettle();
+      expect(main.selection.value?.id, secondRoom.id);
+      expect(backend.view.opened, [
+        (secondRoom.id, r'$old-thread', r'$old-reply'),
+      ]);
+      final target = find.byKey(const ValueKey(r'target-message-$old-reply'));
+      expect(target.hitTestable(), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await settleController(tester, main.dispose());
+    },
+  );
   for (final target in [0, 147, 499]) {
     testWidgets(
       'search click reveals exact result $target through a covered inspector',
@@ -124,7 +244,12 @@ void main() {
         await tester.tap(find.text('Selected search result'));
         await tester.pumpAndSettle();
         expect(main.threadSidebarOpen.value, isFalse);
-        expect(main.timeline.value.focusEventId, '\$event-$target');
+        if (target == 499) {
+          expect(backend.focused, isEmpty);
+          expect(main.messageReveal.value?.eventId, '\$event-$target');
+        } else {
+          expect(main.timeline.value.focusEventId, '\$event-$target');
+        }
         final viewport = tester.getRect(
           find.byKey(const ValueKey('timeline-viewport')),
         );

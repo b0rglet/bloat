@@ -65,6 +65,7 @@ class ChatRoom {
     this.isSpace = false,
     this.spaceChildren = const [],
     this.notificationMode,
+    this.favourite = false,
   });
 
   final String id;
@@ -77,6 +78,7 @@ class ChatRoom {
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
   final RoomNotificationMode? notificationMode;
+  final bool favourite;
 
   ChatRoom withReadCounts({
     required int unread,
@@ -98,6 +100,7 @@ class ChatRoom {
     isSpace: isSpace,
     spaceChildren: spaceChildren,
     notificationMode: notificationMode,
+    favourite: favourite,
   );
 }
 
@@ -182,6 +185,7 @@ class ChatMessage {
     required this.senderId,
     required this.senderName,
     required this.body,
+    this.formattedBody,
     required this.timestamp,
     this.timestampKnown = true,
     this.isOwn = false,
@@ -215,6 +219,7 @@ class ChatMessage {
   final String senderId;
   final String senderName;
   final String body;
+  final String? formattedBody;
   final DateTime timestamp;
   final bool timestampKnown;
   final bool isOwn;
@@ -259,6 +264,9 @@ class ChatMessage {
     senderId: senderId,
     senderName: senderName,
     body: body ?? this.body,
+    formattedBody: body == null && (kind == null || kind == MessageKind.text)
+        ? formattedBody
+        : null,
     timestamp: timestamp,
     isOwn: isOwn,
     status: status ?? this.status,

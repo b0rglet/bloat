@@ -1,3 +1,4 @@
+// Bloat modification: SDK-owned encrypted local search; see BLOAT-PATCH.md.
 // Copyright 2024 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,7 +16,6 @@
 //! An SQLite-based backend for the [`EventCacheStore`].
 
 use std::{
-    collections::HashMap,
     fmt,
     iter::once,
     ops::{Deref, Not},
@@ -62,6 +62,11 @@ use crate::{
     },
 };
 
+/// Bounded context and navigation over the SDK's persisted linked chunks.
+pub mod local_context;
+/// Encrypted, resumable local message search owned by this event store.
+pub mod search;
+
 mod keys {
     // Tables
     pub const LINKED_CHUNKS: &str = "linked_chunks";
@@ -98,6 +103,7 @@ impl Encryption {
         let content = self.encode_value(serialized)?;
 
         Ok(EncodedEvent {
+            search_digest: self.search_digest(event)?,
             content,
             rel_type,
             relates_to: relates_to
@@ -106,7 +112,40 @@ impl Encryption {
     }
 
     fn decode_event(&self, raw_encoded_event: &[u8]) -> Result<Event> {
-        Ok(serde_json::from_slice(&self.decode_value(raw_encoded_event)?)?)
+        Ok(serde_json::from_slice(
+            &self.decode_value(raw_encoded_event)?,
+        )?)
+    }
+
+    fn search_digest(&self, event: &TimelineEvent) -> Result<Key> {
+        let raw: serde_json::Value = serde_json::from_str(event.raw().json().get())?;
+        let replacement = raw.pointer("/unsigned/m.relations/m.replace").map(|edit| {
+            serde_json::json!([
+                edit.get("event_id"),
+                edit.get("type"),
+                edit.get("room_id"),
+                edit.get("sender"),
+                edit.get("origin_server_ts"),
+                edit.get("content"),
+                edit.pointer("/unsigned/redacted_because").is_some(),
+            ])
+        });
+        // Exclude incidental unsigned age/receipt/thread summary changes and
+        // storage-encryption nonces, while tracking user-visible text/trust.
+        let mut semantic = serde_json::json!([
+            raw.get("type"),
+            raw.get("sender"),
+            raw.get("origin_server_ts"),
+            raw.get("content"),
+            raw.pointer("/unsigned/redacted_because").is_some(),
+            replacement,
+            event.encryption_info(),
+            event.kind.unsigned_encryption_map().and_then(|map| map.get(
+                &matrix_sdk_base::deserialized_responses::UnsignedEventLocation::RelationsReplace
+            )),
+        ]);
+        semantic.sort_all_objects();
+        Ok(self.encode_key("local-search-semantic-v1", serde_json::to_vec(&semantic)?))
     }
 
     /// Encode the event ID as a _key_: it cannot be decoded, but this is
@@ -147,7 +186,9 @@ impl Encryption {
 
     /// Decode a [`ThreadInfo`].
     fn decode_thread_info(&self, encoded_thread_info: &[u8]) -> Result<ThreadInfo> {
-        Ok(serde_json::from_slice(&self.decode_value(encoded_thread_info)?)?)
+        Ok(serde_json::from_slice(
+            &self.decode_value(encoded_thread_info)?,
+        )?)
     }
 }
 
@@ -160,6 +201,9 @@ impl EncryptableStore for Encryption {
 /// An SQLite-based event cache store.
 #[derive(Clone)]
 pub struct SqliteEventCacheStore {
+    search: Arc<Mutex<search::SearchState>>,
+    search_changes: Arc<tokio::sync::Notify>,
+    preserve_message_history: bool,
     /// Type to encrypt keys and values.
     encryption: Arc<Encryption>,
 
@@ -179,11 +223,18 @@ pub struct SqliteEventCacheStore {
 #[cfg(not(tarpaulin_include))]
 impl fmt::Debug for SqliteEventCacheStore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SqliteEventCacheStore").finish_non_exhaustive()
+        f.debug_struct("SqliteEventCacheStore")
+            .finish_non_exhaustive()
     }
 }
 
 impl SqliteEventCacheStore {
+    /// Preserve encrypted message content when resetting all timeline links.
+    /// Explicit per-room removal still removes that room's history.
+    pub fn with_persistent_message_history(mut self) -> Self {
+        self.preserve_message_history = true;
+        self
+    }
     /// Open the SQLite-based event cache store at the given path using the
     /// given passphrase to encrypt private data.
     pub async fn open(
@@ -209,7 +260,9 @@ impl SqliteEventCacheStore {
 
         let _timer = timer!("open_with_config");
 
-        fs::create_dir_all(&config.path).await.map_err(OpenStoreError::CreateDir)?;
+        fs::create_dir_all(&config.path)
+            .await
+            .map_err(OpenStoreError::CreateDir)?;
 
         let db_path = config.path.join(DATABASE_NAME);
         let pool_config = config.pool_config();
@@ -217,12 +270,20 @@ impl SqliteEventCacheStore {
 
         let pool = config.build_pool_of_connections(DATABASE_NAME)?;
 
-        let this =
-            Self::open_with_pool(pool, db_path, pool_config, runtime_config, config.secret.clone())
-                .await?;
+        let this = Self::open_with_pool(
+            pool,
+            db_path,
+            pool_config,
+            runtime_config,
+            config.secret.clone(),
+        )
+        .await?;
 
         // Apply runtime config on the write connection.
-        this.write().await?.apply_runtime_config(runtime_config).await?;
+        this.write()
+            .await?
+            .apply_runtime_config(runtime_config)
+            .await?;
 
         Ok(this)
     }
@@ -256,6 +317,9 @@ impl SqliteEventCacheStore {
         };
 
         Ok(Self {
+            search: Default::default(),
+            search_changes: Default::default(),
+            preserve_message_history: false,
             encryption: Arc::new(Encryption { cipher }),
             connections: Arc::new(Mutex::new(Some(connections))),
             db_path,
@@ -279,7 +343,9 @@ impl SqliteEventCacheStore {
         // support must be enabled on a per-connection basis. Execute it every
         // time we try to get a connection, since we can't guarantee a previous
         // connection did enable it before.
-        connection.execute_batch("PRAGMA foreign_keys = ON;").await?;
+        connection
+            .execute_batch("PRAGMA foreign_keys = ON;")
+            .await?;
 
         Ok(connection)
     }
@@ -299,7 +365,9 @@ impl SqliteEventCacheStore {
         // support must be enabled on a per-connection basis. Execute it every
         // time we try to get a connection, since we can't guarantee a previous
         // connection did enable it before.
-        connection.execute_batch("PRAGMA foreign_keys = ON;").await?;
+        connection
+            .execute_batch("PRAGMA foreign_keys = ON;")
+            .await?;
 
         Ok(connection)
     }
@@ -333,7 +401,18 @@ impl SqliteEventCacheStore {
         Ok(Some(pool.get().await?.get_db_size().await?))
     }
 
+    /// Stop search for this owner and release the exclusive on-disk writer.
+    /// The lock follows the blocking task if its async caller is cancelled.
+    pub async fn close_local_search(&self) {
+        let mut guard = self.search.clone().lock_owned().await;
+        guard.closed = true;
+        if guard.writer.is_some() {
+            let _ = tokio::task::spawn_blocking(move || drop(guard.writer.take())).await;
+        }
+    }
+
     pub async fn close(&self) -> Result<()> {
+        self.close_local_search().await;
         connection::close_connections(&self.connections, "Event cache store").await;
         Ok(())
     }
@@ -346,6 +425,7 @@ impl SqliteEventCacheStore {
             self.runtime_config,
         )
         .await?;
+        self.search.lock().await.closed = false;
         Ok(())
     }
 
@@ -358,6 +438,7 @@ impl SqliteEventCacheStore {
 }
 
 struct EncodedEvent {
+    search_digest: Key,
     content: Vec<u8>,
     rel_type: Option<String>,
     relates_to: Option<Key>,
@@ -407,7 +488,12 @@ impl TransactionExtForLinkedChunks for Transaction<'_> {
             CHUNK_TYPE_GAP_TYPE_STRING => {
                 // It's a gap!
                 let gap = self.load_gap_content(encryption, linked_chunk_id, id)?;
-                Ok(RawChunk { content: ChunkContent::Gap(gap), previous, identifier: id, next })
+                Ok(RawChunk {
+                    content: ChunkContent::Gap(gap),
+                    previous,
+                    identifier: id,
+                    next,
+                })
             }
 
             CHUNK_TYPE_EVENT_TYPE_STRING => {
@@ -493,7 +579,9 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
     if version < 2 {
         debug!("Upgrading database to version 2");
         conn.with_transaction(|txn| {
-            txn.execute_batch(include_str!("../migrations/event_cache_store/002_lease_locks.sql"))?;
+            txn.execute_batch(include_str!(
+                "../migrations/event_cache_store/002_lease_locks.sql"
+            ))?;
             txn.set_db_version(2)
         })
         .await?;
@@ -502,7 +590,9 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
     if version < 3 {
         debug!("Upgrading database to version 3");
         conn.with_transaction(|txn| {
-            txn.execute_batch(include_str!("../migrations/event_cache_store/003_events.sql"))?;
+            txn.execute_batch(include_str!(
+                "../migrations/event_cache_store/003_events.sql"
+            ))?;
             txn.set_db_version(3)
         })
         .await?;
@@ -533,7 +623,9 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
     if version < 6 {
         debug!("Upgrading database to version 6");
         conn.with_transaction(|txn| {
-            txn.execute_batch(include_str!("../migrations/event_cache_store/006_events.sql"))?;
+            txn.execute_batch(include_str!(
+                "../migrations/event_cache_store/006_events.sql"
+            ))?;
             txn.set_db_version(6)
         })
         .await?;
@@ -575,7 +667,9 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
     if version < 10 {
         debug!("Upgrading database to version 10");
         conn.with_transaction(|txn| {
-            txn.execute_batch(include_str!("../migrations/event_cache_store/010_drop_media.sql"))?;
+            txn.execute_batch(include_str!(
+                "../migrations/event_cache_store/010_drop_media.sql"
+            ))?;
             txn.set_db_version(10)
         })
         .await?;
@@ -645,7 +739,9 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
     if version < 16 {
         debug!("Upgrading database to version 16");
         conn.with_transaction(|txn| {
-            txn.execute_batch(include_str!("../migrations/event_cache_store/016_threads.sql"))?;
+            txn.execute_batch(include_str!(
+                "../migrations/event_cache_store/016_threads.sql"
+            ))?;
             txn.set_db_version(16)
         })
         .await?;
@@ -671,6 +767,24 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
         .await?;
     }
 
+    if version < 19 {
+        conn.with_transaction(|txn| {
+            txn.execute_batch(include_str!(
+                "../migrations/event_cache_store/019_search_outbox.sql"
+            ))?;
+            txn.set_db_version(19)
+        })
+        .await?;
+    }
+    if version < 20 {
+        conn.with_transaction(|txn| {
+            txn.execute_batch(include_str!(
+                "../migrations/event_cache_store/020_chunk_item_counts.sql"
+            ))?;
+            txn.set_db_version(20)
+        })
+        .await?;
+    }
     Ok(())
 }
 
@@ -731,11 +845,15 @@ impl EventCacheStore for SqliteEventCacheStore {
     ) -> Result<(), Self::Error> {
         let _timer = timer!("method");
 
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
-        let hashed_room_id =
-            self.encryption.encode_room_id(keys::EVENTS, linked_chunk_id.room_id());
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
+        let hashed_room_id = self
+            .encryption
+            .encode_room_id(keys::EVENTS, linked_chunk_id.room_id());
         let encryption = self.encryption.clone();
+
+        let writes_events = updates.iter().any(|update| matches!(update, Update::PushItems { .. } | Update::ReplaceItem { .. }));
 
         // Use a single transaction throughout this function, so that either all updates
         // work, or none is taken into account.
@@ -834,7 +952,7 @@ impl EventCacheStore for SqliteEventCacheStore {
                         // deduplicated and moved to another position; or because it was inserted
                         // outside the context of a linked chunk (e.g. pinned event).
                         let mut content_statement = txn.prepare(
-                            "INSERT OR REPLACE INTO events(room_id, event_id, event_type, session_id, content, relates_to, rel_type) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                            "INSERT INTO events(room_id, event_id, event_type, session_id, content, relates_to, rel_type, search_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO UPDATE SET room_id=excluded.room_id,event_type=excluded.event_type,session_id=excluded.session_id,content=excluded.content,relates_to=excluded.relates_to,rel_type=excluded.rel_type,search_digest=excluded.search_digest"
                         )?;
 
                         let invalid_event = |event: TimelineEvent| {
@@ -881,7 +999,8 @@ impl EventCacheStore for SqliteEventCacheStore {
                                     hashed_session_id,
                                     encoded_event.content,
                                     encoded_event.relates_to,
-                                    encoded_event.rel_type
+                                    encoded_event.rel_type,
+                                    encoded_event.search_digest
                                 ))?;
                             }
                         }
@@ -918,7 +1037,7 @@ impl EventCacheStore for SqliteEventCacheStore {
                             let encoded_event = encryption.encode_event(&event)?;
 
                             txn.execute(
-                                "INSERT OR REPLACE INTO events(room_id, event_id, event_type, session_id, content, relates_to, rel_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                "INSERT INTO events(room_id, event_id, event_type, session_id, content, relates_to, rel_type, search_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO UPDATE SET room_id=excluded.room_id,event_type=excluded.event_type,session_id=excluded.session_id,content=excluded.content,relates_to=excluded.relates_to,rel_type=excluded.rel_type,search_digest=excluded.search_digest",
                                 (
                                     &hashed_room_id,
                                     &hashed_event_id,
@@ -926,7 +1045,8 @@ impl EventCacheStore for SqliteEventCacheStore {
                                     hashed_session_id,
                                     encoded_event.content,
                                     encoded_event.relates_to,
-                                    encoded_event.rel_type
+                                    encoded_event.rel_type,
+                                    encoded_event.search_digest
                                 ),
                             )?;
                         }
@@ -1105,6 +1225,9 @@ impl EventCacheStore for SqliteEventCacheStore {
         })
         .await?;
 
+        if writes_events {
+            self.search_changes.notify_one();
+        }
         Ok(())
     }
 
@@ -1115,8 +1238,9 @@ impl EventCacheStore for SqliteEventCacheStore {
     ) -> Result<Vec<RawChunk<Event, Gap>>, Self::Error> {
         let _timer = timer!("method");
 
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
         let encryption = self.encryption.clone();
 
         let result = self
@@ -1158,90 +1282,29 @@ impl EventCacheStore for SqliteEventCacheStore {
     ) -> Result<Vec<ChunkMetadata>, Self::Error> {
         let _timer = timer!("method");
 
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
 
         self.read()
             .await?
             .with_transaction(move |txn| -> Result<_> {
-                // We want to collect the metadata about each chunk (id, next, previous), and
-                // for event chunks, the number of events in it. For gaps, the
-                // number of events is 0, by convention.
-                //
-                // We've tried different strategies over time:
-                // - use a `LEFT JOIN` + `COUNT`, which was extremely inefficient because it
-                //   caused a full table traversal for each chunk, including for gaps which
-                //   don't have any events. This happened in
-                //   https://github.com/matrix-org/matrix-rust-sdk/pull/5225.
-                // - use a `CASE` statement on the chunk's type: if it's an event chunk, run an
-                //   additional `SELECT` query. It was an immense improvement, but still caused
-                //   one select query per event chunk. This happened in
-                //   https://github.com/matrix-org/matrix-rust-sdk/pull/5411.
-                //
-                // The current solution is to run two queries:
-                // - one to get each chunk and its number of events, by doing a single `SELECT`
-                //   query over the `event_chunks` table, grouping by chunk ids. This gives us a
-                //   list of `(chunk_id, num_events)` pairs, which can be transformed into a
-                //   hashmap.
-                // - one to get each chunk's metadata (id, previous, next, type) from the
-                //   database with a `SELECT`, and then use the hashmap to get the number of
-                //   events.
-                //
-                // This strategy minimizes the number of queries to the database, and keeps them
-                // super simple, while doing a bit more processing here, which is much faster.
-
-                let num_events_by_chunk_ids = txn
-                    .prepare(
-                        "SELECT ec.chunk_id, COUNT(ec.event_id) \
-                        FROM event_chunks as ec \
-                        WHERE ec.linked_chunk_id = ? \
-                        GROUP BY ec.chunk_id",
-                    )?
-                    .query_map((&hashed_linked_chunk_id,), |row| {
-                        Ok((row.get::<_, u64>(0)?, row.get::<_, usize>(1)?))
-                    })?
-                    .collect::<Result<HashMap<_, _>, _>>()?;
-
-                txn.prepare(
-                    "SELECT \
-                        lc.id, \
-                        lc.previous, \
-                        lc.next, \
-                        lc.type \
-                    FROM linked_chunks as lc \
-                    WHERE lc.linked_chunk_id = ? \
-                    ORDER BY lc.id",
+                // Counts share the transaction that inserts, moves or removes
+                // each event. Reading the order tracker only touches chunk rows.
+                let chunks = txn.prepare(
+                    "SELECT id, previous, next, item_count FROM linked_chunks
+                     WHERE linked_chunk_id = ? ORDER BY id",
                 )?
                 .query_map((&hashed_linked_chunk_id,), |row| {
-                    Ok((
-                        row.get::<_, u64>(0)?,
-                        row.get::<_, Option<u64>>(1)?,
-                        row.get::<_, Option<u64>>(2)?,
-                        row.get::<_, String>(3)?,
-                    ))
-                })?
-                .map(|data| -> Result<_> {
-                    let (id, previous, next, chunk_type) = data?;
-
-                    // Note: since a gap has 0 events, an alternative could be to *not* retrieve
-                    // the chunk type, and just let the hashmap lookup fail for gaps. However,
-                    // benchmarking shows that this is slightly slower than matching the chunk
-                    // type (around 1%, so in the realm of noise), so we keep the explicit
-                    // check instead.
-                    let num_items = if chunk_type == CHUNK_TYPE_GAP_TYPE_STRING {
-                        0
-                    } else {
-                        num_events_by_chunk_ids.get(&id).copied().unwrap_or(0)
-                    };
-
                     Ok(ChunkMetadata {
-                        identifier: ChunkIdentifier::new(id),
-                        previous: previous.map(ChunkIdentifier::new),
-                        next: next.map(ChunkIdentifier::new),
-                        num_items,
+                        identifier: ChunkIdentifier::new(row.get(0)?),
+                        previous: row.get::<_, Option<u64>>(1)?.map(ChunkIdentifier::new),
+                        next: row.get::<_, Option<u64>>(2)?.map(ChunkIdentifier::new),
+                        num_items: row.get(3)?,
                     })
-                })
-                .collect::<Result<Vec<_>, _>>()
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+                Ok(chunks)
             })
             .await
     }
@@ -1253,8 +1316,9 @@ impl EventCacheStore for SqliteEventCacheStore {
     ) -> Result<(Option<RawChunk<Event, Gap>>, ChunkIdentifierGenerator), Self::Error> {
         let _timer = timer!("method");
 
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
         let encryption = self.encryption.clone();
 
         self
@@ -1348,8 +1412,9 @@ impl EventCacheStore for SqliteEventCacheStore {
     ) -> Result<Option<RawChunk<Event, Gap>>, Self::Error> {
         let _timer = timer!("method");
 
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
         let encryption = self.encryption.clone();
 
         self
@@ -1399,8 +1464,9 @@ impl EventCacheStore for SqliteEventCacheStore {
         thread_id: &EventId,
     ) -> Result<ThreadInfo, Self::Error> {
         let linked_chunk_id = LinkedChunkId::Thread(room_id, thread_id);
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
         let encryption = self.encryption.clone();
 
         // First off, try by selecting the thread info. It's the most common case. If it
@@ -1434,8 +1500,9 @@ impl EventCacheStore for SqliteEventCacheStore {
         // The thread doesn't exist, let's create it.
 
         let thread_info = ThreadInfo::new();
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
         let hashed_room_id = self.encryption.encode_room_id(keys::EVENTS, room_id);
         let hashed_thread_id = self.encryption.encode_thread_id(thread_id)?;
         let encoded_thread_id = self.encryption.encode_thread_info(&thread_info)?;
@@ -1445,7 +1512,12 @@ impl EventCacheStore for SqliteEventCacheStore {
             .with_transaction(move |txn| {
                 txn.execute(
                     "INSERT INTO threads VALUES (?, ?, ?, ?)",
-                    (hashed_linked_chunk_id, hashed_room_id, hashed_thread_id, encoded_thread_id),
+                    (
+                        hashed_linked_chunk_id,
+                        hashed_room_id,
+                        hashed_thread_id,
+                        encoded_thread_id,
+                    ),
                 )?;
 
                 Ok::<(), Self::Error>(())
@@ -1461,9 +1533,10 @@ impl EventCacheStore for SqliteEventCacheStore {
         thread_id: &EventId,
         thread_info: &ThreadInfo,
     ) -> Result<(), Self::Error> {
-        let hashed_linked_chunk_id = self
-            .encryption
-            .encode_linked_chunk(keys::LINKED_CHUNKS, &LinkedChunkId::Thread(room_id, thread_id));
+        let hashed_linked_chunk_id = self.encryption.encode_linked_chunk(
+            keys::LINKED_CHUNKS,
+            &LinkedChunkId::Thread(room_id, thread_id),
+        );
         let encoded_thread_info = self.encryption.encode_thread_info(thread_info)?;
 
         self.write()
@@ -1486,14 +1559,17 @@ impl EventCacheStore for SqliteEventCacheStore {
         match room_id {
             // Clear all events.
             None => {
+                let preserve = self.preserve_message_history;
                 self.write()
                     .await?
-                    .with_transaction(move |txn| {
+                    .with_transaction(move |txn| -> Result<()> {
                         // Remove all the chunks, and let cascading do its job.
                         txn.execute("DELETE FROM linked_chunks", ())?;
 
                         // Also clear all the events' contents, and let cascading do its job.
-                        txn.execute("DELETE FROM events", ())?;
+                        if !preserve {
+                            txn.execute("DELETE FROM events", ())?;
+                        }
 
                         Ok(())
                     })
@@ -1507,7 +1583,7 @@ impl EventCacheStore for SqliteEventCacheStore {
 
                 self.write()
                     .await?
-                    .with_transaction(move |txn| {
+                    .with_transaction(move |txn| -> Result<()> {
                         // Delete linked chunks for the room and pinned-events caches.
                         {
                             let mut delete =
@@ -1544,7 +1620,9 @@ impl EventCacheStore for SqliteEventCacheStore {
                     })
                     .await
             }
-        }
+        }?;
+        self.search_changes.notify_one();
+        Ok(())
     }
 
     #[instrument(skip(self, event_ids))]
@@ -1563,8 +1641,9 @@ impl EventCacheStore for SqliteEventCacheStore {
         }
 
         // Select all events that exist in the store, i.e. the duplicates.
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &linked_chunk_id);
         let event_ids_and_hashed_event_ids = event_ids
             .into_iter()
             .map(|event_id| {
@@ -1679,7 +1758,9 @@ impl EventCacheStore for SqliteEventCacheStore {
             .with_transaction(move |txn| -> Result<_> {
                 let Some(event) = txn
                     .prepare("SELECT content FROM events WHERE event_id = ? AND room_id = ?")?
-                    .query_one((hashed_event_id, hashed_room_id), |row| row.get::<_, Vec<u8>>(0))
+                    .query_one((hashed_event_id, hashed_room_id), |row| {
+                        row.get::<_, Vec<u8>>(0)
+                    })
                     .optional()?
                 else {
                     // Event is not found.
@@ -1701,8 +1782,9 @@ impl EventCacheStore for SqliteEventCacheStore {
         let _timer = timer!("method");
 
         let hashed_room_id = self.encryption.encode_room_id(keys::EVENTS, room_id);
-        let hashed_linked_chunk_id =
-            self.encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &LinkedChunkId::Room(room_id));
+        let hashed_linked_chunk_id = self
+            .encryption
+            .encode_linked_chunk(keys::LINKED_CHUNKS, &LinkedChunkId::Room(room_id));
         let hashed_event_id = self.encryption.encode_event_id(keys::EVENTS, event_id);
 
         let filters = filters.map(ToOwned::to_owned);
@@ -1790,8 +1872,10 @@ impl EventCacheStore for SqliteEventCacheStore {
         };
 
         let hashed_event_type = self.encryption.encode_key(keys::EVENTS, event_type);
-        let hashed_session_id =
-            event.kind.session_id().map(|s| self.encryption.encode_key(keys::EVENTS, s));
+        let hashed_session_id = event
+            .kind
+            .session_id()
+            .map(|s| self.encryption.encode_key(keys::EVENTS, s));
 
         let hashed_room_id = self.encryption.encode_room_id(keys::EVENTS, room_id);
         let hashed_event_id = self.encryption.encode_event_id(keys::EVENTS, event_id);
@@ -1801,7 +1885,7 @@ impl EventCacheStore for SqliteEventCacheStore {
             .await?
             .with_transaction(move |txn| -> Result<_> {
                 txn.execute(
-                    "INSERT OR REPLACE INTO events(room_id, event_id, event_type, session_id, content, relates_to, rel_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO events(room_id, event_id, event_type, session_id, content, relates_to, rel_type, search_digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO UPDATE SET room_id=excluded.room_id,event_type=excluded.event_type,session_id=excluded.session_id,content=excluded.content,relates_to=excluded.relates_to,rel_type=excluded.rel_type,search_digest=excluded.search_digest",
                     (
                         &hashed_room_id,
                         hashed_event_id,
@@ -1809,13 +1893,16 @@ impl EventCacheStore for SqliteEventCacheStore {
                         hashed_session_id,
                         encoded_event.content,
                         encoded_event.relates_to,
-                        encoded_event.rel_type
+                        encoded_event.rel_type,
+                                    encoded_event.search_digest
                     )
                 )?;
 
                 Ok(())
             })
-            .await
+            .await?;
+        self.search_changes.notify_one();
+        Ok(())
     }
 
     async fn close(&self) -> Result<(), Self::Error> {
@@ -2058,9 +2145,16 @@ mod tests {
     async fn get_event_cache_store() -> Result<SqliteEventCacheStore, EventCacheStoreError> {
         let tmpdir_path = new_event_cache_store_workspace();
 
-        tracing::info!("using event cache store @ {}", tmpdir_path.to_str().unwrap());
+        tracing::info!(
+            "using event cache store @ {}",
+            tmpdir_path.to_str().unwrap()
+        );
 
-        Ok(SqliteEventCacheStore::open(tmpdir_path.to_str().unwrap(), None).await.unwrap())
+        Ok(
+            SqliteEventCacheStore::open(tmpdir_path.to_str().unwrap(), None)
+                .await
+                .unwrap(),
+        )
     }
 
     event_cache_store_integration_tests!();
@@ -2068,12 +2162,16 @@ mod tests {
 
     #[async_test]
     async fn test_encryption_encode_decode_thread_id_roundtrip() {
-        let store = get_event_cache_store().await.expect("creating cache store failed");
+        let store = get_event_cache_store()
+            .await
+            .expect("creating cache store failed");
         let thread_id: OwnedEventId = event_id!("$event").to_owned();
 
         let encoded_thread_id = store.encryption.encode_thread_id(&thread_id).unwrap();
-        let decoded_thread_id: OwnedEventId =
-            store.encryption.decode_thread_id(&encoded_thread_id).unwrap();
+        let decoded_thread_id: OwnedEventId = store
+            .encryption
+            .decode_thread_id(&encoded_thread_id)
+            .unwrap();
 
         assert_eq!(thread_id, decoded_thread_id);
     }
@@ -2083,17 +2181,25 @@ mod tests {
         let tmpdir_path = new_event_cache_store_workspace();
         let store_open_config = SqliteStoreConfig::new(tmpdir_path).pool_max_size(42);
 
-        let store = SqliteEventCacheStore::open_with_config(&store_open_config).await.unwrap();
+        let store = SqliteEventCacheStore::open_with_config(&store_open_config)
+            .await
+            .unwrap();
 
         assert_eq!(store.pool_max_size().await, Some(42));
     }
 
     #[async_test]
     async fn test_linked_chunk_remove_chunk() {
-        let store = get_event_cache_store().await.expect("creating cache store failed");
+        let store = get_event_cache_store()
+            .await
+            .expect("creating cache store failed");
 
         // Run corresponding integration test
-        store.clone().into_event_cache_store().test_linked_chunk_remove_chunk().await;
+        store
+            .clone()
+            .into_event_cache_store()
+            .test_linked_chunk_remove_chunk()
+            .await;
 
         // Check that cascading worked. Yes, SQLite, I doubt you.
         let gaps = store
@@ -2120,10 +2226,16 @@ mod tests {
 
     #[async_test]
     async fn test_linked_chunk_remove_item() {
-        let store = get_event_cache_store().await.expect("creating cache store failed");
+        let store = get_event_cache_store()
+            .await
+            .expect("creating cache store failed");
 
         // Run corresponding integration test
-        store.clone().into_event_cache_store().test_linked_chunk_remove_item().await;
+        store
+            .clone()
+            .into_event_cache_store()
+            .test_linked_chunk_remove_item()
+            .await;
 
         let room_id = *DEFAULT_TEST_ROOM_ID;
         let hashed_linked_chunk_id = store
@@ -2149,10 +2261,16 @@ mod tests {
 
     #[async_test]
     async fn test_linked_chunk_clear() {
-        let store = get_event_cache_store().await.expect("creating cache store failed");
+        let store = get_event_cache_store()
+            .await
+            .expect("creating cache store failed");
 
         // Run corresponding integration test
-        store.clone().into_event_cache_store().test_linked_chunk_clear().await;
+        store
+            .clone()
+            .into_event_cache_store()
+            .test_linked_chunk_clear()
+            .await;
 
         // Check that cascading worked. Yes, SQLite, I doubt you.
         store
@@ -2178,7 +2296,9 @@ mod tests {
 
     #[async_test]
     async fn test_linked_chunk_update_is_a_transaction() {
-        let store = get_event_cache_store().await.expect("creating cache store failed");
+        let store = get_event_cache_store()
+            .await
+            .expect("creating cache store failed");
 
         let room_id = *DEFAULT_TEST_ROOM_ID;
         let linked_chunk_id = LinkedChunkId::Room(room_id);
@@ -2245,7 +2365,10 @@ mod encrypted_tests {
         let name = NUM.fetch_add(1, SeqCst).to_string();
         let tmpdir_path = TMP_DIR.path().join(name);
 
-        tracing::info!("using event cache store @ {}", tmpdir_path.to_str().unwrap());
+        tracing::info!(
+            "using event cache store @ {}",
+            tmpdir_path.to_str().unwrap()
+        );
 
         Ok(SqliteEventCacheStore::open(
             tmpdir_path.to_str().unwrap(),
@@ -2279,20 +2402,28 @@ mod encrypted_tests {
         let edit = f
             .text_msg("Find me")
             .event_id(edit_id)
-            .edit(event_id, RoomMessageEventContentWithoutRelation::text_plain("jebote"))
+            .edit(
+                event_id,
+                RoomMessageEventContentWithoutRelation::text_plain("jebote"),
+            )
             .into_event();
 
         // Create an event for the second room.
         let f = f.room(another_room_id);
 
         let another_event_id = event_id!("$DO_NOT_FIND_ME_EITHER:matrix.org");
-        let another_event =
-            f.text_msg("DO NOT FIND ME EITHER").event_id(another_event_id).into_event();
+        let another_event = f
+            .text_msg("DO NOT FIND ME EITHER")
+            .event_id(another_event_id)
+            .into_event();
 
         // Save the events in the DB.
         store.save_event(room_id, event).await.unwrap();
         store.save_event(room_id, edit).await.unwrap();
-        store.save_event(another_room_id, another_event).await.unwrap();
+        store
+            .save_event(another_room_id, another_event)
+            .await
+            .unwrap();
 
         // Craft a `RelationType` that will inject some SQL to be executed. The
         // `OR 1=1` ensures that all the previous parameters, the room
@@ -2341,7 +2472,9 @@ mod close_reopen_tests {
     async fn new_store() -> SqliteEventCacheStore {
         let name = NUM.fetch_add(1, SeqCst).to_string();
         let tmpdir_path = TMP_DIR.path().join(name);
-        SqliteEventCacheStore::open(tmpdir_path, None).await.unwrap()
+        SqliteEventCacheStore::open(tmpdir_path, None)
+            .await
+            .unwrap()
     }
 
     #[async_test]
@@ -2410,11 +2543,16 @@ mod close_reopen_tests {
         let store = new_store().await;
         store.close().await.unwrap();
 
-        let err = store.load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID)).await;
+        let err = store
+            .load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID))
+            .await;
         assert!(err.is_err(), "read should fail when closed");
 
         let err_msg = err.unwrap_err().to_string();
-        assert!(err_msg.contains("closed"), "error should mention 'closed', got: {err_msg}");
+        assert!(
+            err_msg.contains("closed"),
+            "error should mention 'closed', got: {err_msg}"
+        );
     }
 
     #[async_test]
@@ -2422,11 +2560,16 @@ mod close_reopen_tests {
         let store = new_store().await;
         store.close().await.unwrap();
 
-        let err = store.try_take_leased_lock(1000, "test_lock", "holder").await;
+        let err = store
+            .try_take_leased_lock(1000, "test_lock", "holder")
+            .await;
         assert!(err.is_err(), "write should fail when closed");
 
         let err_msg = err.unwrap_err().to_string();
-        assert!(err_msg.contains("closed"), "error should mention 'closed', got: {err_msg}");
+        assert!(
+            err_msg.contains("closed"),
+            "error should mention 'closed', got: {err_msg}"
+        );
     }
 
     #[async_test]
@@ -2434,7 +2577,10 @@ mod close_reopen_tests {
         let store = new_store().await;
 
         // Take a lease lock — this is persisted in the database.
-        let result = store.try_take_leased_lock(60_000, "test_lock", "holder").await.unwrap();
+        let result = store
+            .try_take_leased_lock(60_000, "test_lock", "holder")
+            .await
+            .unwrap();
         assert!(result.is_some(), "should have acquired the lock");
 
         // Close and reopen.
@@ -2442,8 +2588,14 @@ mod close_reopen_tests {
         store.reopen().await.unwrap();
 
         // The lock should still be held by the original holder after reopen.
-        let result = store.try_take_leased_lock(60_000, "test_lock", "other_holder").await.unwrap();
-        assert!(result.is_none(), "lock should still be held by the original holder after reopen");
+        let result = store
+            .try_take_leased_lock(60_000, "test_lock", "other_holder")
+            .await
+            .unwrap();
+        assert!(
+            result.is_none(),
+            "lock should still be held by the original holder after reopen"
+        );
     }
 
     #[async_test]
@@ -2455,7 +2607,9 @@ mod close_reopen_tests {
             store.reopen().await.unwrap();
 
             // After each cycle, the store should be fully operational.
-            let result = store.load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID)).await;
+            let result = store
+                .load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID))
+                .await;
             assert!(result.is_ok(), "store should work after close/reopen cycle");
         }
     }
@@ -2465,15 +2619,22 @@ mod close_reopen_tests {
         let store = new_store().await;
 
         // Do a few reads to exercise the pool.
-        let _ = store.load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID)).await;
-        let _ = store.load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID)).await;
+        let _ = store
+            .load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID))
+            .await;
+        let _ = store
+            .load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID))
+            .await;
 
         store.close().await.unwrap();
 
         // After close, the connections field should be None (pool and write
         // connection have been fully torn down).
         let guard = store.connections.lock().await;
-        assert!(guard.is_none(), "all connections should be released after close");
+        assert!(
+            guard.is_none(),
+            "all connections should be released after close"
+        );
     }
 
     #[async_test]
@@ -2484,12 +2645,22 @@ mod close_reopen_tests {
         store.reopen().await.unwrap();
 
         // Read should work immediately after reopen.
-        let result = store.load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID)).await;
-        assert!(result.is_ok(), "read should succeed immediately after reopen");
+        let result = store
+            .load_all_chunks(LinkedChunkId::Room(*DEFAULT_TEST_ROOM_ID))
+            .await;
+        assert!(
+            result.is_ok(),
+            "read should succeed immediately after reopen"
+        );
 
         // Write should work immediately after reopen.
-        let result = store.try_take_leased_lock(1000, "test_lock", "holder").await;
-        assert!(result.is_ok(), "write should succeed immediately after reopen");
+        let result = store
+            .try_take_leased_lock(1000, "test_lock", "holder")
+            .await;
+        assert!(
+            result.is_ok(),
+            "write should succeed immediately after reopen"
+        );
     }
 
     #[async_test]
@@ -2510,14 +2681,20 @@ mod close_reopen_tests {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
         // The close task should still be running because we hold a connection.
-        assert!(!close_handle.is_finished(), "close should be waiting for the held connection");
+        assert!(
+            !close_handle.is_finished(),
+            "close should be waiting for the held connection"
+        );
 
         // Release the held connection — this lets pool.status().size drop to 0.
         drop(held_conn);
 
         // Now close should complete promptly (well within the 5s timeout).
         let timeout = tokio::time::timeout(std::time::Duration::from_secs(3), close_handle).await;
-        assert!(timeout.is_ok(), "close should complete after the held connection is released");
+        assert!(
+            timeout.is_ok(),
+            "close should complete after the held connection is released"
+        );
         timeout.unwrap().unwrap();
 
         // Verify the store is fully closed.

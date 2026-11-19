@@ -20,11 +20,21 @@ class RoomDirectory {
     required this.total,
     required this.matched,
     required this.members,
+    this.nextCursor,
   });
   final String name, topic;
   final bool encrypted, canInvite, canSetName, canSetTopic;
   final int total, matched;
   final List<RoomPerson> members;
+  final String? nextCursor;
+}
+
+abstract interface class PagedRoomDirectoryBackend {
+  Future<RoomDirectory> roomDirectoryPage(
+    String roomId, {
+    String query = '',
+    String? from,
+  });
 }
 
 abstract interface class RoomDirectoryBackend {

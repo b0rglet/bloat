@@ -6,8 +6,12 @@ import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/room_directory_backend.dart';
+import '../../core/room_features_backend.dart';
 import '../../core/thread_backend.dart';
 import 'room_directory_dialog.dart';
+import 'conversation_tools_dialog.dart';
+import '../../core/conversation_tools_backend.dart';
+import 'room_discovery_dialog.dart';
 
 Future<T?> _roomDialog<T>(
   BuildContext context,
@@ -168,6 +172,29 @@ class _RoomEntryDialogState extends State<RoomEntryDialog> {
                     : null,
                 onFieldSubmitted: (_) => _submit(),
               ),
+              if (widget.joining &&
+                  widget.controller.accountBackend is RoomDiscoveryBackend)
+                BloatTextButton(
+                  key: const ValueKey('browse-public-rooms'),
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          final navigator = Navigator.of(context);
+                          final route = ModalRoute.of(context);
+                          final opened = await showRoomDiscovery(
+                            context,
+                            controller: widget.controller,
+                          );
+                          if (!mounted || opened != true) return;
+                          widget.onOpened?.call();
+                          if (route?.isCurrent == true) {
+                            navigator.pop();
+                          } else if (route?.isActive == true) {
+                            navigator.removeRoute(route!);
+                          }
+                        },
+                  child: const Text('Browse public rooms…'),
+                ),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
@@ -420,6 +447,58 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
                   subtitle: 'Browse conversations in this room',
                   onTap: widget.onThreads!,
                 ),
+              if (widget.controller.accountBackend
+                  is ConversationToolsBackend) ...[
+                _navigationRow(
+                  id: 'notifications',
+                  icon: CupertinoIcons.bell,
+                  title: 'Room notifications',
+                  subtitle: 'Messages, mentions and mute',
+                  onTap: () => showConversationTool(
+                    context,
+                    widget.controller,
+                    widget.room,
+                    RoomTool.notifications,
+                  ),
+                ),
+                _navigationRow(
+                  id: 'policy',
+                  icon: CupertinoIcons.lock,
+                  title: 'Access and permissions',
+                  subtitle: 'Membership, history and power levels',
+                  onTap: () => showConversationTool(
+                    context,
+                    widget.controller,
+                    widget.room,
+                    RoomTool.policy,
+                  ),
+                ),
+                _navigationRow(
+                  id: 'pins',
+                  icon: CupertinoIcons.pin,
+                  title: 'Pinned messages',
+                  subtitle: 'Open a shared room pin',
+                  onTap: () => showConversationTool(
+                    context,
+                    widget.controller,
+                    widget.room,
+                    RoomTool.pins,
+                    onOpenedPin: () {
+                      if (!mounted || widget.embedded) return;
+                      final route = ModalRoute.of(context);
+                      if (route == null || route.isFirst || !route.isActive) {
+                        return;
+                      }
+                      final navigator = Navigator.of(context);
+                      if (route.isCurrent) {
+                        navigator.pop();
+                      } else {
+                        navigator.removeRoute(route);
+                      }
+                    },
+                  ),
+                ),
+              ],
               if (widget.controller.backend is RoomDirectoryBackend) ...[
                 _navigationRow(
                   id: 'members',

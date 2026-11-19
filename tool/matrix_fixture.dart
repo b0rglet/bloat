@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'lib/tool_runtime.dart' as runtime;
+import 'lib/media_proxy.dart';
 import 'setup_tuwunel.dart';
 
 const readinessField = 'dev.slopbot.bloat.fixture_readiness';
@@ -350,11 +351,18 @@ class LocalMatrixServer {
     }
     final client = await backendClient();
     try {
+      final target = backendTarget(request.uri);
+      if (isFixtureMediaPath(target.path)) {
+        await forwardFixtureMedia(
+          request,
+          client,
+          target,
+          requestHeaders: {HttpHeaders.acceptEncodingHeader: 'identity'},
+        );
+        return;
+      }
       final body = await readBounded(request, 17 * 1024 * 1024);
-      final forwarded = await client.openUrl(
-        request.method,
-        backendTarget(request.uri),
-      );
+      final forwarded = await client.openUrl(request.method, target);
       forwarded.followRedirects = false;
       request.headers.forEach((key, values) {
         if (!{
@@ -569,6 +577,18 @@ class FaultProxy {
   bool holdNextSend = false, holdNextUpload = false;
   bool hideOidcDiscovery = false;
   bool rejectNextMutation = false, rejectNextUpload = false;
+  // Preserve published cross-signing keys while rejecting the final device
+  // signature upload, to exercise resumable first-device initialization.
+  bool rejectSignatureUploads = false;
+  bool servePreviewFixture = false;
+  int rejectedSignatureUploads = 0;
+  bool holdSyncResponses = false;
+  final releaseSync = FixtureSignal();
+  String? _signingPassword, _signingUser;
+  final _signingSessions = <String>{};
+  int signingChallenges = 0,
+      rejectedSigningPasswords = 0,
+      acceptedSigningPasswords = 0;
   bool corruptNextDownload = false, oversizeNextDownload = false;
   bool chunkedOversizeNextDownload = false;
   final acceptedUpload = FixtureSignal(), releaseUpload = FixtureSignal();
@@ -576,6 +596,71 @@ class FaultProxy {
   final sendTransactions = <String>[], rejectedTransactions = <String>[];
   final _connections = <_ProxyConnection>{};
   bool _closed = false;
+
+  /// Simulated password UIAA contract, independent of homeserver policy.
+  /// Valid requests still reach the real server for token/key validation.
+  void requireSigningPassword({
+    required String userId,
+    required String password,
+  }) {
+    _signingUser = userId;
+    _signingPassword = password;
+    _signingSessions.clear();
+  }
+
+  Future<bool> _authorizeSigningUpload(
+    HttpResponse response,
+    Uint8List body,
+  ) async {
+    Map value;
+    try {
+      value = jsonDecode(utf8.decode(body)) as Map;
+    } catch (_) {
+      await _json(response, 400, {
+        'errcode': 'M_BAD_JSON',
+        'error': 'Invalid JSON.',
+      });
+      return false;
+    }
+    final auth = value['auth'] is Map ? value['auth'] as Map : null;
+    final supplied = auth?['session'];
+    final knownSession =
+        supplied is String && _signingSessions.contains(supplied);
+    final passwordStage = knownSession && auth?['type'] == 'm.login.password';
+    if (passwordStage) {
+      final identifier = auth?['identifier'];
+      if (identifier is Map &&
+          identifier['type'] == 'm.id.user' &&
+          identifier['user'] == _signingUser &&
+          auth?['password'] == _signingPassword) {
+        acceptedSigningPasswords++;
+        return true;
+      }
+      rejectedSigningPasswords++;
+    }
+    final session = knownSession ? supplied : fixtureSecret(24);
+    if (!knownSession) {
+      if (_signingSessions.length >= 32) {
+        _signingSessions.remove(_signingSessions.first);
+      }
+      _signingSessions.add(session);
+    }
+    signingChallenges++;
+    await _json(response, 401, {
+      'flows': [
+        {
+          'stages': ['m.login.password'],
+        },
+      ],
+      'params': <String, Object?>{},
+      'session': session,
+      if (passwordStage) ...{
+        'errcode': 'M_FORBIDDEN',
+        'error': 'Invalid account credentials.',
+      },
+    });
+    return false;
+  }
 
   bool _equalSecret(String? value) {
     if (controlSecret == null || value == null) return false;
@@ -680,6 +765,15 @@ class FaultProxy {
       });
       return;
     }
+    if (servePreviewFixture &&
+        path.endsWith('/preview_url') &&
+        request.uri.queryParameters['url'] == 'https://preview.invalid/probe') {
+      await _json(response, 200, {
+        'og:title': 'Fixture preview',
+        'og:description': 'A bounded description from the homeserver.',
+      });
+      return;
+    }
     final client = HttpClient()
       ..autoUncompress = false
       ..connectionTimeout = const Duration(seconds: 40)
@@ -695,6 +789,22 @@ class FaultProxy {
         return;
       }
       final upload = path.contains('/upload') && path.contains('/media/');
+      if (_signingPassword != null &&
+          request.method == 'POST' &&
+          path.endsWith('/keys/device_signing/upload') &&
+          !await _authorizeSigningUpload(response, body)) {
+        return;
+      }
+      if (rejectSignatureUploads &&
+          request.method == 'POST' &&
+          path.endsWith('/keys/signatures/upload')) {
+        rejectedSignatureUploads++;
+        await _json(response, 403, {
+          'errcode': 'M_FORBIDDEN',
+          'error': 'Synthetic local signature upload rejection',
+        });
+        return;
+      }
       var reject =
           rejectNextMutation &&
           (path.contains('/send/') || path.contains('/redact/'));
@@ -822,6 +932,9 @@ class FaultProxy {
           /* Deliberately lose the acknowledgement. */
         }
       }
+      if (sync && holdSyncResponses) {
+        await releaseSync.wait(timeout: const Duration(seconds: 30));
+      }
       if (!online) return;
       response.statusCode = upstreamResponse.statusCode;
       upstreamResponse.headers.forEach((key, values) {
@@ -856,6 +969,10 @@ class FaultProxy {
     _closed = true;
     releaseUpload.set();
     releaseSend.set();
+    releaseSync.set();
+    _signingPassword = null;
+    _signingUser = null;
+    _signingSessions.clear();
     await setOnline(false);
     await http.close(force: true);
     await _requests.cancel();

@@ -62,12 +62,16 @@ pub struct ChatSession {
     pub(super) active_timeline: Mutex<Option<ActiveTimeline>>,
     pub(super) recent_timelines: Mutex<TimelineCache<Arc<Timeline>>>,
     pub(super) room_changes: Arc<Notify>,
+    pub(super) search_status: tokio::sync::watch::Sender<SearchIndexStatus>,
     pub(super) action_revision: Arc<AtomicU32>,
     pub(super) read_updates: Arc<Mutex<()>>,
+    pub(super) security_changes: Arc<Mutex<()>>,
     queue_lifecycle: Arc<Mutex<()>>,
     shutdown_refresh: Mutex<Option<matrix_sdk::authentication::SessionRefreshGuard>>,
     pub(super) dm_creations: Arc<Mutex<HashMap<String, matrix_sdk::ruma::OwnedRoomId>>>,
     pub(super) room_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    pub(super) search_requests: std::sync::Mutex<HashMap<u32, Arc<tokio::sync::Semaphore>>>,
+    pub(super) next_search_id: AtomicU32,
 }
 
 pub(super) struct ActiveTimeline {
@@ -175,11 +179,17 @@ impl ChatSession {
 
     /// A single owner drives classic sync. The UI sees cached rooms immediately.
     pub async fn watch_rooms(&self, sink: StreamSink<RoomUpdate>) -> Result<(), CoreError> {
-        self.sync_rooms(|update| {
+        let sync = self.sync_rooms(|update| {
             let sink = &sink;
             async move { sink.add(update).await.is_ok() }
-        })
-        .await
+        });
+        // The sync subscription owns this local work. Dropping or replacing
+        // the subscription also stops maintenance, including while offline.
+        tokio::select! {
+            biased;
+            result = sync => result,
+            () = self.maintain_search_index() => Ok(()),
+        }
     }
 
     // The bridge and process integration tests exercise the same sync owner.
@@ -351,6 +361,20 @@ impl ChatSession {
         loop {
             let mut messages =
                 map_window_for_user(items.iter().map(Arc::as_ref), self.client.user_id());
+            if room
+                .power_levels()
+                .await
+                .ok()
+                .is_some_and(|levels| levels.user_can_redact_event_of_other(room.own_user_id()))
+            {
+                for message in &mut messages {
+                    if message.event_id.is_some()
+                        && matches!(message.kind, MessageKind::Text | MessageKind::Poll)
+                    {
+                        message.can_redact = true;
+                    }
+                }
+            }
             // Reuse one SDK push context for this bounded window. Counts and
             // read projections must respect mute/push rules for encrypted text.
             if let Ok(Some(context)) = room.push_context().await {
@@ -596,7 +620,11 @@ impl ChatSession {
         let _guard = self.lock_room(&room_id).await?;
         let room = self.room(&room_id)?;
         room.send_queue()
-            .send(super::room_directory::message_content(body)?.into())
+            .send(
+                super::room_directory::composed_content(&room, body, true)
+                    .await?
+                    .into(),
+            )
             .await
             .map_err(|_| {
                 CoreError::new(
@@ -744,6 +772,9 @@ impl ChatSession {
             active.cancel.cancel();
         }
         *self.recent_timelines.lock().await = TimelineCache::default();
+        if !self.view_only {
+            self.client.close_local_search().await;
+        }
     }
 }
 
@@ -777,12 +808,16 @@ impl ChatSession {
             active_timeline: Mutex::new(None),
             recent_timelines: Mutex::new(TimelineCache::default()),
             room_changes: Arc::new(Notify::new()),
+            search_status: tokio::sync::watch::Sender::new(SearchIndexStatus::Ready),
             action_revision: Arc::new(AtomicU32::new(0)),
             read_updates: Arc::new(Mutex::new(())),
+            security_changes: Arc::new(Mutex::new(())),
             queue_lifecycle: Arc::new(Mutex::new(())),
             shutdown_refresh: Mutex::new(None),
             dm_creations: Arc::new(Mutex::new(HashMap::new())),
             room_locks: Arc::new(Mutex::new(HashMap::new())),
+            search_requests: std::sync::Mutex::new(HashMap::new()),
+            next_search_id: AtomicU32::new(1),
         })
     }
 
@@ -817,12 +852,16 @@ impl ChatSession {
             active_timeline: Mutex::new(None),
             recent_timelines: Mutex::new(TimelineCache::default()),
             room_changes: self.room_changes.clone(),
+            search_status: self.search_status.clone(),
             action_revision: self.action_revision.clone(),
             read_updates: self.read_updates.clone(),
+            security_changes: self.security_changes.clone(),
             queue_lifecycle: self.queue_lifecycle.clone(),
             shutdown_refresh: Mutex::new(None),
             dm_creations: self.dm_creations.clone(),
             room_locks: self.room_locks.clone(),
+            search_requests: std::sync::Mutex::new(HashMap::new()),
+            next_search_id: AtomicU32::new(1),
         })
     }
 
@@ -834,7 +873,7 @@ impl ChatSession {
 
     pub(crate) fn allows_operation(&self, op: u32) -> bool {
         !self.view_only
-            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=44 | 70..=71 | 81 | 88 | 94..=96)
+            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=44 | 70..=71 | 81 | 88 | 94..=96 | 180 | 184 | 194)
     }
 
     pub(super) fn ensure_open(&self) -> Result<(), CoreError> {

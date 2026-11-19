@@ -2,7 +2,8 @@
 use std::collections::HashMap;
 
 use super::types::{
-    Authenticity, MessageKind, MessageReaction, MessageStatus, ReplyPreview, TimelineMessage,
+    Authenticity, CoreError, MessageKind, MessageReaction, MessageStatus, ReactionDetailsPage,
+    ReactionParticipant, ReplyPreview, TimelineMessage,
 };
 use matrix_sdk::{
     Room,
@@ -14,6 +15,58 @@ use matrix_sdk_ui::timeline::{
 };
 
 const MAX_VISIBLE_MESSAGES: usize = 500;
+
+impl super::session::ChatSession {
+    pub async fn reaction_details(
+        &self,
+        room_id: String,
+        row_id: String,
+        from: Option<String>,
+    ) -> Result<ReactionDetailsPage, CoreError> {
+        let (_, event) = self.message_target(&room_id, &row_id).await?;
+        let participants = event
+            .content()
+            .reactions()
+            .into_iter()
+            .flat_map(|reactions| {
+                reactions.iter().flat_map(|(key, senders)| {
+                    senders.keys().map(|sender| ReactionParticipant {
+                        key: key.clone(),
+                        sender_id: sender.to_string(),
+                    })
+                })
+            })
+            .collect();
+        reaction_page(participants, from)
+    }
+}
+
+fn reaction_page(
+    mut participants: Vec<ReactionParticipant>,
+    from: Option<String>,
+) -> Result<ReactionDetailsPage, CoreError> {
+    participants.sort_by(|a, b| (&a.key, &a.sender_id).cmp(&(&b.key, &b.sender_id)));
+    let total = participants.len().min(u32::MAX as usize) as u32;
+    if let Some(from) = from {
+        let after: (String, String) = serde_json::from_str(&from)
+            .map_err(|_| CoreError::invalid("Invalid reaction page. Reopen reaction details."))?;
+        participants.retain(|entry| (&entry.key, &entry.sender_id) > (&after.0, &after.1));
+    }
+    let has_more = participants.len() > 200;
+    participants.truncate(200);
+    let next_cursor = if has_more {
+        participants.last().map(|entry| {
+            serde_json::to_string(&(&entry.key, &entry.sender_id)).expect("string cursor")
+        })
+    } else {
+        None
+    };
+    Ok(ReactionDetailsPage {
+        participants,
+        total,
+        next_cursor,
+    })
+}
 
 fn code(code: TimelineEventShieldStateCode) -> Authenticity {
     use TimelineEventShieldStateCode as C;
@@ -53,12 +106,15 @@ pub(super) fn timeline_authenticity(event: &EventTimelineItem) -> Authenticity {
     }
 }
 pub(super) fn event_authenticity(event: &TimelineEvent, room: &Room) -> Authenticity {
+    cached_authenticity(event, room.encryption_state().is_encrypted())
+}
+pub(super) fn cached_authenticity(event: &TimelineEvent, encrypted: bool) -> Authenticity {
     if let Some(info) = event.encryption_info() {
         return verification(info);
     }
     // An encrypted event awaiting keys has no verified plaintext to decorate.
     let kind = event.raw().get_field::<String>("type").ok().flatten();
-    if room.encryption_state().is_encrypted() && kind.as_deref() == Some("m.room.message") {
+    if encrypted && kind.as_deref() == Some("m.room.message") {
         Authenticity::SentInClear
     } else {
         Authenticity::Unknown
@@ -120,6 +176,12 @@ pub(super) fn map_window_for_user<'a>(
         .rev()
         .filter_map(|item| {
             let event = item.as_event()?;
+            if event.latest_json().is_some_and(|raw| {
+                serde_json::from_str::<serde_json::Value>(raw.json().get())
+                    .is_ok_and(|value| super::thread_names::is_name_event(&value))
+            }) {
+                return None;
+            }
             message_body(event.content())?;
             Some((item, event))
         })
@@ -236,6 +298,18 @@ pub(super) fn map_window_for_user<'a>(
                 sender_id: event.sender().to_string(),
                 sender_name: profile_name(event),
                 body,
+                formatted_body: event.content().as_message().and_then(|message| {
+                    let formatted = match message.msgtype() {
+                        MessageType::Text(value) => value.formatted.as_ref(),
+                        MessageType::Notice(value) => value.formatted.as_ref(),
+                        MessageType::Emote(value) => value.formatted.as_ref(),
+                        _ => None,
+                    }?;
+                    (formatted.format
+                        == matrix_sdk::ruma::events::room::message::MessageFormat::Html
+                        && formatted.body.len() <= 64_000)
+                        .then(|| formatted.body.clone())
+                }),
                 timestamp_ms: u64::from(event.timestamp().get()).min(i64::MAX as u64) as i64,
                 is_own: event.is_own(),
                 status: event
@@ -288,6 +362,39 @@ pub(super) fn map_window_for_user<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reaction_details_include_keys_and_senders_beyond_inline_previews() {
+        let all = (0..101)
+            .flat_map(|key| {
+                (0..25).map(move |sender| ReactionParticipant {
+                    key: format!("reaction-{key:03}"),
+                    sender_id: format!("@sender-{sender:03}:test"),
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut cursor = None;
+        let mut actual = Vec::new();
+        loop {
+            let page = reaction_page(all.clone(), cursor).unwrap();
+            assert_eq!(page.total, 2525);
+            assert!(page.participants.len() <= 200);
+            actual.extend(
+                page.participants
+                    .into_iter()
+                    .map(|entry| (entry.key, entry.sender_id)),
+            );
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        assert_eq!(
+            actual,
+            all.into_iter()
+                .map(|entry| (entry.key, entry.sender_id))
+                .collect::<Vec<_>>()
+        );
+    }
     #[test]
     fn sdk_verification_warnings_cannot_be_projected_as_verified() {
         use matrix_sdk::deserialized_responses::{

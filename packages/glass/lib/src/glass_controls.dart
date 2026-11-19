@@ -22,22 +22,27 @@ class GlassSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = GlassTheme.of(context);
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
+    final control = CupertinoSwitch(
+      value: value,
+      onChanged: onChanged,
+      focusNode: focusNode,
+      activeTrackColor: theme.accent,
+      focusColor: theme.focusRing,
+      inactiveTrackColor: theme.foreground.withValues(alpha: .16),
+      thumbColor: highContrast || theme.palette.controlThumb != null
+          ? theme.accentForeground
+          : const Color(0xffffffff),
+      inactiveThumbColor: highContrast
+          ? theme.foreground
+          : theme.palette.controlThumb,
+    );
     return Semantics(
       label: semanticLabel,
-      child: CupertinoSwitch(
-        value: value,
-        onChanged: onChanged,
-        focusNode: focusNode,
-        activeTrackColor: theme.accent,
-        focusColor: theme.focusRing,
-        inactiveTrackColor: theme.foreground.withValues(alpha: .16),
-        thumbColor: highContrast || theme.palette.controlThumb != null
-            ? theme.accentForeground
-            : const Color(0xffffffff),
-        inactiveThumbColor: highContrast
-            ? theme.foreground
-            : theme.palette.controlThumb,
-      ),
+      // Preserve Cupertino's drag, keyboard and accessibility implementation;
+      // only its visual and layout bounds adapt to a pointer-sized Mac control.
+      child: GlassTheme.platformOf(context) == TargetPlatform.macOS
+          ? SizedBox(width: 38, height: 24, child: FittedBox(child: control))
+          : control,
     );
   }
 }
@@ -102,6 +107,44 @@ class _GlassSliderState extends State<GlassSlider> {
     widget.onChangeEnd?.call(value);
   }
 
+  Widget _slider(BuildContext context) {
+    final control = CupertinoSlider(
+      // CupertinoSlider normalizes by (max - min), including when disabled.
+      // A fixed value needs a safe noninteractive render range.
+      value: widget.max == widget.min ? 0 : widget.value,
+      min: widget.max == widget.min ? 0 : widget.min,
+      max: widget.max == widget.min ? 1 : widget.max,
+      divisions: widget.divisions,
+      onChanged: _enabled ? widget.onChanged : null,
+      onChangeStart: _enabled ? widget.onChangeStart : null,
+      onChangeEnd: _enabled ? widget.onChangeEnd : null,
+      activeColor: GlassTheme.of(context).accent,
+      thumbColor:
+          GlassTheme.of(context).palette.controlThumb ??
+          const Color(0xffffffff),
+    );
+    if (GlassTheme.platformOf(context) != TargetPlatform.macOS) return control;
+    // Scale both axes uniformly so the thumb stays circular, while the outer
+    // focus ring remains full-sized. FittedBox maps pointer input to the existing
+    // Cupertino track; drag/keyboard/value handling still belongs to that control.
+    return SizedBox(
+      height: 28,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : 176.0;
+          return SizedBox(
+            width: width,
+            child: FittedBox(
+              child: SizedBox(width: width / .7, height: 40, child: control),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => FocusableActionDetector(
     focusNode: _focus,
@@ -144,22 +187,10 @@ class _GlassSliderState extends State<GlassSlider> {
               ? Border.all(color: GlassTheme.of(context).focusRing, width: 2)
               : null,
         ),
-        child: Semantics(
-          label: widget.semanticLabel,
-          child: CupertinoSlider(
-            // CupertinoSlider normalizes by (max - min), including when
-            // disabled. A fixed value needs a safe noninteractive render range.
-            value: widget.max == widget.min ? 0 : widget.value,
-            min: widget.max == widget.min ? 0 : widget.min,
-            max: widget.max == widget.min ? 1 : widget.max,
-            divisions: widget.divisions,
-            onChanged: _enabled ? widget.onChanged : null,
-            onChangeStart: _enabled ? widget.onChangeStart : null,
-            onChangeEnd: _enabled ? widget.onChangeEnd : null,
-            activeColor: GlassTheme.of(context).accent,
-            thumbColor:
-                GlassTheme.of(context).palette.controlThumb ??
-                const Color(0xffffffff),
+        child: MergeSemantics(
+          child: Semantics(
+            label: widget.semanticLabel,
+            child: _slider(context),
           ),
         ),
       ),

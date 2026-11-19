@@ -83,6 +83,51 @@ pub(crate) struct HttpClient {
 }
 
 impl HttpClient {
+    /// Send a single replayable-media attempt over the configured SDK transport.
+    /// The caller owns retrying from its durable source; a consumed stream must
+    /// never be reused as though it were a buffered request body.
+    #[cfg(all(feature = "sqlite", not(target_family = "wasm")))]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn send_streaming_once<R>(
+        &self,
+        request: R,
+        body: reqwest::Body,
+        length: u64,
+        config: RequestConfig,
+        homeserver: String,
+        access_token: Option<&str>,
+        path_builder_input: <R::PathBuilder as path_builder::PathBuilder>::Input<'_>,
+    ) -> HttpResult<R::IncomingResponse>
+    where
+        R: OutgoingRequest + Debug,
+        R::Authentication: SupportedAuthScheme,
+        HttpError: From<FromHttpResponseError<R::EndpointError>>,
+    {
+        use ruma::api::IncomingResponseExt;
+        let request = self
+            .serialize_request(
+                request,
+                config,
+                homeserver,
+                access_token,
+                path_builder_input,
+            )
+            .map_err(HttpError::IntoHttp)?;
+        let mut request = reqwest::Request::try_from(request.map(|_| body))?;
+        request
+            .headers_mut()
+            .insert(http::header::CONTENT_LENGTH, length.into());
+        *request.timeout_mut() = config.timeout;
+        let _permit = self.concurrent_request_semaphore.acquire().await;
+        let response = response_to_http_response(self.inner.execute(request).await?).await?;
+        let (parts, body) = response.into_parts();
+        R::IncomingResponse::try_from_http_response(http::Response::from_parts(
+            parts,
+            body.as_ref(),
+        ))
+        .map_err(HttpError::from)
+    }
+
     pub(crate) fn new(inner: reqwest::Client, request_config: RequestConfig) -> Self {
         HttpClient {
             inner,
@@ -172,14 +217,17 @@ impl HttpClient {
             // Erase the query parameters for the sake of secrecy (in case a token is
             // present).
             if let Some(path_and_query) = &mut uri_parts.path_and_query {
-                *path_and_query =
-                    path_and_query.path().try_into().expect("path is valid PathAndQuery");
+                *path_and_query = path_and_query
+                    .path()
+                    .try_into()
+                    .expect("path is valid PathAndQuery");
             }
 
             let uri = http::Uri::from_parts(uri_parts).expect("created from valid URI");
 
             let span = tracing::Span::current();
-            span.record("method", debug(method)).record("uri", uri.to_string());
+            span.record("method", debug(method))
+                .record("uri", uri.to_string());
 
             // POST, PUT, PATCH are the only methods that are reasonably used
             // in conjunction with request bodies
@@ -207,7 +255,13 @@ impl HttpClient {
 
         async move {
             let request = self
-                .serialize_request(request, config, homeserver, access_token, path_builder_input)
+                .serialize_request(
+                    request,
+                    config,
+                    homeserver,
+                    access_token,
+                    path_builder_input,
+                )
                 .map_err(HttpError::IntoHttp)?;
             record_request_uri_and_size(&request);
 
@@ -246,7 +300,9 @@ async fn response_to_http_response(
     let status = response.status();
 
     let mut http_builder = http::Response::builder().status(status);
-    let headers = http_builder.headers_mut().expect("Can't get the response builder headers");
+    let headers = http_builder
+        .headers_mut()
+        .expect("Can't get the response builder headers");
 
     for (k, v) in response.headers_mut().drain() {
         if let Some(key) = k {
@@ -256,7 +312,9 @@ async fn response_to_http_response(
 
     let body = response.bytes().await?;
 
-    Ok(http_builder.body(body).expect("Can't construct a response using the given body"))
+    Ok(http_builder
+        .body(body)
+        .expect("Can't construct a response using the given body"))
 }
 
 /// Marker trait to identify the authentication schemes that the
@@ -345,8 +403,9 @@ impl SupportedPathBuilder for path_builder::VersionHistory {
                 // If we're skipping auth we might not get all the supported features, so just
                 // fetch the versions and don't cache them.
                 let request_config = RequestConfig::default().retry_limit(5).skip_auth();
-                let response =
-                    client.fetch_server_versions_inner(true, Some(request_config)).await?;
+                let response = client
+                    .fetch_server_versions_inner(true, Some(request_config))
+                    .await?;
 
                 response.as_supported_versions()
             };
@@ -468,7 +527,11 @@ mod tests {
         // give it some time to issue the requests
         tokio::time::sleep(Duration::from_secs(1)).await;
 
-        assert_eq!(counter.load(Ordering::SeqCst), 254, "Not all requests passed through");
+        assert_eq!(
+            counter.load(Ordering::SeqCst),
+            254,
+            "Not all requests passed through"
+        );
         bg_task.abort();
     }
 }

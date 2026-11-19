@@ -1,3 +1,4 @@
+// Bloat modification: SDK-owned encrypted local search; see BLOAT-PATCH.md.
 // Copyright 2022 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -47,6 +48,10 @@ pub use self::crypto_store::SqliteCryptoStore;
 pub use self::error::OpenStoreError;
 #[cfg(feature = "event-cache-store")]
 pub use self::event_cache_store::SqliteEventCacheStore;
+#[cfg(feature = "event-cache-store")]
+pub use self::event_cache_store::local_context;
+#[cfg(feature = "event-cache-store")]
+pub use self::event_cache_store::search;
 #[cfg(feature = "media-store")]
 pub use self::media_store::SqliteMediaStore;
 #[cfg(feature = "state-store")]
@@ -196,7 +201,10 @@ impl SqliteStoreConfig {
     ) -> Self {
         if let Some(passphrase) = passphrase {
             let key = Zeroizing::new(passphrase.to_vec());
-            self.secret = Some(Secret::HighEntropyPassPhrase { key, base64_variant });
+            self.secret = Some(Secret::HighEntropyPassPhrase {
+                key,
+                base64_variant,
+            });
         }
 
         self
@@ -347,7 +355,10 @@ mod tests {
     fn test_new() {
         let store_config = SqliteStoreConfig::new(Path::new("foo"));
 
-        assert_eq!(store_config.pool_config.max_size, num_cpus::get_physical() * 4);
+        assert_eq!(
+            store_config.pool_config.max_size,
+            num_cpus::get_physical() * 4
+        );
         assert!(store_config.runtime_config.optimize);
         assert_eq!(store_config.runtime_config.cache_size, 2_000_000);
         assert_eq!(store_config.runtime_config.journal_size_limit, 10_000_000);
@@ -373,7 +384,10 @@ mod tests {
             .journal_size_limit(44);
 
         assert_eq!(store_config.path, PathBuf::from("foo"));
-        assert_eq!(store_config.secret, Some(Secret::PassPhrase("bar".to_owned().into())));
+        assert_eq!(
+            store_config.secret,
+            Some(Secret::PassPhrase("bar".to_owned().into()))
+        );
         assert_eq!(store_config.pool_config.max_size, 42);
         assert!(store_config.runtime_config.optimize.not());
         assert_eq!(store_config.runtime_config.cache_size, 43);

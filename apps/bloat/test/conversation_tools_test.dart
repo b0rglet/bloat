@@ -1,0 +1,540 @@
+import 'dart:async';
+
+import 'package:bloat/app/glass_widgets.dart';
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/chat_controller.dart';
+import 'package:bloat/core/conversation_tools_backend.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/room_directory_backend.dart';
+import 'package:bloat/core/room_management_backend.dart';
+import 'package:bloat/core/typing_activity.dart';
+import 'package:bloat/features/account/notification_rules.dart';
+import 'package:bloat/features/composer/message_composer.dart';
+import 'package:bloat/features/rooms/conversation_tools_dialog.dart';
+import 'package:bloat/features/rooms/room_dialogs.dart';
+import 'package:bloat/features/rooms/room_directory_dialog.dart';
+import 'package:bloat/features/timeline/message_text.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'chat_controller_test.dart';
+
+class _Backend extends ControlledBackend
+    implements ConversationToolsBackend, RoomDirectoryBackend {
+  final calls = <(String, String, String)>[];
+  final typing = <(String, bool)>[];
+  final incoming = StreamController<List<String>>.broadcast();
+  final keywords = <String>[];
+  bool delayKeywordSync = false;
+  bool failDefaults = false;
+  final defaults = [true, false, true, false];
+  final pins = [r'$earlier'];
+  final pendingPreviews = <String, Completer<String?>>{};
+  bool delayUnpinSync = false;
+  bool manageChildren = false;
+  @override
+  Future<void> setSpaceChild(String room, String child, bool add) async {
+    calls.add((room, child, add ? 'add' : 'remove'));
+  }
+
+  final creations = <(String, bool, bool, bool, String)>[];
+  @override
+  Future<RoomChange> createConversation(
+    String name,
+    String topic, {
+    required bool public,
+    required bool space,
+    required bool encrypted,
+    required String alias,
+  }) async {
+    creations.add((name, public, space, encrypted, alias));
+    return RoomChange(
+      revision: 1,
+      room: ChatRoom(
+        id: '!new:test',
+        name: name,
+        isSpace: space,
+        encrypted: encrypted && !space,
+      ),
+    );
+  }
+
+  Completer<void>? typingGate, topicGate, forwardGate;
+  @override
+  Future<void> setRoomTopic(String room, String topic) async {
+    calls.add(('topic', room, topic));
+    await topicGate?.future;
+  }
+
+  @override
+  Future<void> sendText(String room, String body) async =>
+      calls.add(('send', room, body));
+  @override
+  Future<void> forwardMessage(
+    String room,
+    String row,
+    String destination,
+  ) async {
+    calls.add((room, row, destination));
+    await forwardGate?.future;
+  }
+
+  @override
+  Future<WebPreview> urlPreview(String url) async {
+    calls.add(('preview', url, ''));
+    return (title: 'Release notes', description: 'Changes in this version');
+  }
+
+  @override
+  Future<void> typingNotice(String room, bool value) async {
+    typing.add((room, value));
+    if (value) await typingGate?.future;
+  }
+
+  @override
+  Stream<List<String>> watchTyping(String room) => incoming.stream;
+
+  @override
+  Future<List<bool>> notificationDefaults() async {
+    if (failDefaults) throw const ChatFailure('Room defaults unavailable.');
+    return [...defaults];
+  }
+
+  @override
+  Future<void> setNotificationDefault(
+    bool encrypted,
+    bool direct,
+    bool all,
+  ) async => defaults[(encrypted ? 2 : 0) + (direct ? 1 : 0)] = all;
+  @override
+  Future<List<String>> notificationKeywords() async =>
+      delayKeywordSync ? [] : [...keywords];
+  @override
+  Future<void> changeNotificationKeyword(String key, bool add) async {
+    if (add) {
+      keywords.add(key);
+    } else {
+      keywords.remove(key);
+    }
+  }
+
+  @override
+  Future<List<String>> pinnedMessages(String room) async => [...pins];
+  @override
+  Future<String?> pinPreview(String room, String event) async {
+    final pending = pendingPreviews[event];
+    return pending == null ? 'Alex · Earlier decision' : await pending.future;
+  }
+
+  @override
+  Future<ConversationPolicy> roomPolicy(String room) async =>
+      ConversationPolicy(
+        join: 'invite',
+        history: 'shared',
+        editJoin: true,
+        editHistory: true,
+        editLevels: true,
+        notifyRoom: true,
+        manageChildren: manageChildren,
+        pin: true,
+        levels: {},
+      );
+  @override
+  Future<void> setMessagePin(String room, String event, bool pin) async {
+    if (pin) {
+      pins.add(event);
+    } else if (!delayUnpinSync) {
+      pins.remove(event);
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  testWidgets(
+    'create a public Space and select it without opening a message timeline',
+    (tester) async {
+      final backend = _Backend(), controller = ChatController(backend)..start();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Builder(
+            builder: (context) => BloatButton(
+              onPressed: () => showBloatDialog<void>(
+                context: context,
+                builder: (_) => CreateRoomDialog(controller: controller),
+              ),
+              child: const Text('New'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('New'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create a Space').last);
+      await tester.pump();
+      await tester.tap(find.text('Public and listed in the room directory'));
+      await tester.enterText(
+        find.byKey(const ValueKey('create-room-name')),
+        'Releases',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('create-room-submit')));
+      await tester.pumpAndSettle();
+      expect(backend.creations.single.$1, 'Releases');
+      expect(backend.creations.single.$2, isTrue);
+      expect(backend.creations.single.$3, isTrue);
+      expect(controller.selectedSpace.value, '!new:test');
+      expect(backend.openedRooms, isNot(contains('!new:test')));
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    },
+  );
+  testWidgets(
+    'composer typing has separate send and receive preferences and expires on idle',
+    (tester) async {
+      final backend = _Backend(), controller = ChatController(backend)..start();
+      await controller.selectRoom(firstRoom);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: MessageComposer(controller: controller, room: firstRoom),
+          ),
+        ),
+      );
+      await tester.pump();
+      backend.incoming.add(['@alex:test']);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('@alex:test is typing…'), findsOneWidget);
+      await tester.enterText(find.byType(EditableText), 'private draft');
+      expect(backend.typing, isEmpty);
+      controller.setTypingPreferences(send: true, show: true);
+      await tester.pump();
+      expect(find.text('@alex:test is typing…'), findsOneWidget);
+      controller.setTypingPreferences(send: true, show: false);
+      await tester.pump();
+      expect(find.textContaining('is typing…'), findsNothing);
+      await tester.enterText(find.byType(EditableText), 'shared typing');
+      await tester.pump();
+      expect(backend.typing, [(firstRoom.id, true)]);
+      await tester.pump(const Duration(seconds: 4));
+      expect(backend.typing, [(firstRoom.id, true), (firstRoom.id, false)]);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+      await backend.incoming.close();
+    },
+  );
+  test('slash commands retain newer drafts and failed commands never reach the send queue', () async {
+    final backend = _Backend()..topicGate = Completer<void>();
+    final controller = ChatController(backend)..start();
+    await controller.selectRoom(firstRoom);
+    final room = firstRoom.id;
+    controller.saveComposerText(room, '/topic Design');
+    final submit = controller.submitMessage(room, '/topic Design');
+    await Future<void>.delayed(Duration.zero);
+    controller.saveComposerText(room, 'new draft');
+    backend.topicGate!.complete();
+    await submit;
+    expect(backend.calls, [('topic', room, 'Design')]);
+    expect(controller.draftFor(room), 'new draft');
+    await expectLater(
+      controller.submitMessage(room, '/unknown test'),
+      throwsA(isA<ChatFailure>()),
+    );
+    await expectLater(
+      controller.submitMessage(room, '/slap '),
+      throwsA(isA<ChatFailure>()),
+    );
+    expect(backend.calls, hasLength(1));
+    controller.saveComposerText(room, '/slap River Song');
+    await controller.submitMessage(room, '/slap River Song');
+    expect(backend.calls.last, ('send', room, '/slap River Song'));
+    expect(controller.draftFor(room), isEmpty);
+    await controller.dispose();
+  });
+  test('disposing while typing starts still clears the room after the in-flight notice', () async {
+    final activity = TypingActivity(),
+        backend = _Backend()..typingGate = Completer<void>();
+    activity.edited(Object(), backend, firstRoom.id);
+    activity.dispose();
+    backend.typingGate!.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.typing, [(firstRoom.id, true), (firstRoom.id, false)]);
+  });
+  testWidgets('text previews require an explicit load and reset with the URL', (
+    tester,
+  ) async {
+    final backend = _Backend();
+    Future<void> show(String body) => tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: MessageText(
+            body: body,
+            style: const TextStyle(),
+            previewBackend: backend,
+          ),
+        ),
+      ),
+    );
+    await show('See https://example.test/notes?version=2#private-section');
+    expect(backend.calls, isEmpty);
+    await tester.tap(find.textContaining('Load preview from homeserver'));
+    await tester.pumpAndSettle();
+    expect(find.text('Release notes'), findsOneWidget);
+    expect(backend.calls, [
+      ('preview', 'https://example.test/notes?version=2', ''),
+    ]);
+    await show('See https://example.test/notes?version=2#other-section');
+    expect(find.text('Release notes'), findsOneWidget);
+    await show('See https://example.test/other');
+    expect(find.text('Release notes'), findsNothing);
+    expect(backend.calls, hasLength(1));
+  });
+  testWidgets(
+    'account settings retain the acknowledged keyword while sync catches up',
+    (tester) async {
+      final backend = _Backend()
+        ..delayKeywordSync = true
+        ..failDefaults = true;
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: NotificationRulesDialog(backend: backend),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Room defaults unavailable.'), findsOneWidget);
+      await tester.enterText(find.byType(EditableText), 'deployment');
+      await tester.pump();
+      await tester.tap(find.text('Add keyword'));
+      await tester.pumpAndSettle();
+      expect(backend.keywords, ['deployment']);
+      expect(find.text('deployment'), findsOneWidget);
+      await tester.enterText(find.byType(EditableText), 'deployment');
+      await tester.pump();
+      expect(
+        tester
+            .widget<BloatTextButton>(
+              find.widgetWithText(BloatTextButton, 'Add keyword'),
+            )
+            .onPressed,
+        isNull,
+      );
+      backend
+        ..failDefaults = false
+        ..delayKeywordSync = false;
+      await tester.tap(find.text('Reload'));
+      await tester.pumpAndSettle();
+      expect(find.text('Room defaults unavailable.'), findsNothing);
+      expect(find.text('Encrypted two-person rooms'), findsOneWidget);
+    },
+  );
+  for (final tool in [RoomTool.forwarding, RoomTool.pins]) {
+    testWidgets(
+      'room dialog ${tool.name} uses the selected event and destination',
+      (tester) async {
+        final backend = _Backend(),
+            controller = ChatController(backend)..start();
+        await controller.selectRoom(firstRoom);
+        final message = ChatMessage(
+          id: 'stable-row',
+          eventId: r'$source',
+          senderId: '@user:test',
+          senderName: 'User',
+          body: 'Source message',
+          timestamp: DateTime(2026),
+        );
+        await tester.pumpWidget(
+          BloatApplication(
+            home: Builder(
+              builder: (context) => BloatButton(
+                onPressed: () => showConversationTool(
+                  context,
+                  controller,
+                  firstRoom,
+                  tool,
+                  message: message,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        if (tool == RoomTool.forwarding) {
+          await tester.tap(find.textContaining('Second ·'));
+          await tester.pump();
+          expect(
+            find.textContaining('destination room is unencrypted'),
+            findsOneWidget,
+          );
+          expect(backend.calls, isEmpty);
+          await tester.enterText(find.byType(EditableText), 'no such room');
+          await tester.pump();
+          expect(
+            tester
+                .widget<BloatButton>(
+                  find.widgetWithText(BloatButton, 'Forward'),
+                )
+                .onPressed,
+            isNull,
+          );
+          await tester.enterText(find.byType(EditableText), '');
+          await tester.pump();
+          await tester.tap(find.textContaining('Second ·'));
+          await tester.pump();
+          controller.rooms.value = [firstRoom];
+          await tester.pump();
+          expect(
+            find.textContaining('destination room is unencrypted'),
+            findsNothing,
+          );
+          controller.rooms.value = [firstRoom, secondRoom];
+          await tester.pump();
+          await tester.tap(find.textContaining('Second ·'));
+          await tester.pump();
+          backend.forwardGate = Completer<void>();
+          await tester.tap(find.text('Forward'));
+          await tester.pump();
+          var drained = false;
+          final shutdown = controller.prepareWorkspaceShutdown().then(
+            (_) => drained = true,
+          );
+          unawaited(
+            showBloatDialog<void>(
+              context: tester.element(find.text('Forward message')),
+              builder: (_) => const BloatDialog(title: Text('Another dialog')),
+            ),
+          );
+          await tester.pump();
+          expect(drained, isFalse);
+          backend.forwardGate!.complete();
+          await tester.pumpAndSettle();
+          await shutdown;
+          expect(find.text('Another dialog'), findsOneWidget);
+          expect(
+            find.text('Forward message', skipOffstage: false),
+            findsNothing,
+          );
+          controller.cancelWorkspaceShutdown();
+          expect(backend.calls, [(firstRoom.id, 'stable-row', secondRoom.id)]);
+        } else {
+          expect(find.text('Alex · Earlier decision'), findsOneWidget);
+          await tester.tap(find.text('Pin this message'));
+          await tester.pumpAndSettle();
+          expect(backend.pins, [r'$earlier', r'$source']);
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(controller.dispose);
+      },
+    );
+  }
+  testWidgets('unpinning keeps each preview and navigation on its own event', (
+    tester,
+  ) async {
+    const remaining = r'$remaining';
+    final backend = _Backend()..delayUnpinSync = true;
+    backend.pins.add(remaining);
+    backend.pendingPreviews[remaining] = Completer();
+    final controller = ChatController(backend)..start();
+    await controller.selectRoom(firstRoom);
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Builder(
+          builder: (context) => BloatButton(
+            onPressed: () => showRoomDetails(context, controller, firstRoom),
+            child: const Text('Open details'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open details'));
+    await tester.pumpAndSettle();
+    final pins = find.byKey(const ValueKey('room-info-pins'));
+    await tester.ensureVisible(pins);
+    await tester.tap(pins);
+    await tester.pumpAndSettle();
+    expect(find.text('Alex · Earlier decision'), findsOneWidget);
+    await tester.tap(find.byIcon(CupertinoIcons.pin_slash).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Alex · Earlier decision'), findsNothing);
+    expect(find.text('Loading message…'), findsOneWidget);
+    backend.pendingPreviews[remaining]!.complete('Remaining pin');
+    backend.timelines[controller.timelineGeneration]!.add(
+      TimelineBatch(
+        subscriptionId: controller.timelineGeneration,
+        sequence: 1,
+        messages: [
+          ChatMessage(
+            id: 'row',
+            eventId: remaining,
+            senderId: '@peer:test',
+            senderName: 'Peer',
+            body: 'Still pinned',
+            timestamp: DateTime(2026),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remaining pin'));
+    await tester.pumpAndSettle();
+    expect(controller.messageReveal.value?.eventId, remaining);
+    expect(find.text('Open details'), findsOneWidget);
+    expect(pins, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.dispose);
+  });
+  testWidgets(
+    'Space membership follows sync while keeping a pending sync echo',
+    (tester) async {
+      final backend = _Backend()..manageChildren = true;
+      final controller = ChatController(backend)..start();
+      final space = ChatRoom(id: '!space:test', name: 'Space', isSpace: true);
+      await controller.selectRoom(firstRoom);
+      controller.rooms.value = [space, secondRoom];
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Builder(
+            builder: (context) => BloatButton(
+              onPressed: () => showConversationTool(
+                context,
+                controller,
+                space,
+                RoomTool.children,
+              ),
+              child: const Text('Manage'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Manage'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Second ·'));
+      await tester.pumpAndSettle();
+      expect(backend.calls, [(space.id, secondRoom.id, 'add')]);
+      const external = '!external:test';
+      controller.rooms.value = [
+        ChatRoom(
+          id: space.id,
+          name: space.name,
+          isSpace: true,
+          spaceChildren: const [external],
+        ),
+        secondRoom,
+      ];
+      await tester.pump();
+      expect(find.textContaining('✓  Second'), findsOneWidget);
+      expect(find.textContaining('✓  !external:test'), findsOneWidget);
+      controller.rooms.value = [space, secondRoom];
+      await tester.pump();
+      expect(find.textContaining(external), findsNothing);
+      expect(find.textContaining('✓  Second'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    },
+  );
+}

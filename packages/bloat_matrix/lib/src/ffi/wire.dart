@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
-const nativeAbiVersion = 20;
+const nativeAbiVersion = 26;
 
 void validateNativeAbi({
   required int libraryVersion,
@@ -98,6 +98,14 @@ class WireReader {
 
 class WireWriter {
   final bytes = BytesBuilder(copy: false);
+  void u64(int v) {
+    if (v < 0) {
+      throw ArgumentError.value(v, 'v', 'Expected a nonnegative integer');
+    }
+    final b = ByteData(8)..setUint64(0, v, Endian.little);
+    bytes.add(b.buffer.asUint8List());
+  }
+
   void u32(int v) {
     final b = ByteData(4)..setUint32(0, v, Endian.little);
     bytes.add(b.buffer.asUint8List());
@@ -132,6 +140,7 @@ AccountSecurity readAccountSecurity(WireReader r) => AccountSecurity(
   recovery: r.string(),
   backup: r.string(),
   hasIdentity: r.boolean(),
+  canInitialize: r.boolean(),
 );
 CoreError readCoreError(WireReader r) => CoreError(
   kind: CoreErrorKind.values[r.u32()],
@@ -177,6 +186,7 @@ RoomSummary readRoomSummary(WireReader r) => RoomSummary(
   isSpace: r.boolean(),
   spaceChildren: r.list(r.string),
   notificationMode: r.optional(() => RoomNotificationMode.values[r.u32()]),
+  favourite: r.boolean(),
 );
 RoomUpdate readRoomUpdate(WireReader r) => RoomUpdate(
   sequence: r.u32(),
@@ -239,6 +249,7 @@ TimelineMessage readTimelineMessage(WireReader r) => TimelineMessage(
   threadReplyCount: r.u32(),
   authenticity: MessageAuthenticity.values[r.u32()],
   poll: r.optional(() => readPoll(r)),
+  formattedBody: r.optional(r.string),
 );
 TimelineUpdate readTimelineUpdate(WireReader r) => TimelineUpdate(
   subscriptionId: r.u32(),
@@ -319,22 +330,27 @@ AccountDevice readAccountDevice(WireReader r) => AccountDevice(
   lastSeenMs: r.optional(r.i64),
   lastSeenIp: r.optional(r.string),
 );
+CachedSearchResult readCachedSearchResult(WireReader r) => CachedSearchResult(
+  orderKey: r.u64(),
+  threadRoot: r.optional(r.string),
+  roomId: r.string(),
+  roomName: r.string(),
+  eventId: r.string(),
+  senderId: r.string(),
+  body: r.string(),
+  timestampMs: r.i64(),
+  authenticity: MessageAuthenticity.values[r.u32()],
+);
 CachedSearchBatch readCachedSearchBatch(WireReader r) => CachedSearchBatch(
-  results: r.list(
-    () => CachedSearchResult(
-      roomId: r.string(),
-      roomName: r.string(),
-      eventId: r.string(),
-      senderId: r.string(),
-      body: r.string(),
-      timestampMs: r.i64(),
-      authenticity: MessageAuthenticity.values[r.u32()],
-    ),
-  ),
-  scannedEvents: r.u32(),
+  results: r.list(() => readCachedSearchResult(r)),
+  scannedEvents: r.u64(),
   scannedRooms: r.u32(),
   complete: r.boolean(),
   limited: r.boolean(),
+  searchId: r.u32(),
+  page: r.u32(),
+  pendingEvents: r.u64(),
+  invalidated: r.boolean(),
 );
 
 RoomDirectory readRoomDirectory(WireReader r) => RoomDirectory(
@@ -349,7 +365,23 @@ RoomDirectory readRoomDirectory(WireReader r) => RoomDirectory(
   members: r.list(
     () => RoomPerson(id: r.string(), name: r.string(), membership: r.string()),
   ),
+  nextCursor: r.optional(r.string),
 );
+
+AccountDevicePage readAccountDevicePage(WireReader r) => AccountDevicePage(
+  devices: r.list(() => readAccountDevice(r)),
+  total: r.u32(),
+  nextCursor: r.optional(r.string),
+);
+
+ReactionDetailsPage readReactionDetailsPage(WireReader r) =>
+    ReactionDetailsPage(
+      participants: r.list(
+        () => ReactionParticipant(key: r.string(), senderId: r.string()),
+      ),
+      total: r.u32(),
+      nextCursor: r.optional(r.string),
+    );
 
 ThreadPreview readThreadPreview(WireReader r) => ThreadPreview(
   eventId: r.string(),
@@ -359,6 +391,14 @@ ThreadPreview readThreadPreview(WireReader r) => ThreadPreview(
   timestampMs: r.i64(),
   kind: MessageKind.values[r.u32()],
   authenticity: MessageAuthenticity.values[r.u32()],
+);
+
+ThreadNameState readThreadNameState(WireReader r) => ThreadNameState(
+  name: r.optional(r.string),
+  canRename: r.boolean(),
+  pendingName: r.optional(r.string),
+  sendFailed: r.boolean(),
+  error: r.optional(r.string),
 );
 ThreadPage readThreadPage(WireReader r) => ThreadPage(
   items: r.list(

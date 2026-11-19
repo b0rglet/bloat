@@ -1,29 +1,38 @@
-//! Search reads the SDK's protected event cache in bounded chunks. No second
-//! plaintext database or independent crypto/sync state is created.
+//! Search the SDK-owned encrypted durable index with stable, demand-paged
+//! snapshots. Initial catch-up is bounded and resumable; there is no history,
+//! date, or total-result cap.
 use super::{session::ChatSession, types::*};
 use crate::ffi::StreamSink;
+use matrix_sdk::{local_search::LocalSearchMessage, ruma::RoomId};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::Ordering},
+};
+use tokio::sync::Semaphore;
+
+#[cfg(test)]
 use matrix_sdk::{
-    check_validity_of_replacement_events,
     deserialized_responses::{
         DecryptedRoomEvent, TimelineEvent, UnsignedDecryptionResult, UnsignedEventLocation,
     },
-    linked_chunk::{ChunkContent, LinkedChunkId},
+    local_search::current_body_and_source,
     ruma::{
-        EventId, MilliSecondsSinceUnixEpoch, RoomId,
+        MilliSecondsSinceUnixEpoch,
         events::{
             relation::RelationType,
             room::message::{MessageType, RoomMessageEventContentWithoutRelation},
         },
     },
 };
+#[cfg(test)]
 use serde_json::Value;
-use std::{collections::HashSet, time::Duration};
+#[cfg(test)]
+use std::time::Duration;
 #[cfg(test)]
 #[path = "search_replacement_tests.rs"]
 mod replacement_tests;
 
-const EVENT_LIMIT: u32 = 100_000;
-const RESULT_LIMIT: usize = 100;
+const PAGE_SIZE: usize = 100;
 fn failed() -> CoreError {
     CoreError::new(
         CoreErrorKind::Storage,
@@ -31,6 +40,396 @@ fn failed() -> CoreError {
         true,
     )
 }
+type Requests = std::sync::Mutex<HashMap<u32, Arc<Semaphore>>>;
+pub(super) struct SearchRequest<'a> {
+    requests: &'a Requests,
+    pub id: u32,
+    pub permit: Arc<Semaphore>,
+}
+impl<'a> SearchRequest<'a> {
+    pub fn register(
+        requests: &'a Requests,
+        next: &std::sync::atomic::AtomicU32,
+    ) -> Result<Self, CoreError> {
+        let permit = Arc::new(Semaphore::new(0));
+        let mut active = requests.lock().map_err(|_| failed())?;
+        loop {
+            let id = next.fetch_add(1, Ordering::Relaxed);
+            if id != 0 && !active.contains_key(&id) {
+                active.insert(id, permit.clone());
+                return Ok(Self {
+                    requests,
+                    id,
+                    permit,
+                });
+            }
+        }
+    }
+    pub fn advance(requests: &Requests, id: u32) -> Result<(), CoreError> {
+        let active = requests.lock().map_err(|_| failed())?;
+        let request = active
+            .get(&id)
+            .ok_or_else(|| CoreError::invalid("This search has ended. Run the search again."))?;
+        if request.available_permits() == 0 {
+            request.add_permits(1);
+        }
+        Ok(())
+    }
+}
+impl Drop for SearchRequest<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut requests) = self.requests.lock() {
+            requests.remove(&self.id);
+        }
+    }
+}
+impl ChatSession {
+    fn set_search_status(&self, status: SearchIndexStatus) {
+        self.search_status.send_if_modified(|current| {
+            let changed = *current != status;
+            *current = status;
+            changed
+        });
+    }
+
+    pub async fn watch_search_index(
+        &self,
+        sink: StreamSink<SearchIndexStatus>,
+    ) -> Result<(), CoreError> {
+        self.ensure_open()?;
+        let mut status = self.search_status.subscribe();
+        loop {
+            let current = *status.borrow_and_update();
+            tokio::select! {
+                _ = self.stop.cancelled() => return Ok(()),
+                result = sink.add(current) => if result.is_err() { return Ok(()); }
+            }
+            tokio::select! {
+                _ = self.stop.cancelled() => return Ok(()),
+                result = status.changed() => if result.is_err() { return Ok(()); }
+            }
+        }
+    }
+
+    pub(super) async fn maintain_search_index(&self) {
+        use std::time::Duration;
+        let Some(initial) = self.client.local_search_index() else {
+            // Other SDK configurations can sync without a persistent search store.
+            self.stop.cancelled().await;
+            return;
+        };
+        let changes = initial.change_notifier();
+        drop(initial);
+        loop {
+            // Refresh known rooms, including rooms joined since the last commit.
+            let Some(index) = self.client.local_search_index() else {
+                return;
+            };
+            let batch = index.catch_up_batch();
+            tokio::pin!(batch);
+            let progress = tokio::select! {
+                result = &mut batch => result,
+                _ = tokio::time::sleep(Duration::from_millis(500)) => {
+                    self.set_search_status(SearchIndexStatus::Indexing);
+                    batch.await
+                }
+            };
+            let delay = match progress {
+                Ok(progress) if progress.pending_events > 0 => {
+                    self.set_search_status(SearchIndexStatus::Indexing);
+                    Duration::from_millis(100)
+                }
+                Ok(_) => {
+                    self.set_search_status(SearchIndexStatus::Ready);
+                    // The occasional scan also covers external writes and rooms
+                    // that became known after their events were persisted.
+                    tokio::select! {
+                        _ = self.stop.cancelled() => return,
+                        _ = tokio::time::sleep(Duration::from_secs(30)) => continue,
+                        _ = changes.notified() => {}
+                    }
+                    // Fixed from the first write, even under sustained traffic.
+                    Duration::from_millis(150)
+                }
+                Err(_) => {
+                    self.set_search_status(SearchIndexStatus::Retrying);
+                    Duration::from_secs(5)
+                }
+            };
+            tokio::select! {
+                _ = self.stop.cancelled() => return,
+                _ = tokio::time::sleep(delay) => {}
+            }
+        }
+    }
+    pub fn next_cached_search_page(&self, id: u32) -> Result<(), CoreError> {
+        self.ensure_open()?;
+        SearchRequest::advance(&self.search_requests, id)
+    }
+    pub async fn search_cached_messages(
+        &self,
+        query: String,
+        room_id: Option<String>,
+        sink: StreamSink<CachedSearchBatch>,
+    ) -> Result<(), CoreError> {
+        self.ensure_open()?;
+        let query = query.trim();
+        if !(2..=256).contains(&query.chars().count()) {
+            return Err(CoreError::new(
+                CoreErrorKind::InvalidInput,
+                "Search needs between 2 and 256 characters.",
+                false,
+            ));
+        }
+        // Validate the user's input, before Unicode lowercase expansion.
+        let query = query.to_lowercase();
+        let scope = room_id
+            .map(RoomId::parse)
+            .transpose()
+            .map_err(|_| CoreError::new(CoreErrorKind::InvalidInput, "Invalid room ID.", false))?;
+        let rooms: Vec<_> = self
+            .client
+            .joined_rooms()
+            .into_iter()
+            .filter(|room| scope.as_deref().is_none_or(|id| id == room.room_id()))
+            .map(|room| room.room_id().to_owned())
+            .collect();
+        if scope.is_some() && rooms.is_empty() {
+            return Err(CoreError::new(
+                CoreErrorKind::RoomUnavailable,
+                "This room is not available.",
+                false,
+            ));
+        }
+        let index = self.client.local_search_index().ok_or_else(failed)?;
+        let request = SearchRequest::register(&self.search_requests, &self.next_search_id)?;
+        let id = request.id;
+        let mut revision = index.change_revision().await.map_err(|_| failed())?;
+        let ignored = self.client.subscribe_to_ignore_user_list_changes();
+        let initial_ignored = ignored.get();
+        let index = index.excluding_senders(initial_ignored.clone());
+        let indexed = loop {
+            let progress = tokio::select! {_=self.stop.cancelled()=>return Ok(()),result=index.catch_up_batch()=>result.map_err(|_|failed())?};
+            if progress.pending_events == 0 {
+                let latest = index.change_revision().await.map_err(|_| failed())?;
+                if revision == latest {
+                    break progress.indexed_events;
+                }
+                revision = latest;
+                continue;
+            }
+            if sink
+                .add(CachedSearchBatch {
+                    results: Vec::new(),
+                    scanned_events: progress.indexed_events,
+                    scanned_rooms: rooms.len() as u32,
+                    complete: false,
+                    limited: false,
+                    search_id: id,
+                    page: 0,
+                    pending_events: progress.pending_events,
+                    invalidated: false,
+                })
+                .await
+                .is_err()
+            {
+                return Ok(());
+            }
+            tokio::task::yield_now().await;
+        };
+        let mut snapshot = index
+            .snapshot_newest(rooms.clone(), query)
+            .await
+            .map_err(|_| failed())?;
+        let mut page = 0;
+        let mut names = HashMap::new();
+        loop {
+            let (returned, batch) = tokio::task::spawn_blocking(move || {
+                let batch = snapshot.next_page(PAGE_SIZE);
+                (snapshot, batch)
+            })
+            .await
+            .map_err(|_| failed())?;
+            snapshot = returned;
+            let batch = batch.map_err(|_| failed())?;
+            let mut results = Vec::with_capacity(batch.messages.len());
+            for message in batch.messages {
+                if let Some(result) = self.search_result(message, &mut names).await {
+                    results.push(result);
+                }
+            }
+            // A next-page request can race an edit/redaction. Never publish
+            // old snapshot text merely because its permit beat the idle poll.
+            if index.change_revision().await.map_err(|_| failed())? != revision
+                || ignored.get() != initial_ignored
+            {
+                let _ = sink
+                    .add(CachedSearchBatch {
+                        results: Vec::new(),
+                        scanned_events: indexed,
+                        scanned_rooms: rooms.len() as u32,
+                        complete: true,
+                        limited: false,
+                        search_id: id,
+                        page,
+                        pending_events: 0,
+                        invalidated: true,
+                    })
+                    .await;
+                return Ok(());
+            }
+            if sink
+                .add(CachedSearchBatch {
+                    results,
+                    scanned_events: indexed,
+                    scanned_rooms: rooms.len() as u32,
+                    complete: true,
+                    limited: batch.has_more,
+                    search_id: id,
+                    page,
+                    pending_events: 0,
+                    invalidated: false,
+                })
+                .await
+                .is_err()
+            {
+                return Ok(());
+            }
+            loop {
+                tokio::select! {
+                    _=self.stop.cancelled()=>return Ok(()),
+                    permit=request.permit.acquire(),if batch.has_more=>{permit.map_err(|_|failed())?.forget();break;}
+                    _=tokio::time::sleep(std::time::Duration::from_millis(250))=>{
+                        if index.change_revision().await.map_err(|_|failed())?!=revision || ignored.get()!=initial_ignored {
+                            let _=sink.add(CachedSearchBatch {results:Vec::new(),scanned_events:indexed,scanned_rooms:rooms.len() as u32,complete:true,limited:false,search_id:id,page,pending_events:0,invalidated:true}).await;
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+
+            page = page.checked_add(1).ok_or_else(failed)?;
+        }
+    }
+    async fn search_result(
+        &self,
+        message: LocalSearchMessage,
+        names: &mut HashMap<String, String>,
+    ) -> Option<CachedSearchResult> {
+        let room = self.client.get_room(&message.room_id)?;
+        let id = message.event.event_id()?.to_string();
+        let room_id = message.room_id.to_string();
+        let room_name = if let Some(name) = names.get(&room_id) {
+            name.clone()
+        } else {
+            let name = room
+                .display_name()
+                .await
+                .map(|name| name.to_string())
+                .unwrap_or_else(|_| room_id.clone());
+            names.insert(room_id.clone(), name.clone());
+            name
+        };
+        let authenticity = super::presentation::event_authenticity(&message.source, &room);
+        Some(cached_result(message, id, room_name, authenticity))
+    }
+    #[cfg(test)]
+    pub(super) async fn scan_cached_messages(
+        &self,
+        query: &str,
+        scope: Option<&RoomId>,
+    ) -> Result<CachedSearchBatch, CoreError> {
+        let index = self.client.local_search_index().ok_or_else(failed)?;
+        let progress = loop {
+            let progress = index.catch_up_batch().await.map_err(|_| failed())?;
+            if progress.pending_events == 0 {
+                break progress;
+            }
+        };
+        let rooms: Vec<_> = self
+            .client
+            .joined_rooms()
+            .into_iter()
+            .filter(|room| scope.is_none_or(|id| id == room.room_id()))
+            .map(|room| room.room_id().to_owned())
+            .collect();
+        let mut snapshot = index
+            .snapshot_newest(rooms.clone(), query.to_owned())
+            .await
+            .map_err(|_| failed())?;
+        let mut output = CachedSearchBatch {
+            results: Vec::new(),
+            scanned_events: progress.indexed_events,
+            scanned_rooms: rooms.len() as u32,
+            complete: true,
+            limited: false,
+            search_id: 0,
+            page: 0,
+            pending_events: 0,
+            invalidated: false,
+        };
+        let mut names = HashMap::new();
+        loop {
+            let page = snapshot.next_page(PAGE_SIZE).map_err(|_| failed())?;
+            for message in page.messages {
+                if let Some(result) = self.search_result(message, &mut names).await {
+                    output.results.push(result);
+                }
+            }
+            if !page.has_more {
+                break;
+            }
+        }
+        Ok(output)
+    }
+}
+pub(super) fn cached_result(
+    message: LocalSearchMessage,
+    id: String,
+    room_name: String,
+    authenticity: Authenticity,
+) -> CachedSearchResult {
+    CachedSearchResult {
+        order_key: message.order_key,
+        // Edits point at their original event. Navigation uses the thread
+        // relation on that original, even when the match came from an edit.
+        thread_root: message
+            .event
+            .raw()
+            .get_field::<SearchContent>("content")
+            .ok()
+            .flatten()
+            .and_then(|c| c.relation)
+            .filter(|r| r.rel_type == "m.thread" && r.event_id.as_str() != id)
+            .map(|r| r.event_id.to_string()),
+        authenticity,
+        room_id: message.room_id.to_string(),
+        room_name,
+        event_id: id,
+        sender_id: message
+            .event
+            .sender()
+            .map(|sender| sender.to_string())
+            .unwrap_or_default(),
+        body: message.body,
+        timestamp_ms: message
+            .event
+            .timestamp()
+            .map(|time| u64::from(time.0).min(i64::MAX as u64) as i64)
+            .unwrap_or(0),
+    }
+}
+#[derive(serde::Deserialize)]
+struct SearchContent {
+    #[serde(rename = "m.relates_to")]
+    relation: Option<SearchRelation>,
+}
+#[derive(serde::Deserialize)]
+struct SearchRelation {
+    rel_type: String,
+    event_id: matrix_sdk::ruma::OwnedEventId,
+}
+#[cfg(test)]
 fn message(event: &TimelineEvent) -> Option<Value> {
     let json: Value = serde_json::from_str(event.raw().json().get()).ok()?;
     (json.get("type")?.as_str()? == "m.room.message"
@@ -43,6 +442,7 @@ fn message(event: &TimelineEvent) -> Option<Value> {
 // Outer None is malformed content; inner None is a valid non-text message.
 // Keep that distinction so an image edit removes old searchable text while a
 // malformed edit is ignored just as it is by the SDK timeline.
+#[cfg(test)]
 fn content_text(content: &Value) -> Option<Option<String>> {
     let parsed: RoomMessageEventContentWithoutRelation =
         serde_json::from_value(content.clone()).ok()?;
@@ -53,51 +453,15 @@ fn content_text(content: &Value) -> Option<Option<String>> {
         _ => None,
     })
 }
-fn bundled_edit(original: &TimelineEvent, json: &Value, room_id: &RoomId) -> Option<TimelineEvent> {
-    let value = json.get("unsigned")?.get("m.relations")?.get("m.replace")?;
-    if value
-        .get("room_id")
-        .is_some_and(|value| value.as_str() != Some(room_id.as_str()))
-    {
-        return None;
-    }
-    let raw = matrix_sdk::ruma::serde::Raw::new(value).ok()?;
-    match original
-        .kind
-        .unsigned_encryption_map()
-        .and_then(|map| map.get(&UnsignedEventLocation::RelationsReplace))
-    {
-        Some(UnsignedDecryptionResult::Decrypted(info)) => Some(TimelineEvent::from_decrypted(
-            DecryptedRoomEvent {
-                event: raw.cast_unchecked(),
-                encryption_info: info.clone(),
-                unsigned_encryption_info: None,
-            },
-            None,
-        )),
-        Some(UnsignedDecryptionResult::UnableToDecrypt(_)) => None,
-        None => Some(TimelineEvent::from_plaintext(raw.cast_unchecked())),
-    }
-}
-fn is_redacted(event: &TimelineEvent) -> bool {
-    let Ok(json) = serde_json::from_str::<Value>(event.raw().json().get()) else {
-        return false;
-    };
-    json.get("unsigned")
-        .and_then(|v| v.get("redacted_because"))
-        .is_some()
-        || json
-            .get("content")
-            .and_then(Value::as_object)
-            .is_some_and(|content| content.is_empty())
-}
+#[cfg(test)]
 fn replacement_target(json: &Value) -> Option<&str> {
     let relation = json.get("content")?.get("m.relates_to")?;
     (relation.get("rel_type")?.as_str()? == "m.replace")
         .then(|| relation.get("event_id")?.as_str())
         .flatten()
 }
-fn candidate(event: &TimelineEvent, query: &str, room_id: &RoomId) -> Option<String> {
+#[cfg(test)]
+pub(super) fn candidate(event: &TimelineEvent, query: &str, room_id: &RoomId) -> Option<String> {
     let json = message(event)?;
     let target = replacement_target(&json);
     let text = if target.is_some() {
@@ -110,274 +474,13 @@ fn candidate(event: &TimelineEvent, query: &str, room_id: &RoomId) -> Option<Str
     }
     Some(target.unwrap_or(event.event_id()?.as_str()).to_owned())
 }
+#[cfg(test)]
 fn current_body(
     original: &TimelineEvent,
     edits: &[TimelineEvent],
     room_id: &RoomId,
 ) -> Option<String> {
     current_body_and_source(original, edits, room_id).map(|(text, _)| text)
-}
-fn current_body_and_source(
-    original: &TimelineEvent,
-    edits: &[TimelineEvent],
-    room_id: &RoomId,
-) -> Option<(String, TimelineEvent)> {
-    let json = message(original)?;
-    if replacement_target(&json).is_some() {
-        return None;
-    }
-    let mut text = content_text(json.get("content")?)?;
-    let mut source = original.clone();
-    let mut selected_order = None;
-    let bundled = bundled_edit(original, &json, room_id).filter(|bundle| {
-        !edits
-            .iter()
-            .any(|edit| edit.event_id() == bundle.event_id() && is_redacted(edit))
-    });
-    for edit in bundled.iter().chain(edits.iter()) {
-        let Some(json) = message(edit) else {
-            continue;
-        };
-        if json
-            .get("room_id")
-            .is_some_and(|value| value.as_str() != Some(room_id.as_str()))
-        {
-            continue;
-        }
-        if check_validity_of_replacement_events(
-            original.raw(),
-            original.encryption_info().map(|v| v.as_ref()),
-            edit.raw(),
-            edit.encryption_info().map(|v| v.as_ref()),
-        )
-        .is_err()
-        {
-            continue;
-        }
-        let Some(updated) = json
-            .get("content")
-            .and_then(|value| value.get("m.new_content"))
-            .and_then(content_text)
-        else {
-            continue;
-        };
-        // Matrix orders valid replacements by origin_server_ts, then event ID.
-        // Use the raw protocol timestamp: the SDK's presentation timestamp can
-        // be capped to receipt time or the containing thread root's timestamp.
-        let Some(timestamp) = json.get("origin_server_ts").and_then(|value| {
-            serde_json::from_value::<MilliSecondsSinceUnixEpoch>(value.clone()).ok()
-        }) else {
-            continue;
-        };
-        let Some(event_id) = edit.event_id() else {
-            continue;
-        };
-        let order = (timestamp, event_id);
-        if selected_order.is_some_and(|previous| order < previous) {
-            continue;
-        }
-        // Equal IDs denote the same event. Prefer the direct cache copy's
-        // current decryption/verification metadata over its bundled copy.
-        text = updated;
-        source = edit.clone();
-        selected_order = Some(order);
-    }
-    text.map(|text| (text, source))
-}
-impl ChatSession {
-    pub async fn search_cached_messages(
-        &self,
-        query: String,
-        room_id: Option<String>,
-        sink: StreamSink<CachedSearchBatch>,
-    ) -> Result<(), CoreError> {
-        self.ensure_open()?;
-        let query = query.trim().to_lowercase();
-        if !(2..=256).contains(&query.chars().count()) {
-            return Err(CoreError::new(
-                CoreErrorKind::InvalidInput,
-                "Search needs between 2 and 256 characters.",
-                false,
-            ));
-        }
-        let scope = room_id
-            .map(RoomId::parse)
-            .transpose()
-            .map_err(|_| CoreError::new(CoreErrorKind::InvalidInput, "Invalid room ID.", false))?;
-        if scope
-            .as_ref()
-            .is_some_and(|id| self.client.get_room(id).is_none())
-        {
-            return Err(CoreError::new(
-                CoreErrorKind::RoomUnavailable,
-                "This room is not available.",
-                false,
-            ));
-        }
-        let mut updates = self
-            .client
-            .event_cache()
-            .subscribe_to_room_generic_updates();
-        loop {
-            let result = self.scan_cached_messages(&query, scope.as_deref()).await?;
-            if sink.add(result).await.is_err() {
-                return Ok(());
-            }
-            loop {
-                tokio::select! {
-                    _=self.stop.cancelled()=>return Ok(()),
-                    update=updates.recv()=>match update {
-                        Ok(update) if scope.as_ref().is_none_or(|id|id==&update.room_id)=>break,
-                        Err(tokio::sync::broadcast::error::RecvError::Closed)=>return Ok(()),
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>break,
-                        _=>{}
-                    }
-                }
-            }
-            tokio::select! {_=self.stop.cancelled()=>return Ok(()),_=tokio::time::sleep(Duration::from_millis(300))=>{}}
-            while updates.try_recv().is_ok() {}
-        }
-    }
-    pub(super) async fn scan_cached_messages(
-        &self,
-        query: &str,
-        scope: Option<&RoomId>,
-    ) -> Result<CachedSearchBatch, CoreError> {
-        let mut output = CachedSearchBatch {
-            results: Vec::new(),
-            scanned_events: 0,
-            scanned_rooms: 0,
-            complete: true,
-            limited: false,
-        };
-        let mut rooms = self.client.joined_rooms();
-        rooms.sort_by(|a, b| a.room_id().cmp(b.room_id()));
-        for room in rooms
-            .into_iter()
-            .filter(|room| scope.is_none_or(|id| id == room.room_id()))
-        {
-            if self.stop.is_cancelled() {
-                return Err(failed());
-            }
-            let name = room
-                .display_name()
-                .await
-                .map(|name| name.to_string())
-                .unwrap_or_else(|_| room.room_id().to_string());
-            output.scanned_rooms += 1;
-            let mut before = None;
-            let mut seen = HashSet::new();
-            let mut visited_chunks = HashSet::new();
-            loop {
-                // Never hold the SDK's cross-process store lock across cache
-                // lookups, UI delivery, or processing an entire room.
-                let chunk = {
-                    let lock = self
-                        .client
-                        .event_cache_store()
-                        .lock()
-                        .await
-                        .map_err(|_| failed())?;
-                    let store = lock.as_clean().ok_or_else(failed)?;
-                    if let Some(id) = before {
-                        store
-                            .load_previous_chunk(LinkedChunkId::Room(room.room_id()), id)
-                            .await
-                            .map_err(|_| failed())?
-                    } else {
-                        store
-                            .load_last_chunk(LinkedChunkId::Room(room.room_id()))
-                            .await
-                            .map_err(|_| failed())?
-                            .0
-                    }
-                };
-                let Some(chunk) = chunk else {
-                    break;
-                };
-                if !visited_chunks.insert(chunk.identifier) {
-                    return Err(failed());
-                }
-                if visited_chunks.len() > EVENT_LIMIT as usize {
-                    output.limited = true;
-                    break;
-                }
-                before = Some(chunk.identifier);
-                let finished = chunk.previous.is_none();
-                if let ChunkContent::Items(events) = chunk.content {
-                    for event in events.into_iter().rev() {
-                        if output.scanned_events >= EVENT_LIMIT {
-                            output.limited = true;
-                            break;
-                        }
-                        output.scanned_events += 1;
-                        if let Some(id) = candidate(&event, query, room.room_id())
-                            && seen.insert(id.clone())
-                        {
-                            let parsed = EventId::parse(id).map_err(|_| failed())?;
-                            let (cache, _keep) = self
-                                .client
-                                .event_cache()
-                                .room(room.room_id())
-                                .await
-                                .map_err(|_| failed())?;
-                            if let Some((original, edits)) = cache
-                                .find_event_with_relations(
-                                    &parsed,
-                                    Some(vec![RelationType::Replacement]),
-                                )
-                                .await
-                                .map_err(|_| failed())?
-                                && let Some((text, source)) =
-                                    current_body_and_source(&original, &edits, room.room_id())
-                                        .filter(|(text, _)| text.to_lowercase().contains(query))
-                            {
-                                output.results.push(CachedSearchResult {
-                                    authenticity: super::presentation::event_authenticity(
-                                        &source, &room,
-                                    ),
-                                    room_id: room.room_id().to_string(),
-                                    room_name: name.clone(),
-                                    event_id: parsed.to_string(),
-                                    sender_id: original
-                                        .sender()
-                                        .map(|v| v.to_string())
-                                        .unwrap_or_default(),
-                                    body: text,
-                                    timestamp_ms: original
-                                        .timestamp()
-                                        .map(|t| u64::from(t.0).min(i64::MAX as u64) as i64)
-                                        .unwrap_or(0),
-                                });
-                                output.results.sort_by(|a, b| {
-                                    b.timestamp_ms
-                                        .cmp(&a.timestamp_ms)
-                                        .then_with(|| a.event_id.cmp(&b.event_id))
-                                });
-                                if output.results.len() >= RESULT_LIMIT {
-                                    // Broad queries must not perform tens of thousands
-                                    // of relation lookups before displaying anything.
-                                    output.limited = true;
-                                    return Ok(output);
-                                }
-                            }
-                        }
-                        if output.scanned_events.is_multiple_of(32) {
-                            tokio::task::yield_now().await;
-                        }
-                    }
-                }
-                if finished || output.scanned_events >= EVENT_LIMIT {
-                    break;
-                }
-            }
-            if output.scanned_events >= EVENT_LIMIT {
-                output.limited = true;
-                break;
-            }
-        }
-        Ok(output)
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -388,6 +491,7 @@ mod tests {
     fn event(id: &str, sender: &str, content: Value) -> TimelineEvent {
         TimelineEvent::from_plaintext(matrix_sdk::ruma::serde::Raw::new(&serde_json::json!({"type":"m.room.message","event_id":id,"sender":sender,"origin_server_ts":1,"content":content})).unwrap().cast_unchecked())
     }
+
     #[test]
     fn edited_text_replaces_old_terms_and_spoofed_edits_are_ignored() {
         let root = event(

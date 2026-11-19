@@ -1,0 +1,1470 @@
+diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
+--- a/BLOAT-PATCH.md
++++ b/BLOAT-PATCH.md
+@@ -0,0 +1,38 @@
++# Encrypted directory access for the SDK event-store index
++
++Snapshot: matrix-sdk-search 0.19.1 from the published Cargo registry package.
++Original package SHA-256:
++`2c19e7636e14fd01ce07856e3ed1bd116a00fa05661ea4b9b88f8970bb4b291d`.
++Original copyright and Apache-2.0 license notices are retained.
++
++The package reexports `EncryptedMmapDirectory`. The SDK's SQLite event cache
++uses this authenticated encrypted directory for a
++single account-wide Tantivy index. Its path is constant within the account
++directory and never includes raw room IDs, including on Windows. Its encryption
++password is a domain-separated high-entropy key derived by the SDK StoreCipher;
++there is no unencrypted production index or plaintext temporary corpus.
++
++The derived index uses a new authenticated block format: 64-KiB AES-CTR blocks
++with HMAC-SHA256 binding the path, random file IV, block index, block length and
++ciphertext. A separately authenticated footer binds the complete plaintext
++length. Range reads authenticate before decrypting and use one block of scratch
++space; opening a segment no longer decrypts the entire file into a byte vector.
++There is no legacy-format fallback. The application rebuilds this disposable
++index from the encrypted SDK event store under a new versioned directory.
++
++Encrypted key creation and rewrapping use a synced atomic sibling replacement.
++Index metadata publication explicitly finalizes authentication, propagates
++write failures and syncs the containing directory. Terminating segment writes
++also delegate the underlying durable file flush before SQLite acknowledges
++indexed changes. Tests cover IV, path, order, length and ciphertext tampering,
++bounded range reads of a large segment, and failed/interrupted key publication.
++Directory diagnostics deliberately omit both encryption and authentication
++keys; a regression covers ordinary and pretty Debug formatting.
++
++The SDK event-store patch supplies resumable transaction-backed catch-up,
++room/thread coverage, effective replacement resolution, and stable keyset
++snapshots. The upstream experimental room-search lifecycle is not enabled.
++
++`tool/sdk_patches.dart` verifies this package against the hash-checked published
++archive plus the corresponding private patch. No repository publication is
++implied by this maintenance note.
+diff -ruN a/LICENSE b/LICENSE
+--- a/LICENSE
++++ b/LICENSE
+@@ -0,0 +1,202 @@
++
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "[]"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright [yyyy] [name of copyright owner]
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff -ruN a/src/encrypted/encrypted_dir.rs b/src/encrypted/encrypted_dir.rs
+--- a/src/encrypted/encrypted_dir.rs
++++ b/src/encrypted/encrypted_dir.rs
+@@ -13,8 +13,9 @@
+ // limitations under the License.
+ 
+ use std::{
++    fmt,
+     fs::{File, create_dir_all},
+-    io::{BufWriter, Cursor, Error as IoError, ErrorKind, Read, Write},
++    io::{BufWriter, Error as IoError, ErrorKind, Read, Write},
+     path::Path,
+     sync::Arc,
+ };
+@@ -25,23 +26,19 @@
+ };
+ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
+ use hkdf::Hkdf;
+-use hmac::{Hmac, HmacReset, Mac};
++use hmac::{Hmac, Mac};
+ use pbkdf2::pbkdf2;
+ use rand::{Rng, rng};
+-use sha2::{
+-    Sha256, Sha512,
+-    digest::{FixedOutputReset, Update},
+-};
++use sha2::{Sha256, Sha512};
+ use tantivy::directory::{
+-    AntiCallToken, Directory, DirectoryLock, FileHandle, FileSlice, Lock, TerminatingWrite,
+-    WatchCallback, WatchHandle, WritePtr,
++    Directory, DirectoryLock, FileHandle, FileSlice, Lock, WatchCallback, WatchHandle, WritePtr,
+     error::{DeleteError, LockError, OpenDirectoryError, OpenReadError, OpenWriteError},
+ };
+ use zeroize::Zeroizing;
+ 
+ type Aes256Ctr = ctr::Ctr128BE<Aes256>;
+ 
+-use crate::encrypted::encrypted_stream::{AesReader, AesWriter};
++use crate::encrypted::encrypted_stream::{EncryptedFileHandle, EncryptedWriter};
+ 
+ /// KeyBuffer type that makes sure that the buffer is zeroed out before being
+ /// dropped.
+@@ -104,7 +101,7 @@
+     }
+ }
+ 
+-#[derive(Clone, Debug)]
++#[derive(Clone)]
+ /// A Directory implementation that wraps a MmapDirectory and adds [AES][aes]
+ /// based encryption to the file read/write operations.
+ ///
+@@ -151,24 +148,13 @@
+ ///     encryption_key, mac_key = HKDF(SHA512, store_key, "", 512)
+ /// ```
+ ///
+-/// Those two keys are used to encrypt and authenticate the Tantivy files. The
+-/// encryption scheme is similar to the one used for the store key, AES-CTR mode
+-/// for encryption and HMAC-SHA256 for authentication. For every encrypted file
+-/// a new random 128 bit IV will be generated.
++/// Tantivy files use independently authenticated 64-KiB blocks, a fresh random
++/// 128-bit IV per file, and an authenticated length footer. HMAC-SHA256 binds
++/// the path, IV, block position and block length before AES-CTR decryption.
++/// A range reader materializes only the requested plaintext and one block of
++/// scratch space. No plaintext staging file is created. See encrypted_stream
++/// for the versioned framing and domain separation.
+ ///
+-/// The MAC will be calculated only on the ciphertext:
+-///
+-/// ```text
+-///     mac = HMAC-SHA256(mac_key, ciphertext)
+-/// ```
+-///
+-/// The file format differs a bit, the MAC will be at the end of the file and
+-/// the ciphertext is between the IV and salt:
+-///
+-/// ```text
+-///     file_data = (iv || ciphertext || mac)
+-/// ```
+-///
+ /// [aes]: https://en.wikipedia.org/wiki/Advanced_Encryption_Standard
+ /// [pbkdf]: https://en.wikipedia.org/wiki/PBKDF2
+ /// [hkdf]: https://en.wikipedia.org/wiki/HKDF
+@@ -179,6 +165,15 @@
+     mac_key: KeyBuffer,
+ }
+ 
++impl fmt::Debug for EncryptedMmapDirectory {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter
++            .debug_struct("EncryptedMmapDirectory")
++            .field("mmap_dir", &self.mmap_dir)
++            .finish_non_exhaustive()
++    }
++}
++
+ impl EncryptedMmapDirectory {
+     fn new(store_key: KeyBuffer, path: &Path) -> Result<Self, OpenDirectoryError> {
+         // Expand the store key into a encryption and MAC key.
+@@ -188,7 +183,11 @@
+         // Open our underlying bare Tantivy mmap based directory.
+         let mmap_dir = tantivy::directory::MmapDirectory::open(path)?;
+ 
+-        Ok(EncryptedMmapDirectory { mmap_dir, encryption_key, mac_key })
++        Ok(EncryptedMmapDirectory {
++            mmap_dir,
++            encryption_key,
++            mac_key,
++        })
+     }
+     /// Open a encrypted mmap directory. If the directory is empty a new
+     ///   directory key will be generated and encrypted with the given
+@@ -332,7 +331,10 @@
+         hkdf.expand(&[], &mut *hkdf_result)
+             .map_err(|e| IoError::other(format!("unable to expand store key: {:?}", e)))?;
+         let (key, hmac_key) = hkdf_result.split_at(KEY_SIZE);
+-        Ok((Zeroizing::new(Vec::from(key)), Zeroizing::new(Vec::from(hmac_key))))
++        Ok((
++            Zeroizing::new(Vec::from(key)),
++            Zeroizing::new(Vec::from(hmac_key)),
++        ))
+     }
+ 
+     /// Load a store key from the given file and decrypt it using the given
+@@ -355,7 +357,9 @@
+         // will have the same size as the plaintext. Read at most KEY_SIZE
+         // bytes here so we don't end up filling up memory unnecessarily if
+         // someone modifies the file.
+-        key_file.take(KEY_SIZE as u64).read_to_end(&mut encrypted_key)?;
++        key_file
++            .take(KEY_SIZE as u64)
++            .read_to_end(&mut encrypted_key)?;
+ 
+         if version[0] != VERSION {
+             return Err(IoError::other("invalid index store version"));
+@@ -457,7 +461,7 @@
+         let mut encrypted_key = [0u8; KEY_SIZE];
+         encrypted_key.copy_from_slice(store_key);
+ 
+-        let mut key_file = File::create(key_path)?;
++        let mut key_file = Vec::with_capacity(1 + IV_SIZE + SALT_SIZE + 4 + MAC_LENGTH + KEY_SIZE);
+ 
+         // Write down our public salt and iv first, those will be needed to
+         // decrypt the key again.
+@@ -481,8 +485,17 @@
+ 
+         // Write down the encrypted key.
+         key_file.write_all(&encrypted_key)?;
+-
+-        Ok(())
++        // Publish only a fully written and synced encrypted key. An interrupted
++        // initial creation or rewrap must never truncate the canonical key.
++        let parent = key_path
++            .parent()
++            .ok_or_else(|| IoError::other("Missing key directory"))?;
++        let filename = key_path
++            .file_name()
++            .ok_or_else(|| IoError::other("Missing key filename"))?;
++        let directory = tantivy::directory::MmapDirectory::open(parent).map_err(IoError::other)?;
++        directory.atomic_write(Path::new(filename), &key_file)?;
++        directory.sync_directory()
+     }
+ 
+     /// Generate a random IV.
+@@ -514,7 +527,10 @@
+ 
+         pbkdf2::<Hmac<Sha512>>(passphrase.as_bytes(), salt, pbkdf_count, &mut *pbkdf_result)?;
+         let (key, hmac_key) = pbkdf_result.split_at(KEY_SIZE);
+-        Ok((Zeroizing::new(Vec::from(key)), Zeroizing::new(Vec::from(hmac_key))))
++        Ok((
++            Zeroizing::new(Vec::from(key)),
++            Zeroizing::new(Vec::from(hmac_key)),
++        ))
+     }
+ 
+     /// Generate a random salt and derive two keys from the salt and the given
+@@ -536,7 +552,15 @@
+ /// The [`Directory`] trait implementation for our [`EncryptedMmapDirectory`].
+ impl Directory for EncryptedMmapDirectory {
+     fn get_file_handle(&self, path: &Path) -> Result<Arc<dyn FileHandle>, OpenReadError> {
+-        self.mmap_dir.get_file_handle(path)
++        let source = self.mmap_dir.get_file_handle(path)?;
++        let handle = EncryptedFileHandle::new(
++            source,
++            &self.encryption_key,
++            &self.mac_key,
++            path.to_string_lossy().as_bytes(),
++        )
++        .map_err(|error| <IoError as IntoTvError<OpenReadError>>::into_tv_err(error, path))?;
++        Ok(Arc::new(handle))
+     }
+ 
+     fn sync_directory(&self) -> std::io::Result<()> {
+@@ -544,27 +568,7 @@
+     }
+ 
+     fn open_read(&self, path: &Path) -> Result<FileSlice, OpenReadError> {
+-        let source = self.mmap_dir.open_read(path)?;
+-
+-        let bytes = source
+-            .read_bytes()
+-            .map_err(|err| <IoError as IntoTvError<OpenReadError>>::into_tv_err(err, path))?;
+-
+-        let mut reader = AesReader::<Aes256Ctr, _>::new::<HmacReset<Sha256>>(
+-            Cursor::new(bytes.as_slice()),
+-            &self.encryption_key,
+-            &self.mac_key,
+-            IV_SIZE,
+-            MAC_LENGTH,
+-        )
+-        .map_err(|err| <IoError as IntoTvError<OpenReadError>>::into_tv_err(err, path))?;
+-
+-        let mut decrypted = Vec::new();
+-        reader
+-            .read_to_end(&mut decrypted)
+-            .map_err(|err| <IoError as IntoTvError<OpenReadError>>::into_tv_err(err, path))?;
+-
+-        Ok(FileSlice::from(decrypted))
++        self.get_file_handle(path).map(FileSlice::new)
+     }
+ 
+     fn delete(&self, path: &Path) -> Result<(), DeleteError> {
+@@ -584,48 +588,37 @@
+             }
+         };
+ 
+-        let writer = AesWriter::<Aes256Ctr, HmacReset<Sha256>, _>::new(
++        let writer = EncryptedWriter::new(
+             file,
+             &self.encryption_key,
+             &self.mac_key,
+-            IV_SIZE,
++            path.to_string_lossy().as_bytes(),
+         )
+         .map_err(|err| err.into_tv_err(path))?;
+         Ok(BufWriter::new(Box::new(writer)))
+     }
+ 
+     fn atomic_read(&self, path: &Path) -> Result<Vec<u8>, OpenReadError> {
+-        let data = self.mmap_dir.atomic_read(path)?;
+-
+-        let mut reader = AesReader::<Aes256Ctr, _>::new::<HmacReset<Sha256>>(
+-            Cursor::new(data),
+-            &self.encryption_key,
+-            &self.mac_key,
+-            IV_SIZE,
+-            MAC_LENGTH,
+-        )
+-        .map_err(|err| <IoError as IntoTvError<OpenReadError>>::into_tv_err(err, path))?;
+-        let mut decrypted = Vec::new();
+-
+-        reader
+-            .read_to_end(&mut decrypted)
+-            .map_err(|err| <IoError as IntoTvError<OpenReadError>>::into_tv_err(err, path))?;
+-        Ok(decrypted)
++        self.open_read(path)?
++            .read_bytes()
++            .map(|bytes| bytes.to_vec())
++            .map_err(|error| <IoError as IntoTvError<OpenReadError>>::into_tv_err(error, path))
+     }
+ 
+     fn atomic_write(&self, path: &Path, data: &[u8]) -> std::io::Result<()> {
+         let mut encrypted = Vec::new();
+         {
+-            let mut writer = AesWriter::<Aes256Ctr, HmacReset<Sha256>, _>::new(
++            let mut writer = EncryptedWriter::new(
+                 &mut encrypted,
+                 &self.encryption_key,
+                 &self.mac_key,
+-                IV_SIZE,
++                path.to_string_lossy().as_bytes(),
+             )?;
+             writer.write_all(data)?;
++            writer.finalize()?;
+         }
+-
+-        self.mmap_dir.atomic_write(path, &encrypted)
++        self.mmap_dir.atomic_write(path, &encrypted)?;
++        self.mmap_dir.sync_directory()
+     }
+ 
+     fn watch(&self, watch_callback: WatchCallback) -> Result<WatchHandle, tantivy::TantivyError> {
+@@ -640,26 +633,33 @@
+     }
+ }
+ 
+-// This Tantivy trait is used to indicate when no more writes are expected to be
+-// done on a writer.
+-impl<
+-    E: StreamCipher + KeyIvInit + Sync + Send,
+-    M: Mac + KeyInit + Update + FixedOutputReset + Sync + Send,
+-    W: Write + Sync + Send,
+-> TerminatingWrite for AesWriter<E, M, W>
+-{
+-    fn terminate_ref(&mut self, _: AntiCallToken) -> std::io::Result<()> {
+-        self.finalize()
+-    }
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use tempfile::tempdir;
++    use zeroize::Zeroizing;
+ 
+     use crate::encrypted::encrypted_dir::{EncryptedMmapDirectory, PBKDF_COUNT};
+ 
+     #[test]
++    fn debug_never_formats_encryption_or_authentication_keys() {
++        let directory = tempdir().unwrap();
++        let encryption_key = vec![0xa5; 32];
++        let mac_key = vec![0x3c; 32];
++        let value = EncryptedMmapDirectory {
++            mmap_dir: tantivy::directory::MmapDirectory::open(directory.path()).unwrap(),
++            encryption_key: Zeroizing::new(encryption_key.clone()),
++            mac_key: Zeroizing::new(mac_key.clone()),
++        };
++        for diagnostic in [format!("{value:?}"), format!("{value:#?}")] {
++            assert!(diagnostic.contains("EncryptedMmapDirectory"));
++            assert!(!diagnostic.contains("encryption_key"));
++            assert!(!diagnostic.contains("mac_key"));
++            assert!(!diagnostic.contains(&format!("{encryption_key:?}")));
++            assert!(!diagnostic.contains(&format!("{mac_key:?}")));
++        }
++    }
++
++    #[test]
+     fn create_new_store_and_reopen() {
+         let tmpdir = tempdir().unwrap();
+         let dir = EncryptedMmapDirectory::open_or_create(tmpdir.path(), "wordpass", PBKDF_COUNT)
+@@ -669,14 +669,20 @@
+             .expect("Can't open the existing store");
+         drop(dir);
+         let dir = EncryptedMmapDirectory::open(tmpdir.path(), "password");
+-        assert!(dir.is_err(), "Opened an existing store with the wrong passphrase");
++        assert!(
++            dir.is_err(),
++            "Opened an existing store with the wrong passphrase"
++        );
+     }
+ 
+     #[test]
+     fn create_store_with_empty_passphrase() {
+         let tmpdir = tempdir().unwrap();
+         let dir = EncryptedMmapDirectory::open(tmpdir.path(), "");
+-        assert!(dir.is_err(), "Opened an existing store with the wrong passphrase");
++        assert!(
++            dir.is_err(),
++            "Opened an existing store with the wrong passphrase"
++        );
+     }
+ 
+     #[test]
+@@ -694,7 +700,10 @@
+         )
+         .expect("Can't change passphrase");
+         let dir = EncryptedMmapDirectory::open(tmpdir.path(), "wordpass");
+-        assert!(dir.is_err(), "Opened an existing store with the old passphrase");
++        assert!(
++            dir.is_err(),
++            "Opened an existing store with the old passphrase"
++        );
+         let _ = EncryptedMmapDirectory::open(tmpdir.path(), "password")
+             .expect("Can't open the store with the new passphrase");
+     }
+@@ -706,5 +715,43 @@
+         let dir = EncryptedMmapDirectory::open_or_create(&nested_path, "password", PBKDF_COUNT)
+             .expect("Should create store in non-existent nested directory");
+         drop(dir);
++    }
++
++    #[test]
++    fn interrupted_initial_key_staging_does_not_poison_canonical_key() {
++        let directory = tempdir().unwrap();
++        // A killed atomic writer can leave a partial temporary sibling; it
++        // must never be mistaken for the published key on the next start.
++        std::fs::write(directory.path().join(".interrupted-key.tmp"), [1, 2, 3]).unwrap();
++        drop(
++            EncryptedMmapDirectory::open_or_create(directory.path(), "fixture", PBKDF_COUNT)
++                .unwrap(),
++        );
++        drop(EncryptedMmapDirectory::open(directory.path(), "fixture").unwrap());
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn failed_atomic_key_replacement_preserves_the_existing_key() {
++        use std::os::unix::fs::PermissionsExt;
++        let directory = tempdir().unwrap();
++        drop(EncryptedMmapDirectory::open_or_create(directory.path(), "old", PBKDF_COUNT).unwrap());
++        let key = directory.path().join(super::KEYFILE);
++        let original = std::fs::read(&key).unwrap();
++        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
++        // Elevated test runners can bypass mode bits, so this failure injection
++        // applies only when the OS actually refuses new sibling files.
++        let denied = std::fs::write(directory.path().join("probe"), b"").is_err();
++        let result = if denied {
++            EncryptedMmapDirectory::change_passphrase(directory.path(), "old", "new", PBKDF_COUNT)
++        } else {
++            Ok(())
++        };
++        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
++        if denied {
++            assert!(result.is_err());
++            assert_eq!(std::fs::read(key).unwrap(), original);
++            drop(EncryptedMmapDirectory::open(directory.path(), "old").unwrap());
++        }
+     }
+ }
+diff -ruN a/src/encrypted/encrypted_stream.rs b/src/encrypted/encrypted_stream.rs
+--- a/src/encrypted/encrypted_stream.rs
++++ b/src/encrypted/encrypted_stream.rs
+@@ -1,401 +1,452 @@
+ // Copyright 2015 The adb-remote-control Developers
+ // Copyright 2025 The Matrix.org Foundation C.I.C.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//     http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
++// Modified for Bloat. Licensed under the Apache License, Version 2.0.
++// SPDX-License-Identifier: Apache-2.0
+ 
+-// This file originates from the rust-aes-stream repo[1], it has been moddified
+-// to use AES-CTR mode and to authenticate the encrypted files.
+-// [1] https://github.com/oberien/rust-aes-stream/
++//! Authenticated fixed-size index blocks. Opening a segment reads only its
++//! header/footer; a range read authenticates and decrypts the blocks it touches.
++//! Plaintext never goes to a file or to an entire-segment staging buffer.
+ 
+-//! Read/Write Wrapper for AES Encryption and Decryption during I/O Operations
++use aes::{
++    Aes256,
++    cipher::{KeyInit, KeyIvInit, StreamCipher, StreamCipherSeek},
++};
++use hmac::{Hmac, Mac};
++use rand::{Rng, rng};
++use sha2::Sha256;
+ use std::{
+-    cmp,
+-    convert::TryFrom,
+-    io::{Error, Read, Result, Seek, SeekFrom, Write},
+-    ops::Neg,
++    fmt,
++    io::{self, Write},
++    ops::Range,
++    sync::Arc,
+ };
++use tantivy::{
++    HasLen,
++    directory::{AntiCallToken, FileHandle, OwnedBytes, TerminatingWrite},
++};
++use zeroize::{Zeroize, Zeroizing};
+ 
+-use aes::cipher::{KeyInit, KeyIvInit, StreamCipher};
+-use hmac::Mac;
+-use rand::{Rng, rng};
+-use sha2::digest::{FixedOutputReset, Update};
++type Cipher = ctr::Ctr128BE<Aes256>;
++type Authentication = Hmac<Sha256>;
++const MAGIC: &[u8; 8] = b"BLTIDX02";
++pub(crate) const BLOCK_BYTES: usize = 64 * 1024;
++const HEADER_BYTES: usize = 24;
++const TAG_BYTES: usize = 32;
++const FOOTER_BYTES: usize = 8 + TAG_BYTES;
+ 
+-const BUFFER_SIZE: usize = 8192;
++fn invalid() -> io::Error {
++    io::Error::new(
++        io::ErrorKind::InvalidData,
++        "Invalid authenticated index block",
++    )
++}
++fn authentication(
++    key: &[u8],
++    domain: &[u8],
++    path: &[u8],
++    header: &[u8],
++) -> io::Result<Authentication> {
++    let mut mac = <Authentication as KeyInit>::new_from_slice(key).map_err(|_| invalid())?;
++    mac.update(domain);
++    mac.update(&(path.len() as u64).to_le_bytes());
++    mac.update(path);
++    mac.update(header);
++    Ok(mac)
++}
++fn chunk_authentication(
++    key: &[u8],
++    path: &[u8],
++    header: &[u8],
++    index: u64,
++    length: usize,
++    ciphertext: &[u8],
++) -> io::Result<Authentication> {
++    let mut mac = authentication(key, b"Bloat index chunk v2", path, header)?;
++    mac.update(&index.to_le_bytes());
++    mac.update(&(length as u64).to_le_bytes());
++    mac.update(ciphertext);
++    Ok(mac)
++}
++fn footer_authentication(
++    key: &[u8],
++    path: &[u8],
++    header: &[u8],
++    length: u64,
++) -> io::Result<Authentication> {
++    let mut mac = authentication(key, b"Bloat index footer v2", path, header)?;
++    mac.update(&length.to_le_bytes());
++    Ok(mac)
++}
+ 
+-/// Wraps a [`Write`] implementation with a [`StreamCipher`], additionally
+-/// authenticates the writer with the given [`Mac`]
+-pub struct AesWriter<
+-    E: StreamCipher + KeyIvInit + Sync + Send,
+-    M: Mac + KeyInit + Update + FixedOutputReset + Sync + Send,
+-    W: Write + Sync + Send,
+-> {
+-    /// Writer to write encrypted data to
++/// Tantivy terminates an immutable output before publishing it. One incomplete
++/// block stays in memory until terminate; flushing never publishes an incomplete
++/// file. Both explicit finalization and its underlying I/O errors are propagated.
++pub(crate) struct EncryptedWriter<W: Write + Send + Sync> {
+     writer: W,
+-    /// Encryptor to encrypt data with
+-    enc: E,
+-    mac: M,
++    cipher: Cipher,
++    mac_key: Zeroizing<Vec<u8>>,
++    path: Vec<u8>,
++    header: [u8; HEADER_BYTES],
++    buffer: Zeroizing<Vec<u8>>,
++    length: u64,
++    blocks: u64,
+     finalized: bool,
++    failed: bool,
+ }
+-
+-impl<
+-    E: StreamCipher + KeyIvInit + Sync + Send,
+-    M: Mac + KeyInit + Update + FixedOutputReset + Sync + Send,
+-    W: Write + Sync + Send,
+-> AesWriter<E, M, W>
+-{
+-    /// Creates a new AesWriter with a random IV.
+-    ///
+-    /// The IV will be written as first block of the file.
+-    ///
+-    /// The MAC will be written at the end of the file.
+-    ///
+-    /// # Arguments
+-    ///
+-    /// * `writer`: Writer to write encrypted data into
+-    /// * `key`: The encryption key for the stream cipher.
+-    /// * `mac_key`: The authentication key for the MAC.
+-    /// * `iv_size`: The size of the initialization vector or nonce for the
+-    ///   stream cipher.
+-    pub fn new(
+-        mut writer: W,
+-        key: &[u8],
+-        mac_key: &[u8],
+-        iv_size: usize,
+-    ) -> Result<AesWriter<E, M, W>> {
+-        let mut iv = vec![0u8; iv_size];
+-        let mut rng = rng();
+-        rng.fill_bytes(&mut iv[0..iv_size / 2]);
+-
+-        let mac = M::new_from_slice(mac_key)
+-            .map_err(|e| Error::other(format!("error creating mac: {:?}", e)))?;
+-
+-        let enc = E::new_from_slices(key, &iv)
+-            .map_err(|e| Error::other(format!("error initializing cipher: {:?}", e)))?;
+-        writer.write_all(&iv)?;
+-        Ok(AesWriter { writer, enc, mac, finalized: false })
++impl<W: Write + Send + Sync> EncryptedWriter<W> {
++    pub(crate) fn new(mut writer: W, key: &[u8], mac_key: &[u8], path: &[u8]) -> io::Result<Self> {
++        let mut header = [0; HEADER_BYTES];
++        header[..MAGIC.len()].copy_from_slice(MAGIC);
++        rng().fill_bytes(&mut header[MAGIC.len()..]);
++        let cipher = Cipher::new_from_slices(key, &header[MAGIC.len()..]).map_err(|_| invalid())?;
++        writer.write_all(&header)?;
++        Ok(Self {
++            writer,
++            cipher,
++            mac_key: Zeroizing::new(mac_key.to_vec()),
++            path: path.to_vec(),
++            header,
++            buffer: Zeroizing::new(Vec::with_capacity(BLOCK_BYTES)),
++            length: 0,
++            blocks: 0,
++            finalized: false,
++            failed: false,
++        })
+     }
+-
+-    /// Encrypts the passed buffer and writes all resulting encrypted blocks to
+-    /// the underlying writer
+-    ///
+-    /// # Arguments
+-    ///
+-    /// * `buf`: Plaintext to encrypt and write.
+-    fn encrypt_write(&mut self, buf: &mut [u8]) -> Result<usize> {
+-        if self.finalized {
+-            return Err(Error::other("File has been already finalized"));
++    fn write_block(&mut self) -> io::Result<()> {
++        if self.buffer.is_empty() {
++            return Ok(());
+         }
+-
+-        self.enc
+-            .try_apply_keystream(buf)
+-            .map_err(|_| Error::other("Encryption error, reached end of the keystream."))?;
+-        self.writer.write_all(buf)?;
+-        <M as Mac>::update(&mut self.mac, buf);
+-
+-        Ok(buf.len())
++        self.cipher
++            .try_apply_keystream(&mut self.buffer)
++            .map_err(|_| invalid())?;
++        let tag = chunk_authentication(
++            &self.mac_key,
++            &self.path,
++            &self.header,
++            self.blocks,
++            self.buffer.len(),
++            &self.buffer,
++        )?
++        .finalize()
++        .into_bytes();
++        self.writer.write_all(&self.buffer)?;
++        self.writer.write_all(tag.as_slice())?;
++        self.blocks += 1;
++        self.buffer.zeroize();
++        self.buffer.clear();
++        Ok(())
+     }
+-
+-    /// Finalize the file and mark it so no more writes can happen.
+-    pub fn finalize(&mut self) -> Result<()> {
+-        // If our encryptor is using padding this write will insert it now.
+-        // Otherwise it will do nothing.
+-        self.encrypt_write(&mut [])?;
+-
+-        // Write our mac after our encrypted data.
+-        let mac_result = <M as Mac>::finalize_reset(&mut self.mac).into_bytes();
+-        self.writer.write_all(mac_result.as_slice())?;
+-
+-        // Mark the file as finalized and flush our underlying writer.
++    pub(crate) fn finalize(&mut self) -> io::Result<()> {
++        if self.finalized {
++            return Ok(());
++        }
++        if self.failed {
++            return Err(invalid());
++        }
++        self.failed = true;
++        self.write_block()?;
++        let tag = footer_authentication(&self.mac_key, &self.path, &self.header, self.length)?
++            .finalize()
++            .into_bytes();
++        self.writer.write_all(&self.length.to_le_bytes())?;
++        self.writer.write_all(tag.as_slice())?;
++        self.writer.flush()?;
+         self.finalized = true;
+-
++        self.failed = false;
+         Ok(())
+     }
+ }
+-
+-impl<
+-    E: StreamCipher + KeyIvInit + Sync + Send,
+-    M: Mac + KeyInit + Update + FixedOutputReset + Sync + Send,
+-    W: Write + Sync + Send,
+-> Write for AesWriter<E, M, W>
+-{
+-    /// Encrypts the passed buffer and writes the result to the underlying
+-    /// writer.
+-    fn write(&mut self, buf: &[u8]) -> Result<usize> {
+-        let mut buf = buf.to_owned();
+-        let written = self.encrypt_write(&mut buf)?;
+-        Ok(written)
++impl<W: Write + Send + Sync> Write for EncryptedWriter<W> {
++    fn write(&mut self, mut bytes: &[u8]) -> io::Result<usize> {
++        if self.finalized || self.failed {
++            return Err(invalid());
++        }
++        let accepted = bytes.len();
++        self.length = self
++            .length
++            .checked_add(accepted as u64)
++            .ok_or_else(invalid)?;
++        while !bytes.is_empty() {
++            let count = bytes.len().min(BLOCK_BYTES - self.buffer.len());
++            self.buffer.extend_from_slice(&bytes[..count]);
++            bytes = &bytes[count..];
++            if self.buffer.len() == BLOCK_BYTES
++                && let Err(error) = self.write_block()
++            {
++                self.failed = true;
++                return Err(error);
++            }
++        }
++        Ok(accepted)
+     }
+-
+-    /// Flush this output stream, ensuring that all intermediately buffered
+-    /// contents reach their destination. [Read more](https://doc.rust-lang.org/nightly/std/io/trait.Write.html#tymethod.flush)
+-    fn flush(&mut self) -> Result<()> {
++    fn flush(&mut self) -> io::Result<()> {
+         self.writer.flush()
+     }
+ }
+-
+-impl<
+-    E: StreamCipher + KeyIvInit + Sync + Send,
+-    M: Mac + KeyInit + Update + FixedOutputReset + Sync + Send,
+-    W: Write + Sync + Send,
+-> Drop for AesWriter<E, M, W>
+-{
+-    /// Drop our AesWriter adding the MAC at the end of the file and flushing
+-    /// our buffers.
++impl<W: TerminatingWrite + Send + Sync> TerminatingWrite for EncryptedWriter<W> {
++    fn terminate_ref(&mut self, token: AntiCallToken) -> io::Result<()> {
++        self.finalize()?;
++        self.writer.terminate_ref(token)
++    }
++}
++impl<W: Write + Send + Sync> Drop for EncryptedWriter<W> {
+     fn drop(&mut self) {
+-        if self.finalized {
+-            return;
+-        }
+-
+-        if std::thread::panicking() {
++        if !self.finalized && !self.failed {
+             let _ = self.finalize();
+-        } else {
+-            self.finalize().unwrap();
+         }
+     }
+ }
+ 
+-/// Wraps a [`Read`] implementation with a [`StreamCipher`]
+-pub struct AesReader<D: StreamCipher + KeyIvInit, R: Read + Seek + Clone> {
+-    /// Reader to read encrypted data from
+-    reader: R,
+-    /// Decryptor to decrypt data with
+-    dec: D,
+-    /// Total length of the reader
+-    pub(crate) length: u64,
+-    /// Length of the MAC.
+-    pub(crate) mac_length: u64,
++/// Authenticated random access over the ciphertext mmap. Internal scratch is
++/// one block; only the requested result range is materialized for Tantivy.
++pub(crate) struct EncryptedFileHandle {
++    source: Arc<dyn FileHandle>,
++    key: Zeroizing<Vec<u8>>,
++    mac_key: Zeroizing<Vec<u8>>,
++    path: Vec<u8>,
++    header: [u8; HEADER_BYTES],
++    length: usize,
+ }
+-
+-impl<D: StreamCipher + KeyIvInit, R: Read + Seek + Clone> AesReader<D, R> {
+-    /// Creates a new AesReader.
+-    ///
+-    /// Assumes that the first block of given reader is the IV.
+-    ///
+-    /// # Arguments
+-    ///
+-    /// * `reader`: Reader to read encrypted data from
+-    /// * `key`: The decryption key for the stream cipher.
+-    /// * `mac_key`: The authentication key for the MAC.
+-    /// * `iv_size`: The size of the initialization vector or nonce for the
+-    ///   stream cipher.
+-    pub fn new<M: Mac + KeyInit + Update + FixedOutputReset>(
+-        mut reader: R,
++impl fmt::Debug for EncryptedFileHandle {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("EncryptedFileHandle")
++            .field("length", &self.length)
++            .finish_non_exhaustive()
++    }
++}
++impl EncryptedFileHandle {
++    pub(crate) fn new(
++        source: Arc<dyn FileHandle>,
+         key: &[u8],
+         mac_key: &[u8],
+-        iv_size: usize,
+-        mac_size: usize,
+-    ) -> Result<AesReader<D, R>> {
+-        let iv_length = iv_size;
+-
+-        let mut mac = M::new_from_slice(mac_key)
+-            .map_err(|e| Error::other(format!("error creating mac: {:?}", e)))?;
+-
+-        let mac_length = mac_size;
+-
+-        let u_iv_length =
+-            u64::try_from(iv_length).map_err(|_| Error::other("IV length is too big"))?;
+-        let u_mac_length =
+-            u64::try_from(mac_length).map_err(|_| Error::other("MAC length is too big"))?;
+-        let i_mac_length =
+-            i64::try_from(mac_length).map_err(|_| Error::other("MAC length is too big"))?;
+-
+-        let mut iv = vec![0u8; iv_length];
+-        let mut expected_mac = vec![0u8; mac_length];
+-
+-        reader.read_exact(&mut iv)?;
+-        let end = reader.seek(SeekFrom::End(0))?;
+-
+-        if end < (u_iv_length + u_mac_length) {
+-            return Err(Error::other("File doesn't contain a valid IV or MAC"));
++        path: &[u8],
++    ) -> io::Result<Self> {
++        if source.len() < HEADER_BYTES + FOOTER_BYTES {
++            return Err(invalid());
+         }
+-
+-        let seek_back = i_mac_length.neg();
+-        reader.seek(SeekFrom::End(seek_back))?;
+-        reader.read_exact(&mut expected_mac)?;
+-
+-        reader.seek(SeekFrom::Start(u_iv_length))?;
+-
+-        let mut buffer = [0u8; BUFFER_SIZE];
+-
+-        loop {
+-            let read =
+-                AesReader::<D, R>::read_until_mac(&mut buffer, &mut reader, end, u_mac_length)?;
+-
+-            if read == 0 {
+-                break;
+-            }
+-
+-            <M as Mac>::update(&mut mac, &buffer[..read]);
++        let mut header = [0; HEADER_BYTES];
++        header.copy_from_slice(source.read_bytes(0..HEADER_BYTES)?.as_slice());
++        if &header[..MAGIC.len()] != MAGIC {
++            return Err(invalid());
+         }
+-
+-        if mac.verify_slice(&expected_mac).is_err() {
+-            return Err(Error::other("Invalid MAC"));
++        let footer = source.read_bytes(source.len() - FOOTER_BYTES..source.len())?;
++        let length = u64::from_le_bytes(footer[..8].try_into().map_err(|_| invalid())?);
++        footer_authentication(mac_key, path, &header, length)?
++            .verify_slice(&footer[8..])
++            .map_err(|_| invalid())?;
++        let length = usize::try_from(length).map_err(|_| invalid())?;
++        let blocks = length.div_ceil(BLOCK_BYTES);
++        let encoded = blocks
++            .checked_mul(TAG_BYTES)
++            .and_then(|size| size.checked_add(length))
++            .and_then(|size| size.checked_add(HEADER_BYTES + FOOTER_BYTES))
++            .ok_or_else(invalid)?;
++        if encoded != source.len() {
++            return Err(invalid());
+         }
+-
+-        reader.seek(SeekFrom::Start(u_iv_length))?;
+-        let dec = D::new_from_slices(key, &iv)
+-            .map_err(|e| Error::other(format!("couldn't initialize cipher {:?}", e)))?;
+-
+-        Ok(AesReader { reader, dec, length: end, mac_length: u_mac_length })
++        Ok(Self {
++            source,
++            key: Zeroizing::new(key.to_vec()),
++            mac_key: Zeroizing::new(mac_key.to_vec()),
++            path: path.to_vec(),
++            header,
++            length,
++        })
+     }
+-
+-    /// Read bytes from a reader and put them into the given buffer, make sure
+-    /// to not read the MAC.
+-    ///
+-    /// # Arguments
+-    ///
+-    /// * `buffer`: The buffer to fill.
+-    /// * `reader`: Reader to read encrypted data from
+-    /// * `total_length`: The total number of bytes that the reader contains.
+-    /// * `mac_length`: The length of the MAC that is stored the file we are
+-    ///   reading from.
+-    fn read_until_mac(
+-        buffer: &mut [u8],
+-        reader: &mut R,
+-        total_length: u64,
+-        mac_length: u64,
+-    ) -> Result<usize> {
+-        let current_pos = reader.stream_position()?;
+-        let mac_start = total_length - mac_length;
+-
+-        if current_pos >= mac_start {
+-            return Ok(0);
+-        }
+-
+-        let max_to_read = cmp::min(buffer.len(), (mac_start - current_pos) as usize);
+-        let read = reader.read(&mut buffer[..max_to_read])?;
+-
+-        Ok(read)
++}
++impl HasLen for EncryptedFileHandle {
++    fn len(&self) -> usize {
++        self.length
+     }
+-
+-    /// Reads and decrypts data from the underlying stream and writes it into
+-    /// the passed buffer.
+-    ///
+-    /// # Arguments
+-    ///
+-    /// * `buf`: Buffer to write decrypted data into.
+-    fn read_decrypt(&mut self, buf: &mut [u8]) -> Result<usize> {
+-        let read =
+-            AesReader::<D, R>::read_until_mac(buf, &mut self.reader, self.length, self.mac_length)?;
+-        self.dec
+-            .try_apply_keystream(buf)
+-            .map_err(|_| Error::other("Decryption error, reached end of the keystream."))?;
+-        Ok(read)
+-    }
+ }
+-
+-impl<D: StreamCipher + KeyIvInit, R: Read + Seek + Clone> Read for AesReader<D, R> {
+-    /// Reads encrypted data from the underlying reader, decrypts it and writes
+-    /// the result into the passed buffer.
+-    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+-        let read = self.read_decrypt(buf)?;
+-        Ok(read)
++impl FileHandle for EncryptedFileHandle {
++    fn read_bytes(&self, range: Range<usize>) -> io::Result<OwnedBytes> {
++        if range.start > range.end || range.end > self.length {
++            return Err(invalid());
++        }
++        if range.is_empty() {
++            return Ok(OwnedBytes::empty());
++        }
++        let mut output = Vec::with_capacity(range.len());
++        for index in range.start / BLOCK_BYTES..=(range.end - 1) / BLOCK_BYTES {
++            let start = index * BLOCK_BYTES;
++            let length = BLOCK_BYTES.min(self.length - start);
++            let encrypted_start = HEADER_BYTES + index * (BLOCK_BYTES + TAG_BYTES);
++            let encoded = self
++                .source
++                .read_bytes(encrypted_start..encrypted_start + length + TAG_BYTES)?;
++            let (ciphertext, tag) = encoded.split_at(length);
++            chunk_authentication(
++                &self.mac_key,
++                &self.path,
++                &self.header,
++                index as u64,
++                length,
++                ciphertext,
++            )?
++            .verify_slice(tag)
++            .map_err(|_| invalid())?;
++            let mut plaintext = Zeroizing::new(ciphertext.to_vec());
++            let mut cipher = Cipher::new_from_slices(&self.key, &self.header[MAGIC.len()..])
++                .map_err(|_| invalid())?;
++            cipher.try_seek(start as u64).map_err(|_| invalid())?;
++            cipher
++                .try_apply_keystream(&mut plaintext)
++                .map_err(|_| invalid())?;
++            let from = range.start.saturating_sub(start);
++            let to = (range.end - start).min(length);
++            output.extend_from_slice(&plaintext[from..to]);
++        }
++        Ok(OwnedBytes::new(output))
+     }
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+-    use std::io::{Cursor, Read, Seek, Write};
+-
+-    use aes::Aes128;
+-    use hmac::HmacReset;
+-    use sha2::Sha256;
+-
+-    use super::{AesReader, AesWriter};
+-
+-    type Aes128Ctr = ctr::Ctr128BE<Aes128>;
+-
+-    fn encrypt(data: &[u8]) -> Vec<u8> {
+-        let key = [0u8; 16];
+-        let hmac_key = [0u8; 16];
+-
+-        let mut enc = Vec::new();
+-        {
+-            let mut aes =
+-                AesWriter::<Aes128Ctr, HmacReset<Sha256>, _>::new(&mut enc, &key, &hmac_key, 16)
+-                    .unwrap();
+-            aes.write_all(data).unwrap();
++    use super::*;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++    use tantivy::directory::FileSlice;
++    fn encrypted(bytes: &[u8]) -> Vec<u8> {
++        let mut output = Vec::new();
++        let mut writer =
++            EncryptedWriter::new(&mut output, &[7; 32], &[9; 32], b"fixture.term").unwrap();
++        for chunk in bytes.chunks(117) {
++            writer.write_all(chunk).unwrap();
+         }
+-        enc
++        writer.finalize().unwrap();
++        drop(writer);
++        output
+     }
+-
+-    fn decrypt<R: Read + Seek + Clone>(data: R) -> Vec<u8> {
+-        let key = [0u8; 16];
+-        let mut dec = Vec::new();
+-        let mut aes =
+-            AesReader::<Aes128Ctr, _>::new::<HmacReset<Sha256>>(data, &key, &key, 16, 32).unwrap();
+-        aes.read_to_end(&mut dec).unwrap();
+-        dec
++    fn reader(bytes: Vec<u8>, path: &[u8]) -> io::Result<EncryptedFileHandle> {
++        EncryptedFileHandle::new(Arc::new(FileSlice::from(bytes)), &[7; 32], &[9; 32], path)
+     }
+-
+     #[test]
+-    fn enc_unaligned() {
+-        let orig = [0u8; 16];
+-        let key = [0u8; 16];
+-        let hmac_key = [0u8; 16];
+-
+-        let mut enc = Vec::new();
+-        {
+-            let mut aes =
+-                AesWriter::<Aes128Ctr, HmacReset<Sha256>, _>::new(&mut enc, &key, &hmac_key, 16)
+-                    .unwrap();
+-            for chunk in orig.chunks(3) {
+-                aes.write_all(chunk).unwrap();
+-            }
++    fn random_ranges_preserve_bytes_across_block_boundaries() {
++        let input: Vec<_> = (0..BLOCK_BYTES * 3 + 11)
++            .map(|index| (index % 251) as u8)
++            .collect();
++        let handle = reader(encrypted(&input), b"fixture.term").unwrap();
++        for range in [
++            0..1,
++            16..23,
++            BLOCK_BYTES - 5..BLOCK_BYTES + 7,
++            BLOCK_BYTES * 2 + 1..input.len(),
++            0..input.len(),
++            input.len()..input.len(),
++        ] {
++            assert_eq!(
++                handle.read_bytes(range.clone()).unwrap().as_slice(),
++                &input[range]
++            );
+         }
+-        let dec = decrypt(Cursor::new(&enc));
+-        assert_eq!(dec, &orig);
++        assert_eq!(reader(encrypted(&[]), b"fixture.term").unwrap().len(), 0);
+     }
+-
+     #[test]
+-    fn enc_dec_single() {
+-        let orig = [0u8; 16];
+-        let enc = encrypt(&orig);
+-        let dec = decrypt(Cursor::new(&enc));
+-        assert_eq!(dec, &orig);
++    fn authenticates_iv_path_total_length_chunk_order_and_ciphertext() {
++        let original = encrypted(&vec![3; BLOCK_BYTES * 3]);
++        for offset in [
++            8,
++            HEADER_BYTES,
++            HEADER_BYTES + BLOCK_BYTES,
++            original.len() - FOOTER_BYTES,
++            original.len() - 1,
++        ] {
++            let mut changed = original.clone();
++            changed[offset] ^= 1;
++            let result = reader(changed, b"fixture.term")
++                .and_then(|handle| handle.read_bytes(0..handle.len()));
++            assert!(result.is_err(), "tampering offset {offset} was accepted");
++        }
++        assert!(reader(original.clone(), b"other.term").is_err());
++        let mut reordered = original.clone();
++        for index in 0..BLOCK_BYTES + TAG_BYTES {
++            reordered.swap(
++                HEADER_BYTES + index,
++                HEADER_BYTES + BLOCK_BYTES + TAG_BYTES + index,
++            );
++        }
++        assert!(
++            reader(reordered, b"fixture.term")
++                .unwrap()
++                .read_bytes(0..1)
++                .is_err()
++        );
++        let mut truncated = original;
++        truncated.remove(HEADER_BYTES);
++        assert!(reader(truncated, b"fixture.term").is_err());
+     }
+-
++    #[derive(Debug)]
++    struct Counted {
++        bytes: FileSlice,
++        maximum: Arc<AtomicUsize>,
++    }
++    impl HasLen for Counted {
++        fn len(&self) -> usize {
++            self.bytes.len()
++        }
++    }
++    impl FileHandle for Counted {
++        fn read_bytes(&self, range: Range<usize>) -> io::Result<OwnedBytes> {
++            self.maximum.fetch_max(range.len(), Ordering::SeqCst);
++            self.bytes.read_bytes_slice(range)
++        }
++    }
+     #[test]
+-    fn enc_dec_single_full() {
+-        let orig = [0u8; 16];
+-        let enc = encrypt(&orig);
+-        let dec = decrypt(Cursor::new(&enc));
+-        assert_eq!(dec, &orig);
++    fn opening_large_file_and_reading_small_range_never_reads_entire_segment() {
++        let maximum = Arc::new(AtomicUsize::new(0));
++        let source = Counted {
++            bytes: FileSlice::from(encrypted(&vec![4; 20 * 1024 * 1024])),
++            maximum: maximum.clone(),
++        };
++        let handle =
++            EncryptedFileHandle::new(Arc::new(source), &[7; 32], &[9; 32], b"fixture.term")
++                .unwrap();
++        assert!(maximum.load(Ordering::SeqCst) <= FOOTER_BYTES);
++        assert_eq!(
++            handle
++                .read_bytes(11 * 1024 * 1024..11 * 1024 * 1024 + 33)
++                .unwrap()
++                .as_slice(),
++            &[4; 33]
++        );
++        assert!(maximum.load(Ordering::SeqCst) <= BLOCK_BYTES + TAG_BYTES);
+     }
+ 
+     #[test]
+-    fn dec_read_unaligned() {
+-        let orig = [0u8; 16];
+-        let enc = encrypt(&orig);
+-
+-        let key = [0u8; 16];
+-        let mut dec: Vec<u8> = Vec::new();
+-        let mut aes = AesReader::<Aes128Ctr, _>::new::<HmacReset<Sha256>>(
+-            Cursor::new(&enc),
+-            &key,
+-            &key,
+-            16,
+-            32,
+-        )
+-        .unwrap();
+-        loop {
+-            let mut buf = [0u8; 3];
+-            let read = aes.read(&mut buf).unwrap();
+-            dec.extend(&buf[..read]);
+-            if read == 0 {
+-                break;
++    fn termination_propagates_underlying_durability_failure() {
++        struct FailingSync {
++            syncs: Arc<AtomicUsize>,
++        }
++        impl Write for FailingSync {
++            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
++                Ok(bytes.len())
+             }
++            fn flush(&mut self) -> io::Result<()> {
++                Ok(())
++            }
+         }
+-        assert_eq!(dec, &orig);
++        impl TerminatingWrite for FailingSync {
++            fn terminate_ref(&mut self, _: AntiCallToken) -> io::Result<()> {
++                self.syncs.fetch_add(1, Ordering::SeqCst);
++                Err(io::Error::other("fixture sync failure"))
++            }
++        }
++        let syncs = Arc::new(AtomicUsize::new(0));
++        let mut writer = EncryptedWriter::new(
++            FailingSync {
++                syncs: syncs.clone(),
++            },
++            &[7; 32],
++            &[9; 32],
++            b"fixture.term",
++        )
++        .unwrap();
++        writer.write_all(b"an incomplete block").unwrap();
++        assert_eq!(
++            writer.terminate().unwrap_err().to_string(),
++            "fixture sync failure"
++        );
++        assert_eq!(syncs.load(Ordering::SeqCst), 1);
+     }
+ }
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,4 @@
++// Bloat modification: SDK-owned encrypted local search; see BLOAT-PATCH.md.
+ #![doc = include_str!("../README.md")]
+ #![forbid(missing_docs)]
+ 
+@@ -7,6 +8,8 @@
+ pub(crate) const TANTIVY_INDEX_MEMORY_BUDGET: usize = 50_000_000;
+ 
+ mod encrypted;
++/// Authenticated encrypted directory used by SDK-owned local indexes.
++pub use encrypted::encrypted_dir::EncryptedMmapDirectory;
+ mod schema;
+ mod writer;
+ 

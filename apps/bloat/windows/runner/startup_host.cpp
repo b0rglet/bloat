@@ -149,6 +149,12 @@ std::uint32_t StartupHost::WaitMilliseconds() const {
   // Window events and file-completion messages wake the normal message loop.
   return pipe_ && pipe_->running() ? pipe_->WaitMilliseconds() : INFINITE;
 }
+std::vector<std::string> StartupHost::AccountDirectories() {
+  using namespace desktop_services;
+  return {Utf8(owner_->PrivateDirectory(L"accounts")),
+          Utf8(KnownFolder(true) + L"\\dev.slopbot\\Bloat\\accounts")};
+}
+
 std::string StartupHost::DataPath(const std::string& id) {
   using namespace desktop_services;
   if (id.size() != 32 ||

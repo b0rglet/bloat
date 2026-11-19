@@ -233,6 +233,7 @@ void main() {
       expect(signedIn, [attempt.result]);
       await tester.pumpWidget(const SizedBox());
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   testWidgets('browser Cancel is disabled during the token exchange too', (
@@ -271,7 +272,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(signedIn, [attempt.result]);
     await tester.pumpWidget(const SizedBox());
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('browser cancellation before commit never opens an account', (
     tester,
@@ -304,7 +305,7 @@ void main() {
     expect(signedIn, isEmpty);
     expect(find.text('Browser sign-in was cancelled.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   test(
     'revoked-account cleanup tries every owner and retries only failures',

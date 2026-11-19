@@ -23,6 +23,7 @@ const fixtureMarkers = [
   'BLOAT_MACOS_QUIT_',
   'BLOAT_WINDOWING_',
   'BLOAT_WINDOWS_',
+  'BLOAT_LINUX_WINDOWS_',
   'IntegrationTestWidgetsFlutterBinding',
 ];
 

@@ -135,12 +135,81 @@ class DesktopFile {
   const DesktopFile({
     required this.name,
     required this.mime,
-    required this.bytes,
-  });
+    required Uint8List bytes,
+    // Keep the public bytes constructor while native-backed files use openRead.
+    // ignore: prefer_initializing_formals
+  }) : _bytes = bytes,
+       _size = 0,
+       _readId = null,
+       _read = null,
+       _close = null;
+  DesktopFile._streamed(
+    this.name,
+    this.mime,
+    this._size,
+    this._readId,
+    this._read,
+    this._close,
+  ) : _bytes = null;
   final String name, mime;
-  final Uint8List bytes;
+  final Uint8List? _bytes;
+  final int _size;
+  final String? _readId;
+  final Future<Uint8List> Function(String, int, int)? _read;
+  final Future<void> Function(String)? _close;
+  int get size => _bytes?.length ?? _size;
+  bool get isStreamed => _readId != null;
+  Uint8List get bytes =>
+      _bytes ?? (throw StateError('Read this attachment as a stream.'));
+  static const chunkBytes = 256 * 1024;
+  Stream<Uint8List> openRead() async* {
+    for (var offset = 0; offset < size;) {
+      final length = size - offset < chunkBytes ? size - offset : chunkBytes;
+      final chunk = _readId == null
+          ? Uint8List.sublistView(_bytes!, offset, offset + length)
+          : await _read!(_readId, offset, length);
+      if (chunk.isEmpty || chunk.length > length) {
+        throw const DesktopException(
+          DesktopErrorCode.failed,
+          'The selected file changed or could not be read. Select it again.',
+        );
+      }
+      offset += chunk.length;
+      yield chunk;
+    }
+  }
+
+  Future<void> close() =>
+      _readId == null ? Future<void>.value() : _close!(_readId);
   static const maximumBytes = 16 * 1024 * 1024, maximumCount = 4;
-  factory DesktopFile.decode(Map value) {
+  factory DesktopFile.decode(
+    Map value, {
+    Future<Uint8List> Function(String, int, int)? read,
+    Future<void> Function(String)? close,
+  }) {
+    if (value['id'] case final String id) {
+      final size = value['size'];
+      if (id.isEmpty ||
+          value['name'] is! String ||
+          value['mime'] is! String ||
+          size is! int ||
+          size <= 0 ||
+          read == null ||
+          close == null) {
+        throw const DesktopException(
+          DesktopErrorCode.invalidInput,
+          'Invalid file source.',
+        );
+      }
+      return DesktopFile._streamed(
+        value['name'] as String,
+        value['mime'] as String,
+        size,
+        id,
+        read,
+        close,
+      );
+    }
     final bytes = value['bytes'];
     if (value['name'] is! String ||
         value['mime'] is! String ||
@@ -158,7 +227,11 @@ class DesktopFile {
       bytes: bytes,
     );
   }
-  static List<DesktopFile> decodeSelection(List values) {
+  static List<DesktopFile> decodeSelection(
+    List values, {
+    Future<Uint8List> Function(String, int, int)? read,
+    Future<void> Function(String)? close,
+  }) {
     if (values.length > maximumCount) {
       throw const DesktopException(
         DesktopErrorCode.invalidInput,
@@ -166,7 +239,7 @@ class DesktopFile {
       );
     }
     return values
-        .map((v) => DesktopFile.decode(v as Map))
+        .map((v) => DesktopFile.decode(v as Map, read: read, close: close))
         .toList(growable: false);
   }
 }

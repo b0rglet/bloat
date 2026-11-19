@@ -138,6 +138,9 @@ class DevicesPanel extends StatefulWidget {
 
 class _DevicesPanelState extends State<DevicesPanel> {
   List<AccountDeviceInfo>? _devices;
+  final _pageCursors = <String?>[null];
+  int _page = 0, _total = 0;
+  bool _loading = false;
   String? _error;
   int _refreshGeneration = 0;
   bool _busy = false, _waitingForInput = false;
@@ -155,19 +158,34 @@ class _DevicesPanelState extends State<DevicesPanel> {
     super.dispose();
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({int page = 0}) async {
     final generation = ++_refreshGeneration;
+    setState(() => _loading = true);
     try {
-      final devices = await widget.backend.accountDevices();
+      final backend = widget.backend;
+      final result = backend is PagedDevicesBackend
+          ? await (backend as PagedDevicesBackend).accountDevicesPage(
+              from: _pageCursors[page],
+            )
+          : null;
+      final devices = result?.devices ?? await backend.accountDevices();
       if (mounted && generation == _refreshGeneration) {
         setState(() {
           _devices = devices;
+          _total = result?.total ?? devices.length;
+          _page = page;
+          _pageCursors.removeRange(page + 1, _pageCursors.length);
+          if (result?.nextCursor case final cursor?) _pageCursors.add(cursor);
           _error = null;
         });
       }
     } catch (error) {
       if (mounted && generation == _refreshGeneration) {
         setState(() => _error = _message(error));
+      }
+    } finally {
+      if (mounted && generation == _refreshGeneration) {
+        setState(() => _loading = false);
       }
     }
   }
@@ -179,6 +197,7 @@ class _DevicesPanelState extends State<DevicesPanel> {
     setState(() {
       // A list requested before removal cannot describe its result.
       _refreshGeneration++;
+      _loading = false;
       _busy = true;
       _waitingForInput = true;
       _error = null;
@@ -315,11 +334,32 @@ class _DevicesPanelState extends State<DevicesPanel> {
                       },
                     ),
             ),
-            if (_devices?.length == 512)
-              const Text(
-                'Showing up to 512 devices.',
-                style: TextStyle(fontSize: 12),
+            if (_devices != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$_total devices${_pageCursors.length > 1 ? ' · page ${_page + 1}' : ''}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  if (_page > 0)
+                    BloatTextButton(
+                      onPressed: _busy || _loading
+                          ? null
+                          : () => _refresh(page: _page - 1),
+                      child: const Text('Previous'),
+                    ),
+                  if (_page + 1 < _pageCursors.length)
+                    BloatTextButton(
+                      onPressed: _busy || _loading
+                          ? null
+                          : () => _refresh(page: _page + 1),
+                      child: const Text('Next'),
+                    ),
+                ],
               ),
+            if (_loading) const BloatProgress(),
             if (_busy && !_waitingForInput) const BloatProgress(),
             if (_error != null)
               Padding(

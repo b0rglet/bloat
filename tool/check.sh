@@ -43,12 +43,18 @@ cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --locked -p eye
 # Private SDK projection fixes: use the upstream test workspace without adding
 # its fixture dependencies to Bloat's runtime graph or native source inputs.
 export CARGO_TARGET_DIR="$PWD/.tools/sdk-tests-target"
+cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-search/Cargo.toml --locked --lib -- -D warnings
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-search/Cargo.toml --locked --lib
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib -- -D warnings
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib media_store
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib chunked_media
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib local_context
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib -- -D warnings
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib event_cache
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib send_queue::tests::test_bloat_
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib notification_settings
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib media::chunked
+cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib streamed_queue_survives_restart_gc_then_uploads_exact_bytes
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml --locked --features matrix-sdk/sqlite,matrix-sdk/bundled-sqlite --lib -- -D warnings
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml --locked --features matrix-sdk/bundled-sqlite --lib
 dart tool/sdk_patches.dart

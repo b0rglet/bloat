@@ -1,0 +1,81 @@
+{
+  "date": "2026-11-14",
+  "scope": "SDK-owned encrypted local search and chronological export enumeration",
+  "platform": {
+    "architecture": "arm64",
+    "cpu": "Apple M2 Max (Virtual)",
+    "memoryBytes": 17179869184,
+    "rust": "1.99.1",
+    "profile": "release"
+  },
+  "corpus": {
+    "syntheticMessages": 365250,
+    "modeledHistoryYears": 5,
+    "messagesPerDay": 200,
+    "storage": "real protected SDK SQLite event store",
+    "ignoredSenderCount": 4097,
+    "networkHistoryFetchMeasured": false
+  },
+  "reproduction": "cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --release --locked five_year_encrypted_index_release_scale -- --ignored --nocapture",
+  "initialV3Index": {
+    "binarySha256": "1da88b090e44661343104e34803fee744f3accc04c0158bd4b7ed788359b5a5a",
+    "indexingMs": 255754,
+    "peakResidentBytes": 584253440,
+    "peakMemoryFootprintBytes": 390957632,
+    "note": "Rebuilt the v3 derived index from an already populated protected store; this process also ran queries and an exhaustive search traversal. Corpus seeding is excluded."
+  },
+  "finalExistingIndex": {
+    "binarySha256": "32714680bdf10a653e71da3c70c32827370acc6a5ae384f54c6db165379822fc",
+    "preparationMs": 284,
+    "yearSpecificQueriesMs": [
+      231,
+      15,
+      15,
+      17,
+      12
+    ],
+    "sparseQuery": {
+      "matches": 37,
+      "elapsedMs": 297
+    },
+    "excludedQuery": {
+      "ignoredMatches": 365250,
+      "returnedMatches": 0,
+      "elapsedMs": 58
+    },
+    "commonFirstPage": {
+      "matches": 100,
+      "elapsedMs": 428
+    },
+    "completeSearchTraversal": {
+      "matches": 365250,
+      "pageSize": 1024,
+      "elapsedMs": 79850
+    },
+    "completeExportTraversal": {
+      "matches": 365250,
+      "pageSize": 32,
+      "metadataPrefetch": 1024,
+      "elapsedMs": 66947,
+      "verified": "Every synthetic event ID in exact chronological order, with no missing or duplicate IDs."
+    },
+    "sameProcessSdkReopen": {
+      "elapsedMs": 14,
+      "oldestYearFirstHitMs": 25,
+      "noMatchMs": 10,
+      "commonFirst100Ms": 104
+    },
+    "peakResidentBytes": 118718464,
+    "peakMemoryFootprintBytes": 49858368,
+    "processElapsedSeconds": 148.62,
+    "userCpuSeconds": 89.38,
+    "systemCpuSeconds": 1.79
+  },
+  "limitations": [
+    "Single runs under concurrent native compilation; these are not latency percentiles or a UI responsiveness benchmark.",
+    "SDK close/reopen is within the same process. OS file caches were not flushed.",
+    "Export measurement covers protected index traversal and exact ID validation, excluding Dart serialization and destination-file writes.",
+    "Memory numbers cover the synthetic SDK test process, not Flutter or a real account's complete crypto state.",
+    "The initial-index binary predates export-only metadata prefetch; both runs use the same v3 index schema and authenticated encrypted file format."
+  ]
+}

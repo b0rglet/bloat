@@ -1,3 +1,4 @@
+import '../../core/conversation_tools_backend.dart';
 import '../../app/glass_widgets.dart';
 import '../../app/message_warning_icon.dart';
 
@@ -7,9 +8,12 @@ import 'package:flutter/services.dart';
 
 import '../../core/models.dart';
 import '../../core/chat_controller.dart';
+import '../../core/reaction_details_backend.dart';
 import '../account/user_verification.dart';
+import '../threads/thread_name_widgets.dart';
 import 'timeline_layout.dart';
 import 'message_text.dart';
+import 'reaction_details_dialog.dart';
 
 class MessageRow extends StatelessWidget {
   const MessageRow({
@@ -42,6 +46,16 @@ class MessageRow extends StatelessWidget {
   final Widget? attachmentView;
   final Widget? pollView;
   final ChatController? controller;
+
+  Widget _threadLabel(BuildContext context, String? name) => Text(
+    '${message.threadReplyCount} ${message.threadReplyCount == 1 ? 'reply' : 'replies'} in ${name ?? 'thread'}',
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: TextStyle(
+      fontSize: 11,
+      color: BloatTheme.of(context).colors.secondaryText,
+    ),
+  );
 
   Color _nameColor(BloatColors colors, Color? senderColor) {
     if (message.isOwn) return colors.accent;
@@ -142,6 +156,18 @@ class MessageRow extends StatelessWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
+                        if (message.highlighted && !message.isOwn) ...[
+                          GlassTooltip(
+                            message: 'Matched your highlight rules',
+                            child: Icon(
+                              CupertinoIcons.at,
+                              size: 13,
+                              color: colors.accent,
+                              semanticLabel: 'Highlighted message',
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                        ],
                         if (message.authenticity.warning
                             case final warning?) ...[
                           IgnoreBaseline(
@@ -339,7 +365,14 @@ class MessageRow extends StatelessWidget {
                               pollView!
                             else
                               MessageText(
+                                previewBackend:
+                                    controller?.accountBackend
+                                        is ConversationToolsBackend
+                                    ? controller!.accountBackend
+                                          as ConversationToolsBackend
+                                    : null,
                                 body: message.body,
+                                formattedBody: message.formattedBody,
                                 edited: message.edited,
                                 onMessageLink: onMessageLink,
                                 key: ValueKey('message-body-${message.id}'),
@@ -364,13 +397,19 @@ class MessageRow extends StatelessWidget {
                                     vertical: 3,
                                   ),
                                   minimumSize: const Size(0, 24),
-                                  child: Text(
-                                    '${message.threadReplyCount} ${message.threadReplyCount == 1 ? 'reply' : 'replies'} in thread',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: colors.secondaryText,
-                                    ),
-                                  ),
+                                  child: controller == null
+                                      ? _threadLabel(context, null)
+                                      : ThreadNameBuilder(
+                                          names: controller!.threadNames,
+                                          roomId: controller!
+                                              .timeline
+                                              .value
+                                              .room
+                                              ?.id,
+                                          rootId: message.eventId,
+                                          builder: (context, name) =>
+                                              _threadLabel(context, name.name),
+                                        ),
                                 ),
                               ),
                             if (attachmentView != null)
@@ -413,7 +452,7 @@ class MessageRow extends StatelessWidget {
                                     for (final reaction in message.reactions)
                                       GlassTooltip(
                                         message:
-                                            '${reaction.senders.join('\n')}${reaction.failed
+                                            '${reaction.senders.join('\n')}${reaction.count > reaction.senders.length ? '\n…and ${reaction.count - reaction.senders.length} more. Open All reactions for the full list.' : ''}${reaction.failed
                                                 ? '\nReaction waiting to retry'
                                                 : reaction.pending
                                                 ? '\nReaction queued'
@@ -446,6 +485,27 @@ class MessageRow extends StatelessWidget {
                                             ),
                                           ),
                                         ),
+                                      ),
+                                    if (controller?.backendForMessage(message)
+                                        case final ReactionDetailsBackend
+                                            backend)
+                                      BloatTextButton(
+                                        key: ValueKey(
+                                          'reaction-details-${message.id}',
+                                        ),
+                                        onPressed: () => showBloatDialog<void>(
+                                          context: context,
+                                          builder: (_) => ReactionDetailsDialog(
+                                            backend: backend,
+                                            roomId: controller!
+                                                .timeline
+                                                .value
+                                                .room!
+                                                .id,
+                                            rowId: message.id,
+                                          ),
+                                        ),
+                                        child: const Text('All reactions…'),
                                       ),
                                   ],
                                 ),

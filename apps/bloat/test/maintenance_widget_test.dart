@@ -65,6 +65,34 @@ class MaintenanceFake implements MaintenanceBackend {
   }
 }
 
+class PagedMaintenanceFake extends MaintenanceFake
+    implements PagedDevicesBackend {
+  final cursors = <String?>[];
+  Future<AccountDevicePage>? nextPage;
+  @override
+  Future<AccountDevicePage> accountDevicesPage({String? from}) async {
+    cursors.add(from);
+    final pending = nextPage;
+    nextPage = null;
+    if (pending != null) return await pending;
+    final start = from == null ? 0 : int.parse(from);
+    final end = (start + 200).clamp(0, 605);
+    return AccountDevicePage(
+      devices: [
+        for (var i = start; i < end; i++)
+          AccountDeviceInfo(
+            id: 'DEVICE-$i',
+            name: 'Computer $i',
+            current: i == 0,
+            trust: 'verified',
+          ),
+      ],
+      total: 605,
+      nextCursor: end == 605 ? null : '$end',
+    );
+  }
+}
+
 class RemovalFake implements DeviceRemovalAttempt {
   RemovalFake(this.backend);
   final MaintenanceFake backend;
@@ -131,6 +159,90 @@ Future<void> submitPassword(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'every device remains browsable beyond the old 512-device cutoff',
+    (tester) async {
+      final backend = PagedMaintenanceFake();
+      await open(tester, DevicesPanel(backend: backend));
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.text('Next'));
+        await frames(tester);
+      }
+      expect(backend.cursors, [null, '200', '400', '600']);
+      expect(find.text('Computer 600'), findsOneWidget);
+      expect(find.text('Computer 604'), findsOneWidget);
+      expect(find.text('Next'), findsNothing);
+      await tester.tap(find.text('Previous'));
+      await frames(tester);
+      expect(find.text('Computer 400'), findsOneWidget);
+    },
+  );
+  testWidgets('refresh supersedes a pending device page', (tester) async {
+    final backend = PagedMaintenanceFake();
+    await open(tester, DevicesPanel(backend: backend));
+    final oldPage = Completer<AccountDevicePage>();
+    addTearDown(() {
+      if (!oldPage.isCompleted) {
+        oldPage.complete(const AccountDevicePage(devices: [], total: 0));
+      }
+    });
+    backend.nextPage = oldPage.future;
+    await tester.tap(find.text('Next'));
+    await frames(tester);
+    expect(find.text('Computer 0 · This device'), findsOneWidget);
+    await tester.tap(find.text('Refresh'));
+    await frames(tester);
+    oldPage.complete(
+      const AccountDevicePage(
+        devices: [
+          AccountDeviceInfo(
+            id: 'STALE',
+            name: 'Old page',
+            current: false,
+            trust: 'unverified',
+          ),
+        ],
+        total: 605,
+        nextCursor: '400',
+      ),
+    );
+    await frames(tester);
+    expect(backend.cursors, [null, '200', null]);
+    expect(find.text('Old page'), findsNothing);
+    expect(find.text('Computer 0 · This device'), findsOneWidget);
+    expect(find.byType(BloatProgress), findsNothing);
+    await tester.tap(find.text('Next'));
+    await frames(tester);
+    expect(backend.cursors.last, '200');
+    expect(find.text('Computer 200'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cancelling removal abandons an older refresh spinner', (
+    tester,
+  ) async {
+    final backend = MaintenanceFake();
+    await open(tester, DevicesPanel(backend: backend));
+    final old = Completer<List<AccountDeviceInfo>>();
+    addTearDown(() {
+      if (!old.isCompleted) old.complete([]);
+    });
+    backend.nextDevices = old.future;
+    await tester.tap(find.text('Refresh'));
+    await frames(tester);
+    await tester.tap(find.byKey(const ValueKey('remove-device-OTHER')));
+    await frames(tester);
+    await tester.tap(find.text('Cancel'));
+    await frames(tester);
+    expect(backend.begins, isEmpty);
+    expect(find.text('Other Mac'), findsOneWidget);
+    expect(find.byType(BloatProgress), findsNothing);
+    old.completeError(const ChatFailure('Abandoned refresh failed.'));
+    await frames(tester);
+    expect(find.text('Abandoned refresh failed.'), findsNothing);
+    expect(find.text('Other Mac'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   const staleDevice = AccountDeviceInfo(
     id: 'STALE',
     name: 'Old snapshot',

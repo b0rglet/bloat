@@ -279,4 +279,142 @@ Future<void> main(List<String> args) async {
       ]);
     },
   );
+
+  test(
+    'signature fault preserves other key endpoints and is reversible',
+    () async {
+      final forwarded = <String>[];
+      final upstream = await listener((request) {
+        forwarded.add(request.uri.path);
+        request.response.write('{}');
+        request.response.close();
+      });
+      final proxy = await FaultProxy.create('http://127.0.0.1:${upstream.port}')
+        ..rejectSignatureUploads = true;
+      addTearDown(proxy.close);
+      await expectLater(
+        matrixRequest(
+          proxy.url,
+          '/_matrix/client/v3/keys/signatures/upload',
+          body: <String, dynamic>{},
+        ),
+        throwsA(isA<MatrixHttpException>()),
+      );
+      expect(proxy.rejectedSignatureUploads, 1);
+      expect(forwarded, isEmpty);
+      await matrixRequest(
+        proxy.url,
+        '/_matrix/client/v3/keys/device_signing/upload',
+        body: <String, dynamic>{},
+      );
+      proxy.rejectSignatureUploads = false;
+      await matrixRequest(
+        proxy.url,
+        '/_matrix/client/v3/keys/signatures/upload',
+        body: <String, dynamic>{},
+      );
+      expect(forwarded, [
+        '/_matrix/client/v3/keys/device_signing/upload',
+        '/_matrix/client/v3/keys/signatures/upload',
+      ]);
+    },
+  );
+
+  test(
+    'held sync permits state changes and releases the original reply',
+    () async {
+      final syncSeen = Completer<void>();
+      final upstream = await listener((request) {
+        request.response.write(jsonEncode({'path': request.uri.path}));
+        request.response.close();
+        if (request.uri.path.endsWith('/sync')) syncSeen.complete();
+      });
+      final proxy = await FaultProxy.create('http://127.0.0.1:${upstream.port}')
+        ..holdSyncResponses = true;
+      addTearDown(proxy.close);
+      var completed = false;
+      final sync = matrixRequest(proxy.url, '/_matrix/client/v3/sync').then((
+        value,
+      ) {
+        completed = true;
+        return value;
+      });
+      await syncSeen.future;
+      await matrixRequest(
+        proxy.url,
+        '/_matrix/client/v3/keys/query',
+        body: <String, dynamic>{},
+      );
+      expect(completed, isFalse);
+      proxy.holdSyncResponses = false;
+      proxy.releaseSync.set();
+      expect((await sync as Map)['path'], '/_matrix/client/v3/sync');
+    },
+  );
+
+  test(
+    'simulated signing UIAA forwards only a valid account/session/password',
+    () async {
+      var forwarded = 0;
+      final upstream = await listener((request) {
+        forwarded++;
+        request.response.write('{}');
+        request.response.close();
+      });
+      final password = fixtureSecret(24);
+      final proxy = await FaultProxy.create('http://127.0.0.1:${upstream.port}')
+        ..requireSigningPassword(userId: '@fresh:fixture', password: password);
+      addTearDown(proxy.close);
+      Future<dynamic> upload([Map<String, Object?>? auth]) => matrixRequest(
+        proxy.url,
+        '/_matrix/client/v3/keys/device_signing/upload',
+        body: {'auth': ?auth},
+      );
+      Future<Map> challenge(Future<dynamic> request) async {
+        try {
+          await request;
+        } on MatrixHttpException catch (error) {
+          expect(error.statusCode, 401);
+          return error.body as Map;
+        }
+        fail('The fixture did not require password UIAA.');
+      }
+
+      final first = await challenge(upload());
+      expect(first['flows'], [
+        {
+          'stages': ['m.login.password'],
+        },
+      ]);
+      expect(
+        first['session'] is String && (first['session'] as String).isNotEmpty,
+        true,
+      );
+      Map<String, Object?> auth({
+        String? user,
+        String? secret,
+        String? session,
+      }) => {
+        'type': 'm.login.password',
+        'session': session ?? first['session'],
+        'identifier': {'type': 'm.id.user', 'user': user ?? '@fresh:fixture'},
+        'password': secret ?? password,
+      };
+      final rejected = await challenge(upload(auth(secret: '$password-wrong')));
+      expect(rejected['errcode'], 'M_FORBIDDEN');
+      await challenge(upload(auth(user: '@other:fixture')));
+      await challenge(upload(auth(session: fixtureSecret(24))));
+      expect(forwarded, 0);
+      await upload(auth());
+      expect(forwarded, 1);
+      expect(proxy.acceptedSigningPasswords, 1);
+      expect(proxy.rejectedSigningPasswords, 2);
+      await matrixRequest(
+        proxy.url,
+        '/_matrix/client/v3/keys/signatures/upload',
+        body: <String, Object?>{},
+      );
+      expect(forwarded, 2);
+    },
+  );
 }

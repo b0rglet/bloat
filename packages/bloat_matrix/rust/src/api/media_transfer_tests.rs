@@ -1,0 +1,215 @@
+use super::*;
+use matrix_sdk::{
+    authentication::{SessionTokens, matrix::MatrixSession},
+    media::MediaFormat,
+    ruma::{OwnedMxcUri, UserId, api::MatrixVersion, events::room::EncryptedFile},
+};
+use sha2::{Digest, Sha256};
+use std::{io::Write, net::TcpListener, sync::Arc, time::Duration};
+
+struct Server {
+    origin: String,
+    stop: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+impl Server {
+    fn new(body: Vec<u8>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let ending = stop.clone();
+        let worker = std::thread::spawn(move || {
+            while !ending.load(Ordering::Acquire) {
+                let (mut socket, _) = match listener.accept() {
+                    Ok(value) => value,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                        continue;
+                    }
+                    Err(error) => panic!("{error}"),
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                socket
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut request = Vec::new();
+                while !request.windows(4).any(|part| part == b"\r\n\r\n") {
+                    let mut bytes = [0; 1024];
+                    let read = socket.read(&mut bytes).unwrap_or(0);
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&bytes[..read]);
+                    assert!(request.len() <= 16 * 1024);
+                }
+                if String::from_utf8_lossy(&request).contains("/media/download/") {
+                    if write!(
+                        socket,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .is_ok()
+                    {
+                        for chunk in body.chunks(CHUNK_BYTES) {
+                            if socket.write_all(chunk).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    let body = br#"{"errcode":"M_NOT_FOUND","error":"fixture"}"#;
+                    let _ = write!(
+                        socket,
+                        "HTTP/1.1 404 Missing\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = socket.write_all(body);
+                }
+            }
+        });
+        Self {
+            origin,
+            stop,
+            worker: Some(worker),
+        }
+    }
+    async fn client(&self, path: &Path) -> Client {
+        let client = Client::builder()
+            .homeserver_url(&self.origin)
+            .sqlite_store(path, Some("synthetic-protected-transfer-store"))
+            .server_versions([MatrixVersion::V1_15])
+            .with_encryption_settings(matrix_sdk::encryption::EncryptionSettings {
+                auto_enable_cross_signing: false,
+                auto_enable_backups: false,
+                ..Default::default()
+            })
+            .build()
+            .await
+            .unwrap();
+        client
+            .restore_session(MatrixSession {
+                meta: matrix_sdk::SessionMeta {
+                    user_id: UserId::parse("@transfer:localhost").unwrap(),
+                    device_id: "TRANSFER".into(),
+                },
+                tokens: SessionTokens {
+                    access_token: "synthetic-transfer-token".into(),
+                    refresh_token: None,
+                },
+            })
+            .await
+            .unwrap();
+        client
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.worker.take().unwrap().join().unwrap();
+    }
+}
+
+fn encrypted(bytes: &[u8]) -> (Vec<u8>, MediaRequestParameters) {
+    let mut source = io::Cursor::new(bytes);
+    let mut encryptor = matrix_sdk_crypto::AttachmentEncryptor::new(&mut source);
+    let mut ciphertext = Vec::new();
+    encryptor.read_to_end(&mut ciphertext).unwrap();
+    let info = encryptor.finish();
+    let file = EncryptedFile::new(
+        OwnedMxcUri::from("mxc://localhost/large"),
+        info.encryption_info,
+        info.hashes,
+    );
+    (
+        ciphertext,
+        MediaRequestParameters {
+            source: MediaSource::Encrypted(Box::new(file)),
+            format: MediaFormat::File,
+        },
+    )
+}
+
+#[tokio::test]
+async fn encrypted_download_above_old_limit_is_verified_and_read_in_bounded_chunks() {
+    let bytes = vec![0x6a; 20 * 1024 * 1024 + 13];
+    let expected = Sha256::digest(&bytes);
+    let (ciphertext, source) = encrypted(&bytes);
+    drop(bytes);
+    let server = Server::new(ciphertext);
+    let directory = tempfile::tempdir().unwrap();
+    let client = server.client(directory.path()).await;
+    let request = client.media().begin_chunked_media(None).await.unwrap();
+    let transfer = AttachmentTransfer::new(
+        client.clone(),
+        request.clone(),
+        CancellationToken::new(),
+        0,
+        None,
+        false,
+    );
+    download_into(&transfer, source).await.unwrap();
+    let size = client
+        .media()
+        .finish_chunked_upload(&request)
+        .await
+        .unwrap();
+    assert_eq!(size, 20 * 1024 * 1024 + 13);
+    transfer.size.store(size, Ordering::Release);
+    let mut hash = Sha256::new();
+    let mut offset = 0;
+    while offset < size {
+        let chunk = transfer.read(offset, CHUNK_BYTES as u32).await.unwrap();
+        assert!(!chunk.is_empty() && chunk.len() <= CHUNK_BYTES);
+        offset += chunk.len() as u64;
+        hash.update(chunk);
+    }
+    assert_eq!(hash.finalize(), expected);
+    transfer.cancel().await;
+    assert!(
+        client
+            .media()
+            .finish_chunked_upload(&request)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn corrupted_encrypted_download_never_becomes_a_readable_transfer() {
+    let (mut ciphertext, source) = encrypted(&vec![0x2a; CHUNK_BYTES * 3]);
+    ciphertext[CHUNK_BYTES + 7] ^= 1;
+    let server = Server::new(ciphertext);
+    let directory = tempfile::tempdir().unwrap();
+    let client = server.client(directory.path()).await;
+    let request = client.media().begin_chunked_media(None).await.unwrap();
+    let transfer = AttachmentTransfer::new(
+        client.clone(),
+        request.clone(),
+        CancellationToken::new(),
+        0,
+        None,
+        false,
+    );
+    assert!(download_into(&transfer, source).await.is_err());
+    assert!(
+        client
+            .media()
+            .chunked_media_size(&request)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(transfer.read(0, 1).await.is_err());
+    transfer.cancel().await;
+    assert!(
+        client
+            .media()
+            .finish_chunked_upload(&request)
+            .await
+            .is_err()
+    );
+}

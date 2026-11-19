@@ -35,6 +35,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(chunk: Vec<Value>) -> Self {
+        Self::with_names(chunk, json!({}), Vec::new())
+    }
+
+    fn with_names(chunk: Vec<Value>, root: Value, names: Vec<Value>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -64,13 +68,26 @@ impl Fixture {
                     json!({"room_id": ROOM})
                 } else if target.contains("/threads") {
                     json!({"chunk": chunk, "next_batch": "next-threads"})
+                } else if target.contains("/relations/") {
+                    assert!(target.contains("moe.crafty.matrix.thread_name"));
+                    assert!(!target.contains("/m.room.encrypted"));
+                    json!({"chunk": names})
+                } else if target.contains("/event/") {
+                    root.clone()
+                } else if target.contains("/state/m.room.encryption") {
+                    json!({"errcode": "M_NOT_FOUND", "error": "No encryption"})
                 } else {
                     json!({})
                 }
                 .to_string();
+                let status = if target.contains("/state/m.room.encryption") {
+                    "404 Not Found"
+                } else {
+                    "200 OK"
+                };
                 let _ = write!(
                     socket,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
             }
@@ -420,9 +437,13 @@ async fn sender() -> OlmMachine {
 }
 
 async fn encrypt(machine: &OlmMachine, event: Value) -> Value {
+    encrypt_type(machine, event, "m.room.message").await
+}
+
+async fn encrypt_type(machine: &OlmMachine, event: Value, kind: &str) -> Value {
     let content = Raw::new(&event["content"]).unwrap().cast_unchecked();
     let encrypted = machine
-        .encrypt_room_event_raw(room_id!("!threads:localhost"), "m.room.message", &content)
+        .encrypt_room_event_raw(room_id!("!threads:localhost"), kind, &content)
         .await
         .unwrap();
     json!({
@@ -551,4 +572,141 @@ async fn replacement_thread_previews_keep_the_character_bound() {
     );
     let preview = thread_preview(&room, raw(&value)).await.unwrap();
     assert_eq!(preview.body, "é".repeat(500));
+}
+
+fn naming(id: &str, sender: &str, name: Value) -> Value {
+    json!({"event_id": id, "sender": sender, "origin_server_ts": 1,
+    "type": super::super::thread_names::TYPE, "content": {
+        "name": name, "m.relates_to": {
+            "rel_type": super::super::thread_names::TYPE, "event_id": "$root"
+        }
+    }})
+}
+
+#[tokio::test]
+async fn thread_names_use_graph_order_ignore_unauthorized_and_honor_clears() {
+    for clear in [json!("  "), json!(null), json!(42)] {
+        let names = vec![
+            naming("$intruder", "@intruder:localhost", json!("Spoof")),
+            naming("$clear", SENDER, clear),
+            naming("$old", SENDER, json!("Old name")),
+        ];
+        let fixture = Fixture::with_names(vec![], message("$root", "Original"), names);
+        let session = fixture.session().await;
+        let result = super::super::thread_names::resolve(
+            &session.room(ROOM).unwrap(),
+            EventId::parse("$root").unwrap().as_ref(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.name, None);
+        assert!(!result.can_rename);
+    }
+    let mut newest = naming("$new", SENDER, json!("  Current  name  "));
+    newest["origin_server_ts"] = json!(1);
+    let mut older = naming("$old", SENDER, json!("Older name"));
+    older["origin_server_ts"] = json!(9999999999u64);
+    let fixture = Fixture::with_names(vec![], message("$root", "Original"), vec![newest, older]);
+    let session = fixture.session().await;
+    let result = super::super::thread_names::resolve(
+        &session.room(ROOM).unwrap(),
+        EventId::parse("$root").unwrap().as_ref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.name.as_deref(), Some("Current  name"));
+    assert!(
+        session
+            .set_thread_name(ROOM.into(), "$root".into(), "Unauthorized".into())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn thread_names_decrypt_with_sdk_and_never_restore_older_name_on_missing_keys() {
+    let machine = sender().await;
+    let newest = encrypt_type(
+        &machine,
+        naming("$new", SENDER, json!("Encrypted name")),
+        super::super::thread_names::TYPE,
+    )
+    .await;
+    assert_eq!(
+        newest["content"]["m.relates_to"]["rel_type"],
+        super::super::thread_names::TYPE
+    );
+    assert!(!newest.to_string().contains("Encrypted name"));
+    let fixture = Fixture::with_names(
+        vec![],
+        message("$root", "Original"),
+        vec![newest.clone(), naming("$old", SENDER, json!("Old name"))],
+    );
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let root = EventId::parse("$root").unwrap();
+    assert!(
+        super::super::thread_names::resolve(&room, &root)
+            .await
+            .is_err()
+    );
+    import_keys(&session, &machine).await;
+    assert_eq!(
+        super::super::thread_names::resolve(&room, &root)
+            .await
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("Encrypted name")
+    );
+    // Removing the outer relation cannot make an inner encrypted relationship valid.
+    let mut without_relation = newest;
+    without_relation["content"]
+        .as_object_mut()
+        .unwrap()
+        .remove("m.relates_to");
+    let fixture = Fixture::with_names(vec![], message("$root", "Original"), vec![without_relation]);
+    let session = fixture.session().await;
+    import_keys(&session, &machine).await;
+    assert!(
+        super::super::thread_names::resolve(&session.room(ROOM).unwrap(), &root)
+            .await
+            .unwrap()
+            .name
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn thread_name_redaction_restores_previous_name_and_bundle_takes_priority() {
+    let mut redacted = naming("$redacted", SENDER, json!("Removed"));
+    redacted["unsigned"] = json!({"redacted_because": {}});
+    let fixture = Fixture::with_names(
+        vec![],
+        message("$root", "Original"),
+        vec![redacted, naming("$old", SENDER, json!("Previous"))],
+    );
+    let session = fixture.session().await;
+    let root_id = EventId::parse("$root").unwrap();
+    assert_eq!(
+        super::super::thread_names::resolve(&session.room(ROOM).unwrap(), &root_id)
+            .await
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("Previous")
+    );
+    let mut root = message("$root", "Original");
+    // Server bundles already checked permissions at event time.
+    root["unsigned"] = json!({"m.relations": {super::super::thread_names::TYPE: {"latest_event": naming("$bundled", "@former-mod:localhost", json!("Bundled"))}}});
+    let fixture = Fixture::with_names(vec![], root, vec![naming("$old", SENDER, json!("Stale"))]);
+    let session = fixture.session().await;
+    assert_eq!(
+        super::super::thread_names::resolve(&session.room(ROOM).unwrap(), &root_id)
+            .await
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("Bundled")
+    );
 }

@@ -95,7 +95,7 @@ Future<void> main() => toolMain(
                 args: {'room': room, 'row': media['id']},
               ) as List;
               require(
-                bytes.length == 262144 &&
+                bytes.length == 256 * 1024 &&
                     bytes.indexed.every((v) => v.$2 == v.$1 % 256),
                 'Thread attachment bytes changed.',
               );
@@ -214,7 +214,7 @@ Future<void> main() => toolMain(
         args: {'room': room, 'row': media['id']},
       ) as List;
       require(
-        bytes.length == 262144 &&
+        bytes.length == 256 * 1024 + 1 &&
             bytes.indexed.every((v) => v.$2 == v.$1 % 256),
         'Durable encrypted bytes changed.',
       );

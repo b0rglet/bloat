@@ -98,11 +98,12 @@ pub(super) async fn summary(
         room.get_state_events_static::<matrix_sdk::ruma::events::space::child::SpaceChildEventContent>()
             .await.unwrap_or_default().into_iter().filter_map(|raw| raw.deserialize().ok())
             .filter(|event| event.as_sync().and_then(|event| event.as_original()).is_some_and(|event| !event.content.via.is_empty()))
-            .map(|event| event.state_key().to_string()).take(2000).collect()
+            .map(|event| event.state_key().to_string()).collect()
     } else {
         Vec::new()
     };
     RoomSummary {
+        favourite: room.is_favourite(),
         notification_mode,
         is_space: room.is_space(),
         space_children,

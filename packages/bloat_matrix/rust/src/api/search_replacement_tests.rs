@@ -1,4 +1,6 @@
 //! Replacement precedence, including the actual SDK pagination/SQLite ingress.
+#[path = "search_index_tests.rs"]
+mod index_tests;
 use super::*;
 use matrix_sdk::{
     Client, ThreadingSupport,
@@ -384,6 +386,16 @@ impl Fixture {
                                 "timeline": {"events": [original, direct], "limited": false, "prev_batch": "p0"},
                                 "summary": {"m.joined_member_count": 1}
                             }}}
+                        }),
+                    )
+                } else if path.contains("/context/") {
+                    (
+                        200,
+                        json!({
+                            "event": message("$visited", 21, "Only opened by permalink"),
+                            "events_before": [message("$seen", 20, "Stale context copy")],
+                            "events_after": [message("$neighbor", 22, "Visited neighbor")],
+                            "state": [],
                         }),
                     )
                 } else if path.ends_with("/messages") {

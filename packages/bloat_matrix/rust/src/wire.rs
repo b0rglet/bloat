@@ -49,7 +49,8 @@ record!(
     verified,
     recovery,
     backup,
-    has_identity
+    has_identity,
+    can_initialize
 );
 record!(CoreError, kind, message, retryable);
 record!(
@@ -91,7 +92,8 @@ record!(
     fully_read_event_id,
     is_space,
     space_children,
-    notification_mode
+    notification_mode,
+    favourite
 );
 record!(
     RoomUpdate,
@@ -164,7 +166,8 @@ record!(
     thread_root_id,
     thread_reply_count,
     authenticity,
-    poll
+    poll,
+    formatted_body
 );
 record!(
     TimelineUpdate,
@@ -196,6 +199,11 @@ impl Wire for MessageKind {
 impl Wire for MessageStatus {
     fn write(&self, o: &mut Vec<u8>) {
         (self.clone() as u32).write(o);
+    }
+}
+impl Wire for SearchIndexStatus {
+    fn write(&self, out: &mut Vec<u8>) {
+        (*self as u32).write(out);
     }
 }
 impl Wire for SyncStatus {
@@ -253,6 +261,8 @@ record!(
 );
 record!(
     CachedSearchResult,
+    order_key,
+    thread_root,
     room_id,
     room_name,
     event_id,
@@ -267,10 +277,17 @@ record!(
     scanned_events,
     scanned_rooms,
     complete,
-    limited
+    limited,
+    search_id,
+    page,
+    pending_events,
+    invalidated
 );
 
 record!(RoomPerson, id, name, membership);
+record!(AccountDevicePage, devices, total, next_cursor);
+record!(ReactionParticipant, key, sender_id);
+record!(ReactionDetailsPage, participants, total, next_cursor);
 record!(
     RoomDirectory,
     name,
@@ -281,7 +298,8 @@ record!(
     can_set_topic,
     total,
     matched,
-    members
+    members,
+    next_cursor
 );
 
 record!(
@@ -296,6 +314,14 @@ record!(
 );
 record!(ThreadReadCounts, unread, mentions);
 record!(ThreadSummary, root, latest, reply_count, read_counts);
+record!(
+    ThreadNameState,
+    name,
+    can_rename,
+    pending_name,
+    send_failed,
+    error
+);
 record!(ThreadPage, items, next_batch);
 
 #[cfg(test)]

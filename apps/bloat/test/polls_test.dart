@@ -240,7 +240,7 @@ void main() {
   });
 
   testWidgets(
-    'composer creates polls without changing the text draft; failures keep form input',
+    'the poll command opens the thread editor and preserves other drafts across retries',
     (tester) async {
       controller.saveDraft(firstRoom.id, 'Keep this text');
       await tester.pumpWidget(
@@ -249,13 +249,23 @@ void main() {
           home: CupertinoPageScaffold(
             child: Align(
               alignment: Alignment.bottomCenter,
-              child: MessageComposer(controller: controller, room: firstRoom),
+              child: MessageComposer(
+                controller: controller,
+                room: firstRoom,
+                threadRootId: r'$root',
+                draftKey: 'thread-draft',
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(CupertinoIcons.chart_bar));
+      expect(find.byIcon(CupertinoIcons.chart_bar), findsNothing);
+      final input = find.byKey(const ValueKey('message-input'));
+      await tester.enterText(input, '/po');
+      await tester.pump();
+      await tester.tap(find.text('/poll'));
+      expect(controller.draftFor('thread-draft'), isEmpty);
       await tester.pumpAndSettle();
       expect(controller.conversationObscured.value, isTrue);
       await tester.tap(find.text('Create poll'));
@@ -301,7 +311,7 @@ void main() {
       expect(backend.created!.$2, ['Pizza', 'Soup']);
       expect(
         (backend.created!.$3, backend.created!.$4, backend.created!.$5),
-        (2, true, null),
+        (2, true, r'$root'),
       );
       expect(controller.draftFor(firstRoom.id), 'Keep this text');
       expect(controller.conversationObscured.value, isFalse);

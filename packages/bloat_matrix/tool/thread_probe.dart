@@ -61,6 +61,10 @@ Future<void> abandonedView((SendPort, Map<String, dynamic>) input) async {
         sub.pause();
         input.$1.send(true);
       });
+  StreamSubscription<ThreadNameState>? names;
+  names = parent
+      .watchThreadName(c['room'] as String, c['root'] as String)
+      .listen((_) => names!.pause());
 }
 
 Future<void> main() async {
@@ -222,6 +226,65 @@ Future<void> main() async {
     await notifications.cancel().timeout(const Duration(seconds: 10));
     notifications = null;
     marker('thread_notifications_decoded_and_cancelled');
+    ThreadNameState? threadName;
+    final nameSubscription = parent
+        .watchThreadName(room, root)
+        .listen(
+          (value) => threadName = value,
+          onError: (Object e) => error = e,
+        );
+    try {
+      await until(
+        () => threadName?.canRename == true,
+        () => error,
+        'Thread naming permissions',
+      );
+      final before = (await parent.listThreads(room)).items
+          .singleWhere((item) => item.root.eventId == root);
+      await parent.setThreadName(
+        room,
+        root,
+        '  Encrypted release planning 🧵  ',
+      );
+      await until(
+        () =>
+            threadName?.name == 'Encrypted release planning 🧵' &&
+            threadName?.pendingName == null,
+        () => error,
+        'Encrypted thread name sync',
+      );
+      final after = (await parent.listThreads(room)).items
+          .singleWhere((item) => item.root.eventId == root);
+      check(
+        before.replyCount == after.replyCount,
+        'Naming changed the thread reply count',
+      );
+      check(
+        !main.any((m) => m.body.contains('Encrypted release planning')) &&
+            !thread.any((m) => m.body.contains('Encrypted release planning')),
+        'Naming leaked into message rows',
+      );
+      await parent.setThreadName(room, root, '');
+      await until(
+        () => threadName?.name == null && threadName?.pendingName == null,
+        () => error,
+        'Clear thread name',
+      );
+      marker('encrypted_thread_names_and_clear');
+      nameSubscription.pause();
+      await nameSubscription.cancel().timeout(const Duration(seconds: 10));
+      final reloaded = await parent
+          .watchThreadName(room, root)
+          .first
+          .timeout(const Duration(seconds: 15));
+      check(
+        reloaded.name == null && reloaded.canRename,
+        'Thread name stream failed after cancellation',
+      );
+      marker('thread_name_stream_cancelled_and_reopened');
+    } finally {
+      await nameSubscription.cancel();
+    }
     await view.sendThreadText(
       roomId: room,
       rootEventId: root,
@@ -291,6 +354,25 @@ Future<void> main() async {
       'Encrypted thread overview lost edited content or original identity',
     );
     marker('edited_thread_previews');
+    final searchDeadline = DateTime.now().add(const Duration(seconds: 30));
+    CachedSearchResult? hit;
+    while (hit == null && DateTime.now().isBefore(searchDeadline)) {
+      final page = await parent
+          .searchCachedMessages('Concurrent own reply edited', roomId: room)
+          .firstWhere((page) => page.complete)
+          .timeout(const Duration(seconds: 15));
+      hit = page.results
+          .where((result) => result.eventId == own.eventId)
+          .firstOrNull;
+      if (hit == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+    }
+    check(
+      hit?.threadRoot == root,
+      'Encrypted search lost the edited reply or its original thread root',
+    );
+    marker('edited_thread_search_target');
     check(
       main.every((m) => m.threadRootId == null || m.threadRootId == m.eventId),
     );
@@ -546,12 +628,33 @@ Future<void> main() async {
       ),
       () => error,
     );
-    await view.sendThreadAttachment(
+    final attachmentBytes = Uint8List.fromList(
+      List.generate(256 * 1024 + 1, (i) => i % 256),
+    );
+    await view.sendAttachmentStream(
       roomId: room,
-      rootEventId: root,
+      threadRoot: root,
       name: 'durable-thread.bin',
       mime: 'application/octet-stream',
-      bytes: Uint8List.fromList(List.generate(256 * 1024, (i) => i % 256)),
+      size: attachmentBytes.length,
+      chunks: Stream.value(attachmentBytes),
+    );
+    await until(
+      () => thread.any((m) => m.attachment?.name == 'durable-thread.bin'),
+      () => error,
+    );
+    final queued = thread.singleWhere(
+      (m) => m.attachment?.name == 'durable-thread.bin',
+    );
+    final preview = await view.downloadAttachment(
+      roomId: room,
+      messageId: queued.id,
+      contentRevision: queued.attachment!.contentRevision,
+    );
+    check(
+      preview.length == attachmentBytes.length &&
+          preview.indexed.every((pair) => pair.$2 == attachmentBytes[pair.$1]),
+      'Offline preview lost queued file bytes',
     );
     marker('offline_thread_queued');
     await view.shutdown();
@@ -612,8 +715,19 @@ Future<void> main() async {
           onError: (Object e) => error = e,
           onDone: done.complete,
         );
-    await until(() => opened, () => error);
+    final namesDone = Completer<void>();
+    var hasName = false;
+    final names = parent
+        .watchThreadName(room, root)
+        .listen(
+          (_) => hasName = true,
+          onError: (Object e) => error = e,
+          onDone: namesDone.complete,
+        );
+    await until(() => opened && hasName, () => error);
     await parent.shutdown();
+    await namesDone.future.timeout(const Duration(seconds: 10));
+    await names.cancel();
     await done.future.timeout(const Duration(seconds: 10));
     rejected = false;
     try {

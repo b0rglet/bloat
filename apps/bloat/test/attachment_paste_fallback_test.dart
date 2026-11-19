@@ -40,9 +40,9 @@ class _Desktop extends DesktopServices {
   Stream<DesktopEvent> get events => const Stream.empty();
 
   @override
-  Future<List<DesktopFile>> pickAttachments({bool paste = false}) {
+  Future<List<DesktopFile>> pickAttachments({bool paste = false, int? viewId}) {
     if (paste) pasteRequests++;
-    return super.pickAttachments(paste: paste);
+    return super.pickAttachments(paste: paste, viewId: viewId);
   }
 }
 

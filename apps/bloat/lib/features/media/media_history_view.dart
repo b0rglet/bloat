@@ -210,6 +210,20 @@ class _MediaHistoryViewState extends State<MediaHistoryView> {
                                         eventId: true,
                                       )
                                     : null,
+                                stream:
+                                    widget.controller.backend
+                                        is MediaTransferBackend
+                                    ? () =>
+                                          (widget.controller.backend
+                                                  as MediaTransferBackend)
+                                              .downloadAttachmentStream(
+                                                widget.room.id,
+                                                message.eventId!,
+                                                message
+                                                    .attachment!
+                                                    .contentRevision,
+                                              )
+                                    : null,
                                 onShowMessage: message.eventId == null
                                     ? null
                                     : () {
@@ -298,12 +312,14 @@ class MediaHistoryTile extends StatelessWidget {
     super.key,
     required this.message,
     required this.load,
+    this.stream,
     this.onShowMessage,
     this.onShowSecurityDetails,
     this.autoPreview = false,
   });
   final ChatMessage message;
   final Future<Uint8List> Function()? load;
+  final Stream<Uint8List> Function()? stream;
   final VoidCallback? onShowMessage;
   final VoidCallback? onShowSecurityDetails;
   final bool autoPreview;
@@ -332,6 +348,7 @@ class MediaHistoryTile extends StatelessWidget {
         onShowSecurityDetails: onShowSecurityDetails,
         autoPreview: autoPreview,
         load: load,
+        stream: stream,
         onShowMessage: onShowMessage,
       ),
     );

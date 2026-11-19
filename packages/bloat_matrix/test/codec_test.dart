@@ -5,6 +5,71 @@ import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:bloat_matrix/bloat_matrix.dart';
 
 void main() {
+  test(
+    'thread names preserve clear requests, queue failures and permissions',
+    () {
+      final writer = WireWriter()
+        ..optionalString('Planning 🧵')
+        ..boolean(true)
+        ..optionalString('')
+        ..boolean(true)
+        ..optionalString('Could not load');
+      final reader = WireReader(writer.finish());
+      final name = readThreadNameState(reader);
+      reader.finish();
+      expect(name.name, 'Planning 🧵');
+      expect(name.canRename, isTrue);
+      expect(name.pendingName, '');
+      expect(name.sendFailed, isTrue);
+      expect(name.error, 'Could not load');
+    },
+  );
+  test(
+    'paged device and reaction replies preserve continuation and totals',
+    () {
+      final deviceReader = WireReader(
+        (WireWriter()
+              ..u32(0)
+              ..u32(605)
+              ..optionalString('DEVICE-0199'))
+            .finish(),
+      );
+      final devices = readAccountDevicePage(deviceReader);
+      deviceReader.finish();
+      expect(devices.total, 605);
+      expect(devices.nextCursor, 'DEVICE-0199');
+      final reactionReader = WireReader(
+        (WireWriter()
+              ..u32(1)
+              ..string('🎉')
+              ..string('@last:test')
+              ..u32(2020)
+              ..optionalString('["🎉","@last:test"]'))
+            .finish(),
+      );
+      final reactions = readReactionDetailsPage(reactionReader);
+      reactionReader.finish();
+      expect(reactions.participants.single.key, '🎉');
+      expect(reactions.participants.single.senderId, '@last:test');
+      expect(reactions.total, 2020);
+      expect(reactions.nextCursor, '["🎉","@last:test"]');
+    },
+  );
+  test('security setup eligibility is separate from published identity', () {
+    final writer = WireWriter()
+      ..string('DEVICE')
+      ..boolean(false)
+      ..string('disabled')
+      ..string('Unknown')
+      ..boolean(true)
+      ..boolean(true);
+    final reader = WireReader(writer.finish());
+    final security = readAccountSecurity(reader);
+    reader.finish();
+    expect(security.verified, isFalse);
+    expect(security.hasIdentity, isTrue);
+    expect(security.canInitialize, isTrue);
+  });
   test('verification offers retain opaque ownership and exact peer device', () {
     final writer = WireWriter()
       ..u32(2)
@@ -79,10 +144,10 @@ void main() {
       );
     },
   );
-  test('ABI 20 rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 20);
-    validateNativeAbi(libraryVersion: 20, dartApiMajor: 2);
-    for (final version in [0, 19, 21]) {
+  test('ABI 26 rejects mismatched libraries, VM APIs and reply frames', () {
+    expect(nativeAbiVersion, 26);
+    validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
+    for (final version in [0, 25, 27]) {
       expect(
         () => validateNativeAbi(libraryVersion: version, dartApiMajor: 2),
         throwsStateError,
@@ -90,89 +155,96 @@ void main() {
     }
     for (final version in [1, 3]) {
       expect(
-        () => validateNativeAbi(libraryVersion: 20, dartApiMajor: version),
+        () => validateNativeAbi(
+          libraryVersion: nativeAbiVersion,
+          dartApiMajor: version,
+        ),
         throwsStateError,
       );
     }
     for (final frame in [
       null,
       Uint8List(0),
-      Uint8List.fromList([19]),
-      Uint8List.fromList([21]),
+      Uint8List.fromList([24]),
+      Uint8List.fromList([27]),
     ]) {
       expect(() => readNativeFrame(frame), throwsFormatException);
     }
-    final frame = readNativeFrame(Uint8List.fromList([20, 7, 0, 0, 0]));
+    final frame = readNativeFrame(
+      Uint8List.fromList([nativeAbiVersion, 7, 0, 0, 0]),
+    );
     expect(frame.u32(), 7);
     frame.finish();
   });
+  test('ABI 25 room changes preserve notification modes and favourites', () {
+    for (final mode in [null, ...RoomNotificationMode.values]) {
+      final writer = WireWriter()
+        ..u32(9)
+        ..boolean(true)
+        ..string('!room:test')
+        ..string('Room')
+        ..string('Topic')
+        ..boolean(true)
+        ..u32(7)
+        ..u32(3)
+        ..u32(2)
+        ..boolean(true)
+        ..optionalString(r'$latest')
+        ..optionalString(r'$read')
+        ..optionalString(r'$fully-read')
+        ..boolean(false)
+        ..u32(0)
+        ..boolean(mode != null);
+      if (mode != null) writer.u32(mode.index);
+      writer.boolean(true);
+      final bytes = writer.finish();
+      final reader = WireReader(bytes);
+      final change = readRoomChange(reader);
+      reader.finish();
+      expect(change.revision, 9);
+      expect(change.room!.notificationMode, mode);
+      expect(change.room!.favourite, isTrue);
+      expect(change.room!.unreadCount, 7);
+      expect(change.room!.notificationCount, 3);
+      expect(change.room!.mentionCount, 2);
+      expect(change.room!.markedUnread, isTrue);
+      expect(change.room!.readEventId, r'$read');
+      expect(
+        () => readRoomChange(
+          WireReader(Uint8List.sublistView(bytes, 0, bytes.length - 1)),
+        ),
+        throwsRangeError,
+      );
+    }
+  });
   test(
-    'ABI 20 room changes preserve unknown and all SDK notification modes',
+    'notification threading follows trust without changing routing identity',
     () {
-      for (final mode in [null, ...RoomNotificationMode.values]) {
+      for (final root in [null, r'$thread-root']) {
         final writer = WireWriter()
-          ..u32(9)
-          ..boolean(true)
           ..string('!room:test')
+          ..string(r'$reply')
           ..string('Room')
-          ..string('Topic')
+          ..string('@peer:test')
+          ..string('Peer')
+          ..optionalString('Body');
+        writer.bytes.add(Uint8List(8));
+        writer
           ..boolean(true)
-          ..u32(7)
-          ..u32(3)
-          ..u32(2)
           ..boolean(true)
-          ..optionalString(r'$latest')
-          ..optionalString(r'$read')
-          ..optionalString(r'$fully-read')
-          ..boolean(false)
-          ..u32(0)
-          ..boolean(mode != null);
-        if (mode != null) writer.u32(mode.index);
-        final bytes = writer.finish();
-        final reader = WireReader(bytes);
-        final change = readRoomChange(reader);
+          ..u32(MessageAuthenticity.verified.index)
+          ..optionalString(root);
+        final reader = WireReader(writer.finish());
+        final notification = readIncomingNotification(reader);
         reader.finish();
-        expect(change.revision, 9);
-        expect(change.room!.notificationMode, mode);
-        expect(change.room!.unreadCount, 7);
-        expect(change.room!.notificationCount, 3);
-        expect(change.room!.mentionCount, 2);
-        expect(change.room!.markedUnread, isTrue);
-        expect(change.room!.readEventId, r'$read');
-        expect(
-          () => readRoomChange(
-            WireReader(Uint8List.sublistView(bytes, 0, bytes.length - 1)),
-          ),
-          throwsRangeError,
-        );
+        expect(notification.roomId, '!room:test');
+        expect(notification.eventId, r'$reply');
+        expect(notification.authenticity, MessageAuthenticity.verified);
+        expect(notification.threadRootId, root);
       }
     },
   );
-  test('ABI 20 notification threading follows trust without changing routing identity', () {
-    for (final root in [null, r'$thread-root']) {
-      final writer = WireWriter()
-        ..string('!room:test')
-        ..string(r'$reply')
-        ..string('Room')
-        ..string('@peer:test')
-        ..string('Peer')
-        ..optionalString('Body');
-      writer.bytes.add(Uint8List(8));
-      writer
-        ..boolean(true)
-        ..boolean(true)
-        ..u32(MessageAuthenticity.verified.index)
-        ..optionalString(root);
-      final reader = WireReader(writer.finish());
-      final notification = readIncomingNotification(reader);
-      reader.finish();
-      expect(notification.roomId, '!room:test');
-      expect(notification.eventId, r'$reply');
-      expect(notification.authenticity, MessageAuthenticity.verified);
-      expect(notification.threadRootId, root);
-    }
-  });
-  test('ABI 20 media pages preserve skipped count, encryption, thread targets and cursors', () {
+  test('media pages preserve skipped count, encryption, thread targets and cursors', () {
     final writer = WireWriter()
       ..u32(1)
       ..string(r'$file')
@@ -315,7 +387,7 @@ void main() {
     expect(() => WireReader(Uint8List(1)).finish(), throwsFormatException);
   });
 
-  test('ABI 20 message actions, trust and thread metadata preserve independent states', () {
+  test('ABI 25 message actions, formatting, trust and threads preserve independent states', () {
     final w = WireWriter()
       ..string('stable-row')
       ..optionalString('event')
@@ -365,11 +437,13 @@ void main() {
       ..optionalString(r'$thread-root')
       ..u32(7)
       ..u32(MessageAuthenticity.verified.index)
-      ..boolean(false);
+      ..boolean(false)
+      ..optionalString('<strong>Updated text</strong>');
     final r = WireReader(w.finish());
     final message = readTimelineMessage(r);
     r.finish();
     expect(message.id, 'stable-row');
+    expect(message.formattedBody, '<strong>Updated text</strong>');
     expect(message.threadRootId, r'$thread-root');
     expect(message.threadReplyCount, 7);
     expect(message.edited, isTrue);

@@ -8,7 +8,8 @@ import 'dart:io';
 import 'package:args/args.dart';
 
 import 'lib/tool_runtime.dart';
-import 'lib/desktop_acceptance.dart' show OwnedProcess, restoreNormalBuilds;
+import 'lib/desktop_acceptance.dart'
+    show OwnedProcess, command, restoreNormalBuilds;
 import 'matrix_fixture.dart';
 import 'matrix_clients.dart';
 import 'lib/matrix_worker.dart';
@@ -20,6 +21,7 @@ Future<void> run(
   Duration? timeout,
   FutureOr<void> Function(String)? onLine,
   String? inputText,
+  String bundleIdentifier = 'dev.slopbot.bloat',
 }) async {
   final values = {...?environment};
   if (environment == null) values.addAll(Platform.environment);
@@ -36,6 +38,7 @@ Future<void> run(
                 ))
             .path,
     newSession: true,
+    bundleIdentifier: bundleIdentifier,
   );
   var timedOut = false, complete = false;
   final watchdog = timeout == null
@@ -53,7 +56,9 @@ Future<void> run(
       await onLine?.call(line);
     }
     final code = await process.exitCode;
-    if (timedOut) throw const ToolFailure('Local fixture execution timed out.');
+    if (timedOut) {
+      throw ToolFailure('Local fixture timed out running ${command.first}.');
+    }
     final flutterTest =
         command.length > 1 && command[0] == 'flutter' && command[1] == 'test';
     if (code != 0 || flutterTest && !complete) {
@@ -88,7 +93,14 @@ Future<void> coreTests() async {
         '--',
         '--ignored',
       ],
-      environment: {...Platform.environment, 'BLOAT_TEST_SERVER': server.url},
+      // Debug's two large integration-test futures reserve about 1.4 MiB of
+      // stack before SDK crypto frames. Scope this test-only allowance to the
+      // roundtrip process; the separate worker scenarios keep their defaults.
+      environment: {
+        ...Platform.environment,
+        'BLOAT_TEST_SERVER': server.url,
+        'RUST_MIN_STACK': '8388608',
+      },
       inputText: '${jsonEncode({'password': password})}\n',
     );
   } finally {
@@ -107,12 +119,54 @@ Future<void> coreTests() async {
   ]);
 }
 
+const _fixtureBundle = 'dev.slopbot.bloat.matrix-fixture';
+
+// A rebuilt ad-hoc fixture cannot read a Keychain item left by its previous
+// signature. Delete only the two disposable scopes recorded by an abandoned
+// test run, without requesting their contents. The app removes its old files.
+Future<void> _cleanAbandonedDesktopScopes() async {
+  final home = Platform.environment['HOME'];
+  if (home == null) throw const ToolFailure('Missing fixture home directory.');
+  final runs = Directory(
+    '$home/Library/Containers/$_fixtureBundle/Data/Library/'
+    'Application Support/$_fixtureBundle/integration',
+  );
+  if (!await runs.exists()) return;
+  await for (final entry in runs.list(followLinks: false)) {
+    final name = entry.uri.pathSegments.where((s) => s.isNotEmpty).last;
+    if (entry is! Directory || !RegExp(r'^[a-f0-9]{16}$').hasMatch(name)) {
+      continue;
+    }
+    for (final account in ['alice', 'bob']) {
+      final result = await command(
+        [
+          '/usr/bin/security',
+          'delete-generic-password',
+          '-s',
+          '$_fixtureBundle.desktop_services.secure-storage',
+          '-a',
+          'bloat.integration.$name.$account',
+        ],
+        checked: false,
+        timeout: const Duration(seconds: 10),
+      );
+      // security(1) returns errSecItemNotFound modulo 256 for an absent scope.
+      if (result.exitCode != 0 && result.exitCode != 44) {
+        throw const ToolFailure(
+          'Could not remove an abandoned desktop fixture scope.',
+        );
+      }
+    }
+  }
+}
+
 Future<void> desktopTests() async {
   if (!Platform.isMacOS) {
     throw const ToolFailure(
       'Native desktop acceptance currently targets macOS.',
     );
   }
+  await _cleanAbandonedDesktopScopes();
   final helper = '${repoRoot.path}/.tools/capture-ui-preview';
   await Directory('${repoRoot.path}/.tools').create(recursive: true);
   await run([
@@ -219,6 +273,7 @@ Future<void> desktopTests() async {
       ],
       environment: {
         ...Platform.environment,
+        'FLUTTER_XCODE_PRODUCT_BUNDLE_IDENTIFIER': _fixtureBundle,
         'BLOAT_TEST_SERVER': proxy.url,
         'BLOAT_TEST_UPSTREAM': server.url,
         'BLOAT_TEST_PASSWORD': password,
@@ -229,6 +284,7 @@ Future<void> desktopTests() async {
         'BLOAT_TEST_ROOM': peers.room,
         'BLOAT_TEST_CONTROL': control,
       },
+      bundleIdentifier: _fixtureBundle,
       onLine: (line) async {
         final marker = RegExp(r'BLOAT_THREAD_(OVERVIEW_)?CAPTURE_READY (\d+)')
             .firstMatch(line);

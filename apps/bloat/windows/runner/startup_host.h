@@ -1,5 +1,6 @@
 #ifndef BLOAT_WINDOWS_STARTUP_HOST_H_
 #define BLOAT_WINDOWS_STARTUP_HOST_H_
+#include <vector>
 #include "windows_activation.h"
 #include "windows_shell.h"
 #include "windows_store.h"
@@ -29,6 +30,7 @@ class StartupHost {
   }
   desktop_services::StartupRouter& router() { return *router_; }
   desktop_services::WindowsShell& shell() { return *shell_; }
+  std::vector<std::string> AccountDirectories();
   std::string DataPath(const std::string& store_id);
   void ChangeRegistration(bool remove);
   void PrepareInstallation();

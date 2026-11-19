@@ -1,4 +1,5 @@
 import '../core/appearance.dart';
+import '../core/experimental_preferences.dart';
 import 'glass_widgets.dart';
 
 import 'dart:async';
@@ -24,6 +25,9 @@ import '../core/account_navigation.dart';
 import '../core/chat_controller.dart';
 import '../core/models.dart';
 import '../core/native_backend.dart';
+import '../core/native_history_archive.dart';
+import '../core/maintenance_backend.dart';
+import '../features/search/cached_search_dialog.dart';
 import '../core/preview_backend.dart';
 import '../core/notification_coordinator.dart';
 import '../core/notification_router.dart';
@@ -46,6 +50,7 @@ class BloatApp extends StatefulWidget {
     this.initialBackends = const [],
     this.restoreSession,
     this.loadAccounts,
+    this.loadArchives,
     this.preferencesStore,
     this.signIn,
     this.browserAttempt,
@@ -57,6 +62,7 @@ class BloatApp extends StatefulWidget {
   final List<ChatBackend> initialBackends;
   final Future<ChatBackend?> Function()? restoreSession;
   final Future<List<AccountRestoreRequest>> Function()? loadAccounts;
+  final Future<List<ArchivedHistoryBackend>> Function()? loadArchives;
   final AppPreferencesStore? preferencesStore;
   final SignIn? signIn;
   final BrowserLoginAttempt Function()? browserAttempt;
@@ -76,6 +82,7 @@ class _BloatAppState extends State<BloatApp> {
   final _openingAccounts = <String>{};
   final _notificationRouterAccountIds = <String>{};
   final _notificationStarts = <ConnectedAccount, Future<void>>{};
+  Timer? _notificationRetry;
   final _signingOut = <String>{};
   final _navigation = AccountNavigation();
   late final NotificationRouter _notificationRouter;
@@ -127,6 +134,7 @@ class _BloatAppState extends State<BloatApp> {
   bool _nativeBackdrop = false;
   int _windowAppearanceGeneration = 0;
   final _settingsAppearance = ValueNotifier(const AppearancePreferences());
+  final _settingsExperimental = ValueNotifier(const ExperimentalPreferences());
   final _settingsAppearanceUnavailable = ValueNotifier<String?>(null);
   final _auxiliaryWindowsBlocked = ValueNotifier(false);
   late final AppLifecycleListener _lifecycle;
@@ -291,6 +299,8 @@ class _BloatAppState extends State<BloatApp> {
             child: AbsorbPointer(absorbing: blocked, child: child),
           ),
           child: SettingsPanel(
+            experimental: _settingsExperimental,
+            onExperimentalChanged: _setExperimental,
             appearance: _settingsAppearance,
             appearanceUnavailable: _settingsAppearanceUnavailable,
             onAppearanceChanged: _setAppearance,
@@ -543,6 +553,8 @@ class _BloatAppState extends State<BloatApp> {
   @override
   void initState() {
     super.initState();
+    _navigation.retryArchives = _refreshArchives;
+    unawaited(_refreshArchives());
     _preferenceWriter.addListener(_preferencesChanged);
     widget.windows?.addListener(_windowsChanged);
     widget.windows?.onCloseSettings = _closeSettingsWindow;
@@ -615,6 +627,8 @@ class _BloatAppState extends State<BloatApp> {
     _preferences ??= AppPreferences.fromWorkspace(controller.workspace);
     _appearance = _preferences!.appearance;
     _settingsAppearance.value = _appearance;
+    _settingsExperimental.value = _preferences!.experimental;
+    controller.threadNames.setEnabled(_preferences!.experimental.threadNames);
     _syncViews(select: select || _activeId == null ? id : null);
     if (migratingPreferences && controller.workspace.selectedSpaceId != null) {
       _updatingAccounts = true;
@@ -702,7 +716,20 @@ class _BloatAppState extends State<BloatApp> {
       setState(() => account.notifications = notifications);
       _notificationRouter.setActive(_activeId, userInitiated: false);
     } catch (_) {
-      // Chat remains available if the OS notification service is unavailable.
+      // Account registration and preferences can fail before a coordinator
+      // exists. Keep chat available and retry those stages as well as native
+      // coordinator initialization. Quit never waits for this timer.
+      if (mounted && !_exitPending && _accounts[account.id] == account) {
+        _notificationRetry ??= Timer(const Duration(seconds: 5), () {
+          _notificationRetry = null;
+          if (!mounted || _exitPending) return;
+          for (final account in _accounts.values) {
+            if (account.notifications == null) {
+              unawaited(_startNotifications(account));
+            }
+          }
+        });
+      }
     }
   }
 
@@ -843,6 +870,7 @@ class _BloatAppState extends State<BloatApp> {
         if (_preferences case final preferences?) {
           _appearance = preferences.appearance;
           _settingsAppearance.value = _appearance;
+          _settingsExperimental.value = preferences.experimental;
           _updatingAccounts = true;
           _navigation.setGrouped(preferences.grouped);
           _updatingAccounts = false;
@@ -933,6 +961,7 @@ class _BloatAppState extends State<BloatApp> {
       if (cleanup != null) {
         await cleanup();
         _accountCleanups.remove(request.id);
+        await _refreshArchives();
         _savedAccounts.remove(request.id);
         return;
       }
@@ -953,6 +982,7 @@ class _BloatAppState extends State<BloatApp> {
           ),
         );
       } else {
+        await _refreshArchives();
         _savedAccounts.remove(request.id);
       }
     } catch (error) {
@@ -973,6 +1003,58 @@ class _BloatAppState extends State<BloatApp> {
           _queuePreferences();
         }
       }
+    }
+  }
+
+  int _archiveGeneration = 0;
+  bool get _hasArchiveSearch =>
+      _navigation.archives.isNotEmpty || _navigation.archiveError != null;
+  Future<void> _refreshArchives() async {
+    final load = widget.loadArchives;
+    if (load == null &&
+        (widget.initialBackend != null ||
+            widget.initialBackends.isNotEmpty ||
+            widget.restoreSession != null ||
+            widget.loadAccounts != null ||
+            const bool.fromEnvironment('BLOAT_PREVIEW'))) {
+      return;
+    }
+    final generation = ++_archiveGeneration;
+    try {
+      final catalog = load == null
+          ? await loadHistoryArchives()
+          : (entries: await load(), unreadable: 0);
+      final entries = catalog.entries;
+      if (!mounted || generation != _archiveGeneration) {
+        for (final entry in entries) {
+          if (!identical(_navigation.archives[entry.storeId], entry)) {
+            entry.dispose();
+          }
+        }
+        return;
+      }
+      setState(
+        () => _navigation.updateArchives(
+          entries,
+          error: catalog.unreadable == 0 ? null : 'Some older archives could not be read. Check secure storage and retry.',
+        ),
+      );
+    } catch (_) {
+      if (mounted && generation == _archiveGeneration) {
+        setState(
+          () => _navigation.updateArchives(
+            null,
+            error: 'Could not read the archive catalog. Unlock secure storage and retry.',
+          ),
+        );
+      }
+    }
+  }
+
+  void _openArchives() {
+    final context = _navigator.currentContext;
+    if (context != null) {
+      showArchivedSearch(context, _navigation);
     }
   }
 
@@ -1002,6 +1084,7 @@ class _BloatAppState extends State<BloatApp> {
         // Revocation succeeded. Detach this owner before retrying local work.
         cleanupFailure = error;
       }
+      await _refreshArchives();
       if (_activeId == id) _unbindAttachmentDrops();
       controller.attachmentDrops.invalidate();
       // Logout has invalidated the account. Complete every local cleanup and
@@ -1067,6 +1150,7 @@ class _BloatAppState extends State<BloatApp> {
 
   @override
   void dispose() {
+    _notificationRetry?.cancel();
     _windowAppearanceGeneration++;
     unawaited(_displayEvents?.cancel());
     _closePendingBackend();
@@ -1074,6 +1158,7 @@ class _BloatAppState extends State<BloatApp> {
     _aboutMenu.dispose();
     _settingsMenu.dispose();
     _settingsAppearance.dispose();
+    _settingsExperimental.dispose();
     _settingsAppearanceUnavailable.dispose();
     _auxiliaryWindowsBlocked.dispose();
     widget.windows?.removeListener(_windowsChanged);
@@ -1128,6 +1213,18 @@ class _BloatAppState extends State<BloatApp> {
     _controller?.saveAppearance(value);
     _queuePreferences();
     _syncWindowAppearance();
+  }
+
+  void _setExperimental(ExperimentalPreferences value) {
+    if (_exitPending || _appearanceUnavailable != null) return;
+    _settingsExperimental.value = value;
+    _preferences = (_preferences ?? const AppPreferences()).copyWith(
+      experimental: value,
+    );
+    for (final account in _accounts.values) {
+      account.controller.threadNames.setEnabled(value.threadNames);
+    }
+    _queuePreferences();
   }
 
   void _setLayout({
@@ -1327,6 +1424,7 @@ class _BloatAppState extends State<BloatApp> {
         );
       }
       await remove();
+      await _refreshArchives();
       _savedAccounts.remove(id);
       _accountCleanups.remove(id);
       _accountErrors.remove(id);
@@ -1413,6 +1511,11 @@ class _BloatAppState extends State<BloatApp> {
                   ],
                 ),
             ],
+            if (_hasArchiveSearch)
+              BloatTextButton(
+                onPressed: _openArchives,
+                child: const Text('Search archived messages'),
+              ),
             const SizedBox(height: 24),
             BloatTextButton(
               onPressed: _addAccount,
@@ -1534,6 +1637,7 @@ class _BloatAppState extends State<BloatApp> {
               : _savedAccounts.isNotEmpty
               ? _unavailableAccounts()
               : LoginScreen(
+                  onArchives: _hasArchiveSearch ? _openArchives : null,
                   onAbout: _requestAbout,
                   browserAttempt: widget.browserAttempt,
                   signIn: widget.signIn ?? NativeBackend.login,
@@ -1564,6 +1668,8 @@ class _BloatAppState extends State<BloatApp> {
           showPreferenceWarning: true,
         ),
         home: SettingsPanel(
+          experimental: _settingsExperimental,
+          onExperimentalChanged: _setExperimental,
           key: _settingsPanel,
           standalone: true,
           onDismiss: () => unawaited(_closeSettingsWindow()),

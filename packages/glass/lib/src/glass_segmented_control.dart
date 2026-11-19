@@ -94,61 +94,93 @@ class _GlassSegmentedControlState<T extends Object>
       'The selected key must exist.',
     );
     final theme = GlassTheme.of(context);
+    final macOS = GlassTheme.platformOf(context) == TargetPlatform.macOS;
+    final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     for (final key in widget.segments.keys) {
       final node = _focusNodes.putIfAbsent(key, FocusNode.new);
       node.skipTraversal = key != widget.selected;
     }
+    final segments = IntrinsicWidth(
+      child: IntrinsicHeight(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final entry in widget.segments.entries)
+              Expanded(
+                child: Semantics(
+                  selected: entry.key == widget.selected,
+                  inMutuallyExclusiveGroup: true,
+                  child: GlassButton(
+                    focusNode: _focusNodes[entry.key],
+                    onPressed: widget.onChanged == null
+                        ? null
+                        : () => _select(entry.key),
+                    style: entry.key == widget.selected
+                        ? macOS
+                              ? GlassButtonStyle.secondary
+                              : GlassButtonStyle.tinted
+                        : GlassButtonStyle.plain,
+                    size: macOS
+                        ? GlassControlSize.small
+                        : GlassControlSize.regular,
+                    borderRadius: BorderRadius.circular(macOS ? 5 : 100),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: macOS ? 3 : 6,
+                    ),
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(
+                        fontSize: macOS ? 13 : null,
+                        color: widget.onChanged == null
+                            ? theme.disabledForeground
+                            : entry.key == widget.selected
+                            ? theme.foreground
+                            : theme.secondaryForeground,
+                      ),
+                      child: entry.value,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
     return Semantics(
       label: widget.semanticLabel,
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _handleKey,
-        child: GlassSurface(
-          borderRadius: BorderRadius.circular(100),
-          padding: const EdgeInsets.all(4),
-          shadow: false,
-          child: IntrinsicWidth(
-            child: IntrinsicHeight(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final entry in widget.segments.entries)
-                    Expanded(
-                      child: Semantics(
-                        selected: entry.key == widget.selected,
-                        inMutuallyExclusiveGroup: true,
-                        child: GlassButton(
-                          focusNode: _focusNodes[entry.key],
-                          onPressed: widget.onChanged == null
-                              ? null
-                              : () => _select(entry.key),
-                          style: entry.key == widget.selected
-                              ? GlassButtonStyle.tinted
-                              : GlassButtonStyle.plain,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          child: DefaultTextStyle.merge(
-                            style: TextStyle(
-                              color: widget.onChanged == null
-                                  ? theme.disabledForeground
-                                  : entry.key == widget.selected
-                                  ? theme.foreground
-                                  : theme.secondaryForeground,
-                            ),
-                            child: entry.value,
-                          ),
-                        ),
-                      ),
+        child: macOS
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color.alphaBlend(
+                    theme.foreground.withValues(
+                      alpha: theme.isDark ? .04 : .06,
                     ),
-                ],
+                    theme.solidSurface,
+                  ),
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(
+                    color: highContrast
+                        ? theme.foreground
+                        : theme.palette.border.withValues(alpha: .65),
+                    width: highContrast ? 1 : .5,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(1),
+                  child: segments,
+                ),
+              )
+            : GlassSurface(
+                borderRadius: BorderRadius.circular(100),
+                padding: const EdgeInsets.all(4),
+                shadow: false,
+                child: segments,
               ),
-            ),
-          ),
-        ),
       ),
     );
   }

@@ -28,6 +28,7 @@ Future<void> main() async {
   StreamSubscription<RoomUpdate>? rooms;
   StreamSubscription<TimelineUpdate>? timeline;
   final searches = <StreamSubscription<CachedSearchBatch>>[];
+  var stoppingSearches = false;
   Object? error;
   bool passed = false;
   Future<void> until(bool Function() predicate) => waitForProbe(
@@ -40,6 +41,30 @@ Future<void> main() async {
 
   void marker(String stage) =>
       writeProbeRecord('bloat_maintenance', {'stage': stage});
+  void watchCurrentSearch(
+    String query,
+    String room,
+    void Function(CachedSearchBatch) receive,
+  ) {
+    late StreamSubscription<CachedSearchBatch> subscription;
+    subscription = session!.searchCachedMessages(query, roomId: room).listen((
+      value,
+    ) {
+      if (value.invalidated) {
+        // Exercise the same explicit refresh offered by the app after an edit,
+        // redaction or stored-key update. Unchanged pages are never reordered.
+        unawaited(
+          subscription.cancel().then((_) {
+            if (!stoppingSearches) watchCurrentSearch(query, room, receive);
+          }),
+        );
+      } else if (value.complete) {
+        receive(value);
+      }
+    }, onError: (Object failure) => error = failure);
+    searches.add(subscription);
+  }
+
   try {
     final config = await readProbeConfiguration();
     final uri = Uri.parse(config['server'] as String);
@@ -126,17 +151,10 @@ Future<void> main() async {
     marker('timeline_ready');
     var firstDone = false;
     CachedSearchBatch? apricot, pear;
-    searches.add(
-      session
-          .searchCachedMessages(
-            'cachedapricot',
-            roomId: config['room'] as String,
-          )
-          .listen((value) {
-            apricot = value;
-            firstDone = true;
-          }, onError: (Object e) => error = e),
-    );
+    watchCurrentSearch('cachedapricot', config['room'] as String, (value) {
+      apricot = value;
+      firstDone = true;
+    });
     await until(() => firstDone);
     marker('initial_search');
     if (target!.kind == MessageKind.missingKeys &&
@@ -148,10 +166,10 @@ Future<void> main() async {
     await until(
       () => apricot?.results.any((r) => r.eventId == config['event']) == true,
     );
-    searches.add(
-      session
-          .searchCachedMessages('cachedpear', roomId: config['room'] as String)
-          .listen((value) => pear = value, onError: (Object e) => error = e),
+    watchCurrentSearch(
+      'cachedpear',
+      config['room'] as String,
+      (value) => pear = value,
     );
     marker('watching');
     await until(
@@ -236,6 +254,7 @@ Future<void> main() async {
     });
     exitCode = 1;
   } finally {
+    stoppingSearches = true;
     for (final search in searches) {
       await search.cancel();
     }

@@ -8,7 +8,7 @@
     "x86_64-unknown-linux-gnu"
   ],
   "scope": "target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
-  "cargo_lock_sha256": "c98850689d03125021a02452b75fcb0abafe9972e5d434cc2945f34b508b0f86",
+  "cargo_lock_sha256": "beda6e7ef39a7d46dc7186cc8df86eded4dfc0e3f6bab6180f955c3eedd8213c",
   "checkout_inputs_sha256": {
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
     "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
@@ -20,16 +20,22 @@
     "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png": "6ad229623498e5f1277800db3ab7cb11faf85eb2569e1213f7d8e55003c07b42",
     "apps/bloat/windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8",
     "licenses/native/supplement-provenance.json": "2ed7221548fc1404d4f332453d17411d680ecf1ac529b4272c51738b3b7c96b0",
-    "licenses/native/supplements.json": "7a5dad04be4f8611efede41281d954f15ca8322f7cc58d8e1f466f25632d9bde",
+    "licenses/native/supplements.json": "bdfaaf89bd1ce897cdac510f7b0eb752cd111902448041f1f7c9e74321b20238",
     "licenses/native/supplements/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "licenses/native/supplements/MPL-2.0.txt": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
+    "licenses/native/supplements/datasketches-NOTICE.txt": "624b424b930d7ce49f8856323c6aa5ffbcaa71a474d60bf8f60852f8aa20bcfa",
     "licenses/native/supplements/decancer-LICENSE.txt": "a8ea93b2d0ac0aff3f18b31e5a6b4e6d2af3db30a4185aec5fe6f71c178e0db9",
     "licenses/native/supplements/oauth2-LICENSE-MIT.txt": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+    "licenses/native/supplements/ownedbytes-AUTHORS.txt": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+    "licenses/native/supplements/ownedbytes-LICENSE.txt": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
     "licenses/native/supplements/ruma-LICENSE.txt": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+    "licenses/native/supplements/tantivy-AUTHORS.txt": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+    "licenses/native/supplements/tantivy-LICENSE.txt": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
     "licenses/source-assets/flutter-sdk-template-assets.txt": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
     "licenses/source-assets/flutter-template-images.txt": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
-    "licenses/source-assets/manifest.json": "015c1d18a0d56d2aeae1a47106a54e6f06329d90ff6cbe94de6134d6db3d17c9",
-    "packages/bloat_matrix/rust/Cargo.toml": "a3ccf08ae7c3caf963d8ccc71b8bc2ea0f82ffcbc4f9d3f639e4131c5753737b",
+    "licenses/source-assets/manifest.json": "b79cd7efb98fd44a5d7cc3164163d35b2067c97f5566f359ecdc91ff0620ee94",
+    "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
+    "packages/bloat_matrix/rust/Cargo.toml": "f9b12a0120d959d1d3a2027c5a287d9a8603c4e33e21c123a8bd142d71357b7d",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
@@ -43,7 +49,7 @@
     "packages/glass/example/web/icons/Icon-maskable-192.png": "d2c842e22a9f4ec9d996b23373a905c88d9a203b220c5c151885ad621f974b5c",
     "packages/glass/example/web/icons/Icon-maskable-512.png": "6aee06cdcab6b2aef74b1734c4778f4421d2da100b0ff9e52b21b55240202929",
     "packages/glass/example/windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8",
-    "tool/sdk_patches.dart": "e2f3b52b59a142079b58be16870fdb1234d7084d548aa9b7725fa0fd784bc517"
+    "tool/sdk_patches.dart": "722d6c19739c64df6986aac5a1d632a659689c4ecf67bf84f3cd6516c3d0d34e"
   },
   "supplement_provenance": {
     "schema": 1,
@@ -270,6 +276,36 @@
       ]
     },
     {
+      "name": "allocator-api2",
+      "version": "0.2.21",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/zakarumych/allocator-api2",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923",
+        "url": "https://static.crates.io/crates/allocator-api2/allocator-api2-0.2.21.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "20fe7b00e904ed690e3b9fd6073784d3fc428141dbd10b81c01fd143d0797f58",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "36516aefdc84c5d5a1e7485425913a22dbda69eb1930c5e84d6ae4972b5194b9",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "anyhow",
       "version": "1.0.104",
       "targets": [
@@ -330,6 +366,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "b85cb7b51c3f8d600bbac3fb8dbbfe64cde697e460a55fc80978eb0804ca1427",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "arc-swap",
+      "version": "1.9.5",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/vorner/arc-swap",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5",
+        "url": "https://static.crates.io/crates/arc-swap/arc-swap-1.9.5.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "ff3f1cd12af8866d9bde961d6cc40df774cd131d484de31d3170c4b02b21a7b5",
           "origin": "package"
         }
       ]
@@ -902,6 +968,31 @@
       ]
     },
     {
+      "name": "bitpacking",
+      "version": "0.9.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/bitpacking",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "96a7139abd3d9cebf8cd6f920a389cf3dc9576172e32f4563f188cae3c3eb019",
+        "url": "https://static.crates.io/crates/bitpacking/bitpacking-0.9.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "81874c6dee7a6d112996c74bb5f66a91b784c1fdc852378ba4c8b08c569a0076",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "blake3",
       "version": "1.8.7",
       "targets": [
@@ -1046,6 +1137,66 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "bon-macros",
+      "version": "3.9.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/elastio/bon",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "6dee98b0db6a962de883bf5d20362dee4d7ca0d12fe39a7c6c73c844e1cd7c1f",
+        "url": "https://static.crates.io/crates/bon-macros/bon-macros-3.9.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "8f8dbb74f833dc8a2619fd1e86be60b06791c706e1be9e1b559ae715bbbc4551",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "bon",
+      "version": "3.9.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/elastio/bon",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "a602c73c7b0148ec6d12af6fd5cc7a46e2eacc8878271a999abac56eed12f561",
+        "url": "https://static.crates.io/crates/bon/bon-3.9.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "8f8dbb74f833dc8a2619fd1e86be60b06791c706e1be9e1b559ae715bbbc4551",
           "origin": "package"
         }
       ]
@@ -1251,6 +1402,31 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "census",
+      "version": "0.4.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-inc/census",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "4f4c707c6a209cbe82d10abd08e1ea8995e9ea937d2550646e02798948992be0",
+        "url": "https://static.crates.io/crates/census/census-0.4.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "6755ef28efcf3e523c25a6339c018b6d77db59fc908f90b57441647aa4c51298",
           "origin": "package"
         }
       ]
@@ -1783,6 +1959,156 @@
       ]
     },
     {
+      "name": "crossbeam-channel",
+      "version": "0.5.17",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/crossbeam-rs/crossbeam",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1",
+        "url": "https://static.crates.io/crates/crossbeam-channel/crossbeam-channel-0.5.17.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-THIRD-PARTY",
+          "sha256": "b16db96b93b1d7cf7bea533f572091ec6bca3234fbe0a83038be772ff391a44c",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "crossbeam-deque",
+      "version": "0.8.8",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/crossbeam-rs/crossbeam",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a",
+        "url": "https://static.crates.io/crates/crossbeam-deque/crossbeam-deque-0.8.8.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "crossbeam-epoch",
+      "version": "0.9.21",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/crossbeam-rs/crossbeam",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d",
+        "url": "https://static.crates.io/crates/crossbeam-epoch/crossbeam-epoch-0.9.21.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "crossbeam-utils",
+      "version": "0.8.23",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/crossbeam-rs/crossbeam",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6",
+        "url": "https://static.crates.io/crates/crossbeam-utils/crossbeam-utils-0.8.23.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "crunchy",
+      "version": "0.2.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/eira-fransham/crunchy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5",
+        "url": "https://static.crates.io/crates/crunchy/crunchy-0.2.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "3eab77734a181b2a2e8418af9004f960f715f04aac4d76a26cf774f63a7b13d1",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "crypto-common",
       "version": "0.1.7",
       "targets": [
@@ -1951,6 +2277,114 @@
           "path": "LICENSE",
           "sha256": "403c53069750101aeb9df7e15f127056ceaf7e4e92d0b919a1f4c084afd5f1d4",
           "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "darling",
+      "version": "0.21.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/TedDriggs/darling",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "9cdf337090841a411e2a7f3deb9187445851f91b309c0c0a29e05f74a00a48c0",
+        "url": "https://static.crates.io/crates/darling/darling-0.21.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "8ea93490d74a5a1b1af3ff71d786271b3f1e5f0bea79ac16e02ec533cef040d6",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "darling_core",
+      "version": "0.21.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/TedDriggs/darling",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "1247195ecd7e3c85f83c8d2a366e4210d588e802133e1e355180a9870b517ea4",
+        "url": "https://static.crates.io/crates/darling_core/darling_core-0.21.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "8ea93490d74a5a1b1af3ff71d786271b3f1e5f0bea79ac16e02ec533cef040d6",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "darling_macro",
+      "version": "0.21.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/TedDriggs/darling",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d38308df82d1080de0afee5d069fa14b0326a88c14f15c5ccda35b4a6c414c81",
+        "url": "https://static.crates.io/crates/darling_macro/darling_macro-0.21.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "8ea93490d74a5a1b1af3ff71d786271b3f1e5f0bea79ac16e02ec533cef040d6",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "datasketches",
+      "version": "0.2.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/apache/datasketches-rust",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "c286de4e81ea2590afc24d754e0f83810c566f50a1388fa75ebd57928c0d9745",
+        "url": "https://static.crates.io/crates/datasketches/datasketches-0.2.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        },
+        {
+          "path": "licenses/native/supplements/datasketches-NOTICE.txt",
+          "sha256": "624b424b930d7ce49f8856323c6aa5ffbcaa71a474d60bf8f60852f8aa20bcfa",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/apache/datasketches-rust/fdb38b85d22e6549ab283bf3b9b133659267d19f/NOTICE",
+          "provenance": "Exact Apache DataSketches NOTICE from the commit identified by datasketches 0.2.0 .cargo_vcs_info.json."
         }
       ]
     },
@@ -2222,6 +2656,36 @@
       ]
     },
     {
+      "name": "downcast-rs",
+      "version": "2.0.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/marcianx/downcast-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc",
+        "url": "https://static.crates.io/crates/downcast-rs/downcast-rs-2.0.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "fb252fecf98d9af8f1d9201c5860319a514f5a8a24700dc84fc6ea287a7a4958",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "dunce",
       "version": "1.0.5",
       "targets": [
@@ -2392,6 +2856,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "7365cc8878a1d7ce155a58c4ca09c3d7a6be413efa5334a80ea842912b669349",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "erased-serde",
+      "version": "0.4.11",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/erased-serde",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66",
+        "url": "https://static.crates.io/crates/erased-serde/erased-serde-0.4.11.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "origin": "package"
         }
       ]
@@ -2595,6 +3089,31 @@
       ]
     },
     {
+      "name": "fastdivide",
+      "version": "0.4.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "zlib-acknowledgement OR MIT",
+      "repository": "https://github.com/fulmicoton/fastdivide",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "9afc2bd4d5a73106dd53d10d73d3401c2f32730ba2c0b93ddb888a8983680471",
+        "url": "https://static.crates.io/crates/fastdivide/fastdivide-0.4.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE.txt",
+          "sha256": "97b68427822e3bca727ea8bc8748b354509b36bc2311c34b39ce86773fcb65c9",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "fastrand",
       "version": "2.5.0",
       "targets": [
@@ -2765,6 +3284,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "20c7855c364d57ea4c97889a5e8d98470a9952dade37bd9248b9a54431670e5e",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "fs4",
+      "version": "0.13.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/al8n/fs4-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "8640e34b88f7652208ce9e88b1a37a2ae95227d84abec377ccd3c5cfeb141ed4",
+        "url": "https://static.crates.io/crates/fs4/fs4-0.13.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0",
           "origin": "package"
         }
       ]
@@ -3056,6 +3605,36 @@
     },
     {
       "name": "getrandom",
+      "version": "0.3.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-random/getrandom",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd",
+        "url": "https://static.crates.io/crates/getrandom/getrandom-0.3.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "aaff376532ea30a0cd5330b9502ad4a4c8bf769c539c87ffe78819d188a18ebf",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "29e9fe5074bd27e0e5d5d110394fbbcd841baee2651a3c4b4560a632702cede4",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "getrandom",
       "version": "0.4.3",
       "targets": [
         "aarch64-apple-darwin",
@@ -3130,6 +3709,36 @@
         {
           "path": "LICENSE",
           "sha256": "b21623012e6c453d944b0342c515b631cfcbf30704c2621b291526b69c10724d",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "hashbrown",
+      "version": "0.16.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-lang/hashbrown",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100",
+        "url": "https://static.crates.io/crates/hashbrown/hashbrown-0.16.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2",
           "origin": "package"
         }
       ]
@@ -3343,6 +3952,33 @@
           "origin": "package"
         }
       ]
+    },
+    {
+      "name": "htmlescape",
+      "version": "0.3.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Apache-2.0 / MIT / MPL-2.0",
+      "repository": "https://github.com/veddan/rust-htmlescape",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e9025058dae765dee5070ec375f591e2ba14638c63feff74f13805a72e523163",
+        "url": "https://static.crates.io/crates/htmlescape/htmlescape-0.3.1.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/Apache-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "supplement",
+          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "included_mpl_source": "upstream/htmlescape-0.3.1.crate"
     },
     {
       "name": "http-body-util",
@@ -3773,6 +4409,31 @@
       ]
     },
     {
+      "name": "ident_case",
+      "version": "1.0.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT/Apache-2.0",
+      "repository": "https://github.com/TedDriggs/ident_case",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39",
+        "url": "https://static.crates.io/crates/ident_case/ident_case-1.0.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "idna",
       "version": "1.1.0",
       "targets": [
@@ -3940,6 +4601,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "a07fcacc3c60de4dc0fab10ac9d6aaba7379974e28451c99da7f7df09c25b28c",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "inventory",
+      "version": "0.3.25",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/inventory",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c",
+        "url": "https://static.crates.io/crates/inventory/inventory-0.3.25.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "origin": "package"
         }
       ]
@@ -4195,6 +4886,31 @@
       ]
     },
     {
+      "name": "levenshtein_automata",
+      "version": "0.2.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/tantivy-search/levenshtein-automata",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "0c2cdeb66e45e9f36bfad5bbdb4d2384e70936afbee843c6f6543f0c551ebb25",
+        "url": "https://static.crates.io/crates/levenshtein_automata/levenshtein_automata-0.2.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "aea36047a863d18c11b15d7f862b93b5733fdd0c88fb216bd00b1cac33ee1ac2",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "libc",
       "version": "0.2.191",
       "targets": [
@@ -4372,6 +5088,56 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "lru",
+      "version": "0.16.4",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/jeromefroe/lru-rs.git",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39",
+        "url": "https://static.crates.io/crates/lru/lru-0.16.4.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "061dc50af2cd9340703daf61978af3200cf681b12ea67a323c33ba109a23a45e",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "lz4_flex",
+      "version": "0.13.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/pseitz/lz4_flex",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "6a027efd2ad3c4dbb4123b5c018e3efbe7f6236da7c7612f122dad030f5d2de5",
+        "url": "https://static.crates.io/crates/lz4_flex/lz4_flex-0.13.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "0982c33390159842ecce8e9d6ce2e5e39961fe0e0ffbb2eec39c9ba46db6db10",
           "origin": "package"
         }
       ]
@@ -4568,6 +5334,33 @@
       ]
     },
     {
+      "name": "matrix-sdk-search",
+      "version": "0.19.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/matrix-org/matrix-rust-sdk",
+      "source": {
+        "kind": "vendored",
+        "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-search",
+        "upstream_archive_sha256": "2c19e7636e14fd01ce07856e3ed1bd116a00fa05661ea4b9b88f8970bb4b291d",
+        "upstream_url": "https://static.crates.io/crates/matrix-sdk-search/matrix-sdk-search-0.19.1.crate",
+        "source_tree_sha256": "b49273b74c58b81be8bbcb420173f93207c25033fa20ae3d554cb740be993c8a"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "matrix-sdk-sqlite",
       "version": "0.19.1",
       "targets": [
@@ -4584,7 +5377,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite",
         "upstream_archive_sha256": "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-sqlite/matrix-sdk-sqlite-0.19.1.crate",
-        "source_tree_sha256": "68892bab497eeeec60faa2c552e162cf4d12cd537980285065444389ed069589"
+        "source_tree_sha256": "80d1d650514cc3a823a5be11ff70e848365c4b7a3adfcc4a41a1a4ac1cc07c62"
       },
       "notices": [
         {
@@ -4637,7 +5430,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-ui",
         "upstream_archive_sha256": "e43a190b56df060b5a901d0e783e04002612981d1fef9562a44bf69330bb5257",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-ui/matrix-sdk-ui-0.19.1.crate",
-        "source_tree_sha256": "7a7a235d7dc6075886429149372839a69591ffffcec285fc68f11c8dce6aca73"
+        "source_tree_sha256": "7e5eee8d46c02eff4ddbcf65d5df917c7fcb9aaddd6a6402f0bb9680bbee8ff5"
       },
       "notices": [
         {
@@ -4664,12 +5457,37 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "22b2be8cc9176c149eb045aa59a69f65dd492cae0cd6ffb775722bfbc59f2378"
+        "source_tree_sha256": "07c4e3c75a46c94ecfcb71628bc29df7839302f192f6c6362aa36198c3cabc6e"
       },
       "notices": [
         {
           "path": "LICENSE",
           "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "measure_time",
+      "version": "0.9.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/PSeitz/rust_measure_time",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "51c55d61e72fc3ab704396c5fa16f4c184db37978ae4e94ca8959693a235fc0e",
+        "url": "https://static.crates.io/crates/measure_time/measure_time-0.9.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "405776d2ef79101bfa67711bda920ee1b4a762c64f61cc43b37b2c3d2b2ed9a2",
           "origin": "package"
         }
       ]
@@ -4700,6 +5518,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "memmap2",
+      "version": "0.9.12",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/RazrFalcon/memmap2-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157",
+        "url": "https://static.crates.io/crates/memmap2/memmap2-0.9.12.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "04ea4849dba9dcae07113850c6f1b1a69052c625210639914eee352023f750ad",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "0d25d03b5ab49576178ad0cae7a2648d12c17ad0452fe49c07e55e4b59aa5257",
           "origin": "package"
         }
       ]
@@ -4760,6 +5608,41 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "df9cfd06d8a44d9a671eadd39ffd97f166481da015a30f45dfd27886209c5922",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "minimal-lexical",
+      "version": "0.2.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT/Apache-2.0",
+      "repository": "https://github.com/Alexhuszagh/minimal-lexical",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a",
+        "url": "https://static.crates.io/crates/minimal-lexical/minimal-lexical-0.2.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE.md",
+          "sha256": "dbe1fff0fb1314b6af94f161511406275cf01c5a32441fbf24528a57a051d599",
           "origin": "package"
         }
       ]
@@ -4830,6 +5713,31 @@
       ]
     },
     {
+      "name": "murmurhash32",
+      "version": "0.3.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-inc/murmurhash32",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "2195bf6aa996a481483b29d62a7663eed3fe39600c460e323f8ff41e90bdd89b",
+        "url": "https://static.crates.io/crates/murmurhash32/murmurhash32-0.3.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "80cabf1d609584449c84fa14e16d675c3650a83e9d04c6e9f0bd3db4e0df21ff",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "new_debug_unreachable",
       "version": "1.0.6",
       "targets": [
@@ -4850,6 +5758,31 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "f7715d38a3fa1b4ac97c5729740752505a39cb92ee83ab5b102aeb5eaa7cdea4",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "nom",
+      "version": "7.1.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/Geal/nom",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a",
+        "url": "https://static.crates.io/crates/nom/nom-7.1.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "4dbda04344456f09a7a588140455413a9ac59b6b26a1ef7cdf9c800c012d87f0",
           "origin": "package"
         }
       ]
@@ -5032,6 +5965,36 @@
       ]
     },
     {
+      "name": "oneshot",
+      "version": "0.1.13",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/faern/oneshot",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "269bca4c2591a28585d6bf10d9ed0332b7d76900a1b02bec41bdc3a2cdcda107",
+        "url": "https://static.crates.io/crates/oneshot/oneshot-0.1.13.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "openssl-probe",
       "version": "0.2.2",
       "targets": [
@@ -5055,6 +6018,65 @@
           "path": "LICENSE-MIT",
           "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
           "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "ordered-float",
+      "version": "5.4.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/reem/rust-ordered-float",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "c860fd3227ca4ac3cc032e2cd20cba3f02ccdf4b610538f8ee6584d56bb62e96",
+        "url": "https://static.crates.io/crates/ordered-float/ordered-float-5.4.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "f7715d38a3fa1b4ac97c5729740752505a39cb92ee83ab5b102aeb5eaa7cdea4",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "ownedbytes",
+      "version": "0.9.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "2fbd56f7631767e61784dc43f8580f403f4475bd4aaa4da003e6295e1bab4a7e",
+        "url": "https://static.crates.io/crates/ownedbytes/ownedbytes-0.9.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/ownedbytes-LICENSE.txt",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/c6e77d27c605cb3cea1a933fa7d68632aeb7865e/LICENSE",
+          "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/ownedbytes-AUTHORS.txt",
+          "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/c6e77d27c605cb3cea1a933fa7d68632aeb7865e/AUTHORS",
+          "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
         }
       ]
     },
@@ -5514,6 +6536,36 @@
       ]
     },
     {
+      "name": "prettyplease",
+      "version": "0.2.37",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/prettyplease",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b",
+        "url": "https://static.crates.io/crates/prettyplease/prettyplease-0.2.37.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "proc-macro-crate",
       "version": "3.5.0",
       "targets": [
@@ -5619,6 +6671,56 @@
         {
           "path": "LICENSE",
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "pulldown-cmark-escape",
+      "version": "0.11.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/raphlinus/pulldown-cmark",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae",
+        "url": "https://static.crates.io/crates/pulldown-cmark-escape/pulldown-cmark-escape-0.11.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "c4f10f55904bdb9f27d3fbf94c354926d6cfe8b982276e556238c258941b243b",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "pulldown-cmark",
+      "version": "0.13.6",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/raphlinus/pulldown-cmark",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b",
+        "url": "https://static.crates.io/crates/pulldown-cmark/pulldown-cmark-0.13.6.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "c4f10f55904bdb9f27d3fbf94c354926d6cfe8b982276e556238c258941b243b",
           "origin": "package"
         }
       ]
@@ -5894,6 +6996,66 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "31edd94ac845052712d8044ae23c09a451227b522e8215ab4ea4f1ce4741b160",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "rayon-core",
+      "version": "1.12.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rayon-rs/rayon",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "1465873a3dfdaa8ae7cb14b4383657caab0b3e8a0aa9ae8e04b044854c8dfce2",
+        "url": "https://static.crates.io/crates/rayon-core/rayon-core-1.12.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "rayon",
+      "version": "1.10.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rayon-rs/rayon",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "b418a60154510ca1a002a752ca9714984e21e4241e804d32555251faf8b78ffa",
+        "url": "https://static.crates.io/crates/rayon/rayon-1.10.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720",
           "origin": "package"
         }
       ]
@@ -6342,6 +7504,71 @@
       ]
     },
     {
+      "name": "rust-stemmers",
+      "version": "1.2.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT/BSD-3-Clause",
+      "repository": "https://github.com/CurrySoftware/rust-stemmers",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e46a2036019fdb888131db7a4c847a1063a7493f971ed94ea82c67eada63ca54",
+        "url": "https://static.crates.io/crates/rust-stemmers/rust-stemmers-1.2.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "e46379f1aba07707c23fab8733d3441e9df981b1543046e0317b2036f8fdaef8",
+          "origin": "package"
+        },
+        {
+          "path": "algorithms/LICENSE",
+          "sha256": "ea2879fe94b4b2e6b3c6fb18b3bf265f9ff162637e5e1ac21fabc43d8cf34961",
+          "origin": "package"
+        },
+        {
+          "path": "test_data/LICENSE",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "rustc-hash",
+      "version": "2.1.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Apache-2.0 OR MIT",
+      "repository": "https://github.com/rust-lang/rustc-hash",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d",
+        "url": "https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "rustc_version",
       "version": "0.4.1",
       "targets": [
@@ -6562,6 +7789,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "709e3175b4212f7b13aa93971c9f62ff8c69ec45ad8c6532a7e0c41d7a7d6f8c",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "rustversion",
+      "version": "1.0.23",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/rustversion",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f",
+        "url": "https://static.crates.io/crates/rustversion/rustversion-1.0.23.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "origin": "package"
         }
       ]
@@ -7159,6 +8416,31 @@
       ]
     },
     {
+      "name": "sketches-ddsketch",
+      "version": "0.4.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Apache-2.0",
+      "repository": "https://github.com/mheffner/rust-sketches-ddsketch",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "e53e2f8d4e9c692f23a90208fad6a64862f413e286d533f1f649f160e2d5caee",
+        "url": "https://static.crates.io/crates/sketches-ddsketch/sketches-ddsketch-0.4.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "53e1575d9de4821148b6000750453877b9754319dd148cc7186b6e7662e055c4",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "slab",
       "version": "0.4.12",
       "targets": [
@@ -7334,6 +8616,31 @@
       ]
     },
     {
+      "name": "strsim",
+      "version": "0.11.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/rapidfuzz/strsim-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f",
+        "url": "https://static.crates.io/crates/strsim/strsim-0.11.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "1e697ce8d21401fbf1bddd9b5c3fd4c4c79ae1e3bdf51f81761c85e11d5a89cd",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "subtle",
       "version": "2.6.1",
       "targets": [
@@ -7464,6 +8771,299 @@
         {
           "path": "LICENSE",
           "sha256": "219920e865eee70b7dcfc948a86b099e7f4fe2de01bcca2ca9a20c0a033f2b59",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "tantivy-bitpacker",
+      "version": "0.10.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "4fed3d674429bcd2de5d0a6d1aa5495fed8afd9c5ecce993019caf7615f53fa4",
+        "url": "https://static.crates.io/crates/tantivy-bitpacker/tantivy-bitpacker-0.10.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+          "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+          "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+          "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+        }
+      ]
+    },
+    {
+      "name": "tantivy-columnar",
+      "version": "0.7.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "c57166f5bcfd478f370ab8445afb4678dce44801fa5ce5c451aaf8595583c5dc",
+        "url": "https://static.crates.io/crates/tantivy-columnar/tantivy-columnar-0.7.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+          "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+          "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+          "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+        }
+      ]
+    },
+    {
+      "name": "tantivy-common",
+      "version": "0.11.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "bbf10915aa75da3c3b0d58b58853d2e889efbaf32d4982a4c3715dde6bba23e5",
+        "url": "https://static.crates.io/crates/tantivy-common/tantivy-common-0.11.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+          "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+          "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+          "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+        }
+      ]
+    },
+    {
+      "name": "tantivy-fst",
+      "version": "0.5.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Unlicense/MIT",
+      "repository": "https://github.com/quickwit-inc/fst",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "d60769b80ad7953d8a7b2c70cdfe722bbcdcac6bccc8ac934c40c034d866fc18",
+        "url": "https://static.crates.io/crates/tantivy-fst/tantivy-fst-0.5.0.crate"
+      },
+      "notices": [
+        {
+          "path": "COPYING",
+          "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "7297a3511ab0870ee32e2922ba73fbc8e9160c7e1c0007ddc0f509aede016653",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "tantivy-query-grammar",
+      "version": "0.26.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "dfadb8526b6da90704feb293b0701a6aae62ea14983143344be2dc5ce30f1d82",
+        "url": "https://static.crates.io/crates/tantivy-query-grammar/tantivy-query-grammar-0.26.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+          "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+          "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+          "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+        }
+      ]
+    },
+    {
+      "name": "tantivy-sstable",
+      "version": "0.7.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "8a2cfc3ac5164cbadc28965ffb145a8f47582a60ae5897859ad8d4316596c606",
+        "url": "https://static.crates.io/crates/tantivy-sstable/tantivy-sstable-0.7.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+          "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+          "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+          "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+        }
+      ]
+    },
+    {
+      "name": "tantivy-stacker",
+      "version": "0.7.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "6cbb051742da9d53ca9e8fff43a9b10e319338b24e2c0e15d0372df19ffeb951",
+        "url": "https://static.crates.io/crates/tantivy-stacker/tantivy-stacker-0.7.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+          "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+          "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+          "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+        }
+      ]
+    },
+    {
+      "name": "tantivy-tokenizer-api",
+      "version": "0.7.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "eac258c2c6390673f2685813afeeafcb8c4e0ee7de8dd3fc46838dcc37263f98",
+        "url": "https://static.crates.io/crates/tantivy-tokenizer-api/tantivy-tokenizer-api-0.7.0.crate"
+      },
+      "notices": [
+        {
+          "path": "licenses/native/supplements/tantivy-LICENSE.txt",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/LICENSE",
+          "provenance": "Exact workspace LICENSE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+        },
+        {
+          "path": "licenses/native/supplements/tantivy-AUTHORS.txt",
+          "sha256": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/9e63fc508153ef770f9ff980c8fa2f11e8e2e6db/AUTHORS",
+          "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
+        }
+      ]
+    },
+    {
+      "name": "tantivy",
+      "version": "0.26.2",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/quickwit-oss/tantivy",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "861facfabd71044968f364837f9a083b56464ba5a59079f88706ee5c451ca069",
+        "url": "https://static.crates.io/crates/tantivy/tantivy-0.26.2.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
           "origin": "package"
         }
       ]
@@ -8254,6 +9854,36 @@
       ]
     },
     {
+      "name": "typeid",
+      "version": "1.0.3",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/typeid",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c",
+        "url": "https://static.crates.io/crates/typeid/typeid-1.0.3.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "typenum",
       "version": "1.20.1",
       "targets": [
@@ -8284,6 +9914,66 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "a825bd853ab71619a4923d7b4311221427848070ff44d990da39b0b274c1683f",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "typetag-impl",
+      "version": "0.2.21",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/typetag",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "27a7a9b72ba121f6f1f6c3632b85604cac41aedb5ddc70accbebb6cac83de846",
+        "url": "https://static.crates.io/crates/typetag-impl/typetag-impl-0.2.21.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "typetag",
+      "version": "0.2.21",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/dtolnay/typetag",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "be2212c8a9b9bcfca32024de14998494cf9a5dfa59ea1b829de98bac374b86bf",
+        "url": "https://static.crates.io/crates/typetag/typetag-0.2.21.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
           "origin": "package"
         }
       ]
@@ -8334,6 +10024,36 @@
         {
           "path": "LICENSE",
           "sha256": "d108883b82ded37901ba7679d22d859e278819311f6ab66735df887ed32cc917",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "unicase",
+      "version": "2.10.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/seanmonstar/unicase",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f",
+        "url": "https://static.crates.io/crates/unicase/unicase-2.10.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "4f6bd11a0f17fe5b085ace1daaedb7b002a08316850dd9577c246c6a68a68e8c",
           "origin": "package"
         }
       ]
@@ -8529,6 +10249,36 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "utf8-ranges",
+      "version": "1.0.5",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "Unlicense/MIT",
+      "repository": "https://github.com/BurntSushi/utf8-ranges",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "7fcfc827f90e53a02eaef5e535ee14266c1d569214c6aa70133a624d8a3164ba",
+        "url": "https://static.crates.io/crates/utf8-ranges/utf8-ranges-1.0.5.crate"
+      },
+      "notices": [
+        {
+          "path": "COPYING",
+          "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
           "origin": "package"
         }
       ]
@@ -8819,6 +10569,33 @@
       ]
     },
     {
+      "name": "winapi",
+      "version": "0.3.9",
+      "targets": [
+        "aarch64-pc-windows-msvc",
+        "x86_64-pc-windows-msvc"
+      ],
+      "license_expression": "MIT/Apache-2.0",
+      "repository": "https://github.com/retep998/winapi-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419",
+        "url": "https://static.crates.io/crates/winapi/winapi-0.3.9.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "ce7bc3499fee93d5022ef430d5e4201e79a6d9154f3974e42f41349f0569e09b",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "windows-link",
       "version": "0.2.1",
       "targets": [
@@ -8858,6 +10635,33 @@
         "kind": "crates.io",
         "archive_sha256": "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d",
         "url": "https://static.crates.io/crates/windows-sys/windows-sys-0.52.0.crate"
+      },
+      "notices": [
+        {
+          "path": "license-apache-2.0",
+          "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
+          "origin": "package"
+        },
+        {
+          "path": "license-mit",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "windows-sys",
+      "version": "0.59.0",
+      "targets": [
+        "aarch64-pc-windows-msvc",
+        "x86_64-pc-windows-msvc"
+      ],
+      "license_expression": "MIT OR Apache-2.0",
+      "repository": "https://github.com/microsoft/windows-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b",
+        "url": "https://static.crates.io/crates/windows-sys/windows-sys-0.59.0.crate"
       },
       "notices": [
         {
@@ -9369,6 +11173,101 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "zstd-safe",
+      "version": "7.4.1",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "BSD-3-Clause",
+      "repository": "https://github.com/gyscos/zstd-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "498d94ad68720c89b4fbe41b9090850651e68cb2dd9210ce7ffbff3a94653819",
+        "url": "https://static.crates.io/crates/zstd-safe/zstd-safe-7.4.1.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "zstd-sys",
+      "version": "2.1.3+zstd.1.5.7",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "BSD-3-Clause AND BSD-2-Clause",
+      "repository": "https://github.com/gyscos/zstd-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "f729a06d0257428fd9d997ac8db7e1407bd0262ab016b085b36bc52957c0052d",
+        "url": "https://static.crates.io/crates/zstd-sys/zstd-sys-2.1.3+zstd.1.5.7.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE.BSD-2-Clause",
+          "sha256": "982cd76c8a6b5c597aa999be672c4f16b953eb6d074fe29c0a931d7aae2c8fc2",
+          "origin": "package"
+        },
+        {
+          "path": "LICENSE.BSD-3-Clause",
+          "sha256": "bf7017a73a95ea63bf3716b13ec2bcd79c92942356e3408c6fb66332bad6d977",
+          "origin": "package"
+        },
+        {
+          "path": "zstd/COPYING",
+          "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
+          "origin": "package"
+        },
+        {
+          "path": "zstd/LICENSE",
+          "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+          "origin": "package"
+        }
+      ]
+    },
+    {
+      "name": "zstd",
+      "version": "0.13.5",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "BSD-3-Clause",
+      "repository": "https://github.com/gyscos/zstd-rs",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "50adf04cf3ec914b0b9905c9dde90c80fe74bfd701e331fc80a39c512c525278",
+        "url": "https://static.crates.io/crates/zstd/zstd-0.13.5.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60",
           "origin": "package"
         }
       ]

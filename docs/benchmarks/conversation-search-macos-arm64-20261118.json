@@ -1,0 +1,1018 @@
+{
+  "date": "2026-11-18",
+  "host": {
+    "cpu": "Apple M2 Max (Virtual)",
+    "macOS": "27.2.1",
+    "architecture": "arm64",
+    "memoryBytes": 34359738368
+  },
+  "nativeIndex": {
+    "profile": "release",
+    "testBinarySha256": "dcb5aa2bb4eab2374d87ce78e5ee09ffa980719958e3c5bb518f6701194a0ca2",
+    "storedMessages": 365250,
+    "messagesPerDay": 200,
+    "years": 5,
+    "source": "Synthetic encrypted Matrix SDK SQLite fixture and persisted local index. Three separate processes, with other local builds running. Filesystem caches remained enabled.",
+    "samples": [
+      {
+        "prepareExistingIndexMs": 117,
+        "firstPage100CommonMs": 92,
+        "all37SparseMs": 122,
+        "all365250CommonMs": 78208,
+        "ignoredAllMs": 48,
+        "reopenStoreMs": 15,
+        "firstCommonPageAfterReopenMs": 66,
+        "zeroHitsAfterReopenMs": 9,
+        "fiveYearMarkersMs": [
+          86,
+          12,
+          10,
+          11,
+          11
+        ]
+      },
+      {
+        "prepareExistingIndexMs": 14,
+        "firstPage100CommonMs": 62,
+        "all37SparseMs": 67,
+        "all365250CommonMs": 55130,
+        "ignoredAllMs": 46,
+        "reopenStoreMs": 15,
+        "firstCommonPageAfterReopenMs": 52,
+        "zeroHitsAfterReopenMs": 9,
+        "fiveYearMarkersMs": [
+          24,
+          9,
+          9,
+          8,
+          9
+        ],
+        "testProcessPeakResidentBytes": 119324672
+      },
+      {
+        "prepareExistingIndexMs": 16,
+        "firstPage100CommonMs": 53,
+        "all37SparseMs": 67,
+        "all365250CommonMs": 53547,
+        "ignoredAllMs": 44,
+        "reopenStoreMs": 16,
+        "firstCommonPageAfterReopenMs": 56,
+        "zeroHitsAfterReopenMs": 10,
+        "fiveYearMarkersMs": [
+          24,
+          9,
+          9,
+          9,
+          9
+        ],
+        "testProcessPeakResidentBytes": 119406592
+      }
+    ],
+    "command": "cargo test --manifest-path packages/bloat_matrix/rust/Cargo.toml --release --locked five_year_encrypted_index_release_scale -- --ignored --nocapture",
+    "reproduction": "For the existing-index run, set BLOAT_SEARCH_SCALE_FIXTURE to a copy of the marked synthetic fixture described in the 2026-11-14 record. Only the isolated test process was timed for peak RSS in runs two and three.",
+    "firstBuildFromExistingStore": {
+      "indexMs": 126585,
+      "testProcessPeakResidentBytes": 561594368,
+      "source": "A separate clone of the synthetic protected SQLite store, without the derived index. The timed foreground SDK catch-up used the real indexing path. The process also ran search and export after indexing."
+    },
+    "eventCacheSchema": 19
+  },
+  "schema20IndexRetest": {
+    "profile": "release",
+    "testBinarySha256": "0cec913de4d67ab441131f3bf4bbf052eda2ff1f18d096ff893f7cd58753b438",
+    "eventCacheSchema": 20,
+    "storedMessages": 365250,
+    "fixture": "Independent writable clone of the same persisted synthetic corpus, under concurrent native compilation.",
+    "prepareExistingIndexMs": 76,
+    "firstPage100CommonMs": 82,
+    "all37SparseMs": 106,
+    "all365250CommonMs": 89730,
+    "all365250ExportMs": 76276,
+    "ignoredAllMs": 50,
+    "reopenStoreMs": 18,
+    "firstCommonPageAfterReopenMs": 87,
+    "zeroHitsAfterReopenMs": 11,
+    "fiveYearMarkersMs": [
+      58,
+      12,
+      10,
+      10,
+      10
+    ]
+  },
+  "chunkMetadataMigration": {
+    "fixture": "Separate clone of the version 19 event cache containing 365250 event links in 2854 chunks.",
+    "previousFreshProcessFirstContextMs": [
+      1239,
+      1816
+    ],
+    "previousNativeBuilderMsInTracedSample": 1235,
+    "previousCountQueryMs": 895,
+    "standaloneSqlMigrationMs": 1351,
+    "upgradedMetadataQueryMs": 1,
+    "validation": "Compared every stored count against the live event links. Checked sparse cross-chunk moves, deletion and rollback."
+  },
+  "packagedSearch": {
+    "librarySha256": "0db901a72ba5f47679ef6a0a4ea5098baccb26eb5c66a8755e9656bb6ee1b88b",
+    "scope": "Local synthetic cache. From Dart invocation to decoded first page or initial timeline batch. Each process used a separate writable APFS clone. The two pre-upgraded copies were made after quitting the migration process. OS caches remained enabled. Other checks were running. Rendering and typing delay are measured separately.",
+    "command": "cd packages/bloat_matrix && dart run tool/profile_cached_search.dart <marked-copy> [--idle]",
+    "samples": [
+      {
+        "fixture": "migrating",
+        "restoreMs": 3558,
+        "queryToDecodedFirstPageMs": {
+          "commonneedle": [
+            267,
+            57,
+            43,
+            47,
+            47,
+            46,
+            44,
+            64,
+            48,
+            57,
+            52,
+            55,
+            52,
+            94,
+            57,
+            66,
+            59,
+            52,
+            58,
+            49
+          ],
+          "sparsepattern": [
+            44,
+            24,
+            24,
+            33,
+            26,
+            25,
+            27,
+            26,
+            29,
+            30,
+            26,
+            26,
+            34,
+            26,
+            32,
+            27,
+            34,
+            27,
+            72,
+            46
+          ],
+          "nomatch-uniquetext": [
+            11,
+            11,
+            10,
+            10,
+            14,
+            10,
+            10,
+            10,
+            22,
+            10,
+            10,
+            11,
+            19,
+            10,
+            14,
+            11,
+            12,
+            11,
+            10,
+            15
+          ],
+          "unique": [
+            11,
+            18,
+            16,
+            12,
+            13,
+            16,
+            14,
+            11,
+            10,
+            13,
+            9,
+            13,
+            12,
+            11,
+            13,
+            13,
+            10,
+            18,
+            9,
+            34
+          ]
+        },
+        "fiveExactContextMs": [
+          224,
+          57,
+          43,
+          39,
+          38
+        ],
+        "networkHistoryRequests": 0
+      },
+      {
+        "fixture": "alreadyMigratedCopy1",
+        "restoreMs": 976,
+        "queryToDecodedFirstPageMs": {
+          "commonneedle": [
+            548,
+            51,
+            45,
+            44,
+            46,
+            43,
+            43,
+            45,
+            45,
+            43,
+            46,
+            44,
+            49,
+            49,
+            50,
+            45,
+            44,
+            44,
+            42,
+            44
+          ],
+          "sparsepattern": [
+            62,
+            24,
+            25,
+            28,
+            25,
+            26,
+            28,
+            25,
+            26,
+            24,
+            26,
+            24,
+            24,
+            24,
+            25,
+            24,
+            24,
+            24,
+            24,
+            25
+          ],
+          "nomatch-uniquetext": [
+            12,
+            14,
+            10,
+            15,
+            10,
+            10,
+            10,
+            9,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            11,
+            10,
+            10,
+            10,
+            9
+          ],
+          "unique": [
+            10,
+            11,
+            11,
+            12,
+            11,
+            10,
+            9,
+            10,
+            9,
+            10,
+            9,
+            9,
+            9,
+            9,
+            10,
+            10,
+            10,
+            11,
+            9,
+            9
+          ]
+        },
+        "fiveExactContextMs": [
+          232,
+          51,
+          44,
+          67,
+          49
+        ],
+        "networkHistoryRequests": 0
+      },
+      {
+        "fixture": "alreadyMigratedCopy2",
+        "restoreMs": 1043,
+        "queryToDecodedFirstPageMs": {
+          "commonneedle": [
+            524,
+            47,
+            46,
+            50,
+            47,
+            50,
+            51,
+            45,
+            43,
+            49,
+            45,
+            46,
+            41,
+            43,
+            43,
+            45,
+            44,
+            48,
+            46,
+            49
+          ],
+          "sparsepattern": [
+            52,
+            27,
+            30,
+            68,
+            26,
+            26,
+            24,
+            29,
+            25,
+            24,
+            26,
+            26,
+            24,
+            24,
+            24,
+            31,
+            28,
+            24,
+            24,
+            27
+          ],
+          "nomatch-uniquetext": [
+            13,
+            10,
+            11,
+            32,
+            10,
+            10,
+            12,
+            12,
+            11,
+            9,
+            10,
+            9,
+            9,
+            9,
+            13,
+            10,
+            10,
+            10,
+            9,
+            10
+          ],
+          "unique": [
+            10,
+            11,
+            19,
+            30,
+            11,
+            11,
+            9,
+            10,
+            10,
+            9,
+            9,
+            11,
+            10,
+            12,
+            10,
+            9,
+            10,
+            9,
+            9,
+            10
+          ]
+        },
+        "fiveExactContextMs": [
+          299,
+          59,
+          86,
+          101,
+          59
+        ],
+        "networkHistoryRequests": 0
+      },
+      {
+        "fixture": "fourSecondsIdleSyncOwner",
+        "syncOwnerIdleSeconds": 4,
+        "restoreMs": 972,
+        "queryToDecodedFirstPageMs": {
+          "commonneedle": [
+            269,
+            65,
+            50,
+            44,
+            51,
+            51,
+            46,
+            48,
+            48,
+            52,
+            140,
+            48,
+            50,
+            68,
+            53,
+            44,
+            48,
+            47,
+            46,
+            49
+          ],
+          "sparsepattern": [
+            122,
+            53,
+            30,
+            24,
+            27,
+            29,
+            25,
+            27,
+            28,
+            30,
+            27,
+            27,
+            27,
+            24,
+            27,
+            24,
+            25,
+            24,
+            25,
+            24
+          ],
+          "nomatch-uniquetext": [
+            21,
+            12,
+            11,
+            10,
+            11,
+            11,
+            14,
+            11,
+            13,
+            12,
+            11,
+            11,
+            18,
+            10,
+            10,
+            9,
+            9,
+            10,
+            10,
+            9
+          ],
+          "unique": [
+            26,
+            21,
+            11,
+            13,
+            12,
+            10,
+            10,
+            11,
+            11,
+            11,
+            11,
+            11,
+            10,
+            9,
+            10,
+            9,
+            9,
+            10,
+            11,
+            9
+          ]
+        },
+        "fiveExactContextMs": [
+          184,
+          80,
+          68,
+          86,
+          83
+        ],
+        "networkHistoryRequests": 0
+      }
+    ]
+  },
+  "finalPackagedSearch": {
+    "librarySha256": "2628fb9d10ca171bc739b924f64c885749d33e43f376ed92e82c178416221776",
+    "scope": "Verified production C ABI and Dart decoding over 365250 synthetic messages in an encrypted, fully indexed SDK store. Each mode ran in its own process. OS filesystem caches remained enabled and other builds were running. Each target must match both original event ID and query text. The loopback homeserver refuses history requests.",
+    "samples": {
+      "freshProcess": {
+        "syncOwnerIdleSeconds": 0,
+        "reopenedInProcess": false,
+        "restoreMs": 955,
+        "queryToDecodedFirstPageMs": {
+          "commonneedle": [
+            395,
+            52,
+            50,
+            49,
+            57,
+            51,
+            49,
+            52,
+            59,
+            50,
+            47,
+            54,
+            48,
+            54,
+            48,
+            56,
+            47,
+            46,
+            46,
+            48
+          ],
+          "sparsepattern": [
+            60,
+            26,
+            26,
+            25,
+            26,
+            25,
+            25,
+            27,
+            32,
+            26,
+            31,
+            32,
+            26,
+            27,
+            25,
+            26,
+            26,
+            26,
+            27,
+            26
+          ],
+          "nomatch-uniquetext": [
+            14,
+            10,
+            23,
+            15,
+            12,
+            15,
+            10,
+            11,
+            20,
+            11,
+            14,
+            10,
+            15,
+            11,
+            10,
+            15,
+            10,
+            10,
+            10,
+            12
+          ],
+          "unique": [
+            10,
+            13,
+            13,
+            19,
+            14,
+            10,
+            10,
+            12,
+            36,
+            11,
+            10,
+            10,
+            15,
+            10,
+            12,
+            11,
+            10,
+            10,
+            9,
+            10
+          ]
+        },
+        "fiveExactContextMs": [
+          213,
+          50,
+          58,
+          57,
+          49
+        ],
+        "networkHistoryRequests": 0
+      },
+      "idleRoomSync": {
+        "syncOwnerIdleSeconds": 4,
+        "reopenedInProcess": false,
+        "restoreMs": 1004,
+        "queryToDecodedFirstPageMs": {
+          "commonneedle": [
+            148,
+            45,
+            47,
+            46,
+            48,
+            49,
+            48,
+            49,
+            50,
+            44,
+            44,
+            47,
+            46,
+            45,
+            45,
+            45,
+            46,
+            46,
+            43,
+            44
+          ],
+          "sparsepattern": [
+            43,
+            24,
+            25,
+            27,
+            26,
+            27,
+            27,
+            26,
+            27,
+            24,
+            24,
+            25,
+            25,
+            24,
+            24,
+            26,
+            26,
+            24,
+            24,
+            23
+          ],
+          "nomatch-uniquetext": [
+            12,
+            10,
+            11,
+            11,
+            10,
+            11,
+            10,
+            10,
+            11,
+            10,
+            9,
+            10,
+            10,
+            9,
+            10,
+            9,
+            11,
+            10,
+            10,
+            10
+          ],
+          "unique": [
+            10,
+            11,
+            11,
+            11,
+            11,
+            10,
+            10,
+            10,
+            9,
+            10,
+            9,
+            11,
+            10,
+            9,
+            10,
+            9,
+            10,
+            10,
+            9,
+            10
+          ]
+        },
+        "fiveExactContextMs": [
+          56,
+          48,
+          45,
+          65,
+          64
+        ],
+        "networkHistoryRequests": 0
+      },
+      "restoredInSameProcessAfterTimelineAndSearch": {
+        "syncOwnerIdleSeconds": 0,
+        "reopenedInProcess": true,
+        "restoreMs": 104,
+        "queryToDecodedFirstPageMs": {
+          "commonneedle": [
+            168,
+            47,
+            46,
+            44,
+            50,
+            43,
+            47,
+            44,
+            43,
+            44,
+            44,
+            44,
+            44,
+            45,
+            43,
+            46,
+            42,
+            48,
+            43,
+            43
+          ],
+          "sparsepattern": [
+            63,
+            29,
+            25,
+            24,
+            25,
+            24,
+            24,
+            26,
+            23,
+            28,
+            24,
+            23,
+            24,
+            26,
+            27,
+            23,
+            23,
+            24,
+            24,
+            24
+          ],
+          "nomatch-uniquetext": [
+            12,
+            10,
+            10,
+            10,
+            10,
+            9,
+            10,
+            9,
+            13,
+            9,
+            10,
+            13,
+            10,
+            9,
+            11,
+            9,
+            9,
+            9,
+            10,
+            10
+          ],
+          "unique": [
+            32,
+            13,
+            27,
+            11,
+            10,
+            9,
+            10,
+            9,
+            9,
+            9,
+            9,
+            10,
+            10,
+            9,
+            10,
+            9,
+            10,
+            9,
+            10,
+            10
+          ]
+        },
+        "fiveExactContextMs": [
+          50,
+          93,
+          45,
+          52,
+          48
+        ],
+        "networkHistoryRequests": 0
+      }
+    }
+  },
+  "encryptedDesktopFixture": {
+    "platform": "macOS arm64",
+    "build": "Flutter debug integration test with verified production native asset",
+    "scenario": "Two disposable accounts on a local Matrix homeserver. Search the same room before and after account restore. Open an encrypted historical permalink beyond the 500 visible messages, return to the live pane, disconnect the homeserver, enter the query, tap its exact result, and check the selected, highlighted row is painted inside the viewport.",
+    "coverage": "One integration run. Timings include the 100 ms input debounce, widget test pumping in 100 ms increments and local machine load. This is a functional observation, not a Release latency distribution.",
+    "queryToResultMs": 369,
+    "clickToVisibleMs": 158,
+    "retainedBeforeRestore": 60,
+    "targetHighlightedInsideViewport": true
+  },
+  "searchResultExcerpts": {
+    "workload": "Standalone Dart AOT on macOS, same function used by the result list. After eight warmup calls, each process timed 25 batches of eight excerpts on one generated body. Three pairs of processes. The match is near the end of the long inputs. Measures snippet construction only. The Release UI profiler includes the same long inputs for comparison.",
+    "utf8Bytes": {
+      "ascii": 48763,
+      "multilingual": 47263
+    },
+    "batchesPerProcess": 25,
+    "excerptsPerBatch": 8,
+    "before": [
+      {
+        "short": {
+          "medianMicros": 27,
+          "p95Micros": 32
+        },
+        "ascii": {
+          "medianMicros": 34047,
+          "p95Micros": 35416
+        },
+        "multilingual": {
+          "medianMicros": 38907,
+          "p95Micros": 40094
+        }
+      },
+      {
+        "short": {
+          "medianMicros": 27,
+          "p95Micros": 37
+        },
+        "ascii": {
+          "medianMicros": 35262,
+          "p95Micros": 41656
+        },
+        "multilingual": {
+          "medianMicros": 38871,
+          "p95Micros": 39900
+        }
+      },
+      {
+        "short": {
+          "medianMicros": 30,
+          "p95Micros": 38
+        },
+        "ascii": {
+          "medianMicros": 34749,
+          "p95Micros": 36975
+        },
+        "multilingual": {
+          "medianMicros": 38628,
+          "p95Micros": 39861
+        }
+      }
+    ],
+    "after": [
+      {
+        "short": {
+          "medianMicros": 18,
+          "p95Micros": 23
+        },
+        "ascii": {
+          "medianMicros": 1297,
+          "p95Micros": 1687
+        },
+        "multilingual": {
+          "medianMicros": 5230,
+          "p95Micros": 5544
+        }
+      },
+      {
+        "short": {
+          "medianMicros": 18,
+          "p95Micros": 24
+        },
+        "ascii": {
+          "medianMicros": 1262,
+          "p95Micros": 1432
+        },
+        "multilingual": {
+          "medianMicros": 5258,
+          "p95Micros": 5705
+        }
+      },
+      {
+        "short": {
+          "medianMicros": 18,
+          "p95Micros": 25
+        },
+        "ascii": {
+          "medianMicros": 1290,
+          "p95Micros": 1433
+        },
+        "multilingual": {
+          "medianMicros": 5333,
+          "p95Micros": 8544
+        }
+      }
+    ]
+  },
+  "releaseTimelineRendering": {
+    "scope": "Generated app models; normal Flutter scheduling, room contexts and thread reveals; no network or crypto workload.",
+    "phase": "Visible Release rendering run before the final snippet optimization and native search-lifecycle fixes. Runs against the normal Flutter binding with generated app models.",
+    "durationSeconds": 60,
+    "rooms": 1000,
+    "virtualHistory": 100000,
+    "displayedPerPane": 500,
+    "nativeLibrarySha256": "d47549b4ca8764ddf1cbae785f4536bb8947aba3f2dfa5f04e69d4b379aef1d8",
+    "results": {
+      "cycles": 367,
+      "two_pane_cycles": 367,
+      "failed_targets": 0,
+      "builds": {
+        "count": 2473,
+        "bucket_width_micros": 100,
+        "max_micros": 25776,
+        "p95_upper_micros": 17600,
+        "p99_upper_micros": 21600,
+        "over_16667_micros": 146
+      },
+      "rasters": {
+        "count": 2473,
+        "bucket_width_micros": 100,
+        "max_micros": 40312,
+        "p95_upper_micros": 2400,
+        "p99_upper_micros": 4100,
+        "over_16667_micros": 1
+      },
+      "room_target_visible": {
+        "count": 367,
+        "bucket_width_micros": 1000,
+        "max_micros": 48043,
+        "p95_upper_micros": 36000,
+        "p99_upper_micros": 40000,
+        "over_16667_micros": 245
+      },
+      "thread_target_visible": {
+        "count": 367,
+        "bucket_width_micros": 1000,
+        "max_micros": 37384,
+        "p95_upper_micros": 21000,
+        "p99_upper_micros": 25000,
+        "over_16667_micros": 80
+      }
+    }
+  },
+  "verification": {
+    "nativeRelease": "6b40b0c8ed59",
+    "independentSourceBuilds": [
+      "aarch64-apple-darwin",
+      "aarch64-pc-windows-msvc",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc",
+      "x86_64-unknown-linux-gnu"
+    ],
+    "behaviorTestedOn": "Apple Silicon macOS with two disposable Matrix accounts",
+    "flutterAppTestsPassed": 1356,
+    "matrixPackageTestsPassed": 60,
+    "rustDebugAndRelease": {
+      "passedPerMode": 184,
+      "ignoredPerMode": 4
+    },
+    "normalMacosReleaseBundleAudit": "Passed with ABI 24 and matching loader, executable code, native sections and license inventory.",
+    "foregroundReleaseProfileRepeat": "The recorded one-minute Release run preceded the final excerpt optimization. A later repeat required an unlocked desktop; the Mac was locked. The final excerpt timings are standalone Dart AOT measurements."
+  }
+}

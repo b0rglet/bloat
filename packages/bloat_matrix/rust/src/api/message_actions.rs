@@ -18,10 +18,6 @@ use super::{session::ChatSession, types::*};
 fn storage(message: &str) -> CoreError {
     CoreError::new(CoreErrorKind::Storage, message, true)
 }
-fn text(body: String) -> Result<RoomMessageEventContentWithoutRelation, CoreError> {
-    Ok(super::room_directory::message_content(body)?.into())
-}
-
 impl ChatSession {
     pub(super) async fn message_target(
         &self,
@@ -59,7 +55,9 @@ impl ChatSession {
         row_id: String,
         body: String,
     ) -> Result<(), CoreError> {
-        let content = text(body)?;
+        let content = super::room_directory::composed_content(&self.room(&room_id)?, body, true)
+            .await?
+            .into();
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, event_id) = if let Ok(timeline) =
             self.selected_thread(&room_id, &row_id).await
@@ -96,7 +94,10 @@ impl ChatSession {
         row_id: String,
         body: String,
     ) -> Result<(), CoreError> {
-        let mut content = text(body)?;
+        let mut content: RoomMessageEventContentWithoutRelation =
+            super::room_directory::composed_content(&self.room(&room_id)?, body, false)
+                .await?
+                .into();
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
         let message = item
@@ -150,13 +151,23 @@ impl ChatSession {
     pub async fn redact_message(&self, room_id: String, row_id: String) -> Result<(), CoreError> {
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
-        if !item.is_own()
-            || item.event_id().is_none()
+        if item.event_id().is_none()
             || (item.content().as_message().is_none() && !item.content().is_poll())
         {
             return Err(CoreError::invalid(
-                "Only your own sent messages can be removed here.",
+                "Only sent messages can be removed here.",
             ));
+        }
+        if !item.is_own() {
+            let room = self.room(&room_id)?;
+            let levels = room.power_levels().await.map_err(|error| {
+                super::rooms::action_error("check removal permissions", &error.into())
+            })?;
+            if !levels.user_can_redact_event_of_other(room.own_user_id()) {
+                return Err(CoreError::invalid(
+                    "You do not have permission to remove this message.",
+                ));
+            }
         }
         timeline
             .redact(&item.identifier(), None)

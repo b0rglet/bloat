@@ -1,3 +1,4 @@
+// Bloat modification: SDK-owned encrypted local search; see BLOAT-PATCH.md.
 // Copyright 2020 Damir Jelić
 // Copyright 2020 The Matrix.org Foundation C.I.C.
 //
@@ -30,6 +31,8 @@ pub use matrix_sdk_base::{
     store::{self, DynStateStore, MemoryStore, StateStoreExt},
 };
 pub use matrix_sdk_common::*;
+#[cfg(feature = "sqlite")]
+pub use matrix_sdk_sqlite::search as local_search;
 pub use reqwest;
 
 mod account;

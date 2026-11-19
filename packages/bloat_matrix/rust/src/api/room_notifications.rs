@@ -133,3 +133,176 @@ impl ChatSession {
         Ok(self.changed(Some(&room)).await)
     }
 }
+
+impl ChatSession {
+    pub async fn room_notification_override(&self, id: String) -> Result<String, CoreError> {
+        let room = self.room(&id)?;
+        let settings = self
+            .room_notifications
+            .current()
+            .await
+            .ok_or_else(not_loaded)?;
+        Ok(match settings
+            .get_user_defined_room_notification_mode(room.room_id())
+            .await
+        {
+            None => "inherit",
+            Some(SdkMode::AllMessages) => "all",
+            Some(SdkMode::MentionsAndKeywordsOnly) => "mentions",
+            Some(SdkMode::Mute) => "mute",
+        }
+        .to_owned())
+    }
+
+    pub async fn set_notification_override(
+        &self,
+        id: String,
+        mode: String,
+    ) -> Result<RoomChange, CoreError> {
+        let _mutation = self.room_notifications.mutation.lock().await;
+        self.ensure_open()?;
+        let room = self.room(&id)?;
+        let settings = self
+            .room_notifications
+            .current()
+            .await
+            .ok_or_else(not_loaded)?;
+        let mode = match mode.as_str() {
+            "inherit" => None,
+            "all" => Some(SdkMode::AllMessages),
+            "mentions" => Some(SdkMode::MentionsAndKeywordsOnly),
+            "mute" => Some(SdkMode::Mute),
+            _ => return Err(CoreError::invalid("Unknown notification setting.")),
+        };
+        if settings
+            .get_user_defined_room_notification_mode(room.room_id())
+            .await
+            != mode
+        {
+            match mode {
+                Some(value) => {
+                    settings
+                        .set_room_notification_mode(room.room_id(), value)
+                        .await
+                }
+                None => {
+                    settings
+                        .delete_user_defined_room_rules(room.room_id())
+                        .await
+                }
+            }
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Could not save this room's notification settings.",
+                    true,
+                )
+            })?;
+        }
+        self.ensure_open()?;
+        Ok(self.changed(Some(&self.room(&id)?)).await)
+    }
+
+    pub async fn notification_keywords(&self) -> Result<Vec<String>, CoreError> {
+        self.ensure_open()?;
+        let settings = self
+            .room_notifications
+            .current()
+            .await
+            .ok_or_else(not_loaded)?;
+        let keywords = settings.enabled_keywords().await;
+        if keywords.len() > 4096 {
+            return Err(CoreError::invalid(
+                "Too many notification keywords to display.",
+            ));
+        }
+        Ok(keywords.into_iter().collect())
+    }
+
+    pub async fn change_notification_keyword(
+        &self,
+        keyword: String,
+        add: bool,
+    ) -> Result<(), CoreError> {
+        let keyword = keyword.trim();
+        if keyword.is_empty() || keyword.len() > 255 {
+            return Err(CoreError::invalid("Use a keyword between 1 and 255 bytes."));
+        }
+        let _mutation = self.room_notifications.mutation.lock().await;
+        self.ensure_open()?;
+        let settings = self
+            .room_notifications
+            .current()
+            .await
+            .ok_or_else(not_loaded)?;
+        if add {
+            settings.add_keyword(keyword.to_owned()).await
+        } else {
+            settings.remove_keyword(keyword).await
+        }
+        .map_err(|_| {
+            CoreError::new(
+                CoreErrorKind::Network,
+                "Could not update your account keywords.",
+                true,
+            )
+        })
+    }
+}
+
+impl ChatSession {
+    pub async fn notification_defaults(&self) -> Result<Vec<bool>, CoreError> {
+        self.ensure_open()?;
+        let settings = self
+            .room_notifications
+            .current()
+            .await
+            .ok_or_else(not_loaded)?;
+        let mut result = Vec::new();
+        for encrypted in [false, true] {
+            for direct in [false, true] {
+                result.push(
+                    settings
+                        .get_default_room_notification_mode(encrypted.into(), direct.into())
+                        .await
+                        == SdkMode::AllMessages,
+                );
+            }
+        }
+        Ok(result)
+    }
+    pub async fn set_notification_default(
+        &self,
+        encrypted: bool,
+        direct: bool,
+        all: bool,
+    ) -> Result<(), CoreError> {
+        let _guard = self.room_notifications.mutation.lock().await;
+        self.ensure_open()?;
+        let settings = self
+            .room_notifications
+            .current()
+            .await
+            .ok_or_else(not_loaded)?;
+        settings
+            .set_default_room_notification_mode(
+                encrypted.into(),
+                direct.into(),
+                if all {
+                    SdkMode::AllMessages
+                } else {
+                    SdkMode::MentionsAndKeywordsOnly
+                },
+            )
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Could not change the account notification default.",
+                    true,
+                )
+            })?;
+        self.room_changes.notify_one();
+        Ok(())
+    }
+}

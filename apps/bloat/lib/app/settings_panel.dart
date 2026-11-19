@@ -6,14 +6,16 @@ import 'package:glass/glass.dart';
 
 import '../core/account_navigation.dart';
 import '../core/appearance.dart';
+import '../core/experimental_preferences.dart';
 import '../core/chat_controller.dart';
 import '../core/notification_coordinator.dart';
 import '../features/account/account_panel.dart';
 import 'appearance_panel.dart';
+import 'experimental_panel.dart';
 import 'glass_widgets.dart';
 import 'native_widgets.dart';
 
-enum SettingsSection { appearance, accounts }
+enum SettingsSection { appearance, accounts, experimental }
 
 class SettingsPanel extends StatefulWidget {
   const SettingsPanel({
@@ -23,6 +25,8 @@ class SettingsPanel extends StatefulWidget {
     required this.onAppearanceChanged,
     required this.navigation,
     required this.notificationsForAccount,
+    this.experimental,
+    this.onExperimentalChanged,
     this.initialSection = SettingsSection.appearance,
     this.initialAccountId,
     this.standalone = false,
@@ -33,6 +37,8 @@ class SettingsPanel extends StatefulWidget {
   final ValueListenable<AppearancePreferences> appearance;
   final ValueListenable<String?> appearanceUnavailable;
   final ValueChanged<AppearancePreferences> onAppearanceChanged;
+  final ValueListenable<ExperimentalPreferences>? experimental;
+  final ValueChanged<ExperimentalPreferences>? onExperimentalChanged;
   final AccountNavigation navigation;
   final NotificationCoordinator? Function(String id) notificationsForAccount;
   final SettingsSection initialSection;
@@ -218,25 +224,35 @@ class SettingsPanelState extends State<SettingsPanel> {
           skipTraversal: true,
           child: widget.standalone
               ? CupertinoPageScaffold(
-                  backgroundColor: BloatTheme.of(context).colors.surface,
+                  backgroundColor: BloatTheme.of(context).colors.background,
                   child: SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'Settings',
-                            style: BloatTheme.of(context).text.heading,
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 640),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (GlassTheme.platformOf(context) !=
+                                  TargetPlatform.macOS) ...[
+                                Text(
+                                  'Settings',
+                                  style: BloatTheme.of(context).text.title
+                                      .copyWith(fontSize: 17),
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              Expanded(child: _content(accounts, selected)),
+                              const SizedBox(height: 12),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: _done(),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 20),
-                          Expanded(child: _content(accounts, selected)),
-                          const SizedBox(height: 16),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: _done(),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -264,51 +280,70 @@ class SettingsPanelState extends State<SettingsPanel> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      GlassSegmentedControl<SettingsSection>(
-        key: const ValueKey('settings-section'),
-        semanticLabel: 'Settings section',
-        segments: const {
-          SettingsSection.appearance: Text('Appearance'),
-          SettingsSection.accounts: Text('Accounts'),
-        },
-        selected: _section,
-        onChanged: _busy
-            ? null
-            : (value) {
-                if (!_busy) setState(() => _section = value);
-              },
+      Align(
+        alignment: Alignment.center,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 480 * MediaQuery.textScalerOf(context).scale(13) / 13,
+          ),
+          child: GlassSegmentedControl<SettingsSection>(
+            key: const ValueKey('settings-section'),
+            semanticLabel: 'Settings section',
+            segments: const {
+              SettingsSection.appearance: Text('Appearance'),
+              SettingsSection.accounts: Text('Accounts'),
+              SettingsSection.experimental: Text('Experimental'),
+            },
+            selected: _section,
+            onChanged: _busy
+                ? null
+                : (value) {
+                    if (!_busy) setState(() => _section = value);
+                  },
+          ),
+        ),
       ),
       const SizedBox(height: 20),
       if (_section == SettingsSection.accounts && accounts.length > 1) ...[
-        BloatMenuButton<String>(
-          key: const ValueKey('settings-account'),
-          tooltip: 'Choose account',
-          enabled: !_busy,
-          onSelected: _selectAccount,
-          itemBuilder: (_) => [
-            for (final account in accounts)
-              BloatMenuItem<String>(
-                value: account.id,
-                child: Text(
-                  account.userId,
-                  key: ValueKey('settings-account-${account.id}'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: BloatTheme.of(context).colors.surface,
+            border: Border.all(
+              color: BloatTheme.of(context).colors.border.withValues(alpha: .6),
+              width: .5,
+            ),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: BloatMenuButton<String>(
+            key: const ValueKey('settings-account'),
+            tooltip: 'Choose account',
+            enabled: !_busy,
+            onSelected: _selectAccount,
+            itemBuilder: (_) => [
+              for (final account in accounts)
+                BloatMenuItem<String>(
+                  value: account.id,
+                  child: Text(
+                    account.userId,
+                    key: ValueKey('settings-account-${account.id}'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-          ],
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  selected?.userId ?? 'Choose account',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(CupertinoIcons.chevron_down, size: 14),
             ],
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    selected?.userId ?? 'Choose account',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(CupertinoIcons.chevron_down, size: 14),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -336,6 +371,24 @@ class SettingsPanelState extends State<SettingsPanel> {
                                     }
                                   }
                                 : null,
+                          ),
+                        ),
+                )
+              : _section == SettingsSection.experimental
+              ? ValueListenableBuilder<String?>(
+                  valueListenable: widget.appearanceUnavailable,
+                  builder: (_, reason, _) => reason != null
+                      ? Text(reason)
+                      : widget.experimental == null
+                      ? const ExperimentalContent(
+                          preferences: ExperimentalPreferences(),
+                          onChanged: null,
+                        )
+                      : ValueListenableBuilder<ExperimentalPreferences>(
+                          valueListenable: widget.experimental!,
+                          builder: (_, preferences, _) => ExperimentalContent(
+                            preferences: preferences,
+                            onChanged: widget.onExperimentalChanged,
                           ),
                         ),
                 )

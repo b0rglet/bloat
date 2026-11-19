@@ -52,6 +52,13 @@ impl fmt::Display for CoreError {
 
 impl std::error::Error for CoreError {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchIndexStatus {
+    Ready,
+    Indexing,
+    Retrying,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncStatus {
     Connecting,
@@ -77,6 +84,7 @@ pub struct RoomSummary {
     pub is_space: bool,
     pub space_children: Vec<String>,
     pub notification_mode: Option<RoomNotificationMode>,
+    pub favourite: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,6 +209,7 @@ pub struct TimelineMessage {
     pub sender_id: String,
     pub sender_name: String,
     pub body: String,
+    pub formatted_body: Option<String>,
     pub timestamp_ms: i64,
     pub is_own: bool,
     pub status: MessageStatus,
@@ -272,6 +281,7 @@ pub struct AccountSecurity {
     pub recovery: String,
     pub backup: String,
     pub has_identity: bool,
+    pub can_initialize: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -337,7 +347,26 @@ pub struct AccountDevice {
     pub last_seen_ip: Option<String>,
 }
 #[derive(Clone, Debug)]
+pub struct AccountDevicePage {
+    pub devices: Vec<AccountDevice>,
+    pub total: u32,
+    pub next_cursor: Option<String>,
+}
+#[derive(Clone, Debug)]
+pub struct ReactionParticipant {
+    pub key: String,
+    pub sender_id: String,
+}
+#[derive(Clone, Debug)]
+pub struct ReactionDetailsPage {
+    pub participants: Vec<ReactionParticipant>,
+    pub total: u32,
+    pub next_cursor: Option<String>,
+}
+#[derive(Clone, Debug)]
 pub struct CachedSearchResult {
+    pub order_key: u64,
+    pub thread_root: Option<String>,
     pub room_id: String,
     pub room_name: String,
     pub event_id: String,
@@ -349,10 +378,14 @@ pub struct CachedSearchResult {
 #[derive(Clone, Debug)]
 pub struct CachedSearchBatch {
     pub results: Vec<CachedSearchResult>,
-    pub scanned_events: u32,
+    pub scanned_events: u64,
     pub scanned_rooms: u32,
     pub complete: bool,
     pub limited: bool,
+    pub search_id: u32,
+    pub page: u32,
+    pub pending_events: u64,
+    pub invalidated: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -372,6 +405,7 @@ pub struct RoomDirectory {
     pub total: u32,
     pub matched: u32,
     pub members: Vec<RoomPerson>,
+    pub next_cursor: Option<String>,
 }
 
 /// Bounded, SDK-decrypted thread directory previews. No send authority.
@@ -401,4 +435,12 @@ pub struct ThreadSummary {
 pub struct ThreadPage {
     pub items: Vec<ThreadSummary>,
     pub next_batch: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThreadNameState {
+    pub name: Option<String>,
+    pub can_rename: bool,
+    pub pending_name: Option<String>,
+    pub send_failed: bool,
+    pub error: Option<String>,
 }

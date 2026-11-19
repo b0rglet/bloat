@@ -1,0 +1,699 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/appearance.dart';
+import 'package:bloat/features/timeline/code_highlighting.dart';
+import 'package:bloat/features/timeline/message_code_block.dart';
+import 'package:bloat/features/timeline/message_text.dart';
+import 'package:bloat/features/timeline/timeline_selection.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const sample = 'void main() {\n  print("hello");\n\n  return;\n}';
+const codeFinder = ValueKey('code-source');
+
+Future<void> waitForHighlight(WidgetTester tester) async {
+  for (var i = 0; i < 80; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump();
+    final source = tester.widget<Text>(find.byKey(codeFinder).first);
+    if ((source.textSpan! as TextSpan).children!.length > 1) return;
+  }
+  fail('Syntax colours did not arrive');
+}
+
+Future<void> showCode(
+  WidgetTester tester, {
+  String code = sample,
+  String? html,
+  String? language = 'dart',
+  double width = 600,
+  double scale = 1,
+}) => tester.pumpWidget(
+  BloatApplication(
+    home: CupertinoPageScaffold(
+      child: Center(
+        child: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: SizedBox(
+            width: width,
+            child: BloatSelectionArea(
+              child: html == null
+                  ? MessageCodeBlock(
+                      code: code,
+                      language: language,
+                      style: const TextStyle(fontSize: 14),
+                    )
+                  : MessageText(
+                      body: 'fallback',
+                      formattedBody: html,
+                      style: const TextStyle(fontSize: 14),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+void main() {
+  for (final (language, code) in [
+    ('dart', sample),
+    ('rust', 'fn main() { println!("Hello"); }'),
+    ('json', '{"ready": true, "count": 42}'),
+    ('python', 'def greet(name):\n    print("hello", name)'),
+    ('auto', '{"ready": true, "count": 42}'),
+  ]) {
+    test(
+      '$language highlighting preserves source and produces syntax tokens',
+      () async {
+        final job = CodeHighlightJob(code, language);
+        addTearDown(job.cancel);
+        final result = await job.result;
+        expect(result, isNotNull);
+        expect(result!.tokens.map((t) => t.text).join(), code);
+        expect(
+          result.tokens.map((t) => t.scope).whereType<String>().toSet().length,
+          greaterThan(1),
+        );
+      },
+    );
+  }
+
+  for (final (language, code, expected)
+      in <(String, String, Map<String, String>)>[
+        (
+          'dart',
+          'Future<void> greet(String name) async { final message = name; await room.send(message); print(room.name); return true; }',
+          {
+            'Future': 'type',
+            'String': 'type',
+            'greet': 'title.function.invoke',
+            'message': 'variable',
+            'send': 'title.function.invoke',
+            'true': 'literal',
+          },
+        ),
+        (
+          'javascript',
+          'const payload = {name: user.name, count: 42, ready: true}; client.send(payload);',
+          {
+            'payload': 'variable',
+            'name': 'property',
+            'send': 'title.function',
+            '42': 'number',
+            'true': 'literal',
+          },
+        ),
+        (
+          'rust',
+          'fn greet(name: &str) { let message = name; room.send(message); println!("Hi"); }',
+          {
+            'greet': 'title.function',
+            'message': 'variable',
+            'send': 'title.function.invoke',
+          },
+        ),
+      ]) {
+    test('$language distinguishes names, calls and values', () async {
+      final job = CodeHighlightJob(code, language);
+      addTearDown(job.cancel);
+      final result = (await job.result)!;
+      expect(result.tokens.map((token) => token.text).join(), code);
+      for (final entry in expected.entries) {
+        expect(
+          result.tokens
+              .where((token) => token.text == entry.key)
+              .map((token) => token.scope),
+          contains(entry.value),
+          reason: '${entry.key} in $language',
+        );
+      }
+      expect(
+        result.tokens
+            .map((token) => token.scope)
+            .whereType<String>()
+            .toSet()
+            .length,
+        greaterThanOrEqualTo(5),
+      );
+    });
+  }
+
+  test('identifier details never recolour comments, strings or regular expressions', () async {
+    for (final (language, code) in [
+      (
+        'dart',
+        '// Widget.call(name) = true\nfinal text = "Widget.call(name) = true";',
+      ),
+      (
+        'javascript',
+        '/* Widget.call(name) = true */ const text = "Widget.call(name) = true"; const pattern = /Widget.call(name)/g;',
+      ),
+      (
+        'rust',
+        '// Widget.call(name) = true\nlet text = r#"Widget.call(name) = true"#;',
+      ),
+    ]) {
+      final job = CodeHighlightJob(code, language);
+      final result = (await job.result)!;
+      job.cancel();
+      expect(result.tokens.map((token) => token.text).join(), code);
+      for (final token in result.tokens.where(
+        (token) => token.text.contains('Widget'),
+      )) {
+        expect(
+          {'comment', 'string', 'regexp'},
+          contains(token.scope),
+          reason: '$language: $token',
+        );
+      }
+      expect(result.tokens.where((token) => token.text == 'call'), isEmpty);
+    }
+  });
+
+  test(
+    'syntax enrichment preserves non-ASCII identifiers and interpolation',
+    () async {
+      const code = 'final café = "Hello, \$name!"; final résumé = café;';
+      final job = CodeHighlightJob(code, 'dart');
+      addTearDown(job.cancel);
+      final result = (await job.result)!;
+      expect(result.tokens.map((token) => token.text).join(), code);
+      expect(
+        result.tokens
+            .where((token) => token.text == 'café')
+            .map((token) => token.scope),
+        everyElement('variable'),
+      );
+      expect(
+        result.tokens.any(
+          (token) => token.scope == 'subst' && token.text.contains('name'),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'aliases, unknown languages, large blocks and cancellation are safe',
+    () async {
+      expect(codeLanguage('JS'), 'javascript');
+      expect(codeLanguage('rs'), 'rust');
+      expect(codeLanguage('html'), 'xml');
+      expect(codeLanguage('execute-this'), 'plaintext');
+      expect(await CodeHighlightJob('x' * 16001, 'dart').result, isNull);
+      expect(await CodeHighlightJob(sample, 'plaintext').result, isNull);
+      final jobs = [
+        for (var i = 0; i < 8; i++) CodeHighlightJob(sample, 'dart'),
+      ];
+      for (final job in jobs) {
+        job.cancel();
+      }
+      expect(
+        await Future.wait(jobs.map((j) => j.result)),
+        everyElement(isNull),
+      );
+      final next = CodeHighlightJob(sample, 'dart');
+      expect(await next.result, isNotNull);
+      next.cancel();
+    },
+  );
+
+  String? copied;
+  setUp(() {
+    copied = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        });
+  });
+  tearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+
+  Future<void> copySelection(WidgetTester tester) async {
+    final region = tester.state<SelectableRegionState>(
+      find.byType(SelectableRegion),
+    );
+    region.contextMenuButtonItems
+        .singleWhere((b) => b.type == ContextMenuButtonType.copy)
+        .onPressed!();
+    await tester.pump();
+  }
+
+  testWidgets('copy and select-all exclude line numbers and header', (
+    tester,
+  ) async {
+    await showCode(tester);
+    expect(find.text('1\n2\n3\n4\n5'), findsOneWidget);
+    await tester.tap(find.text('Copy'));
+    await tester.pump();
+    expect(copied, sample);
+    expect(find.text('Copied'), findsOneWidget);
+    copied = null;
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion))
+        .selectAll(SelectionChangedCause.keyboard);
+    await tester.pump();
+    await copySelection(tester);
+    expect(copied, sample);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'drag selection copies indentation and blank lines without gutter',
+    (tester) async {
+      await showCode(tester);
+      await tester.pumpAndSettle();
+      final target = find.descendant(
+        of: find.byKey(codeFinder),
+        matching: find.byType(RichText),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(target);
+      final origin = tester.getTopLeft(target);
+      final start =
+          origin +
+          paragraph.getOffsetForCaret(
+            const TextPosition(offset: 0),
+            Rect.zero,
+          ) +
+          const Offset(0, 8);
+      final end =
+          origin +
+          paragraph.getOffsetForCaret(
+            TextPosition(offset: sample.length),
+            Rect.zero,
+          ) +
+          const Offset(4, 8);
+      final gesture = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveTo(end);
+      await gesture.up();
+      await tester.pump();
+      await copySelection(tester);
+      expect(copied, sample);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('IRC copy keeps prose and multiple code blocks in message order', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      BloatApplication(
+        home: CupertinoPageScaffold(
+          child: BloatSelectionArea(
+            child: TimelineSelection(
+              messageIds: const ['first', 'second'],
+              child: Column(
+                children: [
+                  TimelineSelectionRow(
+                    messageId: 'first',
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('12:34 Alice '),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: MessageText(
+                            body: 'fallback',
+                            formattedBody:
+                                '<p>Before</p><pre><code class="language-dart">$sample\n</code></pre><p>Between</p><pre><code>last()</code></pre><p>After</p>',
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const TimelineSelectionRow(
+                    messageId: 'second',
+                    child: Text('12:35 Bob Next message'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion))
+        .selectAll(SelectionChangedCause.keyboard);
+    await tester.pump();
+    await copySelection(tester);
+    expect(copied, contains('Before\n$sample\nBetween\nlast()\nAfter'));
+    expect(copied!.indexOf('Alice'), lessThan(copied!.indexOf('Before')));
+    expect(copied!.indexOf('After'), lessThan(copied!.indexOf('Bob')));
+    expect(copied, isNot(contains('Copy')));
+    expect(copied, isNot(contains('1\n2')));
+    expect(copied, isNot(contains('\uFFFC')));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'long lines scroll horizontally without overflowing at large text',
+    (tester) async {
+      await showCode(
+        tester,
+        code: 'final longLine = "${'x' * 120}";\nnext();',
+        width: 250,
+        scale: 2,
+      );
+      final scroll = tester.widget<SingleChildScrollView>(
+        find.descendant(
+          of: find.byType(MessageCodeBlock),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      expect(scroll.scrollDirection, Axis.horizontal);
+      expect(scroll.controller!.position.maxScrollExtent, greaterThan(100));
+      expect(tester.takeException(), isNull);
+      final gutter = tester.renderObject<RenderParagraph>(
+        find.byKey(const ValueKey('code-line-numbers')),
+      );
+      final source = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.byKey(codeFinder),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(gutter.size.height, closeTo(source.size.height, .01));
+      scroll.controller!.jumpTo(100);
+      await tester.pump();
+      expect(scroll.controller!.offset, 100);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('code markup cannot execute links or reveal hidden spoilers', (
+    tester,
+  ) async {
+    await showCode(
+      tester,
+      html: '<span data-mx-spoiler="secret"><pre><code class="language-dart">hidden()</code></pre></span><pre><code class="language-nonsense">&lt;script&gt;literal&lt;/script&gt;<script>DROP</script><a href="https://test.invalid">link text</a></code></pre>',
+    );
+    expect(find.byType(MessageCodeBlock), findsOneWidget);
+    final block = tester.widget<MessageCodeBlock>(
+      find.byType(MessageCodeBlock),
+    );
+    expect(block.code, '<script>literal</script>link text');
+    expect(find.textContaining('hidden()'), findsNothing);
+    await tester.tap(find.text('[Spoiler: secret — reveal]'));
+    await tester.pump();
+    expect(find.byType(MessageCodeBlock), findsNWidgets(2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('editing a message updates copied source and line count', (
+    tester,
+  ) async {
+    await showCode(tester);
+    await showCode(tester, code: 'new source', language: 'plaintext');
+    expect(find.text('1'), findsOneWidget);
+    await tester.tap(find.text('Copy'));
+    await tester.pump();
+    expect(copied, 'new source');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'language picker changes presentation without changing copied code',
+    (tester) async {
+      await showCode(tester, language: 'unknown-language');
+      expect(find.text('Plain text'), findsOneWidget);
+      await tester.tap(find.text('Plain text'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dart'));
+      await tester.pumpAndSettle();
+      await waitForHighlight(tester);
+      expect(find.text('Dart'), findsOneWidget);
+      await tester.tap(find.text('Copy'));
+      await tester.pump();
+      expect(copied, sample);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('clipboard failure reports an error without claiming success', (
+    tester,
+  ) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          throw PlatformException(code: 'unavailable');
+        }
+        return null;
+      },
+    );
+    await showCode(tester);
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not copy code. Please try again.'), findsOneWidget);
+    expect(find.text('Copied'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('syntax colours arrive without changing an active selection', (
+    tester,
+  ) async {
+    await showCode(tester);
+    await tester.pump();
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion))
+        .selectAll(SelectionChangedCause.keyboard);
+    await waitForHighlight(tester);
+    await copySelection(tester);
+    expect(copied, sample);
+    final source = tester.widget<Text>(find.byKey(codeFinder));
+    final colors = (source.textSpan! as TextSpan).children!
+        .cast<TextSpan>()
+        .map((s) => s.style!.color)
+        .toSet();
+    expect(colors.length, greaterThan(2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('many tiny fences have bounded panels without losing text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await showCode(
+      tester,
+      html: [
+        for (var i = 0; i < 20; i++)
+          '<pre><code class="language-text">fence-$i</code></pre>',
+      ].join(),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MessageCodeBlock), findsNWidgets(8));
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion))
+        .selectAll(SelectionChangedCause.keyboard);
+    await tester.pump();
+    await copySelection(tester);
+    for (var i = 0; i < 20; i++) {
+      expect(copied, contains('fence-$i'));
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('One Dark Vivid colours are retained in $brightness', (
+      tester,
+    ) async {
+      const code =
+          '// Greeting\nFuture<void> greet(String name) async {\n  final message = "Hello";\n  final count = 42;\n  await room.send(message, ready: true);\n  print(room.name);\n}';
+      await tester.pumpWidget(
+        BloatApplication(
+          theme: bloatTheme(brightness),
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: SizedBox(
+                width: 700,
+                child: MessageCodeBlock(
+                  code: code,
+                  language: 'dart',
+                  style: const TextStyle(fontSize: 14),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await waitForHighlight(tester);
+      final source = tester.widget<Text>(find.byKey(codeFinder));
+      final spans = (source.textSpan! as TextSpan).children!.cast<TextSpan>();
+      // The requested upstream palette deliberately mutes comments and reuses
+      // colours for related roles; don't invent extra colours to hit a count.
+      for (final entry in <String, Color>{
+        '// Greeting': const Color(0xff5c6370),
+        'Future': const Color(0xffe5c07b),
+        'String': const Color(0xffe5c07b),
+        'greet': const Color(0xff61afef),
+        'final': const Color(0xffd55fde),
+        'true': const Color(0xffd55fde),
+        'message': const Color(0xffbbbbbb),
+        '"Hello"': const Color(0xff89ca78),
+        '42': const Color(0xffd19a66),
+        'send': const Color(0xff61afef),
+        'ready': const Color(0xffef596f),
+      }.entries) {
+        expect(
+          spans
+              .where((span) => span.text == entry.key)
+              .map((span) => span.style!.color),
+          isNotEmpty,
+          reason: entry.key,
+        );
+        expect(
+          spans
+              .where((span) => span.text == entry.key)
+              .map((span) => span.style!.color),
+          everyElement(entry.value),
+          reason: entry.key,
+        );
+      }
+      expect(source.style!.color, const Color(0xffbbbbbb));
+      final surfaces = tester.widgetList<DecoratedBox>(
+        find.ancestor(
+          of: find.byKey(codeFinder),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(
+        surfaces.map((box) => (box.decoration as BoxDecoration).color),
+        contains(const Color(0xff282c34)),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+      'JSON uses One Dark Vivid key and value colours in $brightness',
+      (tester) async {
+        await tester.pumpWidget(
+          BloatApplication(
+            theme: bloatTheme(brightness),
+            home: CupertinoPageScaffold(
+              child: Center(
+                child: SizedBox(
+                  width: 600,
+                  child: const MessageCodeBlock(
+                    code: '{"name": "Bloat", "count": 42, "ready": true}',
+                    language: 'json',
+                    style: TextStyle(fontSize: 14),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await waitForHighlight(tester);
+        final source = tester.widget<Text>(find.byKey(codeFinder));
+        final spans = (source.textSpan! as TextSpan).children!.cast<TextSpan>();
+        Color colorOf(String text) =>
+            spans.firstWhere((span) => span.text == text).style!.color!;
+        expect(colorOf('"name"'), const Color(0xffef596f));
+        expect(colorOf('"Bloat"'), const Color(0xff89ca78));
+        expect(colorOf('42'), const Color(0xffd19a66));
+        expect(colorOf('true'), const Color(0xffd19a66));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  for (final palette in BloatPalette.values) {
+    testWidgets('readable code panel in ${palette.name}', (tester) async {
+      const capture = bool.fromEnvironment('BLOAT_CAPTURE_CODE');
+      final key = GlobalKey();
+      if (capture) {
+        await tester.runAsync(() async {
+          for (final entry in {
+            '.AppleSystemUIFont': '/System/Library/Fonts/SFNS.ttf',
+            'Menlo': '/System/Library/Fonts/Menlo.ttc',
+            'DejaVu Sans Mono': '/System/Library/Fonts/Menlo.ttc',
+          }.entries) {
+            final file = File(entry.value);
+            if (file.existsSync()) {
+              await (FontLoader(entry.key)..addFont(
+                    Future.value(ByteData.sublistView(file.readAsBytesSync())),
+                  ))
+                  .load();
+            }
+          }
+          await (FontLoader('packages/cupertino_icons/CupertinoIcons')..addFont(
+                rootBundle.load(
+                  'packages/cupertino_icons/assets/CupertinoIcons.ttf',
+                ),
+              ))
+              .load();
+        });
+      }
+      final preferences = AppearancePreferences(palette: palette);
+      await tester.pumpWidget(
+        BloatApplication(
+          theme: BloatThemeData(
+            glass: bloatGlassTheme(preferences),
+            preferences: preferences,
+          ),
+          home: RepaintBoundary(
+            key: key,
+            child: CupertinoPageScaffold(
+              child: Center(
+                child: SizedBox(
+                  width: 660,
+                  child: BloatSelectionArea(
+                    child: MessageText(
+                      body: '',
+                      formattedBody: '<p>Here is the example with readable code and a separate line gutter:</p><pre><code class="language-dart">// Send a friendly greeting.\nFuture&lt;void&gt; greet(String name) async {\n  final message = "Hello, \$name!";\n\n  await room.send(message);\n  print(message);\n}</code></pre><p>Indentation and blank lines are preserved when you copy.</p>',
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await waitForHighlight(tester);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      if (capture) {
+        final boundary =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final output = Directory('../../.tools/code-previews')
+            ..createSync(recursive: true);
+          final image = await boundary.toImage(pixelRatio: 2);
+          try {
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            await File('${output.path}/${palette.name}.png')
+                .writeAsBytes(bytes.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+}

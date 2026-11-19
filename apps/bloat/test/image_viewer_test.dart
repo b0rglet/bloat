@@ -1,0 +1,274 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:bloat/app/glass_widgets.dart';
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/features/media/attachment_view.dart';
+import 'package:bloat/features/media/image_viewer.dart';
+import 'package:bloat/platform/desktop_services.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/glass_finders.dart';
+
+class _Desktop extends DesktopServices {
+  final saved = <(String, Uint8List, int?)>[];
+  @override
+  bool get filesAvailable => true;
+  @override
+  Future<bool> saveAttachment(
+    String name,
+    Uint8List bytes, {
+    int? viewId,
+  }) async {
+    saved.add((name, bytes, viewId));
+    return true;
+  }
+}
+
+void main() {
+  final bytes = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZGL+DwABFAEG1rmmRQAAAABJRU5ErkJggg==',
+  );
+
+  testWidgets('image viewer zooms, fits and closes with Escape', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Builder(
+          builder: (context) => BloatTextButton(
+            onPressed: () => showBloatDialog<void>(
+              context: context,
+              builder: (_) => ImageViewer(bytes: bytes, name: 'Picture.png'),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final interactive = tester.widget<InteractiveViewer>(
+      find.byType(InteractiveViewer),
+    );
+    expect(interactive.transformationController!.value.getMaxScaleOnAxis(), 1);
+    await tester.tap(findGlassTooltip('Zoom in'));
+    await tester.pump();
+    expect(
+      interactive.transformationController!.value.getMaxScaleOnAxis(),
+      greaterThan(1),
+    );
+    await tester.tap(find.text('Fit'));
+    await tester.pump();
+    expect(interactive.transformationController!.value.getMaxScaleOnAxis(), 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewer), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'opening an image reuses verified preview bytes without another download',
+    (tester) async {
+      var downloads = 0;
+      final desktop = _Desktop();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Center(
+            child: AttachmentView(
+              desktop: desktop,
+              attachment: Attachment(
+                name: 'Picture.png',
+                mime: 'image/png',
+                size: bytes.length,
+                image: true,
+                encrypted: true,
+              ),
+              status: SendStatus.sent,
+              load: () async {
+                downloads++;
+                return bytes;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Load preview'));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Image));
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageViewer), findsOneWidget);
+      expect(downloads, 1);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ImageViewer),
+          matching: find.text('Save…'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Image saved.'), findsOneWidget);
+      expect(desktop.saved.single.$1, 'Picture.png');
+      expect(desktop.saved.single.$2, same(bytes));
+      expect(
+        desktop.saved.single.$3,
+        defaultTargetPlatform == TargetPlatform.macOS
+            ? tester.view.viewId
+            : null,
+      );
+      expect(downloads, 1);
+    },
+  );
+
+  testWidgets('zoom controls respect bounds and zooming out clears pan', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      BloatApplication(
+        home: ImageViewer(bytes: bytes, name: 'Picture.png'),
+      ),
+    );
+    final transform = tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+        .transformationController!;
+    BloatIconButton button(String tooltip) => tester.widget<BloatIconButton>(
+      find.byWidgetPredicate(
+        (widget) => widget is BloatIconButton && widget.tooltip == tooltip,
+      ),
+    );
+    expect(button('Zoom out').onPressed, isNull);
+    for (var i = 0; i < 8; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pump();
+    }
+    expect(transform.value.getMaxScaleOnAxis(), 8);
+    expect(button('Zoom in').onPressed, isNull);
+    expect(find.text('8.0×'), findsOneWidget);
+    transform.value = Matrix4.identity()
+      ..translateByDouble(-40, -25, 0, 1)
+      ..scaleByDouble(1.2, 1.2, 1, 1);
+    await tester.pump();
+    await tester.tap(findGlassTooltip('Zoom out'));
+    await tester.pump();
+    expect(transform.value, Matrix4.identity());
+    expect(find.text('1.0×'), findsOneWidget);
+  });
+
+  testWidgets('double-click zooms around the image and fits again', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      BloatApplication(
+        home: ImageViewer(bytes: bytes, name: 'Picture.png'),
+      ),
+    );
+    final transform = tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer))
+        .transformationController!;
+    final image = find.byType(Image);
+    await tester.tap(image);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(image);
+    await tester.pumpAndSettle();
+    expect(transform.value.getMaxScaleOnAxis(), 2);
+    await tester.tap(image);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(image);
+    await tester.pumpAndSettle();
+    expect(transform.value, Matrix4.identity());
+  });
+
+  testWidgets('save handles pending, cancellation, errors and retry locally', (
+    tester,
+  ) async {
+    var calls = 0;
+    var save = Completer<bool>();
+    await tester.pumpWidget(
+      BloatApplication(
+        home: ImageViewer(
+          bytes: bytes,
+          name: 'Picture.png',
+          onSave: () {
+            calls++;
+            return save.future;
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Save…'));
+    await tester.pump();
+    expect(find.text('Saving…'), findsOneWidget);
+    await tester.tap(find.text('Saving…'));
+    expect(calls, 1);
+    save.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.text('Image saved.'), findsNothing);
+    save = Completer<bool>();
+    await tester.tap(find.text('Save…'));
+    save.completeError(StateError('unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not save this image. Try again.'), findsOneWidget);
+    save = Completer<bool>();
+    await tester.tap(find.text('Save…'));
+    save.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.text('Image saved.'), findsOneWidget);
+    expect(find.text('Could not save this image. Try again.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a replaced image resets zoom and ignores old save feedback', (
+    tester,
+  ) async {
+    final save = Completer<bool>();
+    Widget viewer(String name) => BloatApplication(
+      home: ImageViewer(bytes: bytes, name: name, onSave: () => save.future),
+    );
+    await tester.pumpWidget(viewer('First.png'));
+    await tester.tap(findGlassTooltip('Zoom in'));
+    await tester.pump();
+    await tester.tap(find.text('Save…'));
+    await tester.pump();
+    await tester.pumpWidget(viewer('Next.png'));
+    save.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.text('Next.png'), findsOneWidget);
+    expect(find.text('Image saved.'), findsNothing);
+    expect(find.text('1.0×'), findsOneWidget);
+    expect(find.text('Save…'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('viewer controls fit a narrow window with large text', (
+    tester,
+  ) async {
+      tester.view.reset();
+    tester.view.physicalSize = const Size(480, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      BloatApplication(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: ImageViewer(
+            bytes: bytes,
+            name: 'A long image file name that does not fit.png',
+            onSave: () async => true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Save…').hitTestable(), findsOneWidget);
+    expect(findGlassTooltip('Close image').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Save…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Image saved.'), findsOneWidget);
+  });
+}

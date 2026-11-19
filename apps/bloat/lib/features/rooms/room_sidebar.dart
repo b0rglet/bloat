@@ -1,3 +1,6 @@
+import '../../core/conversation_tools_backend.dart';
+import 'conversation_tools_dialog.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -12,7 +15,11 @@ import '../../app/symbols.dart';
 import '../../core/chat_controller.dart';
 import '../../core/account_navigation.dart';
 import '../../core/models.dart';
+import '../../core/maintenance_backend.dart';
+import '../../core/room_features_backend.dart';
+import '../../core/room_list_filter.dart';
 import '../../platform/desktop_shortcuts.dart';
+import 'room_discovery_dialog.dart';
 
 class RoomSidebar extends StatefulWidget {
   const RoomSidebar({
@@ -53,13 +60,20 @@ class RoomSidebar extends StatefulWidget {
 class _RoomSidebarState extends State<RoomSidebar> {
   final _search = TextEditingController();
   bool _menuOpen = false;
+  RoomListFilter _filter = RoomListFilter.all;
+  final _favouritePending = <(ChatController, String)>{};
 
   Future<void> _roomMenu(
     ChatController controller,
     String roomId,
     Offset position,
   ) async {
-    if (_menuOpen || !controller.canConfigureRoomNotifications) return;
+    final administration = controller.accountBackend;
+    if (_menuOpen ||
+        (!controller.canConfigureRoomNotifications &&
+            administration is! RoomAdministrationBackend)) {
+      return;
+    }
     final room = controller.rooms.value
         .where((r) => r.id == roomId)
         .firstOrNull;
@@ -69,24 +83,37 @@ class _RoomSidebarState extends State<RoomSidebar> {
     _menuOpen = true;
     final reveal = widget.controller.obscureConversation();
     try {
-      bool? desired;
+      String? desired;
       try {
-        desired = await showBloatMenu<bool>(
+        desired = await showBloatMenu<String>(
           context: context,
           position: position,
           items: [
-            BloatMenuItem(
-              value: !muted,
-              enabled: action?.busy != true && room.notificationMode != null,
-              child: Text(
-                action?.operation ??
-                    (room.notificationMode == null
-                        ? 'Notification settings unavailable'
-                        : muted
-                        ? 'Unmute conversation'
-                        : 'Mute conversation'),
+            if (controller.canConfigureRoomNotifications)
+              BloatMenuItem(
+                value: 'mute',
+                enabled: action?.busy != true && room.notificationMode != null,
+                child: Text(
+                  action?.operation ??
+                      (room.notificationMode == null
+                          ? 'Notification settings unavailable'
+                          : muted
+                          ? 'Unmute conversation'
+                          : 'Mute conversation'),
+                ),
               ),
-            ),
+            if (administration is RoomAdministrationBackend)
+              BloatMenuItem(
+                value: 'favourite',
+                enabled: !_favouritePending.contains((controller, roomId)),
+                child: Text(
+                  _favouritePending.contains((controller, roomId))
+                      ? 'Updating favourites…'
+                      : room.favourite
+                      ? 'Remove from favourites'
+                      : 'Add to favourites',
+                ),
+              ),
           ],
         );
       } finally {
@@ -94,7 +121,19 @@ class _RoomSidebarState extends State<RoomSidebar> {
         _menuOpen = false;
       }
       if (mounted && desired != null) {
-        await controller.setRoomMuted(roomId, desired);
+        if (desired == 'mute') {
+          await controller.setRoomMuted(roomId, !muted);
+        } else if (administration is RoomAdministrationBackend) {
+          setState(() => _favouritePending.add((controller, roomId)));
+          try {
+            await (administration as RoomAdministrationBackend)
+                .setRoomFavourite(roomId, !room.favourite);
+          } finally {
+            if (mounted) {
+              setState(() => _favouritePending.remove((controller, roomId)));
+            }
+          }
+        }
       }
     } catch (error) {
       if (mounted) {
@@ -102,7 +141,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
           context,
           error is ChatFailure
               ? error.message
-              : 'Could not change notification settings. Try again.',
+              : 'Could not update this conversation. Try again.',
         );
       }
     }
@@ -138,34 +177,54 @@ class _RoomSidebarState extends State<RoomSidebar> {
       ],
     ),
   );
-  Widget? _readBadges(ChatRoom room, BloatColors colors) {
+  List<({Widget child, double width})> _readBadges(
+    ChatRoom room,
+    BloatColors colors,
+  ) {
     if (room.unreadCount == 0 && room.mentionCount == 0 && !room.markedUnread) {
-      return null;
+      return const [];
     }
-    Widget badge(String label, String hint, bool highlight) => GlassTooltip(
-      message: hint,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-        decoration: BoxDecoration(
-          color: highlight ? colors.accent : colors.text.withValues(alpha: .08),
-          borderRadius: BorderRadius.circular(5),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w500,
-            color: highlight ? colors.accentText : colors.secondaryText,
+    ({Widget child, double width}) badge(
+      String label,
+      String hint,
+      bool highlight,
+    ) {
+      final style = DefaultTextStyle.of(context).style.copyWith(
+        fontSize: 10,
+        fontWeight: FontWeight.w500,
+        color: highlight ? colors.accentText : colors.secondaryText,
+      );
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textScaler: MediaQuery.textScalerOf(context),
+        textDirection: Directionality.of(context),
+        locale: Localizations.maybeLocaleOf(context),
+      )..layout();
+      final width = painter.width + 10;
+      painter.dispose();
+      return (
+        width: width,
+        child: GlassTooltip(
+          message: hint,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: highlight
+                  ? colors.accent
+                  : colors.text.withValues(alpha: .08),
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Text(label, style: style),
           ),
         ),
-      ),
-    );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 4,
-      children: [
-        if (room.markedUnread)
-          GlassTooltip(
+      );
+    }
+
+    return [
+      if (room.markedUnread)
+        (
+          width: 13,
+          child: GlassTooltip(
             message: 'Unread reminder',
             child: Icon(
               CupertinoIcons.bookmark,
@@ -174,20 +233,20 @@ class _RoomSidebarState extends State<RoomSidebar> {
               color: colors.accent,
             ),
           ),
-        if (room.unreadCount > 0)
-          badge(
-            room.unreadCount > 999 ? '999+' : '${room.unreadCount}',
-            '${room.unreadCount} unread messages',
-            false,
-          ),
-        if (room.mentionCount > 0)
-          badge(
-            room.mentionCount > 99 ? '@99+' : '@${room.mentionCount}',
-            '${room.mentionCount} unread mentions',
-            true,
-          ),
-      ],
-    );
+        ),
+      if (room.unreadCount > 0)
+        badge(
+          room.unreadCount > 999 ? '999+' : '${room.unreadCount}',
+          '${room.unreadCount} unread messages',
+          false,
+        ),
+      if (room.mentionCount > 0)
+        badge(
+          room.mentionCount > 99 ? '@99+' : '@${room.mentionCount}',
+          '${room.mentionCount} unread mentions',
+          true,
+        ),
+    ];
   }
 
   Widget _room(ChatRoom room, {AccountView? account}) {
@@ -202,6 +261,53 @@ class _RoomSidebarState extends State<RoomSidebar> {
         owner.selection.value?.id == room.id &&
         (!qualified || navigation?.activeAccountId == account.id);
     final colors = BloatTheme.of(context).colors;
+    final indicators = <({Widget child, double width})>[
+      if (owner.roomActions.value[room.id]?.busy == true ||
+          _favouritePending.contains((owner, room.id)))
+        (
+          width: 10,
+          child: CupertinoActivityIndicator(
+            key: qualified
+                ? ValueKey(('busy', ref!))
+                : ValueKey('room-busy-${room.id}'),
+            radius: 5,
+          ),
+        ),
+      if (room.favourite)
+        (
+          width: 12,
+          child: GlassTooltip(
+            message: 'Favourite',
+            child: Icon(
+              CupertinoIcons.star_fill,
+              size: 12,
+              color: colors.accent,
+            ),
+          ),
+        ),
+      if (room.notificationMode == RoomNotificationMode.muted)
+        (
+          width: 13,
+          child: GlassTooltip(
+            message: 'Notifications muted',
+            child: Icon(
+              CupertinoIcons.bell_slash,
+              key: qualified
+                  ? ValueKey(('muted', ref!))
+                  : ValueKey('room-muted-${room.id}'),
+              size: 13,
+              color: colors.secondaryText,
+            ),
+          ),
+        ),
+      ..._readBadges(room, colors),
+    ];
+    final indicatorWidth =
+        indicators.fold<double>(
+          0,
+          (width, indicator) => width + indicator.width,
+        ) +
+        (indicators.isEmpty ? 0 : (indicators.length - 1) * 6);
     return Padding(
       padding: const EdgeInsets.only(bottom: 1),
       child: Semantics(
@@ -229,81 +335,80 @@ class _RoomSidebarState extends State<RoomSidebar> {
                         roomId: room.id,
                       )),
               ),
-              child: Row(
-                children: [
-                  BloatSymbolIcon(
-                    room.encrypted ? BloatSymbol.lock : BloatSymbol.channel,
-                    size: 16,
-                    color:
-                        selected &&
-                            (!BloatChromeScope.isMacOSOf(context) ||
-                                BloatChromeScope.activeOf(context))
-                        ? colors.accent
-                        : colors.secondaryText,
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          room.name,
-                          textAlign: TextAlign.left,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight:
-                                selected ||
-                                    room.unreadCount > 0 ||
-                                    room.markedUnread
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                          ),
-                        ),
-                        if (showAccount)
-                          Text(
-                            account.userId,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: colors.secondaryText,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (owner.roomActions.value[room.id]?.busy == true) ...[
-                    const SizedBox(width: 6),
-                    CupertinoActivityIndicator(
-                      key: qualified
-                          ? ValueKey(('busy', ref!))
-                          : ValueKey('room-busy-${room.id}'),
-                      radius: 5,
-                    ),
-                  ],
-                  if (room.notificationMode == RoomNotificationMode.muted) ...[
-                    const SizedBox(width: 6),
-                    GlassTooltip(
-                      message: 'Notifications muted',
-                      child: Icon(
-                        CupertinoIcons.bell_slash,
-                        key: qualified
-                            ? ValueKey(('muted', ref!))
-                            : ValueKey('room-muted-${room.id}'),
-                        size: 13,
-                        color: colors.secondaryText,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Keep most of the row available for its title. Crowded status
+                  // indicators move below it and wrap at the user's text size.
+                  final stacked =
+                      indicators.isNotEmpty &&
+                      indicatorWidth + 6 > (constraints.maxWidth - 25) * .45;
+                  return Row(
+                    children: [
+                      BloatSymbolIcon(
+                        room.encrypted ? BloatSymbol.lock : BloatSymbol.channel,
+                        size: 16,
+                        color:
+                            selected &&
+                                (!BloatChromeScope.isMacOSOf(context) ||
+                                    BloatChromeScope.activeOf(context))
+                            ? colors.accent
+                            : colors.secondaryText,
                       ),
-                    ),
-                  ],
-                  if (_readBadges(room, colors) case final badge?) ...[
-                    const SizedBox(width: 6),
-                    badge,
-                  ],
-                ],
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              room.name,
+                              textAlign: TextAlign.left,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight:
+                                    selected ||
+                                        room.unreadCount > 0 ||
+                                        room.markedUnread
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                            if (showAccount)
+                              Text(
+                                account.userId,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: colors.secondaryText,
+                                ),
+                              ),
+                            if (stacked) ...[
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  for (final indicator in indicators)
+                                    indicator.child,
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (!stacked)
+                        for (final indicator in indicators) ...[
+                          const SizedBox(width: 6),
+                          indicator.child,
+                        ],
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -375,18 +480,25 @@ class _RoomSidebarState extends State<RoomSidebar> {
     final rooms = navigation.visibleRooms
         .where(
           (entry) =>
-              entry.room.name.toLowerCase().contains(query) ||
-              entry.account.userId.toLowerCase().contains(query),
+              _filter.includes(entry.room) &&
+              (entry.room.name.toLowerCase().contains(query) ||
+                  entry.account.userId.toLowerCase().contains(query)),
         )
         .toList();
     final invitations = navigation.invitations
         .where(
           (entry) =>
-              entry.invitation.name.toLowerCase().contains(query) ||
-              entry.invitation.inviterId.toLowerCase().contains(query) ||
-              entry.account.userId.toLowerCase().contains(query),
+              _filter.includesInvitations &&
+              (entry.invitation.name.toLowerCase().contains(query) ||
+                  entry.invitation.inviterId.toLowerCase().contains(query) ||
+                  entry.account.userId.toLowerCase().contains(query)),
         )
         .toList();
+    if (rooms.isEmpty &&
+        invitations.isEmpty &&
+        navigation.accounts.every((account) => account.controller != null)) {
+      return _emptyConversations(query);
+    }
     final rows = <Object>[];
     if (navigation.grouped) {
       for (final account in navigation.accounts) {
@@ -394,9 +506,10 @@ class _RoomSidebarState extends State<RoomSidebar> {
             navigation.selectedSpace!.accountId != account.id) {
           continue;
         }
-        final ownRooms = rooms
-            .where((entry) => entry.account.id == account.id)
-            .toList();
+        final ownRooms = favouritesFirst(
+          rooms.where((entry) => entry.account.id == account.id),
+          isFavourite: (entry) => entry.room.favourite,
+        );
         final ownInvites = invitations
             .where((entry) => entry.account.id == account.id)
             .toList();
@@ -420,9 +533,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
         rows.addAll(invitations);
       }
       rooms.sort((a, b) {
-        final byName = a.room.name.toLowerCase().compareTo(
-          b.room.name.toLowerCase(),
-        );
+        final byName = compareRoomFavourites(a.room, b.room);
         return byName != 0
             ? byName
             : a.account.userId.compareTo(b.account.userId);
@@ -430,10 +541,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
       rows.addAll(rooms);
     }
     if (rows.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(20),
-        child: Text('No conversations found.'),
-      );
+      return _emptyConversations(query);
     }
     return ListView.builder(
       key: const ValueKey('account-conversation-list'),
@@ -488,19 +596,74 @@ class _RoomSidebarState extends State<RoomSidebar> {
     );
   }
 
+  Widget _emptyConversations(String query) {
+    final filtered = _filter != RoomListFilter.all;
+    final message = query.isNotEmpty
+        ? 'No conversations found.'
+        : switch (_filter) {
+            RoomListFilter.unread => 'No unread conversations.',
+            RoomListFilter.mentions => 'No conversations with mentions.',
+            RoomListFilter.favourites => 'No favourites here yet. Right-click a conversation to add it to your favourites.',
+            RoomListFilter.all when _spaceTitle != null => 'No joined conversations in this Space. Browse its rooms to find one to join.',
+            RoomListFilter.all =>
+              'Start a conversation, join a room, or accept an invitation.',
+          };
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            message,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: BloatTheme.of(context).colors.secondaryText,
+            ),
+          ),
+          if (filtered || query.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            BloatTextButton(
+              key: const ValueKey('clear-conversation-filter'),
+              onPressed: () => setState(() {
+                _search.clear();
+                _filter = RoomListFilter.all;
+              }),
+              child: Text(
+                query.isNotEmpty
+                    ? filtered
+                          ? 'Clear search and filter'
+                          : 'Clear search'
+                    : 'Show all conversations',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => widget.navigation == null
-      ? _build(context)
-      : ListenableBuilder(
-          listenable: widget.navigation!,
-          builder: (context, _) => _build(context),
-        );
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.navigation ?? widget.controller.selectedSpace,
+    builder: (context, _) => _build(context),
+  );
 
   String? get _spaceTitle {
     final navigation = widget.navigation;
-    final space = navigation?.selectedSpace;
+    if (navigation == null) {
+      return widget.controller.rooms.value
+          .where(
+            (room) =>
+                room.isSpace &&
+                room.id == widget.controller.selectedSpace.value,
+          )
+          .firstOrNull
+          ?.name;
+    }
+    final space = navigation.selectedSpace;
     if (space == null) return null;
-    final account = navigation!.account(space.accountId);
+    final account = navigation.account(space.accountId);
     final name = account?.controller?.rooms.value
         .where((room) => room.id == space.spaceId)
         .firstOrNull
@@ -710,6 +873,131 @@ class _RoomSidebarState extends State<RoomSidebar> {
                 style: const TextStyle(fontSize: 12),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _filter.label,
+                      style: BloatTheme.of(context).text.small,
+                    ),
+                  ),
+                  if (_spaceTitle != null &&
+                      (widget.navigation
+                                  ?.account(
+                                    widget.navigation?.selectedSpace?.accountId,
+                                  )
+                                  ?.controller
+                                  ?.accountBackend ??
+                              widget.controller.accountBackend)
+                          is ConversationToolsBackend)
+                    BloatIconButton(
+                      tooltip: 'Manage Space rooms',
+                      icon: const Icon(CupertinoIcons.folder_badge_plus),
+                      onPressed: () {
+                        final selected = widget.navigation?.selectedSpace;
+                        final owner = selected == null
+                            ? widget.controller
+                            : widget.navigation
+                                  ?.account(selected.accountId)
+                                  ?.controller;
+                        final space = owner?.rooms.value
+                            .where(
+                              (r) =>
+                                  r.id ==
+                                  (selected?.spaceId ??
+                                      owner.selectedSpace.value),
+                            )
+                            .firstOrNull;
+                        if (owner != null && space != null) {
+                          showConversationTool(
+                            context,
+                            owner,
+                            space,
+                            RoomTool.children,
+                          );
+                        }
+                      },
+                    ),
+                  if (_spaceTitle != null &&
+                      (widget.navigation
+                                  ?.account(
+                                    widget.navigation?.selectedSpace?.accountId,
+                                  )
+                                  ?.controller
+                                  ?.accountBackend ??
+                              widget.controller.accountBackend)
+                          is RoomDiscoveryBackend)
+                    BloatIconButton(
+                      tooltip: 'Browse Space rooms',
+                      onPressed: () async {
+                        final selected = widget.navigation?.selectedSpace;
+                        final controller = selected == null
+                            ? widget.controller
+                            : widget.navigation!
+                                  .account(selected.accountId)
+                                  ?.controller;
+                        final space =
+                            selected?.spaceId ??
+                            controller?.selectedSpace.value;
+                        if (controller == null || space == null) return;
+                        final opened = await showRoomDiscovery(
+                          context,
+                          controller: controller,
+                          spaceId: space,
+                          spaceName: _spaceTitle,
+                        );
+                        if (mounted && opened == true && selected != null) {
+                          widget.navigation?.selectAccount(
+                            selected.accountId,
+                            revealSelection: true,
+                          );
+                        }
+                      },
+                      icon: const Icon(
+                        CupertinoIcons.square_grid_2x2,
+                        size: 16,
+                      ),
+                    ),
+                  BloatMenuButton<RoomListFilter>(
+                    key: const ValueKey('conversation-filter'),
+                    tooltip: 'Filter conversations',
+                    icon: const Icon(
+                      CupertinoIcons.line_horizontal_3_decrease,
+                      size: 16,
+                    ),
+                    onSelected: (value) => setState(() => _filter = value),
+                    itemBuilder: (_) => [
+                      for (final filter in RoomListFilter.values)
+                        BloatMenuItem(
+                          value: filter,
+                          searchLabel: filter.label,
+                          child: Semantics(
+                            selected: filter == _filter,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  child: filter == _filter
+                                      ? const Icon(
+                                          CupertinoIcons.check_mark,
+                                          size: 14,
+                                        )
+                                      : null,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(filter.label),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
             ValueListenableBuilder(
               valueListenable: widget.controller.verificationOffers,
               builder: (context, offers, _) => offers.isEmpty
@@ -738,36 +1026,30 @@ class _RoomSidebarState extends State<RoomSidebar> {
                       ]),
                       builder: (context, _) {
                         final query = _search.text.trim().toLowerCase();
-                        final rooms =
-                            (widget.navigation?.visibleRooms.map(
-                                      (entry) => entry.room,
-                                    ) ??
-                                    widget.controller.visibleRooms)
-                                .where(
-                                  (r) => r.name.toLowerCase().contains(query),
-                                )
-                                .toList();
+                        final rooms = favouritesFirst(
+                          (widget.navigation?.visibleRooms.map(
+                                    (entry) => entry.room,
+                                  ) ??
+                                  widget.controller.visibleRooms)
+                              .where(
+                                (r) =>
+                                    _filter.includes(r) &&
+                                    r.name.toLowerCase().contains(query),
+                              ),
+                          isFavourite: (room) => room.favourite,
+                        );
                         final invites = widget.controller.invitations.value
                             .where(
                               (i) =>
-                                  i.name.toLowerCase().contains(query) ||
-                                  i.inviterId.toLowerCase().contains(query),
+                                  _filter.includesInvitations &&
+                                  (i.name.toLowerCase().contains(query) ||
+                                      i.inviterId.toLowerCase().contains(
+                                        query,
+                                      )),
                             )
                             .toList();
                         if (rooms.isEmpty && invites.isEmpty) {
-                          return Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Text(
-                              query.isEmpty
-                                  ? 'Start a conversation, join a room, or accept an invitation.'
-                                  : 'No conversations found.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                height: 1.5,
-                                color: colors.secondaryText,
-                              ),
-                            ),
-                          );
+                          return _emptyConversations(query);
                         }
                         return ListView.builder(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -948,6 +1230,20 @@ class _RoomSidebarState extends State<RoomSidebar> {
                             ),
                           ),
                   ),
+                  if (widget.controller.accountBackend
+                      case final SearchIndexStatusBackend source)
+                    ValueListenableBuilder<ConnectionStatus>(
+                      valueListenable: widget.controller.connection,
+                      builder: (context, status, indicator) =>
+                          status == ConnectionStatus.expired ||
+                              status == ConnectionStatus.stopped
+                          ? const SizedBox.shrink()
+                          : indicator!,
+                      child: _SearchIndexIndicator(
+                        key: ObjectKey(source),
+                        source: source,
+                      ),
+                    ),
                   if (widget.onAddAccount != null)
                     BloatIconButton(
                       key: const ValueKey('add-account'),
@@ -990,4 +1286,53 @@ class _RoomSidebarState extends State<RoomSidebar> {
       ),
     );
   }
+}
+
+class _SearchIndexIndicator extends StatefulWidget {
+  const _SearchIndexIndicator({super.key, required this.source});
+  final SearchIndexStatusBackend source;
+
+  @override
+  State<_SearchIndexIndicator> createState() => _SearchIndexIndicatorState();
+}
+
+class _SearchIndexIndicatorState extends State<_SearchIndexIndicator> {
+  late final _updates = widget.source.watchSearchIndex();
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<SearchIndexStatus>(
+    stream: _updates,
+    builder: (context, snapshot) {
+      final status = snapshot.data;
+      if (!snapshot.hasError &&
+          (snapshot.connectionState == ConnectionState.done ||
+              status == null ||
+              status == SearchIndexStatus.ready)) {
+        return const SizedBox.shrink();
+      }
+      final busy = status == SearchIndexStatus.indexing && !snapshot.hasError;
+      final message = snapshot.hasError
+          ? 'Search indexing status is unavailable.'
+          : busy
+          ? 'Indexing cached messages. Searches may take longer while Bloat catches up.'
+          : 'Search indexing paused. Bloat will retry automatically.';
+      return GlassTooltip(
+        message: message,
+        excludeFromSemantics: true,
+        child: Semantics(
+          label: message,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            child: busy
+                ? const CupertinoActivityIndicator(radius: 7)
+                : Icon(
+                    CupertinoIcons.exclamationmark_circle,
+                    size: 15,
+                    color: BloatTheme.of(context).colors.secondaryText,
+                  ),
+          ),
+        ),
+      );
+    },
+  );
 }

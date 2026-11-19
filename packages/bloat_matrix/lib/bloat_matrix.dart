@@ -3,3 +3,4 @@ library;
 
 export 'src/models.dart';
 export 'src/client.dart';
+export 'src/room_features.dart';

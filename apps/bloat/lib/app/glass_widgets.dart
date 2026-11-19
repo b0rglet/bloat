@@ -33,16 +33,21 @@ class BloatButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = GlassTheme.of(context);
+    final effectiveStyle =
+        style == GlassButtonStyle.tinted &&
+            GlassTheme.platformOf(context) == TargetPlatform.macOS
+        ? GlassButtonStyle.secondary
+        : style;
     return BloatControlInk(
       color: onPressed == null
           ? theme.disabledForeground
-          : style == GlassButtonStyle.filled
+          : effectiveStyle == GlassButtonStyle.filled
           ? theme.accentForeground
           : theme.foreground,
       child: GlassButton(
         shadow: false,
         onPressed: onPressed,
-        style: style,
+        style: effectiveStyle,
         padding: padding,
         borderRadius: BorderRadius.circular(
           GlassTheme.platformOf(context) == TargetPlatform.macOS ? 8 : 6,
@@ -199,11 +204,13 @@ class BloatSwitchTile extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.subtitle,
+    this.dense = false,
     this.contentPadding = EdgeInsets.zero,
   });
   final Widget title;
   final Widget? subtitle;
   final bool value;
+  final bool dense;
   final ValueChanged<bool>? onChanged;
   final EdgeInsetsGeometry contentPadding;
 
@@ -213,7 +220,9 @@ class BloatSwitchTile extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onChanged == null ? null : () => onChanged!(!value),
       child: Padding(
-        padding: contentPadding.add(const EdgeInsets.symmetric(vertical: 10)),
+        padding: contentPadding.add(
+          EdgeInsets.symmetric(vertical: dense ? 2 : 10),
+        ),
         child: Row(
           children: [
             Expanded(

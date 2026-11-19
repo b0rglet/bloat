@@ -40,7 +40,7 @@ final _events = _eventChannel.receiveBroadcastStream().expand<DesktopEvent>((
     ],
     'files' => [
       DesktopFilesDropped(
-        DesktopFile.decodeSelection(event['files'] as List),
+        _decodeFiles(event['files'] as List),
         context: DesktopDropContext.decode(event['context'] as Map),
       ),
     ],
@@ -400,6 +400,16 @@ class DesktopAuthentication {
       _invokeForView<void>(_viewId, 'authentication.cancel');
 }
 
+List<DesktopFile> _decodeFiles(List values) => DesktopFile.decodeSelection(
+  values,
+  read: (id, offset, length) async => (await _invoke<Uint8List>('files.read', {
+    'id': id,
+    'offset': offset,
+    'length': length,
+  }))!,
+  close: (id) => _invoke<void>('files.closeRead', {'id': id}),
+);
+
 class DesktopFiles {
   const DesktopFiles._(this._viewId);
   final int? _viewId;
@@ -420,12 +430,25 @@ class DesktopFiles {
   }
 
   /// Cancellation throws DesktopException(cancelled); absent clipboard files return an empty list.
-  Future<List<DesktopFile>> pick() async => DesktopFile.decodeSelection(
-    (await _invokeForView<List>(_viewId, 'files.pick'))!,
-  );
-  Future<List<DesktopFile>> paste() async => DesktopFile.decodeSelection(
-    (await _invokeForView<List>(_viewId, 'files.paste'))!,
-  );
+  Future<List<DesktopFile>> pick() async =>
+      _decodeFiles((await _invokeForView<List>(_viewId, 'files.pick'))!);
+  Future<List<DesktopFile>> paste() async =>
+      _decodeFiles((await _invokeForView<List>(_viewId, 'files.paste'))!);
+
+  /// Pick an explicit destination for a bounded, atomic file export.
+  /// Null means the user cancelled. The destination is replaced only by commit.
+  Future<DesktopFileSave?> beginSave(String name) async {
+    if (name.isEmpty) {
+      throw const DesktopException(
+        DesktopErrorCode.invalidInput,
+        'A filename is required.',
+      );
+    }
+    final id = await _invokeForView<String>(_viewId, 'files.beginSave', {
+      'name': name,
+    });
+    return id == null ? null : DesktopFileSave._(_viewId, id);
+  }
 
   /// False means the user cancelled the save dialog.
   Future<bool> save(String name, Uint8List bytes) async {
@@ -441,5 +464,69 @@ class DesktopFiles {
       'name': name,
       'bytes': bytes,
     }))!;
+  }
+}
+
+/// An opaque, user-authorized destination. Always commit or cancel it.
+/// Writes are serialized; at most [maximumChunkBytes] crosses the channel at once.
+class DesktopFileSave {
+  DesktopFileSave._(this._viewId, this._id);
+  static const maximumChunkBytes = 256 * 1024;
+  final int? _viewId;
+  final String _id;
+  Future<void> _pending = Future<void>.value();
+  bool _finished = false;
+  bool _failed = false;
+
+  Future<void> _enqueue(String method, [Uint8List? bytes]) {
+    final operation = _pending.then((_) async {
+      if (_failed && method != 'files.cancelSave') {
+        throw const DesktopException(
+          DesktopErrorCode.failed,
+          'The file export failed. Cancel it and start again.',
+        );
+      }
+      try {
+        await _invokeForView<void>(_viewId, method, {
+          'id': _id,
+          'bytes': ?bytes,
+        });
+      } catch (_) {
+        _failed = true;
+        rethrow;
+      }
+    });
+    _pending = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  Future<void> write(Uint8List bytes) {
+    if (_finished || bytes.isEmpty || bytes.length > maximumChunkBytes) {
+      return Future.error(
+        const DesktopException(
+          DesktopErrorCode.invalidInput,
+          'Invalid file export chunk or closed destination.',
+        ),
+      );
+    }
+    return _enqueue('files.writeSave', Uint8List.fromList(bytes));
+  }
+
+  Future<void> commit() {
+    if (_finished) {
+      return Future.error(
+        const DesktopException(
+          DesktopErrorCode.invalidInput,
+          'The file export is already closed.',
+        ),
+      );
+    }
+    _finished = true;
+    return _enqueue('files.commitSave');
+  }
+
+  Future<void> cancel() {
+    _finished = true;
+    return _enqueue('files.cancelSave');
   }
 }

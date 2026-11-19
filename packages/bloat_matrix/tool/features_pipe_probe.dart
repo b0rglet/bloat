@@ -162,7 +162,7 @@ Future<void> main() async {
               a['query'] as String,
               roomId: a['room'] as String?,
             )
-            .first
+            .firstWhere((batch) => batch.complete && !batch.invalidated)
             .timeout(const Duration(seconds: 30));
         return [
           for (final result in batch.results)

@@ -161,6 +161,33 @@ class SessionVault {
     }
   }
 
+  Future<({ArchivedAccountInfo info, String secret})?> readArchivedKey(
+    String id,
+  ) async {
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(id)) {
+      throw const FormatException('Invalid store ID');
+    }
+    final encoded = await _read('$namespace.archived-store.$id');
+    if (encoded == null) return null;
+    if (jsonDecode(encoded)
+        case {
+          'storeId': final String storeId,
+          'userId': final String userId,
+          'deviceId': final String deviceId,
+          'storeSecret': final String secret,
+        }
+        when storeId == id &&
+            userId.isNotEmpty &&
+            deviceId.isNotEmpty &&
+            secret.isNotEmpty) {
+      return (
+        info: (storeId: id, userId: userId, deviceId: deviceId),
+        secret: secret,
+      );
+    }
+    throw const FormatException('Invalid archive key record');
+  }
+
   Future<void> preserveStoreKey(StoredAccount account) async {
     // Retain access to the local crypto store without retaining a login token.
     try {
@@ -173,6 +200,14 @@ class SessionVault {
           'deviceId': account.deviceId,
         }),
       );
+      await AccountRegistry(
+        namespace: namespace,
+        storage: storage,
+      ).rememberArchive((
+        storeId: account.storeId,
+        userId: account.userId,
+        deviceId: account.deviceId,
+      ));
     } catch (_) {
       throw ChatFailure(
         'Could not preserve the local encryption key. $secureStorageRecovery before signing out.',
@@ -191,6 +226,10 @@ class SessionVault {
       if (await _read(key) != null) {
         await _delete(key);
       }
+      await AccountRegistry(
+        namespace: namespace,
+        storage: storage,
+      ).forgetArchive(storeId);
     } catch (_) {
       throw ChatFailure(
         'Could not remove the saved local encryption key. $secureStorageRecovery and retry.',

@@ -96,6 +96,7 @@ class BloatTextField extends StatefulWidget {
     this.focusNode,
     this.placeholder,
     this.label,
+    this.showLabel = true,
     this.helper,
     this.error,
     this.leading,
@@ -125,6 +126,7 @@ class BloatTextField extends StatefulWidget {
   final Widget? leading, trailing;
   final ValueChanged<String>? onChanged, onSubmitted;
   final bool enabled,
+      showLabel,
       readOnly,
       autofocus,
       obscureText,
@@ -236,7 +238,7 @@ class _BloatTextFieldState extends State<BloatTextField> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.label != null)
+        if (widget.label != null && widget.showLabel)
           Padding(
             padding: const EdgeInsets.only(bottom: 5),
             child: ExcludeSemantics(

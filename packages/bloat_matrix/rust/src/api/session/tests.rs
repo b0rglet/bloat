@@ -721,10 +721,12 @@ async fn side_view_shares_sdk_ownership_and_has_independent_cancellation() {
     ));
     assert!(parent.timeline_view().is_err());
     assert!(view.timeline_view().is_err());
-    for op in [4, 11, 12, 14, 18, 24, 25, 76, 82, 86, 93, 97] {
+    for op in [
+        4, 11, 12, 14, 18, 24, 25, 76, 82, 86, 93, 97, 190, 191, 195, 196, 197, 199, 200, 202, 205,
+    ] {
         assert!(!view.allows_operation(op), "side view accepted {op}");
     }
-    for op in [5, 6, 7, 10, 26, 37, 43, 70, 71, 81] {
+    for op in [5, 6, 7, 10, 26, 37, 43, 70, 71, 81, 180, 184, 194] {
         assert!(view.allows_operation(op));
     }
     view.shutdown().await;

@@ -126,36 +126,82 @@ Future<void> main() async {
     );
     if (!original.attachment!.encrypted ||
         original.attachment!.name != 'tls-download.bin' ||
-        original.attachment!.size != 32768) {
+        original.attachment!.size != 20 * 1024 * 1024 + 13) {
       throw StateError('The TLS download lost encrypted metadata.');
     }
-    // This process has a new store and has never fetched this attachment.
-    final bytes = await activeSession.downloadAttachment(
+    // This process has a new store: the production ABI must stage and verify
+    // the entire encrypted file without the former16MiB limit or tuple/handle
+    // ownership bug. Keep the probe itself streaming too.
+    var received = 0;
+    await for (final bytes in activeSession.downloadAttachmentStream(
       roomId: room,
       messageId: original.eventId!,
-    );
-    if (bytes.length != 32768 ||
-        bytes.indexed.any((pair) => pair.$2 != pair.$1 % 251)) {
-      throw StateError('The encrypted TLS download changed file bytes.');
+      contentRevision: original.attachment!.contentRevision,
+    )) {
+      if (bytes.isEmpty ||
+          bytes.length > 256 * 1024 ||
+          bytes.indexed.any((pair) => pair.$2 != (received + pair.$1) % 251)) {
+        throw StateError(
+          'The streamed encrypted TLS download changed file bytes.',
+        );
+      }
+      received += bytes.length;
+    }
+    if (received != 20 * 1024 * 1024 + 13) {
+      throw StateError('Incomplete streamed download.');
+    }
+    final pending = activeSession
+        .downloadAttachmentStream(
+          roomId: room,
+          messageId: original.eventId!,
+          contentRevision: original.attachment!.contentRevision,
+        )
+        .listen((_) {}, onError: (Object error) => streamError = error);
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+    await pending.cancel().timeout(const Duration(seconds: 5));
+    if ((await coreVersion()).isEmpty) {
+      throw StateError('Transfer cancellation broke transport.');
     }
     marker('trusted_media_upload');
-    await activeSession.sendAttachment(
+    const size = 20 * 1024 * 1024 + 13;
+    Stream<Uint8List> payload() async* {
+      for (var offset = 0; offset < size;) {
+        final length = (size - offset).clamp(0, 256 * 1024);
+        yield Uint8List.fromList(
+          List.generate(length, (index) => ((offset + index) * 7 + 19) % 251),
+        );
+        offset += length;
+      }
+    }
+
+    await activeSession.sendAttachmentStream(
       roomId: room,
       name: 'tls-upload.bin',
       mime: 'application/octet-stream',
-      bytes: Uint8List.fromList(
-        List.generate(49152, (index) => (index * 7 + 19) % 251),
-      ),
+      size: size,
+      chunks: payload(),
     );
-    await until(
-      () => messages.any(
+    marker('trusted_media_upload_queued');
+    final observedUploadStates = <String>{};
+    await until(() {
+      final uploads = messages.where(
         (message) =>
-            message.isOwn &&
-            message.eventId != null &&
-            message.attachment?.name == 'tls-upload.bin' &&
-            message.attachment?.encrypted == true,
-      ),
-    );
+            message.isOwn && message.attachment?.name == 'tls-upload.bin',
+      );
+      for (final message in uploads) {
+        final state =
+            'upload_${message.status.name}_'
+            '${message.eventId == null ? 'local' : 'remote'}_'
+            '${message.attachment!.encrypted ? 'encrypted' : 'clear'}';
+        if (observedUploadStates.add(state)) marker(state);
+        if (message.status == MessageStatus.failed) {
+          throw StateError('The streamed upload failed in the send queue.');
+        }
+      }
+      return uploads.any(
+        (message) => message.eventId != null && message.attachment!.encrypted,
+      );
+    });
     final uploaded = messages.singleWhere(
       (message) =>
           message.isOwn && message.attachment?.name == 'tls-upload.bin',

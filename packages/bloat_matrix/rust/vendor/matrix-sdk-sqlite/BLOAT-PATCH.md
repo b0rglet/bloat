@@ -22,3 +22,60 @@ Publication is a separate repository action requiring authorization; that
 maintenance policy adds no restriction to the Apache-2.0 license grants. The
 verified archive plus matrix-sdk-sqlite.patch reconstructs this directory;
 all files remain pinned native build inputs.
+
+Large attachments also use SDK-owned chunked storage. Media-store schema v3
+adds encrypted chunks capped at 256 KiB per read/write, with contiguous offsets,
+optional expected lengths, atomic completion and a single enqueue claim. A
+normal media parent row preserves SDK retention protection, upload-key changes
+and deletion; foreign-key cascades move or remove every chunk together. Cache
+limits count the full stored attachment length. Chunk staging requires the
+StoreCipher and has no plaintext fallback.
+
+Bloat opens each account under its exclusive account lease. A fresh store open
+removes incomplete staging. Once both stores are open, the SDK enumerates every
+primary and dependent send-queue reference before collecting completed,
+protected staging with no durable owner. An enumeration failure prevents this
+cleanup. Completed queued files survive restart; unprotected downloaded cache
+entries retain the ordinary SDK retention policy.
+
+The event cache also exposes bounded local context around a stable event ID.
+It follows stored room/thread chunk links, stops at real gaps, and preserves
+unknown continuations when topology is missing or the cached live tail is
+reached. Stored replacements hydrate the original event's bundled edit without
+changing its identity or encryption metadata. Offline message navigation uses
+this SDK data; it does not maintain a second timeline store.
+
+Local search is owned by the same encrypted event store. Schema v19 records
+hashed dirty-event keys transactionally with every event insert/update/delete,
+including thread-only history and store-only decryption. Bounded catch-up writes
+an account-wide authenticated encrypted Tantivy index and acknowledges each key
+only after committing, with a sequence check that preserves concurrent changes.
+Missing derived index data is rebuilt from retained SDK events. Source keys,
+message text, IDs and timestamps never enter a plaintext search database.
+
+Effective-message projection validates replacements and chooses raw timestamp /
+event-ID order. Relation rows are processed incrementally; a redacted direct
+copy overrides a stale bundled replacement even after losing its relation.
+Search readers pin their index generation and page by date/sequence without a
+history, age, or total-result cap. A keyed semantic digest separates sensitive
+body/authenticity changes from unchanged ciphertext rewrites and timeline
+relinking; the adapter invalidates open search views for those changes.
+
+SDK-created persistent event caches retain encrypted event content when resetting
+all timeline links after ignored-user changes or missed broadcasts. Explicit
+per-room deletion still removes source history and schedules index deletion.
+Search handles apply the SDK's current ignored-user list. Existing unconfigured
+standalone store callers retain the original clear-all behavior.
+
+Event-cache schema v20 stores each linked chunk's exact event count alongside
+its links. Opening a conversation for the first time in a process can initialize
+the SDK ordering tracker by reading one row per chunk. The migration backfills
+counts from existing room and thread links in one transaction. SQLite triggers
+keep counts consistent with inserted, deleted and moved links, including on
+rollback. Gap chunks retain a count of zero.
+
+Focused network history inserts missing events through the same encrypted
+event store and dirty outbox. Context snapshots preserve current sync data and
+can apply server redactions. They do not manufacture links across server gaps.
+A closing search owner waits for in-flight writer work and rejects subsequent
+writes through old handles. Store reopen enables its writer again.

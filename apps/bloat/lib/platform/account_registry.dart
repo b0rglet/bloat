@@ -34,6 +34,14 @@ class StoredAccountInfo {
   };
 }
 
+typedef ArchivedAccountInfo = ({
+  String storeId,
+  String userId,
+  String deviceId,
+});
+
+typedef ArchiveCatalog<T> = ({List<T> entries, int unreadable});
+
 class DuplicateAccountFailure extends ChatFailure {
   const DuplicateAccountFailure()
     : super(
@@ -131,6 +139,87 @@ class AccountRegistry {
     }
     return entries;
   }
+
+  String get _archiveKey => '$namespace.archives.v1';
+
+  Future<Map<String, ArchivedAccountInfo>> _archiveCatalog() async {
+    final record = await _storage.read(_archiveKey);
+    final result = <String, ArchivedAccountInfo>{};
+    if (record != null) {
+      for (final entry in jsonDecode(record) as List) {
+        final id = entry['storeId'] as String;
+        _validateStoreId(id);
+        result[id] = (
+          storeId: id,
+          userId: entry['userId'] as String,
+          deviceId: entry['deviceId'] as String,
+        );
+      }
+    }
+    return result;
+  }
+
+  Future<void> _writeArchives(Map<String, ArchivedAccountInfo> entries) =>
+      entries.isEmpty
+      ? _storage.delete(_archiveKey)
+      : _storage.write(
+          _archiveKey,
+          jsonEncode([
+            for (final a in entries.values)
+              {
+                'storeId': a.storeId,
+                'userId': a.userId,
+                'deviceId': a.deviceId,
+              },
+          ]),
+        );
+
+  Future<void> rememberArchive(ArchivedAccountInfo info) =>
+      _transaction(() async {
+        _validateStoreId(info.storeId);
+        final archives = await _archiveCatalog();
+        if (archives[info.storeId] == info) return;
+        archives[info.storeId] = info;
+        await _writeArchives(archives);
+      });
+
+  Future<void> forgetArchive(String id) => _transaction(() async {
+    final archives = await _archiveCatalog();
+    if (archives.remove(id) != null) await _writeArchives(archives);
+  });
+
+  /// Older sign-outs left a protected record keyed by their local directory ID.
+  /// Import descriptors only. The secret is read again on demand by the reader.
+  Future<ArchiveCatalog<ArchivedAccountInfo>> listArchives(
+    Iterable<String> localStores,
+  ) => _transaction(() async {
+    final active = (await _catalog()).map((a) => a.storeId).toSet();
+    final legacy = await _storage.read(_legacyKey);
+    if (legacy != null) active.add(StoredAccount.decode(legacy).storeId);
+    final archives = await _archiveCatalog();
+    var imported = false, unreadable = 0;
+    for (final id in localStores.toSet().difference(active)) {
+      _validateStoreId(id);
+      if (archives.containsKey(id)) continue;
+      try {
+        final record = await vaultForAccount(id).readArchivedKey(id);
+        if (record == null) continue;
+        archives[id] = record.info;
+        imported = true;
+      } catch (_) {
+        // A damaged or locked legacy record must not hide other retained stores.
+        unreadable++;
+      }
+    }
+    if (imported) await _writeArchives(archives);
+    return (
+      entries: [
+        for (final a in archives.values)
+          if (!active.contains(a.storeId)) a,
+      ],
+      unreadable: unreadable,
+    );
+  });
 
   Future<void> _writeCatalog(List<StoredAccountInfo> entries) => _storage.write(
     _catalogKey,

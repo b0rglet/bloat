@@ -26,14 +26,32 @@ use crate::ffi::StreamSink;
 impl ChatSession {
     pub async fn security_status(&self) -> Result<AccountSecurity, CoreError> {
         let encryption = self.client.encryption();
-        let user_id = self.client.user_id().ok_or_else(security_error)?;
+        // A cancelled first setup can leave locally generated keys before
+        // publication. Keep setup available until the server has the identity.
+        let locally_verified = encryption.verification_state().get() == VerificationState::Verified;
+        // A verified device already has the SDK's server-observed cross-signature.
+        // Keep ordinary verified-account checks usable offline. Only ambiguous
+        // first-setup/unverified states need the publication query.
+        let has_identity = if locally_verified {
+            let own = self.client.user_id().ok_or_else(security_error)?;
+            encryption
+                .get_user_identity(own)
+                .await
+                .map_err(|_| security_error())?
+                .is_some()
+        } else {
+            self.has_published_identity().await?
+        };
+        let verified = has_identity && locally_verified;
+        let can_initialize =
+            !has_identity || (!verified && self.can_finish_encryption_setup().await?);
         Ok(AccountSecurity {
             device_id: self
                 .client
                 .device_id()
                 .map(ToString::to_string)
                 .unwrap_or_default(),
-            verified: encryption.verification_state().get() == VerificationState::Verified,
+            verified,
             recovery: match encryption.recovery().state() {
                 RecoveryState::Unknown => "unknown",
                 RecoveryState::Enabled => "enabled",
@@ -42,11 +60,8 @@ impl ChatSession {
             }
             .to_owned(),
             backup: format!("{:?}", encryption.backups().state()),
-            has_identity: encryption
-                .get_user_identity(user_id)
-                .await
-                .map_err(|_| security_error())?
-                .is_some(),
+            has_identity,
+            can_initialize,
         })
     }
 
@@ -130,6 +145,7 @@ impl ChatSession {
     }
 
     pub async fn recover_keys(&self, recovery_key: String) -> Result<(), CoreError> {
+        let _guard = self.security_changes.lock().await;
         self.ensure_open()?;
         let recovery_key = Zeroizing::new(recovery_key);
         if recovery_key.trim().is_empty() {
@@ -173,6 +189,7 @@ impl ChatSession {
     }
 
     pub async fn enable_key_recovery(&self) -> Result<String, CoreError> {
+        let _guard = self.security_changes.lock().await;
         self.ensure_open()?;
         let encryption = self.client.encryption();
         if encryption.verification_state().get() != VerificationState::Verified

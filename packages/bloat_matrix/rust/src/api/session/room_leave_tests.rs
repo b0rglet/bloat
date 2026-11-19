@@ -17,6 +17,7 @@ struct State {
     allow_redaction: AtomicBool,
     redactions: AtomicUsize,
     leaves: AtomicUsize,
+    hold_leave: AtomicBool,
     stop: AtomicBool,
 }
 
@@ -78,6 +79,9 @@ impl Server {
                         }
                     } else if path.ends_with("/leave") {
                         state.leaves.fetch_add(1, Ordering::SeqCst);
+                        while state.hold_leave.load(Ordering::SeqCst) && !state.stop.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
                         (200, json!({}))
                     } else if path.ends_with("/sync") {
                         (200, json!({
@@ -118,7 +122,11 @@ impl Server {
     }
 
     async fn session(&self) -> ChatSession {
-        let client = Client::builder()
+        self.session_with_store(None).await
+    }
+
+    async fn session_with_store(&self, store: Option<&std::path::Path>) -> ChatSession {
+        let builder = Client::builder()
             .homeserver_url(&self.origin)
             .server_versions([MatrixVersion::V1_15])
             .request_config(
@@ -130,10 +138,12 @@ impl Server {
                 auto_enable_backups: false,
                 auto_enable_cross_signing: false,
                 ..Default::default()
-            })
-            .build()
-            .await
-            .unwrap();
+            });
+        let builder = match store {
+            Some(path) => builder.sqlite_store(path, Some("synthetic-room-queue-test-key")),
+            None => builder,
+        };
+        let client = builder.build().await.unwrap();
         client
             .restore_session(MatrixSession {
                 meta: matrix_sdk::SessionMeta {
@@ -301,5 +311,42 @@ async fn room_leave_waits_for_invisible_cancelled_send_cleanup() {
     session.leave_room(ROOM.into()).await.unwrap();
     assert_eq!(room.state(), RoomState::Left);
     assert_eq!(server.state.leaves.load(Ordering::SeqCst), 1);
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn staged_file_waits_for_leave_and_rechecks_membership_before_enqueue() {
+    let server = Server::new();
+    let store = tempfile::tempdir().unwrap();
+    let session = Arc::new(server.session_with_store(Some(store.path())).await);
+    let queue = session.room(ROOM).unwrap().send_queue();
+    let transfer = session
+        .begin_attachment_upload(ROOM.into(), "note.txt".into(), "text/plain".into(), 1, None)
+        .await
+        .unwrap();
+    transfer.write(0, vec![65]).await.unwrap();
+
+    server.state.hold_leave.store(true, Ordering::SeqCst);
+    let owner = session.clone();
+    let leave = tokio::spawn(async move { owner.leave_room(ROOM.into()).await });
+    wait_for("leave request", || {
+        server.state.leaves.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    let enqueue = transfer.enqueue();
+    tokio::pin!(enqueue);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut enqueue)
+            .await
+            .is_err()
+    );
+    server.state.hold_leave.store(false, Ordering::SeqCst);
+    leave.await.unwrap().unwrap();
+    assert_eq!(
+        enqueue.await.unwrap_err().kind,
+        CoreErrorKind::RoomUnavailable
+    );
+    assert!(!queue.has_pending_requests().await.unwrap());
+    transfer.cancel().await;
     session.shutdown().await;
 }

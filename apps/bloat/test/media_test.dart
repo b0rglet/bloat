@@ -60,7 +60,10 @@ class _Desktop extends DesktopServices {
   @override
   Stream<DesktopEvent> get events => changes.stream;
   @override
-  Future<List<DesktopFile>> pickAttachments({bool paste = false}) async {
+  Future<List<DesktopFile>> pickAttachments({
+    bool paste = false,
+    int? viewId,
+  }) async {
     pasted = paste;
     if (paste) pasteRequests++;
     return selection;
@@ -179,7 +182,7 @@ void main() {
     'desktop stream errors preserve composition and later drops still work',
     (tester) async {
       const failureNotice =
-          'Could not read dropped files. Choose up to four files, each up to 16 MiB.';
+          'Could not open dropped files. Choose up to four nonempty files.';
       final backend = _MediaBackend();
       final desktop = _Desktop()
         ..selection = [

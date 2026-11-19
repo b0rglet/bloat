@@ -629,6 +629,42 @@ impl Worker {
                     .map_err(core)?;
                 Ok(Value::Null)
             }
+            "attachment_generated_stream" => {
+                let size = args["size"].as_u64().filter(|n| *n > 0 && *n <= 64 * 1024 * 1024)
+                    .ok_or("Invalid generated fixture size")?;
+                let transfer = session.begin_attachment_upload(
+                    text(args, "room")?.to_owned(), text(args, "name")?.to_owned(),
+                    "application/octet-stream".into(), size, None,
+                ).await.map_err(core)?;
+                let mut offset = 0;
+                while offset < size {
+                    let length = (size - offset).min(256 * 1024);
+                    let bytes = (offset..offset+length).map(|index| (index % 251) as u8).collect();
+                    transfer.write(offset, bytes).await.map_err(core)?;
+                    offset += length;
+                }
+                transfer.enqueue().await.map_err(core)?;
+                transfer.cancel().await;
+                Ok(Value::Null)
+            }
+            "download_check_stream" => {
+                let transfer = session.begin_attachment_download(
+                    text(args, "room")?.to_owned(), text(args, "row")?.to_owned(), None,
+                ).await.map_err(core)?;
+                let expected = args["size"].as_u64().ok_or("Missing expected fixture size")?;
+                let mut valid = transfer.size() == expected;
+                let mut offset = 0;
+                while offset < transfer.size() {
+                    let bytes = transfer.read(offset, (transfer.size()-offset).min(256 * 1024) as u32)
+                        .await.map_err(core)?;
+                    if bytes.is_empty() { valid = false; break; }
+                    valid &= bytes.iter().enumerate().all(|(index, byte)|
+                        u64::from(*byte) == ((offset + index as u64) * 7 + 19) % 251);
+                    offset += bytes.len() as u64;
+                }
+                transfer.cancel().await;
+                Ok(json!({"size": offset, "matches": valid}))
+            }
             "download" => session
                 .download_attachment(
                     text(args, "room")?.to_owned(),

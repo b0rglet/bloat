@@ -1,3 +1,4 @@
+// Bloat modification: SDK-owned encrypted local search; see BLOAT-PATCH.md.
 // Copyright 2023 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -75,6 +76,8 @@ pub enum OpenStoreError {
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("Local search index failed: {0}")]
+    LocalSearch(String),
     #[error(transparent)]
     Sqlite(rusqlite::Error),
 

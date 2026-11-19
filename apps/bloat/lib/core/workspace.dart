@@ -61,6 +61,8 @@ class WorkspaceSnapshot {
     this.sidebarWidth = 280,
     this.readProgress = const {},
     this.shareReadReceipts = false,
+    this.sendTyping = false,
+    this.showTyping = true,
     this.scrollAnchors = const {},
     this.appearance = const AppearancePreferences(),
     this.compositions = const {},
@@ -71,7 +73,7 @@ class WorkspaceSnapshot {
   final String? selectedRoomId, selectedSpaceId;
   final double usernameWidth, sidebarWidth;
   final Map<String, RoomReadProgress> readProgress;
-  final bool shareReadReceipts;
+  final bool shareReadReceipts, sendTyping, showTyping;
   final Map<String, ScrollAnchor> scrollAnchors;
   final AppearancePreferences appearance;
   final Map<String, CompositionDraft> compositions;
@@ -92,6 +94,8 @@ class WorkspaceSnapshot {
     'sidebarWidth': sidebarWidth,
     'reads': readProgress.map((key, value) => MapEntry(key, value.toJson())),
     'shareReadReceipts': shareReadReceipts,
+    'sendTyping': sendTyping,
+    'showTyping': showTyping,
     'scrollAnchors': scrollAnchors.map(
       (key, value) => MapEntry(key, value.toJson()),
     ),
@@ -180,6 +184,8 @@ class WorkspaceSnapshot {
             ),
           ),
         ),
+        sendTyping: value['sendTyping'] as bool? ?? false,
+        showTyping: value['showTyping'] as bool? ?? true,
         shareReadReceipts: value['shareReadReceipts'] as bool? ?? false,
         scrollAnchors: Map.unmodifiable(
           anchors.map(
@@ -244,6 +250,8 @@ WorkspaceSnapshot admitWorkspacePreferences(
     sidebarWidth: value.sidebarWidth,
     readProgress: value.readProgress,
     shareReadReceipts: value.shareReadReceipts,
+    sendTyping: value.sendTyping,
+    showTyping: value.showTyping,
     scrollAnchors: value.scrollAnchors,
     appearance: value.appearance,
     compositions: value.compositions,

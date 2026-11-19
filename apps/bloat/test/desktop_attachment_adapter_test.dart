@@ -40,6 +40,18 @@ void main() {
         : error.having((e) => e.message, 'message', message);
   }
 
+  test('file chooser targets the requesting macOS window', () async {
+    final requestedViews = <int?>[];
+    messenger.setMockMethodCallHandler(methods, (call) async {
+      expect(call.method, 'files.pick');
+      requestedViews.add((call.arguments as Map?)?['viewId'] as int?);
+      return [];
+    });
+    await desktop.pickAttachments(viewId: 71);
+    await desktop.pickAttachments();
+    expect(requestedViews, [71, null]);
+  });
+
   test(
     'Linux reports missing file services rather than a cancelled chooser',
     () async {

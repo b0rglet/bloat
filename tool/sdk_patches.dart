@@ -30,6 +30,10 @@ const sdkPackages = {
     '0.19.1',
     '8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34',
   ),
+  'matrix-sdk-search': (
+    '0.19.1',
+    '2c19e7636e14fd01ce07856e3ed1bd116a00fa05661ea4b9b88f8970bb4b291d',
+  ),
 };
 String _sha(List<int> bytes) => sha256.convert(bytes).toString();
 

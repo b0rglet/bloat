@@ -13,6 +13,7 @@ import '../timeline/conversation_view.dart';
 import '../account/user_verification.dart';
 import '../timeline/timeline_layout.dart';
 import 'conversation_sidebar.dart';
+import 'thread_name_widgets.dart';
 
 class ThreadSidebar extends StatefulWidget {
   const ThreadSidebar({
@@ -72,168 +73,203 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
       final isOverview =
           controller.threadSidebarPage.value == ThreadSidebarPage.overview;
       final pane = controller.threadPanel.value;
-      return ConversationSidebar(
-        title: isOverview ? 'Threads' : 'Thread',
-        subtitle: controller.selection.value?.name ?? '',
-        leading: isOverview
-            ? BloatIconButton(
-                tooltip: 'Back to room details',
-                onPressed: controller.inspectorBusy.value
-                    ? null
-                    : () => controller.showInspector(
-                        ConversationInspectorPage.details,
-                      ),
-                icon: const Icon(CupertinoIcons.chevron_left, size: 17),
-              )
-            : GlassTooltip(
-                message: 'All threads',
-                child: BloatTextButton.icon(
-                  onPressed: controller.showThreads,
-                  icon: const Icon(CupertinoIcons.chevron_left, size: 14),
-                  label: const Text(
-                    'All threads',
-                    style: TextStyle(fontSize: 12),
+      final roomId = controller.selection.value?.id;
+      final rootId = controller.threadTargetRoot.value;
+      return ThreadNameBuilder(
+        names: controller.threadNames,
+        roomId: roomId,
+        rootId: rootId,
+        active: widget.visible && !isOverview,
+        builder: (context, name) => ConversationSidebar(
+          title: isOverview ? 'Threads' : name.name ?? 'Thread',
+          subtitle: controller.selection.value?.name ?? '',
+          leading: isOverview
+              ? BloatIconButton(
+                  tooltip: 'Back to room details',
+                  onPressed: controller.inspectorBusy.value
+                      ? null
+                      : () => controller.showInspector(
+                          ConversationInspectorPage.details,
+                        ),
+                  icon: const Icon(CupertinoIcons.chevron_left, size: 17),
+                )
+              : GlassTooltip(
+                  message: 'All threads',
+                  child: BloatTextButton.icon(
+                    onPressed: controller.showThreads,
+                    icon: const Icon(CupertinoIcons.chevron_left, size: 14),
+                    label: const Text(
+                      'All threads',
+                      style: TextStyle(fontSize: 12),
+                    ),
                   ),
                 ),
-              ),
-        actions: [
-          if (isOverview)
-            BloatIconButton(
-              tooltip: 'Refresh threads',
-              onPressed: _overview.loading
-                  ? null
-                  : () => unawaited(_overview.refresh()),
-              icon: _overview.loading
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: BloatActivityIndicator(),
-                    )
-                  : const Icon(CupertinoIcons.arrow_clockwise, size: 17),
-            ),
-          BloatIconButton(
-            tooltip: 'Close sidebar',
-            onPressed: () => unawaited(controller.closeThread()),
-            icon: const Icon(CupertinoIcons.xmark, size: 17),
-          ),
-        ],
-        child: IndexedStack(
-          index: isOverview ? 0 : 1,
-          children: [
-            TickerMode(
-              enabled: isOverview,
-              child: ExcludeFocus(
-                excluding: !isOverview,
-                child: _ThreadOverview(
-                  controller: controller,
-                  overview: _overview,
-                  onOpen: (entry) {
-                    final room = controller.selection.value;
-                    if (room != null) {
-                      unawaited(
-                        controller.openThread(room, entry.root.eventId),
-                      );
-                    }
-                  },
+          actions: [
+            if (!isOverview &&
+                controller.threadNames.enabled &&
+                roomId != null &&
+                rootId != null &&
+                (name.canRename ||
+                    name.pendingName != null ||
+                    name.error != null))
+              BloatIconButton(
+                tooltip: name.pendingName != null
+                    ? (name.sendFailed
+                          ? 'Thread name failed to send'
+                          : 'Thread name queued')
+                    : name.error != null
+                    ? 'Reload thread name'
+                    : 'Name thread',
+                onPressed: () => unawaited(
+                  showThreadNameDialog(context, controller, roomId, rootId),
+                ),
+                icon: Icon(
+                  name.error != null || name.sendFailed
+                      ? CupertinoIcons.exclamationmark_circle
+                      : name.pendingName != null
+                      ? CupertinoIcons.clock
+                      : CupertinoIcons.pencil,
+                  size: 17,
                 ),
               ),
+            if (isOverview)
+              BloatIconButton(
+                tooltip: 'Refresh threads',
+                onPressed: _overview.loading
+                    ? null
+                    : () => unawaited(_overview.refresh()),
+                icon: _overview.loading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: BloatActivityIndicator(),
+                      )
+                    : const Icon(CupertinoIcons.arrow_clockwise, size: 17),
+              ),
+            BloatIconButton(
+              tooltip: 'Close sidebar',
+              onPressed: () => unawaited(controller.closeThread()),
+              icon: const Icon(CupertinoIcons.xmark, size: 17),
             ),
-            if (pane != null &&
-                pane.timeline.value.threadRootId ==
-                    controller.threadTargetRoot.value)
+          ],
+          child: IndexedStack(
+            index: isOverview ? 0 : 1,
+            children: [
               TickerMode(
-                enabled: widget.visible && !isOverview,
+                enabled: isOverview,
                 child: ExcludeFocus(
-                  excluding: isOverview,
-                  child: ValueListenableBuilder<TimelineState>(
-                    valueListenable: pane.timeline,
-                    builder: (context, state, _) {
-                      final root = state.messages
-                          .where((m) => m.eventId == state.threadRootId)
-                          .firstOrNull;
-                      final replies = state.messages
-                          .where((m) => m.eventId != state.threadRootId)
-                          .toList(growable: false);
-                      return Column(
-                        children: [
-                          if (root != null)
-                            _ThreadOrigin(
-                              key: ValueKey(root.eventId),
-                              message: root,
-                              controller: pane,
-                              visible: widget.visible && !isOverview,
-                              onShow: () {
-                                if (state.room != null &&
-                                    root.eventId != null) {
-                                  unawaited(
-                                    controller.showMessageInConversation(
-                                      state.room!,
-                                      root.eventId!,
-                                    ),
-                                  );
-                                }
-                              },
-                            ),
-                          Expanded(
-                            child: ConversationView(
-                              key: ValueKey(pane),
-                              controller: pane,
-                              state: state.copyWith(
-                                messages: replies,
-                                error: state.error,
-                              ),
-                              layout: widget.layout,
-                              showHeader: false,
-                              visible: widget.visible && !isOverview,
-                              onCloseThread: () =>
-                                  unawaited(controller.closeThread()),
-                            ),
-                          ),
-                        ],
-                      );
+                  excluding: !isOverview,
+                  child: _ThreadOverview(
+                    controller: controller,
+                    overview: _overview,
+                    onOpen: (entry) {
+                      final room = controller.selection.value;
+                      if (room != null) {
+                        unawaited(
+                          controller.openThread(room, entry.root.eventId),
+                        );
+                      }
                     },
                   ),
                 ),
-              )
-            else
-              TickerMode(
-                enabled: !isOverview,
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: controller.threadWarning.value == null
-                        ? const BloatActivityIndicator()
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                controller.threadWarning.value!,
-                                style: TextStyle(
-                                  color: BloatTheme.of(context)
-                                      .colors
-                                      .secondaryText,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              BloatTextButton(
-                                onPressed: () {
-                                  final room = controller.selection.value;
-                                  final root =
-                                      controller.threadTargetRoot.value;
-                                  if (room != null && root != null) {
+              ),
+              if (pane != null &&
+                  pane.timeline.value.threadRootId ==
+                      controller.threadTargetRoot.value)
+                TickerMode(
+                  enabled: widget.visible && !isOverview,
+                  child: ExcludeFocus(
+                    excluding: isOverview,
+                    child: ValueListenableBuilder<TimelineState>(
+                      valueListenable: pane.timeline,
+                      builder: (context, state, _) {
+                        final root = state.messages
+                            .where((m) => m.eventId == state.threadRootId)
+                            .firstOrNull;
+                        final replies = state.messages
+                            .where((m) => m.eventId != state.threadRootId)
+                            .toList(growable: false);
+                        return Column(
+                          children: [
+                            if (root != null)
+                              _ThreadOrigin(
+                                key: ValueKey(root.eventId),
+                                message: root,
+                                controller: pane,
+                                visible: widget.visible && !isOverview,
+                                onShow: () {
+                                  if (state.room != null &&
+                                      root.eventId != null) {
                                     unawaited(
-                                      controller.openThread(room, root),
+                                      controller.showMessageInConversation(
+                                        state.room!,
+                                        root.eventId!,
+                                      ),
                                     );
                                   }
                                 },
-                                child: const Text('Retry opening thread'),
                               ),
-                            ],
-                          ),
+                            Expanded(
+                              child: ConversationView(
+                                key: ValueKey(pane),
+                                controller: pane,
+                                state: state.copyWith(
+                                  messages: replies,
+                                  error: state.error,
+                                ),
+                                layout: widget.layout,
+                                showHeader: false,
+                                visible: widget.visible && !isOverview,
+                                onCloseThread: () =>
+                                    unawaited(controller.closeThread()),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                )
+              else
+                TickerMode(
+                  enabled: !isOverview,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: controller.threadWarning.value == null
+                          ? const BloatActivityIndicator()
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  controller.threadWarning.value!,
+                                  style: TextStyle(
+                                    color: BloatTheme.of(context)
+                                        .colors
+                                        .secondaryText,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                BloatTextButton(
+                                  onPressed: () {
+                                    final room = controller.selection.value;
+                                    final root =
+                                        controller.threadTargetRoot.value;
+                                    if (room != null && root != null) {
+                                      unawaited(
+                                        controller.openThread(room, root),
+                                      );
+                                    }
+                                  },
+                                  child: const Text('Retry opening thread'),
+                                ),
+                              ],
+                            ),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       );
     },
@@ -420,14 +456,22 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                                 ),
                               ),
                             const SizedBox(height: 5),
-                            Text(
-                              entry.root.body,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1.4,
-                                color: colors.text,
+                            ThreadNameBuilder(
+                              names: widget.controller.threadNames,
+                              roomId: widget.controller.selection.value?.id,
+                              rootId: entry.root.eventId,
+                              active:
+                                  widget.controller.threadSidebarPage.value ==
+                                  ThreadSidebarPage.overview,
+                              builder: (context, name) => Text(
+                                name.name ?? entry.root.body,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: colors.text,
+                                ),
                               ),
                             ),
                             if (last != null) ...[

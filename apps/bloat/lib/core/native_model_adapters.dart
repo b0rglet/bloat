@@ -36,24 +36,30 @@ Stream<CachedSearchSnapshot> mapCachedSearchSnapshots(
 
 CachedSearchSnapshot toCachedSearchSnapshot(matrix.CachedSearchBatch batch) =>
     CachedSearchSnapshot(
-      results: List.unmodifiable(
-        batch.results.map(
-          (result) => CachedMessageMatch(
-            authenticity: _authenticity(result.authenticity),
-            roomId: result.roomId,
-            roomName: result.roomName,
-            eventId: result.eventId,
-            senderId: result.senderId,
-            body: result.body,
-            timestamp: matrixTimestamp(result.timestampMs),
-            timestampKnown: isKnownMatrixTimestamp(result.timestampMs),
-          ),
-        ),
-      ),
+      results: List.unmodifiable(batch.results.map(toCachedMessageMatch)),
       scannedEvents: batch.scannedEvents,
       scannedRooms: batch.scannedRooms,
       complete: batch.complete,
       limited: batch.limited,
+      searchId: batch.searchId,
+      page: batch.page,
+      pendingEvents: batch.pendingEvents,
+      invalidated: batch.invalidated,
+    );
+
+CachedMessageMatch toCachedMessageMatch(matrix.CachedSearchResult result) =>
+    CachedMessageMatch(
+      orderKey: result.orderKey,
+      threadRoot: result.threadRoot,
+      authenticity: _authenticity(result.authenticity),
+      roomId: result.roomId,
+      roomName: result.roomName,
+      eventId: result.eventId,
+      senderId: result.senderId,
+      body: result.body,
+      timestamp: matrixTimestamp(result.timestampMs),
+      sortTimestampMs: result.timestampMs,
+      timestampKnown: isKnownMatrixTimestamp(result.timestampMs),
     );
 
 ThreadOverviewPage toThreadOverviewPage(matrix.ThreadPage value) =>
@@ -110,6 +116,7 @@ RoomDirectory toRoomDirectory(matrix.RoomDirectory value) => RoomDirectory(
   canSetTopic: value.canSetTopic,
   total: value.total,
   matched: value.matched,
+  nextCursor: value.nextCursor,
   members: List.unmodifiable(
     value.members.map(
       (member) => RoomPerson(
@@ -174,6 +181,7 @@ SecurityInfo toSecurityInfo(matrix.AccountSecurity value) => SecurityInfo(
   recovery: value.recovery,
   backup: value.backup,
   hasIdentity: value.hasIdentity,
+  canInitialize: value.canInitialize,
 );
 
 DeviceVerificationOffer toVerificationOffer(matrix.VerificationOffer value) =>
@@ -198,6 +206,7 @@ ChatRoom toChatRoom(matrix.RoomSummary value) => ChatRoom(
   topic: value.topic,
   encrypted: value.encrypted,
   unreadCount: value.unreadCount,
+  favourite: value.favourite,
   notificationCount: value.notificationCount,
   mentionCount: value.mentionCount,
   markedUnread: value.markedUnread,
@@ -286,6 +295,7 @@ ChatMessage _timelineMessage(
   senderId: message.senderId,
   senderName: message.senderName,
   body: message.body,
+  formattedBody: message.formattedBody,
   poll: message.poll == null
       ? null
       : ChatPoll(

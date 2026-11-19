@@ -46,6 +46,8 @@ enum MessageKind { text, missingKeys, redacted, unsupported, poll }
 
 enum MessageStatus { pending, sent, failed }
 
+enum SearchIndexStatus { ready, indexing, retrying }
+
 enum SyncStatus { connecting, online, reconnecting, sessionExpired, stopped }
 
 class AccountSecurity {
@@ -55,12 +57,14 @@ class AccountSecurity {
     required this.recovery,
     required this.backup,
     required this.hasIdentity,
+    this.canInitialize = false,
   });
   final String deviceId;
   final bool verified;
   final String recovery;
   final String backup;
   final bool hasIdentity;
+  final bool canInitialize;
 }
 
 class CoreError implements Exception {
@@ -147,6 +151,7 @@ class RoomSummary {
     this.isSpace = false,
     this.spaceChildren = const [],
     this.notificationMode,
+    this.favourite = false,
   });
   final String id;
   final String name;
@@ -159,6 +164,7 @@ class RoomSummary {
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
   final RoomNotificationMode? notificationMode;
+  final bool favourite;
 }
 
 class RoomUpdate {
@@ -218,6 +224,33 @@ class MessageReaction {
   final bool selected, pending, failed;
 }
 
+class ReactionParticipant {
+  const ReactionParticipant({required this.key, required this.senderId});
+  final String key, senderId;
+}
+
+class ReactionDetailsPage {
+  const ReactionDetailsPage({
+    required this.participants,
+    required this.total,
+    this.nextCursor,
+  });
+  final List<ReactionParticipant> participants;
+  final int total;
+  final String? nextCursor;
+}
+
+class AccountDevicePage {
+  const AccountDevicePage({
+    required this.devices,
+    required this.total,
+    this.nextCursor,
+  });
+  final List<AccountDevice> devices;
+  final int total;
+  final String? nextCursor;
+}
+
 class PendingChange {
   const PendingChange({
     required this.transactionId,
@@ -269,6 +302,7 @@ class TimelineMessage {
     required this.senderId,
     required this.senderName,
     required this.body,
+    this.formattedBody,
     required this.timestampMs,
     required this.isOwn,
     required this.status,
@@ -300,6 +334,7 @@ class TimelineMessage {
   final String senderId;
   final String senderName;
   final String body;
+  final String? formattedBody;
   final int timestampMs;
   final bool isOwn;
   final MessageStatus status;
@@ -428,6 +463,8 @@ class AccountDevice {
 
 class CachedSearchResult {
   const CachedSearchResult({
+    this.orderKey = 0,
+    this.threadRoot,
     this.authenticity = MessageAuthenticity.unknown,
     required this.roomId,
     required this.roomName,
@@ -437,7 +474,9 @@ class CachedSearchResult {
     required this.timestampMs,
   });
   final MessageAuthenticity authenticity;
+  final int orderKey;
   final String roomId, roomName, eventId, senderId, body;
+  final String? threadRoot;
   final int timestampMs;
 }
 
@@ -448,10 +487,16 @@ class CachedSearchBatch {
     required this.scannedRooms,
     required this.complete,
     required this.limited,
+    this.searchId = 0,
+    this.page = 0,
+    this.pendingEvents = 0,
+    this.invalidated = false,
   });
   final List<CachedSearchResult> results;
   final int scannedEvents, scannedRooms;
   final bool complete, limited;
+  final int searchId, page, pendingEvents;
+  final bool invalidated;
 }
 
 class RoomPerson {
@@ -474,11 +519,13 @@ class RoomDirectory {
     required this.total,
     required this.matched,
     required this.members,
+    this.nextCursor,
   });
   final String name, topic;
   final bool encrypted, canInvite, canSetName, canSetTopic;
   final int total, matched;
   final List<RoomPerson> members;
+  final String? nextCursor;
 }
 
 class ThreadPreview {
@@ -519,4 +566,17 @@ class ThreadPage {
   const ThreadPage({required this.items, required this.nextBatch});
   final List<ThreadSummary> items;
   final String? nextBatch;
+}
+
+/// Experimental MSC4558 metadata; null names use the thread's original preview.
+class ThreadNameState {
+  const ThreadNameState({
+    this.name,
+    this.canRename = false,
+    this.pendingName,
+    this.sendFailed = false,
+    this.error,
+  });
+  final String? name, pendingName, error;
+  final bool canRename, sendFailed;
 }

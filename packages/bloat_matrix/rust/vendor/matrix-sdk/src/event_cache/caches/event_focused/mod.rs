@@ -1,3 +1,5 @@
+// Modified for Bloat: restore bounded context from SDK-owned encrypted history.
+// SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -30,6 +32,9 @@
 //! to work across sessions).
 
 use std::sync::Arc;
+
+#[cfg(feature = "sqlite")]
+mod local;
 
 use eyeball_im::VectorDiff;
 use matrix_sdk_base::{
@@ -95,6 +100,8 @@ pub(crate) enum EventFocusedPaginationMode {
 }
 
 pub struct EventFocusedCacheState {
+    #[cfg(feature = "sqlite")]
+    local_context: Option<local::LocalBoundaries>,
     /// The room owning this event-focused cache.
     room: WeakRoom,
 
@@ -175,15 +182,29 @@ impl EventFocusedCacheState {
     /// `/context`.
     async fn reload_impl(&mut self) -> Result<StartFromResult> {
         let room = self.room.get().ok_or(EventCacheError::ClientDropped)?;
+        #[cfg(feature = "sqlite")]
+        {
+            self.local_context = None;
+            if let Some(result) = self.start_from_local(&room).await? {
+                return Ok(result);
+            }
+        }
         let num_context_events = self.initial_num_context_events;
         let thread_mode = self.thread_mode;
 
-        trace!(num_context_events, "fetching event with context via /context");
+        trace!(
+            num_context_events,
+            "fetching event with context via /context"
+        );
 
-        let paginator = Paginator::new(room);
+        let paginator = Paginator::new(room.clone());
 
-        let result =
-            paginator.start_from(&self.focused_event_id, UInt::from(num_context_events)).await?;
+        let result = paginator
+            .start_from(&self.focused_event_id, UInt::from(num_context_events))
+            .await?;
+
+        #[cfg(feature = "sqlite")]
+        local::retain_network_events(&room, &result.events).await?;
 
         // Detect if the focused event is part of a thread.
         let thread_root = match thread_mode {
@@ -229,11 +250,14 @@ impl EventFocusedCacheState {
             // Check if the thread root is included in the response. Start from the
             // beginning, since it's more likely to be around there, in that
             // case.
-            let includes_root =
-                result.events.iter().any(|event| event.event_id() == Some(&root_id));
+            let includes_root = result
+                .events
+                .iter()
+                .any(|event| event.event_id() == Some(&root_id));
 
-            self.pagination_mode =
-                EventFocusedPaginationMode::Thread { thread_root: root_id.clone() };
+            self.pagination_mode = EventFocusedPaginationMode::Thread {
+                thread_root: root_id.clone(),
+            };
 
             // Filter events to only include those in the thread.
             let thread_events = result
@@ -300,8 +324,10 @@ impl EventFocusedCacheState {
 
         // Insert backward gap at the back if we have a token, and the events
         // themselves.
-        self.chunk
-            .push_live_events(prev_gap_token.map(|prev_token| Gap { token: prev_token }), &events);
+        self.chunk.push_live_events(
+            prev_gap_token.map(|prev_token| Gap { token: prev_token }),
+            &events,
+        );
 
         // Insert forward gap at back if we have a token.
         if let Some(next_token) = next_gap_token {
@@ -314,13 +340,15 @@ impl EventFocusedCacheState {
     fn propagate_changes(&mut self) {
         let updates = self.chunk.store_updates().take();
         if !updates.is_empty() {
-            let _ = self.linked_chunk_update_sender.send(RoomEventCacheLinkedChunkUpdate {
-                updates,
-                linked_chunk_id: OwnedLinkedChunkId::EventFocused(
-                    self.room.room_id().to_owned(),
-                    self.focused_event_id.clone(),
-                ),
-            });
+            let _ = self
+                .linked_chunk_update_sender
+                .send(RoomEventCacheLinkedChunkUpdate {
+                    updates,
+                    linked_chunk_id: OwnedLinkedChunkId::EventFocused(
+                        self.room.room_id().to_owned(),
+                        self.focused_event_id.clone(),
+                    ),
+                });
         }
     }
 
@@ -328,7 +356,9 @@ impl EventFocusedCacheState {
     fn notify_subscribers(&mut self, origin: EventsOrigin) {
         let diffs = self.chunk.updates_as_vector_diffs();
         if !diffs.is_empty() {
-            let _ = self.update_sender.send(TimelineVectorDiffs { diffs, origin });
+            let _ = self
+                .update_sender
+                .send(TimelineVectorDiffs { diffs, origin });
         }
     }
 
@@ -349,13 +379,20 @@ impl EventFocusedCacheState {
     /// there are more events to fetch.
     #[instrument(skip(self), fields(room_id = %self.room.room_id()))]
     async fn paginate_backwards(&mut self, num_events: u16) -> Result<PaginationResult> {
+        #[cfg(feature = "sqlite")]
+        if self.local_context.is_some() {
+            return self.paginate_local(num_events, false).await;
+        }
         let room = self.room.get().ok_or(EventCacheError::ClientDropped)?;
 
         // Find the gap at the front (backward pagination token).
         let Some((gap_id, gap)) = self.first_chunk_as_gap() else {
             // No gap at front means we've already hit the start of the timeline.
             trace!("no front gap found, already at timeline start");
-            return Ok(PaginationResult { events: Vec::new(), hit_end_of_timeline: true });
+            return Ok(PaginationResult {
+                events: Vec::new(),
+                hit_end_of_timeline: true,
+            });
         };
 
         let token = gap.token;
@@ -375,6 +412,9 @@ impl EventFocusedCacheState {
         // fetch methods.
         events.reverse();
 
+        #[cfg(feature = "sqlite")]
+        local::retain_network_events(&room, &events).await?;
+
         let hit_end = new_token.is_none();
         let new_gap = new_token.map(|t| Gap { token: t });
 
@@ -384,18 +424,25 @@ impl EventFocusedCacheState {
         };
 
         let events = if hide_thread_events {
-            events.into_iter().filter(|event| extract_thread_root(event.raw()).is_none()).collect()
+            events
+                .into_iter()
+                .filter(|event| extract_thread_root(event.raw()).is_none())
+                .collect()
         } else {
             events
         };
 
         // Replace the gap and insert the new events.
-        self.chunk.push_backwards_pagination_events(Some(gap_id), new_gap, &events);
+        self.chunk
+            .push_backwards_pagination_events(Some(gap_id), new_gap, &events);
 
         self.propagate_changes();
         self.notify_subscribers(EventsOrigin::Pagination);
 
-        Ok(PaginationResult { events, hit_end_of_timeline: hit_end })
+        Ok(PaginationResult {
+            events,
+            hit_end_of_timeline: hit_end,
+        })
     }
 
     /// Fetch events for backward room pagination (returns events and optional
@@ -461,13 +508,20 @@ impl EventFocusedCacheState {
     /// there are more events to fetch.
     #[instrument(skip(self), fields(room_id = %self.room.room_id()))]
     async fn paginate_forwards(&mut self, num_events: u16) -> Result<PaginationResult> {
+        #[cfg(feature = "sqlite")]
+        if self.local_context.is_some() {
+            return self.paginate_local(num_events, true).await;
+        }
         let room = self.room.get().ok_or(EventCacheError::ClientDropped)?;
 
         // Find the gap at the back (forward pagination token).
         let Some((gap_id, gap)) = self.last_chunk_as_gap() else {
             // No gap at back means we've already hit the end of the timeline.
             trace!("no back gap found, already at timeline end");
-            return Ok(PaginationResult { events: Vec::new(), hit_end_of_timeline: true });
+            return Ok(PaginationResult {
+                events: Vec::new(),
+                hit_end_of_timeline: true,
+            });
         };
 
         let token = gap.token;
@@ -483,6 +537,9 @@ impl EventFocusedCacheState {
             }
         };
 
+        #[cfg(feature = "sqlite")]
+        local::retain_network_events(&room, &events).await?;
+
         let hit_end = new_token.is_none();
         let new_gap = new_token.map(|t| Gap { token: t });
 
@@ -492,18 +549,25 @@ impl EventFocusedCacheState {
         };
 
         let events = if hide_thread_events {
-            events.into_iter().filter(|event| extract_thread_root(event.raw()).is_none()).collect()
+            events
+                .into_iter()
+                .filter(|event| extract_thread_root(event.raw()).is_none())
+                .collect()
         } else {
             events
         };
 
         // Replace the gap and insert new events.
-        self.chunk.push_forwards_pagination_events(Some(gap_id), new_gap, &events);
+        self.chunk
+            .push_forwards_pagination_events(Some(gap_id), new_gap, &events);
 
         self.propagate_changes();
         self.notify_subscribers(EventsOrigin::Pagination);
 
-        Ok(PaginationResult { events, hit_end_of_timeline: hit_end })
+        Ok(PaginationResult {
+            events,
+            hit_end_of_timeline: hit_end,
+        })
     }
 
     /// Fetch events for forward room pagination.
@@ -580,6 +644,8 @@ impl EventFocusedCache {
                 EventFocusedStateSelector::new(room.room_id().to_owned(), key.clone()),
                 |_store_guard| async {
                     Ok(EventFocusedCacheState {
+                        #[cfg(feature = "sqlite")]
+                        local_context: None,
                         room,
                         focused_event_id: key.focused_event_id,
                         pagination_mode: EventFocusedPaginationMode::Room {
@@ -595,7 +661,9 @@ impl EventFocusedCache {
             )
             .await?;
 
-        Ok(Self { inner: Arc::new(cache_state) })
+        Ok(Self {
+            inner: Arc::new(cache_state),
+        })
     }
 
     /// Read all current events.
@@ -605,13 +673,21 @@ impl EventFocusedCache {
     pub async fn events(&self) -> Result<Vec<Event>> {
         let state = self.inner.read().await?;
 
-        Ok(state.chunk.events().map(|(_position, item)| item.clone()).collect())
+        Ok(state
+            .chunk
+            .events()
+            .map(|(_position, item)| item.clone())
+            .collect())
     }
 
     /// Subscribe to updates from this event-focused timeline.
     pub async fn subscribe(&self) -> Result<(Vec<Event>, Receiver<TimelineVectorDiffs>)> {
         let state = self.inner.read().await?;
-        let events = state.chunk.events().map(|(_position, item)| item.clone()).collect();
+        let events = state
+            .chunk
+            .events()
+            .map(|(_position, item)| item.clone())
+            .collect();
         let recv = state.update_sender.subscribe();
         Ok((events, recv))
     }
@@ -635,19 +711,31 @@ impl EventFocusedCache {
         num_context_events: u16,
         thread_mode: EventFocusThreadMode,
     ) -> Result<StartFromResult> {
-        self.inner.write().await?.start_from(num_context_events, thread_mode).await
+        self.inner
+            .write()
+            .await?
+            .start_from(num_context_events, thread_mode)
+            .await
     }
 
     /// Paginate backwards in this event-focused timeline, be it room or thread
     /// pagination depending on the mode.
     pub async fn paginate_backwards(&self, num_events: u16) -> Result<PaginationResult> {
-        self.inner.write().await?.paginate_backwards(num_events).await
+        self.inner
+            .write()
+            .await?
+            .paginate_backwards(num_events)
+            .await
     }
 
     /// Paginate forwards in this event-focused timeline, be it room or thread
     /// pagination depending on the mode.
     pub async fn paginate_forwards(&self, num_events: u16) -> Result<PaginationResult> {
-        self.inner.write().await?.paginate_forwards(num_events).await
+        self.inner
+            .write()
+            .await?
+            .paginate_forwards(num_events)
+            .await
     }
 
     /// Get the thread root event ID if this linked chunk is in thread mode.

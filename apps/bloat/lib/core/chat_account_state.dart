@@ -8,6 +8,7 @@ import 'models.dart';
 import 'room_management_backend.dart';
 import 'thread_backend.dart';
 import 'workspace.dart';
+import 'typing_activity.dart';
 
 /// One account's shared state and persistence boundary, independent of panes.
 class ChatAccountState {
@@ -20,6 +21,10 @@ class ChatAccountState {
     );
     threadReads = ValueNotifier(_workspace.threadReads);
     shareReadReceipts = ValueNotifier(_workspace.shareReadReceipts);
+    typingPreferences = ValueNotifier((
+      send: _workspace.sendTyping,
+      show: _workspace.showTyping,
+    ));
     _writer = WorkspaceWriter((value) async {
       await _persistence?.saveWorkspace(value);
     });
@@ -31,12 +36,14 @@ class ChatAccountState {
   late final ComposerState composer;
   // Ephemeral user intent across both panes, never restored from the workspace.
   int composerEditRevision = 0;
+  final typingActivity = TypingActivity();
   final rooms = ValueNotifier<List<ChatRoom>>(const []);
   final connection = ValueNotifier(ConnectionStatus.connecting);
   final roomActions = ValueNotifier<Map<String, RoomActionState>>(const {});
   final messageRequests = ValueNotifier<Set<String>>(const {});
   late final ValueNotifier<Map<String, ThreadReadPosition>> threadReads;
   late final ValueNotifier<bool> shareReadReceipts;
+  late final ValueNotifier<({bool send, bool show})> typingPreferences;
   // In-flight receipts may only acknowledge the sharing intent they sent.
   int readReceiptSharingRevision = 0;
   final readWarning = ValueNotifier<String?>(null);
@@ -233,6 +240,8 @@ class ChatAccountState {
     messageRequests.dispose();
     threadReads.dispose();
     shareReadReceipts.dispose();
+    typingActivity.dispose();
+    typingPreferences.dispose();
     readWarning.dispose();
     conversationObscured.dispose();
     attachmentComposer.dispose();
