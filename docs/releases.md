@@ -35,6 +35,11 @@ before packaging. An ordinary app release uses the existing verified lock.
 Use an Apple Silicon Mac with Nix and the pinned Xcode installed at
 `/Applications/Xcode.app`. Intel macOS has no native reference hash yet.
 
+For an ad-hoc signed local release, run `./build_unsigned_macos_release.sh`.
+It selects the pinned Xcode for this build and writes the app to
+`apps/bloat/build/macos/Build/Products/Release/Bloat.app`. No signing
+certificate is required.
+
 For a stable local signing identity across rebuilds, configure it once:
 
 ```sh
