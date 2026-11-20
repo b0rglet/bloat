@@ -16,6 +16,7 @@
 //! An SQLite-based backend for the [`EventCacheStore`].
 
 use std::{
+    collections::BTreeMap,
     fmt,
     iter::once,
     ops::{Deref, Not},
@@ -171,7 +172,6 @@ impl Encryption {
     }
 
     /// Decode a thread ID (which is an [`EventId`]).
-    #[cfg(test)]
     fn decode_thread_id(&self, encoded_thread_id: &[u8]) -> Result<OwnedEventId> {
         let as_slice = self.decode_value(encoded_thread_id)?;
         let as_str = str::from_utf8(as_slice.as_ref())?;
@@ -198,9 +198,36 @@ impl EncryptableStore for Encryption {
     }
 }
 
+/// SDK receipt counters for one thread, independent of its room timeline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnreadThreadCounts {
+    /// Unread messages.
+    pub unread: u64,
+    /// Unread events that should notify.
+    pub notifications: u64,
+    /// Unread highlights.
+    pub mentions: u64,
+}
+
+impl From<&ThreadInfo> for UnreadThreadCounts {
+    fn from(info: &ThreadInfo) -> Self {
+        let receipts = &info.read_receipts;
+        Self {
+            unread: receipts.num_unread,
+            notifications: receipts.num_notifications,
+            mentions: receipts.num_mentions,
+        }
+    }
+}
+
+// Room IDs are one-way keys in the event store. Retain only positive counts.
+type UnreadThreads = BTreeMap<Vec<u8>, BTreeMap<OwnedEventId, UnreadThreadCounts>>;
+
 /// An SQLite-based event cache store.
 #[derive(Clone)]
 pub struct SqliteEventCacheStore {
+    unread_threads: Arc<Mutex<Option<UnreadThreads>>>,
+    thread_changes: Arc<tokio::sync::Notify>,
     search: Arc<Mutex<search::SearchState>>,
     search_changes: Arc<tokio::sync::Notify>,
     preserve_message_history: bool,
@@ -317,6 +344,8 @@ impl SqliteEventCacheStore {
         };
 
         Ok(Self {
+            unread_threads: Default::default(),
+            thread_changes: Default::default(),
             search: Default::default(),
             search_changes: Default::default(),
             preserve_message_history: false,
@@ -401,6 +430,50 @@ impl SqliteEventCacheStore {
         Ok(Some(pool.get().await?.get_db_size().await?))
     }
 
+    /// Read thread receipts from the encrypted store once per account open.
+    /// Further snapshots reflect writes to the SDK's thread info in memory.
+    pub async fn unread_threads(
+        &self,
+        room: &RoomId,
+    ) -> Result<Vec<(OwnedEventId, UnreadThreadCounts)>> {
+        let mut snapshot = self.unread_threads.lock().await;
+        if snapshot.is_none() {
+            let encryption = self.encryption.clone();
+            let threads = self
+                .read()
+                .await?
+                .with_transaction(move |txn| -> Result<_> {
+                    let mut result = UnreadThreads::new();
+                    let mut stmt = txn.prepare("SELECT room_id, event_id, info FROM threads")?;
+                    let mut rows = stmt.query(())?;
+                    while let Some(row) = rows.next()? {
+                        let info = encryption.decode_thread_info(&row.get::<_, Vec<u8>>(2)?)?;
+                        let counts = UnreadThreadCounts::from(&info);
+                        if counts != UnreadThreadCounts::default() {
+                            let root = encryption.decode_thread_id(&row.get::<_, Vec<u8>>(1)?)?;
+                            result.entry(row.get(0)?).or_default().insert(root, counts);
+                        }
+                    }
+                    Ok(result)
+                })
+                .await?;
+            *snapshot = Some(threads);
+        }
+        let key = self.encryption.encode_room_id(keys::EVENTS, room);
+        Ok(snapshot
+            .as_ref()
+            .and_then(|rooms| rooms.get(&*key))
+            .into_iter()
+            .flatten()
+            .map(|(root, counts)| (root.clone(), *counts))
+            .collect())
+    }
+
+    /// Wake the account's single room sync publisher after a receipt change.
+    pub fn unread_thread_changes(&self) -> Arc<tokio::sync::Notify> {
+        self.thread_changes.clone()
+    }
+
     /// Stop search for this owner and release the exclusive on-disk writer.
     /// The lock follows the blocking task if its async caller is cancelled.
     pub async fn close_local_search(&self) {
@@ -413,6 +486,8 @@ impl SqliteEventCacheStore {
 
     pub async fn close(&self) -> Result<()> {
         self.close_local_search().await;
+        let mut snapshot = self.unread_threads.lock().await;
+        *snapshot = None;
         connection::close_connections(&self.connections, "Event cache store").await;
         Ok(())
     }
@@ -1539,6 +1614,7 @@ impl EventCacheStore for SqliteEventCacheStore {
         );
         let encoded_thread_info = self.encryption.encode_thread_info(thread_info)?;
 
+        let mut snapshot = self.unread_threads.lock().await;
         self.write()
             .await?
             .with_transaction(move |txn| {
@@ -1547,9 +1623,34 @@ impl EventCacheStore for SqliteEventCacheStore {
                     (encoded_thread_info, hashed_linked_chunk_id),
                 )?;
 
-                Ok(())
+                Ok::<_, Self::Error>(())
             })
-            .await
+            .await?;
+        let counts = UnreadThreadCounts::from(thread_info);
+        if let Some(rooms) = snapshot.as_mut() {
+            let key = self.encryption.encode_room_id(keys::EVENTS, room_id);
+            if counts == UnreadThreadCounts::default() {
+                if let Some(threads) = rooms.get_mut(&*key) {
+                    if threads.remove(thread_id).is_none() {
+                        return Ok(());
+                    }
+                    if threads.is_empty() {
+                        rooms.remove(&*key);
+                    }
+                } else {
+                    return Ok(());
+                }
+            } else if rooms
+                .entry(key.to_vec())
+                .or_default()
+                .insert(thread_id.to_owned(), counts)
+                == Some(counts)
+            {
+                return Ok(());
+            }
+        }
+        self.thread_changes.notify_one();
+        Ok(())
     }
 
     #[instrument(skip(self))]
@@ -1621,6 +1722,8 @@ impl EventCacheStore for SqliteEventCacheStore {
                     .await
             }
         }?;
+        *self.unread_threads.lock().await = None;
+        self.thread_changes.notify_one();
         self.search_changes.notify_one();
         Ok(())
     }

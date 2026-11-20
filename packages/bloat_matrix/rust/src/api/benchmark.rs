@@ -75,6 +75,7 @@ pub(crate) fn rooms(rows: u32) -> Vec<RoomSummary> {
             unread_count: i % 11,
             notification_count: i % 11,
             mention_count: 0,
+            unread_threads: Vec::new(),
             marked_unread: false,
             latest_event_id: None,
             latest_activity_ms: Some(u64::from(i)),

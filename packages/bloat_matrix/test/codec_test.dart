@@ -145,7 +145,7 @@ void main() {
     },
   );
   test('Native ABI rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 29);
+    expect(nativeAbiVersion, 30);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
     for (final version in [0, nativeAbiVersion - 1, nativeAbiVersion + 1]) {
       expect(
@@ -200,7 +200,12 @@ void main() {
         ..boolean(true)
         ..boolean(true)
         ..u64(1234567)
-        ..optionalString('mxc://test/avatar');
+        ..optionalString('mxc://test/avatar')
+        ..u32(1)
+        ..string(r'$thread')
+        ..u64(8)
+        ..u64(4)
+        ..u64(1);
       final bytes = writer.finish();
       final reader = WireReader(bytes);
       final change = readRoomChange(reader);
@@ -210,6 +215,9 @@ void main() {
       expect(change.room!.favourite, isTrue);
       expect(change.room!.latestActivityMs, 1234567);
       expect(change.room!.spaceAvatar, 'mxc://test/avatar');
+      expect(change.room!.unreadThreads, [
+        (root: r'$thread', unread: 8, notifications: 4, mentions: 1),
+      ]);
       expect(change.room!.unreadCount, 7);
       expect(change.room!.notificationCount, 3);
       expect(change.room!.mentionCount, 2);
@@ -219,7 +227,7 @@ void main() {
         () => readRoomChange(
           WireReader(Uint8List.sublistView(bytes, 0, bytes.length - 1)),
         ),
-        throwsFormatException,
+        throwsRangeError,
       );
     }
   });

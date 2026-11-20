@@ -1020,7 +1020,9 @@ and drafts exist only in memory.
   Bloat suppresses own messages, first-sync history, old reconnect events, and
   the focused conversation at its visible live end. Events are deduplicated and
   bursts coalesce to the latest notification per conversation. Thread replies
-  retain separate alerts from the main room. A displayed thread at its live end
+  retain separate alerts from the main room. The Dock badge adds notifying
+  replies from each thread to notifying main-room messages. Highlights-only
+  accounts count highlights in both places. A displayed thread at its live end
   suppresses its own alerts immediately while focused, independently of the
   main pane and the read dwell. Hidden, historical or scrolled-away threads
   remain eligible. Suppression does not mark messages read; only rendered
@@ -1411,6 +1413,19 @@ The [historical reliability checkpoint](history/development-checkpoints-20261106
 retains original measurements, failures and retry qualifications.
 
 ## Inspector navigation and thread completion
+
+The conversation sidebar’s **Unread threads** shortcut lists unread threads
+across accounts and Spaces, with mentions first. Each room with unread threads
+also has a thread button. It opens a single unread thread directly or lists
+that room’s unread threads when there are several. The list uses the SDK’s
+persisted thread receipts and updates as they sync.
+
+Switching back to a room restores its thread list or its open thread. Bloat
+keeps one active side timeline per account and uses the saved scroll anchor
+when reopening a thread. The thread directory’s **Sort threads** menu offers
+**Recent activity** and **Creation date**, newest first. Each account saves its
+sort choice. Creation-date ordering includes older server pages and uses the
+original message’s timestamp.
 
 Threads opens the overview; All threads returns there; Close closes the
 inspector. Selecting the same thread preserves its context, position and draft.

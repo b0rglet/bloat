@@ -136,6 +136,13 @@ class RoomInvitation {
 
 enum RoomNotificationMode { allMessages, mentionsAndKeywords, muted }
 
+typedef UnreadThread = ({
+  String root,
+  int unread,
+  int notifications,
+  int mentions,
+});
+
 class RoomSummary {
   const RoomSummary({
     required this.id,
@@ -145,6 +152,7 @@ class RoomSummary {
     required this.unreadCount,
     this.notificationCount = 0,
     this.mentionCount = 0,
+    this.unreadThreads = const [],
     this.markedUnread = false,
     this.latestEventId,
     this.latestActivityMs,
@@ -164,6 +172,7 @@ class RoomSummary {
   final List<String> spaceChildren;
   final int unreadCount;
   final int notificationCount, mentionCount;
+  final List<UnreadThread> unreadThreads;
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
   final int? latestActivityMs;

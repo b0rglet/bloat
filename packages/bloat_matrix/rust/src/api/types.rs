@@ -69,6 +69,14 @@ pub enum SyncStatus {
 }
 
 #[derive(Clone, Debug)]
+pub struct UnreadThread {
+    pub root: String,
+    pub unread: u64,
+    pub notifications: u64,
+    pub mentions: u64,
+}
+
+#[derive(Clone, Debug)]
 pub struct RoomSummary {
     pub id: String,
     pub name: String,
@@ -77,6 +85,7 @@ pub struct RoomSummary {
     pub unread_count: u32,
     pub notification_count: u32,
     pub mention_count: u32,
+    pub unread_threads: Vec<UnreadThread>,
     pub marked_unread: bool,
     pub latest_event_id: Option<String>,
     pub latest_activity_ms: Option<u64>,

@@ -733,6 +733,8 @@ class ChatController {
             _saveWorkspace();
           }
           final joined = _rawRooms.map((room) => room.id).toSet();
+          _roomThreadViews.removeWhere((id, _) => !joined.contains(id));
+          _threadOverviewPages.removeWhere((id, _) => !joined.contains(id));
           for (final id
               in reads.progress.keys
                   .where((id) => !joined.contains(id))
@@ -857,6 +859,7 @@ class ChatController {
   void saveLayout({double? usernameWidth, double? sidebarWidth}) {
     if (_parent != null) return;
     final next = WorkspaceSnapshot(
+      threadSort: _workspace.threadSort,
       appearance: _workspace.appearance,
       threadReads: threadReads.value,
       compositions: _workspace.compositions,
@@ -903,6 +906,7 @@ class ChatController {
       anchors.remove(oldest);
     }
     final next = WorkspaceSnapshot(
+      threadSort: _workspace.threadSort,
       appearance: _workspace.appearance,
       threadReads: threadReads.value,
       compositions: _workspace.compositions,
@@ -927,12 +931,14 @@ class ChatController {
     String? selectedRoom,
     bool clearSelection = false,
     AppearancePreferences? appearance,
+    ThreadSort? threadSort,
   }) {
     if (_parent != null) {
-      _parent._saveWorkspace(appearance: appearance);
+      _parent._saveWorkspace(appearance: appearance, threadSort: threadSort);
       return;
     }
     final next = WorkspaceSnapshot(
+      threadSort: threadSort ?? _workspace.threadSort,
       appearance: appearance ?? _workspace.appearance,
       threadReads: threadReads.value,
       compositions: _composer.captureCompositions(),
@@ -971,7 +977,30 @@ class ChatController {
             timeline.value.error == null) {
       return;
     }
-    await _openTimeline(room);
+    final saved = selection.value?.id != room.id
+        ? _roomThreadViews[room.id]
+        : null;
+    final opening = _openTimeline(room);
+    if (saved != null && selection.value?.id == room.id && !_disposed) {
+      if (saved.root case final root?) {
+        // Start both timelines independently. The side view waits for its own
+        // SDK slot, while the room timeline can already receive messages.
+        await Future.wait([
+          opening,
+          _showSideThread(
+            room,
+            root,
+            saved.focus,
+            preservePosition: saved.anchored,
+          ),
+        ]);
+        return;
+      }
+      inspectorPage.value = ConversationInspectorPage.threads;
+      threadSidebarOpen.value = true;
+      threadSidebarPage.value = ThreadSidebarPage.overview;
+    }
+    await opening;
   }
 
   Future<void> navigateToCachedEvent(
@@ -1164,6 +1193,48 @@ class ChatController {
     }
   }
 
+  // Only the selection and focus are retained per room. SDK views, streams
+  // and visibility belong exclusively to the currently displayed room.
+  final _roomThreadViews =
+      <String, ({String? root, String? focus, bool anchored})>{};
+  String? _requestedThreadFocus;
+  void setThreadSort(ThreadSort value) => _saveWorkspace(threadSort: value);
+  final threadOverviewScrollScope = Object();
+  final _threadOverviewPages = <String, int>{};
+  int threadOverviewPages(String room) => _threadOverviewPages[room] ?? 1;
+  void rememberThreadOverviewPages(String room, int count) {
+    if (count > 1) {
+      _threadOverviewPages[room] = count;
+    } else {
+      _threadOverviewPages.remove(room);
+    }
+  }
+
+  void _rememberThreadView() {
+    final room = selection.value?.id;
+    if (room == null || !canUseThreadSidebar) return;
+    if (!threadSidebarOpen.value ||
+        inspectorPage.value != ConversationInspectorPage.threads) {
+      _roomThreadViews.remove(room);
+      return;
+    }
+    final root = threadSidebarPage.value == ThreadSidebarPage.thread
+        ? threadTargetRoot.value
+        : null;
+    final pane = threadPanel.value?.timeline.value;
+    final displayed =
+        root != null && pane?.room?.id == room && pane?.threadRootId == root;
+    final focus = displayed ? pane?.focusEventId : _requestedThreadFocus;
+    final anchor = displayed
+        ? workspace.scrollAnchors[conversationKey(room, root)]?.eventId
+        : null;
+    _roomThreadViews[room] = (
+      root: root,
+      focus: root == null ? null : anchor ?? focus,
+      anchored: anchor != null,
+    );
+  }
+
   final threadWarning = ValueNotifier<String?>(null);
   int _threadIntent = 0;
   Future<void> _openingThread = Future.value();
@@ -1193,7 +1264,8 @@ class ChatController {
       return;
     }
     if (selection.value?.id != room.id) {
-      final switching = selectRoom(room);
+      // This explicit thread target takes precedence over the room's saved view.
+      final switching = _openTimeline(room);
       final navigation = _navigationIntent;
       await switching;
       if (_disposed ||
@@ -1203,10 +1275,20 @@ class ChatController {
       }
     }
     if (_disposed) return;
-    threadSidebarOpen.value = true;
-    inspectorPage.value = ConversationInspectorPage.threads;
-    threadSidebarPage.value = ThreadSidebarPage.thread;
+    await _showSideThread(room, rootEventId, eventId);
+  }
+
+  Future<void> _showSideThread(
+    ChatRoom room,
+    String rootEventId,
+    String? eventId, {
+    bool preservePosition = false,
+  }) async {
+    _requestedThreadFocus = eventId;
     threadTargetRoot.value = rootEventId;
+    threadSidebarPage.value = ThreadSidebarPage.thread;
+    inspectorPage.value = ConversationInspectorPage.threads;
+    threadSidebarOpen.value = true;
     final previousPane = threadPanel.value;
     if (previousPane != null &&
         previousPane.timeline.value.threadRootId != rootEventId) {
@@ -1221,6 +1303,7 @@ class ChatController {
       intent,
       _openingThread,
       eventId,
+      preservePosition,
     );
     _openingThread = operation;
     await operation;
@@ -1232,6 +1315,7 @@ class ChatController {
     int intent,
     Future<void> previous,
     String? eventId,
+    bool preservePosition,
   ) async {
     try {
       await previous;
@@ -1260,6 +1344,7 @@ class ChatController {
             room,
             threadRootId: rootEventId,
             eventId: eventId,
+            preservePosition: preservePosition,
           );
         }
         return;
@@ -1278,6 +1363,7 @@ class ChatController {
         room,
         threadRootId: rootEventId,
         eventId: eventId,
+        preservePosition: preservePosition,
       );
     } catch (error) {
       if (!_disposed && intent == _threadIntent) {
@@ -1302,8 +1388,14 @@ class ChatController {
         hit.threadRoot == pane.timeline.value.threadRootId) {
       clearSearchHighlight();
     }
+    if (pane != null) {
+      pane.visibility.value = const ConversationVisibility();
+      pane.reportSupplementalVisibility(const ConversationVisibility());
+      pane.viewAtLiveEnd.value = false;
+    }
     threadPanel.value = null;
     threadTargetRoot.value = null;
+    _requestedThreadFocus = null;
     attachmentComposer.value = selection.value?.id;
     threadWarning.value = null;
     final previous = _closingThread;
@@ -1412,17 +1504,6 @@ class ChatController {
     if (_parent == null && selectedSearchResult.value?.roomId != room.id) {
       clearSearchHighlight();
     }
-    if (_parent == null && selection.value?.id != room.id) {
-      // Switching the main room must not wait for side-view teardown.
-      // A later side open waits for its bounded view slot separately.
-      unawaited(
-        closeThread(
-          keepSidebar:
-              threadSidebarOpen.value &&
-              threadSidebarPage.value == ThreadSidebarPage.overview,
-        ),
-      );
-    }
     if (_parent == null &&
         eventId != null &&
         threadRootId == null &&
@@ -1437,6 +1518,19 @@ class ChatController {
           return;
         }
       }
+    }
+    if (_parent == null && selection.value?.id != room.id) {
+      _rememberThreadView();
+      // Switching the main room must not wait for side-view teardown.
+      // A later side open waits for its bounded view slot separately.
+      unawaited(
+        closeThread(
+          keepSidebar:
+              threadSidebarOpen.value &&
+              inspectorPage.value != ConversationInspectorPage.threads &&
+              threadSidebarPage.value == ThreadSidebarPage.overview,
+        ),
+      );
     }
     final draftKey = conversationKey(room.id, threadRootId);
     if (_parent == null &&
@@ -1887,7 +1981,12 @@ class ChatController {
     if (_disposed) return;
     _navigationIntent++;
     _invalidateTimelineTargets();
-    if (_parent == null) unawaited(closeThread());
+    if (_parent == null) {
+      if (rooms.value.any((room) => room.id == selection.value?.id)) {
+        _rememberThreadView();
+      }
+      unawaited(closeThread());
+    }
     final previous = _generation++;
     final subscription = _timelineSubscription;
     _timelineSubscription = null;
@@ -2110,6 +2209,8 @@ class ChatController {
           _rawRooms.where((item) => item.id != room.id),
         );
         reads.forget(room.id);
+        _roomThreadViews.remove(room.id);
+        _threadOverviewPages.remove(room.id);
         final contexts = {
           ..._composer.draftKeys,
           ...compositions.value.keys,

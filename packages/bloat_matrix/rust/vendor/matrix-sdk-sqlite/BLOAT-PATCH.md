@@ -79,3 +79,5 @@ event store and dirty outbox. Context snapshots preserve current sync data and
 can apply server redactions. They do not manufacture links across server gaps.
 A closing search owner waits for in-flight writer work and rejects subsequent
 writes through old handles. Store reopen enables its writer again.
+
+The event cache projects nonzero thread receipt counters from its encrypted thread metadata. It hydrates the projection on first use, updates it on SDK writes, and wakes the account room publisher when counts change.

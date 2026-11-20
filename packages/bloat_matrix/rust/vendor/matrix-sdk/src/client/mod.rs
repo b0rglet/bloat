@@ -939,6 +939,12 @@ impl Client {
         self.base_client().event_cache_store()
     }
 
+    /// Local SDK event store for reading the account's persisted thread receipts.
+    #[cfg(feature = "sqlite")]
+    pub fn local_thread_store(&self) -> Option<&matrix_sdk_sqlite::SqliteEventCacheStore> {
+        self.inner.local_search_store.as_ref()
+    }
+
     /// Durable encrypted local search over every persisted room and thread event.
     #[cfg(feature = "sqlite")]
     pub fn local_search_index(&self) -> Option<matrix_sdk_sqlite::search::LocalSearchIndex> {

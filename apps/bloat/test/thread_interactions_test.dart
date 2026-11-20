@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/event_navigation_backend.dart';
 import 'package:bloat/core/models.dart';
+import 'package:bloat/core/read_state.dart';
+import 'package:bloat/core/scroll_anchor.dart';
 import 'package:bloat/core/thread_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,6 +27,74 @@ class LinkedPaneBackend extends PaneBackend implements EventNavigationBackend {
 }
 
 void main() {
+  test('switching rooms restores their thread, overview, or closed inspector independently', () async {
+    final backend = PaneBackend();
+    final main = ChatController(backend)..start();
+    await main.selectRoom(firstRoom);
+    await main.openThread(firstRoom, r'$one', eventId: r'$history');
+    final key = conversationKey(firstRoom.id, r'$one');
+    final old = main.threadPanel.value!;
+    old.saveDraft(key, 'Unsent reply');
+    old.saveScrollAnchor(
+      key,
+      const ScrollAnchor(
+        messageId: 'row',
+        eventId: r'$at',
+        top: 16,
+        pixels: 280,
+      ),
+    );
+    old.viewAtLiveEnd.value = true;
+    old.visibility.value = ConversationVisibility(roomId: firstRoom.id);
+    await main.selectRoom(secondRoom);
+    expect(main.threadPanel.value, isNull);
+    expect(main.threadSidebarOpen.value, isFalse);
+    expect(old.viewAtLiveEnd.value, isFalse);
+    expect(old.visibility.value.roomId, isNull);
+    main.showThreads();
+    await main.selectRoom(firstRoom);
+    final restored = main.threadPanel.value!;
+    expect(main.threadTargetRoot.value, r'$one');
+    expect(restored.timeline.value.focusEventId, r'$at');
+    expect(restored.timeline.value.preservePosition, isTrue);
+    expect(restored.draftFor(key), 'Unsent reply');
+    expect(backend.views.first.shutdowns, 1);
+    await main.selectRoom(secondRoom);
+    expect(main.threadSidebarOpen.value, isTrue);
+    expect(main.threadSidebarPage.value, ThreadSidebarPage.overview);
+    expect(main.threadPanel.value, isNull);
+    await main.closeThread();
+    // A direct thread destination overrides the saved thread on that room.
+    await main.openThread(firstRoom, r'$different');
+    expect(main.threadTargetRoot.value, r'$different');
+    expect(backend.views, hasLength(3));
+    await main.selectRoom(secondRoom);
+    expect(main.threadSidebarOpen.value, isFalse);
+    await main.selectRoom(firstRoom);
+    expect(main.threadTargetRoot.value, r'$different');
+    await main.dispose();
+  });
+  test(
+    'a late thread restore cannot reclaim the pane after another room switch',
+    () async {
+      final backend = PaneBackend();
+      final main = ChatController(backend)..start();
+      await main.selectRoom(firstRoom);
+      await main.openThread(firstRoom, r'$one');
+      await main.selectRoom(secondRoom);
+      final gate = backend.createGate = Completer();
+      final restoring = main.selectRoom(firstRoom);
+      await Future<void>.delayed(Duration.zero);
+      await main.selectRoom(secondRoom);
+      final lateView = PaneBackend();
+      gate.complete(lateView);
+      await restoring;
+      expect(main.selection.value?.id, secondRoom.id);
+      expect(main.threadPanel.value, isNull);
+      expect(lateView.shutdowns, 1);
+      await main.dispose();
+    },
+  );
   test(
     'revealing the original in a narrow window keeps thread state available',
     () async {

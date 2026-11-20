@@ -116,3 +116,5 @@ The focused timeline persists messages first seen through remote context or
 directional pagination in the SDK event store. Opening a permalink can make its
 message available to offline search. Account shutdown explicitly releases the
 encrypted search writer before another client can restore the same store.
+
+The client exposes its existing local event store for unread thread snapshots and change notifications.

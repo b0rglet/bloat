@@ -75,6 +75,9 @@ A hash verifies byte reproducibility against this project's reference; it is
 not a signature or a
 claim that the entire Flutter application is reproducible.
 
+For Windows x64, the flake gives the Rust panic type descriptor a fixed place
+in the DLL. Otherwise it can move between compilations and change the hash.
+
 Source builds require Nix on Linux or an Apple Silicon Mac, or Nix in WSL2 on
 a Windows development host. Apple targets also require the exact configured
 Xcode locally. Linux x86_64 and ARM64 map to separate GNU targets and `.so`
@@ -333,6 +336,11 @@ both implementations and the ABI compatibility check in agreement.
 Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
+
+ABI 30 appends unread threads to each room summary. Each entry carries the
+thread root event ID and the SDK's unread message, notification and mention
+counts. These counts are separate from the main-room counts and are available
+before the client opens a thread timeline.
 
 ABI 29 adds optional image attachment metadata to reply previews. Operation 216
 loads a thumbnail by room, original event ID and image revision. Both thumbnail

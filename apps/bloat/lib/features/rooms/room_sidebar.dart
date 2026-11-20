@@ -27,6 +27,7 @@ import '../../core/room_list_filter.dart';
 import '../../platform/desktop_shortcuts.dart';
 import 'room_discovery_dialog.dart';
 import 'room_highlights_dialog.dart';
+import '../threads/unread_threads_dialog.dart';
 
 class RoomSidebar extends StatefulWidget {
   const RoomSidebar({
@@ -113,7 +114,11 @@ class _RoomSidebarState extends State<RoomSidebar> {
         .where(RoomListFilter.unread.includes)
         .length;
     final title = Text(_filter.label, style: BloatTheme.of(context).text.small);
-    if (unread == 0) return title;
+    final threadCount = rooms.fold<int>(
+      0,
+      (count, room) => count + room.unreadThreads.length,
+    );
+    if (unread == 0 && threadCount == 0) return title;
     final label =
         'Show $unread unread ${unread == 1 ? 'conversation' : 'conversations'} across all spaces';
     return Wrap(
@@ -121,20 +126,82 @@ class _RoomSidebarState extends State<RoomSidebar> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         title,
-        GlassTooltip(
-          message: label,
-          child: GlassButton(
-            key: const ValueKey('show-unread-conversations'),
-            semanticLabel: label,
+        if (unread > 0)
+          GlassTooltip(
+            message: label,
+            child: GlassButton(
+              key: const ValueKey('show-unread-conversations'),
+              semanticLabel: label,
+              size: GlassControlSize.small,
+              style: GlassButtonStyle.tinted,
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              onPressed: _showUnread,
+              child: Text(
+                '$unread unread',
+                style: const TextStyle(fontSize: 11),
+              ),
+            ),
+          ),
+        if (threadCount > 0)
+          GlassButton(
+            key: const ValueKey('show-unread-threads'),
+            semanticLabel:
+                'Show $threadCount unread ${threadCount == 1 ? 'thread' : 'threads'} across all spaces',
             size: GlassControlSize.small,
             style: GlassButtonStyle.tinted,
             padding: const EdgeInsets.symmetric(horizontal: 5),
-            onPressed: _showUnread,
-            child: Text('$unread unread', style: const TextStyle(fontSize: 11)),
+            onPressed: () => _navigate(_showUnreadThreads()),
+            child: Text(
+              'Unread threads · $threadCount',
+              style: const TextStyle(fontSize: 11),
+            ),
           ),
-        ),
       ],
     );
+  }
+
+  Future<void> _showUnreadThreads({
+    AccountView? account,
+    ChatRoom? room,
+  }) async {
+    final navigation = widget.navigation;
+    final owner = widget.controller;
+    final singleAccount =
+        navigation?.active ??
+        AccountView(
+          id: owner.accountBackend.userId,
+          userId: owner.accountBackend.userId,
+          controller: owner,
+        );
+    final entry = room == null
+        ? null
+        : AccountRoomEntry(account ?? singleAccount, room);
+    final hit = entry != null && entry.room.unreadThreads.length == 1
+        ? (entry: entry, root: entry.room.unreadThreads.single.root)
+        : await conversationToolDialog<UnreadThreadTarget>(
+            context,
+            owner,
+            (_) => UnreadThreadsDialog(
+              navigation: navigation,
+              fallback: singleAccount,
+              scope: entry?.ref,
+            ),
+          );
+    if (hit == null || !mounted) return;
+    if (navigation != null) {
+      if (!identical(
+        navigation.account(hit.entry.account.id)?.controller,
+        hit.entry.account.controller,
+      )) {
+        return;
+      }
+      await navigation.openRoom(hit.entry.ref, threadRoot: hit.root);
+    } else if (identical(widget.controller, owner)) {
+      final current = owner.rooms.value
+          .where((room) => room.id == hit.entry.room.id)
+          .firstOrNull;
+      if (current != null) await owner.openThread(current, hit.root);
+    }
   }
 
   Future<void> _roomMenu(
@@ -151,7 +218,8 @@ class _RoomSidebarState extends State<RoomSidebar> {
     if (room == null) return;
     final action = controller.roomActions.value[roomId];
     final muted = room.notificationMode == RoomNotificationMode.muted;
-    final unread = RoomListFilter.unread.includes(room);
+    final unread =
+        room.unreadCount > 0 || room.mentionCount > 0 || room.markedUnread;
     bool targetAvailable() =>
         mounted &&
         (account == null
@@ -528,6 +596,22 @@ class _RoomSidebarState extends State<RoomSidebar> {
             ),
           ),
         ),
+      if (room.unreadThreads.isNotEmpty)
+        (
+          width: GlassControlSize.small.minimumDimension(context),
+          child: BloatIconButton(
+            icon: Icon(
+              CupertinoIcons.chat_bubble_2_fill,
+              size: 13,
+              color: colors.accent,
+            ),
+            tooltip: room.unreadThreads.length == 1
+                ? 'Open unread thread in ${room.name}'
+                : 'Show unread threads in ${room.name}',
+            onPressed: () =>
+                _navigate(_showUnreadThreads(account: account, room: room)),
+          ),
+        ),
       ..._readBadges(
         room,
         colors,
@@ -605,6 +689,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                                 fontWeight:
                                     selected ||
                                         room.unreadCount > 0 ||
+                                        room.unreadThreads.isNotEmpty ||
                                         room.markedUnread
                                     ? FontWeight.w600
                                     : FontWeight.w400,

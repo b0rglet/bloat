@@ -2,6 +2,7 @@ import 'package:bloat/core/account_backend.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/notification_coordinator.dart';
+import 'package:bloat/platform/desktop_services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom, secondRoom;
@@ -69,6 +70,53 @@ void main() {
     await backend.incoming.close();
     await desktop.eventStream.close();
   });
+
+  testWidgets(
+    'Dock combines distinct thread and room notifications and follows scoped receipts and policy',
+    (tester) async {
+      await start();
+      const one = (root: r'$one', unread: 8, notifications: 4, mentions: 2);
+      const two = (root: r'$two', unread: 3, notifications: 1, mentions: 0);
+      Future<void> update(
+        List<UnreadThread> threads, {
+        bool muted = false,
+      }) async {
+        controller.rooms.value = [
+          ChatRoom(
+            id: firstRoom.id,
+            name: firstRoom.name,
+            notificationCount: 3,
+            mentionCount: 1,
+            unreadThreads: threads,
+            notificationMode: muted
+                ? RoomNotificationMode.muted
+                : RoomNotificationMode.allMessages,
+          ),
+          const ChatRoom(
+            id: '!other:test',
+            name: 'Other',
+            notificationCount: 2,
+            mentionCount: 1,
+          ),
+        ];
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+
+      int count() =>
+          desktop.calls.where((c) => c.$1 == 'badge').last.$2!['count'] as int;
+      await update([one, two]);
+      expect(count(), 10);
+      await update([two]);
+      expect(count(), 6);
+      coordinator.updateEffectivePreferences(
+        const NotificationPreferences(enabled: true, mentionsOnly: true),
+      );
+      await update([one, two]);
+      expect(count(), 4);
+      await update([one, two], muted: true);
+      expect(count(), 1);
+    },
+  );
 
   testWidgets(
     'synced mute cancels all conversation buckets and clears cards without changing read data',

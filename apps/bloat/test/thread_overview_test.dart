@@ -4,6 +4,7 @@ import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/core/thread_overview.dart';
+import 'package:bloat/core/workspace.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
@@ -30,6 +31,82 @@ ThreadOverviewEntry entry(
 );
 
 void main() {
+  test(
+    'creation and activity order use different dates across pages and persist',
+    () async {
+      final backend = PaneBackend();
+      final main = ChatController(backend)..start();
+      await main.selectRoom(firstRoom);
+      ThreadOverviewEntry dated(String id, int created, int active) {
+        ThreadMessagePreview preview(String event, int day) =>
+            ThreadMessagePreview(
+              eventId: event,
+              senderName: 'Peer',
+              body: id,
+              timestamp: DateTime.utc(2026, 1, day),
+            );
+        return ThreadOverviewEntry(
+          root: preview(id, created),
+          latest: preview('$id-reply', active),
+          replyCount: 1,
+          unreadCount: id == 'old' ? 4 : 0,
+        );
+      }
+
+      backend.overviewLoader = (_, token) async => token == null
+          ? ThreadOverviewPage([
+              dated('old', 1, 20),
+              dated('middle', 7, 15),
+            ], nextBatch: 'more')
+          : ThreadOverviewPage([dated('new', 10, 11)]);
+      final overview = ThreadOverviewController(main);
+      await overview.refresh();
+      expect(overview.items.map((e) => e.root.eventId), ['old', 'middle']);
+      await overview.setSort(ThreadSort.creationDate);
+      expect(overview.items.map((e) => e.root.eventId), [
+        'new',
+        'middle',
+        'old',
+      ]);
+      expect(overview.hasMore, isFalse);
+      await main.flushLocalState();
+      expect(
+        WorkspaceSnapshot.fromJson(backend.saved!.toJson()).threadSort,
+        ThreadSort.creationDate,
+      );
+      await overview.setSort(ThreadSort.recentActivity);
+      expect(overview.items.map((e) => e.root.eventId), [
+        'old',
+        'middle',
+        'new',
+      ]);
+      overview.dispose();
+      await main.dispose();
+    },
+  );
+  test(
+    'returning to a room restores previously loaded directory pages',
+    () async {
+      final backend = PaneBackend();
+      final main = ChatController(backend)..start();
+      await main.selectRoom(firstRoom);
+      backend.overviewLoader = (_, cursor) async => cursor == null
+          ? ThreadOverviewPage([entry('one')], nextBatch: 'next')
+          : ThreadOverviewPage([entry('two')]);
+      final firstVisit = ThreadOverviewController(main);
+      await firstVisit.refresh();
+      await firstVisit.loadMore();
+      firstVisit.dispose();
+      await main.selectRoom(secondRoom);
+      await main.selectRoom(firstRoom);
+      final nextVisit = ThreadOverviewController(main);
+      await nextVisit.refresh();
+      expect(nextVisit.items.map((item) => item.root.eventId), ['one', 'two']);
+      nextVisit.dispose();
+      await main.dispose();
+    },
+  );
+
   test(
     'thread read acknowledgements refresh an already loading overview promptly',
     () async {

@@ -36,11 +36,13 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
     super.initState();
     _overview = ThreadOverviewController(widget.controller);
     widget.controller.threadSidebarPage.addListener(_pageChanged);
+    widget.controller.threadSidebarOpen.addListener(_pageChanged);
     _pageChanged();
   }
 
   void _pageChanged() => _overview.setVisible(
     widget.visible &&
+        widget.controller.threadSidebarOpen.value &&
         widget.controller.threadSidebarPage.value == ThreadSidebarPage.overview,
   );
   @override
@@ -52,6 +54,7 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
   @override
   void dispose() {
     widget.controller.threadSidebarPage.removeListener(_pageChanged);
+    widget.controller.threadSidebarOpen.removeListener(_pageChanged);
     _overview.dispose();
     super.dispose();
   }
@@ -131,6 +134,38 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
                       : CupertinoIcons.pencil,
                   size: 17,
                 ),
+              ),
+            if (isOverview)
+              BloatMenuButton<ThreadSort>(
+                key: const ValueKey('thread-sort'),
+                tooltip: 'Sort threads',
+                icon: const Icon(CupertinoIcons.arrow_up_arrow_down, size: 17),
+                onSelected: (sort) => unawaited(_overview.setSort(sort)),
+                itemBuilder: (_) => [
+                  for (final sort in ThreadSort.values)
+                    BloatMenuItem(
+                      value: sort,
+                      searchLabel: sort.label,
+                      child: Semantics(
+                        selected: sort == _overview.sort,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 22,
+                              child: sort == _overview.sort
+                                  ? const Icon(
+                                      CupertinoIcons.check_mark,
+                                      size: 14,
+                                    )
+                                  : null,
+                            ),
+                            Text(sort.label),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
             if (isOverview)
               BloatIconButton(
@@ -370,6 +405,13 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                   ),
                 )
               : ListView.builder(
+                  key: model.hasServerPage
+                      ? PageStorageKey((
+                          widget.controller.threadOverviewScrollScope,
+                          model.sort,
+                          widget.controller.selection.value?.id,
+                        ))
+                      : null,
                   controller: _scroll,
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   itemCount: items.length + (model.hasMore ? 1 : 0),
@@ -382,12 +424,18 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                               ? null
                               : () => unawaited(model.loadMore()),
                           child: Text(
-                            model.loading ? 'Loading…' : 'Load more threads',
+                            model.loading &&
+                                    model.sort == ThreadSort.creationDate
+                                ? 'Loading threads by creation date…'
+                                : model.loading
+                                ? 'Loading…'
+                                : 'Load more threads',
                           ),
                         ),
                       );
                     }
                     final entry = items[index], last = entry.latest;
+                    final time = model.sort.timeOf(entry);
                     return CupertinoButton(
                       key: ValueKey('thread-summary-${entry.root.eventId}'),
                       padding: const EdgeInsets.symmetric(
@@ -433,12 +481,8 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              (last?.timestampKnown ??
-                                      entry.root.timestampKnown)
-                                  ? bloatTimestamp(
-                                      context,
-                                      last?.timestamp ?? entry.root.timestamp,
-                                    )
+                              time != null
+                                  ? bloatTimestamp(context, time)
                                   : 'Unknown time',
                               style: TextStyle(
                                 fontSize: 11,

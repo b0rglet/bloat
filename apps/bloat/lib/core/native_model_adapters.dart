@@ -209,6 +209,7 @@ ChatRoom toChatRoom(matrix.RoomSummary value) => ChatRoom(
   favourite: value.favourite,
   notificationCount: value.notificationCount,
   mentionCount: value.mentionCount,
+  unreadThreads: value.unreadThreads,
   markedUnread: value.markedUnread,
   latestEventId: value.latestEventId,
   latestActivityMs: value.latestActivityMs,

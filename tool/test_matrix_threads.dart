@@ -43,6 +43,17 @@ Future<void> main() => toolMain(
         recordKey: 'bloat_threads',
         onRecord: (record, input) async {
           switch (record['stage']) {
+            case 'unopened_thread':
+              await bob.call('open', args: {'room': room, 'root': event});
+              await bob.call(
+                'thread_send',
+                args: {
+                  'room': room,
+                  'root': event,
+                  'body': 'Before opening the thread',
+                },
+              );
+              await bob.call('open', args: {'room': room});
             case 'watching':
               await bob.call(
                 'send',

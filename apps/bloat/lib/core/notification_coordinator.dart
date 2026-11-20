@@ -492,16 +492,18 @@ class NotificationCoordinator {
     _badgeTimer ??= Timer(const Duration(milliseconds: 40), () {
       _badgeTimer = null;
       if (_disposed || _quitting) return;
-      final count = controller.rooms.value.fold<int>(
-        0,
-        (sum, room) =>
-            sum +
-            (room.notificationMode == RoomNotificationMode.muted
-                ? 0
-                : status.value.preferences.mentionsOnly
-                ? room.mentionCount
-                : room.notificationCount),
-      );
+      final count = controller.rooms.value.fold<int>(0, (sum, room) {
+        if (room.notificationMode == RoomNotificationMode.muted) return sum;
+        final mentionsOnly = status.value.preferences.mentionsOnly;
+        final main = mentionsOnly ? room.mentionCount : room.notificationCount;
+        return sum +
+            room.unreadThreads.fold<int>(
+              main,
+              (total, thread) =>
+                  total +
+                  (mentionsOnly ? thread.mentions : thread.notifications),
+            );
+      });
       unawaited(
         desktop
             .invoke<void>('badge', {'count': count})

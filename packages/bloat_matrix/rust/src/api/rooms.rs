@@ -119,6 +119,21 @@ pub(super) async fn summary(
         unread_count: receipts.num_unread.min(u32::MAX as u64) as u32,
         notification_count: receipts.num_notifications.min(u32::MAX as u64) as u32,
         mention_count: receipts.num_mentions.min(u32::MAX as u64) as u32,
+        unread_threads: match room.client().local_thread_store() {
+            Some(store) => store
+                .unread_threads(room.room_id())
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(root, counts)| UnreadThread {
+                    root: root.to_string(),
+                    unread: counts.unread,
+                    notifications: counts.notifications,
+                    mentions: counts.mentions,
+                })
+                .collect(),
+            None => Vec::new(),
+        },
         marked_unread: room.is_marked_unread(),
         latest_event_id: latest.event_id().map(|id| id.to_string()),
         latest_activity_ms: latest.timestamp().map(|ts| u64::from(ts.0)),

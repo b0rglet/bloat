@@ -90,7 +90,7 @@ abstract interface class ConversationToolsBackend {
   );
   Future<void> setSpaceChild(String room, String child, bool add);
   Future<List<String>> pinnedMessages(String room);
-  Future<String?> pinPreview(String room, String event);
+  Future<String?> messagePreview(String room, String event);
   Future<void> setMessagePin(String room, String event, bool pin);
   Future<WebPreview> urlPreview(String url);
 }

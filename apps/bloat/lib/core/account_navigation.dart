@@ -269,7 +269,9 @@ class AccountNavigation extends ChangeNotifier {
         _selectedSpace != previousSpace) {
       notifyListeners();
     }
-    if (eventId == null) {
+    if (eventId == null && threadRoot != null) {
+      await owner.openThread(room, threadRoot);
+    } else if (eventId == null) {
       await owner.selectRoom(room);
     } else {
       await owner.navigateToCachedEvent(

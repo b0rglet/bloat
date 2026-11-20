@@ -52,6 +52,30 @@ class ThreadReadPosition {
 
 enum ThreadSidebarPage { overview, thread }
 
+enum ThreadSort {
+  recentActivity('Recent activity'),
+  creationDate('Creation date');
+
+  const ThreadSort(this.label);
+  final String label;
+
+  DateTime? timeOf(ThreadOverviewEntry entry) {
+    final preview =
+        this == recentActivity && entry.latest?.timestampKnown == true
+        ? entry.latest!
+        : entry.root;
+    return preview.timestampKnown ? preview.timestamp : null;
+  }
+
+  int compare(ThreadOverviewEntry a, ThreadOverviewEntry b) {
+    final left = timeOf(a), right = timeOf(b);
+    if (left == null && right != null) return 1;
+    if (left != null && right == null) return -1;
+    final byTime = left != null && right != null ? right.compareTo(left) : 0;
+    return byTime != 0 ? byTime : a.root.eventId.compareTo(b.root.eventId);
+  }
+}
+
 enum ConversationInspectorPage { threads, details, members, media }
 
 class ThreadMessagePreview {

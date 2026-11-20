@@ -135,7 +135,7 @@ mixin NativeRoomFeatures
   Future<List<String>> pinnedMessages(String room) =>
       coreCall(() => roomFeatureSession.pinnedMessages(room));
   @override
-  Future<String?> pinPreview(String room, String event) =>
+  Future<String?> messagePreview(String room, String event) =>
       coreCall(() => roomFeatureSession.pinPreview(room, event));
   @override
   Future<void> setMessagePin(String room, String event, bool pin) =>

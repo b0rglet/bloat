@@ -106,12 +106,6 @@ Future<void> main() async {
     final receivedNotifications = <IncomingNotification>[];
     parent = await login(c, '');
     marker('session_open');
-    notifications = parent.watchNotifications().listen((value) {
-      if (value.body == 'Concurrent room message' ||
-          value.body == 'Concurrent peer reply') {
-        receivedNotifications.add(value);
-      }
-    }, onError: (Object e) => error = e);
     rooms = parent.watchRooms().listen(
       (u) => summaries = u.rooms,
       onError: (Object e) => error = e,
@@ -120,6 +114,49 @@ Future<void> main() async {
     marker('joined');
     await parent.recoverKeys(recoveryKey: c['recovery'] as String);
     marker('recovered');
+    marker('unopened_thread');
+    bool hasThreadNotice(List<RoomSummary> rooms) => rooms.any(
+      (r) =>
+          r.id == room &&
+          r.unreadThreads.any(
+            (item) =>
+                item.root == root && item.unread > 0 && item.notifications > 0,
+          ),
+    );
+    await until(
+      () => hasThreadNotice(summaries),
+      () => error,
+      'Unread encrypted thread before opening any timeline',
+    );
+    final saved = await parent.sessionRecord();
+    await rooms.cancel();
+    await parent.shutdown();
+    parent.dispose();
+    parent = await ChatSession.restore(
+      homeserver: c['server'] as String,
+      sessionJson: saved.sessionJson,
+      dataPath: c['path'] as String,
+      storeSecret: c['secret'] as String,
+    );
+    final initial = Completer<List<RoomSummary>>();
+    bool restoredOnline = false;
+    rooms = parent.watchRooms().listen((u) {
+      summaries = u.rooms;
+      restoredOnline = u.status == SyncStatus.online;
+      if (!initial.isCompleted) initial.complete(summaries);
+    }, onError: (Object e) => error = e);
+    check(
+      hasThreadNotice(
+        await initial.future.timeout(const Duration(seconds: 10)),
+      ),
+      'First restored room snapshot lost persisted thread notifications',
+    );
+    notifications = parent.watchNotifications().listen((value) {
+      if (value.body == 'Concurrent room message' ||
+          value.body == 'Concurrent peer reply') {
+        receivedNotifications.add(value);
+      }
+    }, onError: (Object e) => error = e);
     List<TimelineMessage> main = [], thread = [];
     mainSub = parent
         .watchTimeline(roomId: room, subscriptionId: 1)
@@ -181,6 +218,11 @@ Future<void> main() async {
       check(rejected, 'A row handle was accepted by another timeline');
     }
     marker('action_owner_guard_passed');
+    await until(
+      () => restoredOnline,
+      () => error,
+      'Restored account sync ready for notifications',
+    );
     marker('watching');
     await until(
       () =>
@@ -572,6 +614,14 @@ Future<void> main() async {
       unreadBefore.readCounts != null && unreadBefore.readCounts!.unread > 0,
       'Fresh peer message must be unread before advancing its receipt',
     );
+    await until(
+      () => summaries
+          .singleWhere((r) => r.id == room)
+          .unreadThreads
+          .any((item) => item.root == root && item.unread > 0),
+      () => error,
+      'Account sidebar receives thread unread counts',
+    );
     final lastReply = thread.lastWhere(
       (m) => m.threadRootId == root && m.eventId != null,
     );
@@ -591,6 +641,14 @@ Future<void> main() async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     check(threadRead);
+    await until(
+      () => summaries
+          .singleWhere((r) => r.id == room)
+          .unreadThreads
+          .every((item) => item.root != root),
+      () => error,
+      'Account sidebar clears the thread after its receipt',
+    );
     check(
       summaries.singleWhere((r) => r.id == room).fullyReadEventId == fullyRead,
     );

@@ -77,6 +77,7 @@ record!(
     encrypted,
     is_direct
 );
+record!(UnreadThread, root, unread, notifications, mentions);
 record!(
     RoomSummary,
     id,
@@ -95,7 +96,8 @@ record!(
     notification_mode,
     favourite,
     latest_activity_ms,
-    space_avatar
+    space_avatar,
+    unread_threads
 );
 record!(
     RoomUpdate,

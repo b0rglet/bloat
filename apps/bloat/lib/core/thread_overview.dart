@@ -31,9 +31,15 @@ class ThreadOverviewController extends ChangeNotifier {
   Timer? _refreshTimer;
   ChatController? _pane;
   bool get hasMore => nextBatch != null;
+  bool get hasServerPage => _hasServerPage;
   bool get online => chat.connection.value == ConnectionStatus.online;
   List<ThreadOverviewEntry> get items {
     final all = Map.of(_server);
+    final room = chat.rooms.value.where((room) => room.id == _room).firstOrNull;
+    final unread = {
+      for (final thread in room?.unreadThreads ?? const <UnreadThread>[])
+        thread.root: thread,
+    };
     final state = chat.timeline.value;
     if (state.room?.id == _room) {
       for (final message in state.messages) {
@@ -47,6 +53,8 @@ class ThreadOverviewController extends ChangeNotifier {
             () => ThreadOverviewEntry(
               root: ThreadMessagePreview.fromMessage(message),
               replyCount: message.threadReplyCount,
+              unreadCount: unread[message.eventId]?.unread,
+              mentionCount: unread[message.eventId]?.mentions,
             ),
           );
         }
@@ -72,6 +80,8 @@ class ThreadOverviewController extends ChangeNotifier {
         all[root.eventId!] = ThreadOverviewEntry(
           root: ThreadMessagePreview.fromMessage(root),
           latest: ThreadMessagePreview.fromMessage(replies.last),
+          unreadCount: unread[root.eventId]?.unread ?? old?.unreadCount,
+          mentionCount: unread[root.eventId]?.mentions ?? old?.mentionCount,
           replyCount: math.max(
             math.max(root.threadReplyCount, replies.length),
             old?.replyCount ?? 0,
@@ -79,11 +89,21 @@ class ThreadOverviewController extends ChangeNotifier {
         );
       }
     }
-    return all.values.where((item) => item.replyCount > 0).toList()..sort(
-      (a, b) => (b.latest?.timestamp ?? b.root.timestamp).compareTo(
-        a.latest?.timestamp ?? a.root.timestamp,
-      ),
-    );
+    return all.values.where((item) => item.replyCount > 0).toList()
+      ..sort(sort.compare);
+  }
+
+  ThreadSort get sort => chat.workspace.threadSort;
+
+  Future<void> setSort(ThreadSort value) async {
+    if (sort == value) return;
+    chat.setThreadSort(value);
+    _notify();
+    if (loading) {
+      _refreshAfterLoad = true;
+    } else if (value == ThreadSort.creationDate && hasMore) {
+      await loadMore();
+    }
   }
 
   // Loaded timeline summaries can outlive redacted/deleted replies. Once the
@@ -100,7 +120,7 @@ class ThreadOverviewController extends ChangeNotifier {
       _refreshTimer?.cancel();
       _refreshTimer = null;
     } else if (_dirty) {
-      unawaited(refresh());
+      unawaited(_fetch(more: false, background: true));
     }
   }
 
@@ -117,10 +137,10 @@ class ThreadOverviewController extends ChangeNotifier {
     nextBatch = null;
     error = null;
     loading = false;
-    _pages = 1;
+    _pages = room == null ? 1 : chat.threadOverviewPages(room);
     _dirty = true;
     _notify();
-    if (_visible) unawaited(refresh());
+    if (_visible) unawaited(_fetch(more: false, background: true));
   }
 
   void _paneChanged() {
@@ -131,7 +151,7 @@ class ThreadOverviewController extends ChangeNotifier {
   }
 
   void _connectionChanged() {
-    if (_visible && online) unawaited(refresh());
+    if (_visible && online) unawaited(_fetch(more: false, background: true));
   }
 
   void _readChanged() {
@@ -142,7 +162,7 @@ class ThreadOverviewController extends ChangeNotifier {
     if (loading) {
       _refreshAfterLoad = true;
     } else {
-      unawaited(refresh());
+      unawaited(_fetch(more: false, background: true));
     }
   }
 
@@ -157,7 +177,7 @@ class ThreadOverviewController extends ChangeNotifier {
         if (loading) {
           _refreshAfterLoad = true;
         } else {
-          unawaited(refresh());
+          unawaited(_fetch(more: false, background: true));
         }
       });
     }
@@ -165,7 +185,7 @@ class ThreadOverviewController extends ChangeNotifier {
 
   Future<void> refresh() => _fetch(more: false);
   Future<void> loadMore() => _fetch(more: true);
-  Future<void> _fetch({required bool more}) async {
+  Future<void> _fetch({required bool more, bool background = false}) async {
     if (_disposed ||
         loading ||
         _room == null ||
@@ -180,29 +200,61 @@ class ThreadOverviewController extends ChangeNotifier {
     _dirty = false;
     _notify();
     try {
+      final order = sort;
+      final byCreation = order == ThreadSort.creationDate;
+      // Matrix returns active threads first. Walk the remaining pages for a
+      // complete creation-date sort. On ordinary sync updates, stop when the
+      // new activity overlaps the directory we have already loaded.
+      final updateHead = background && byCreation && _hasServerPage && !hasMore;
       final found = more ? Map.of(_server) : <String, ThreadOverviewEntry>{};
+      final seen = <String?>{};
       String? token = more ? nextBatch : null;
       var pages = 0;
-      for (var page = 0; page < (more ? 1 : _pages); page++) {
+      final startedVisible = _visible;
+      while (true) {
+        seen.add(token);
         final result = await (chat.backend as ThreadOverviewBackend)
             .listThreads(room, from: token);
         if (_disposed || generation != _generation) return;
+        final overlaps =
+            updateHead &&
+            result.items.any((item) => _server.containsKey(item.root.eventId));
         for (final item in result.items) {
           found[item.root.eventId] = item;
         }
         pages++;
-        if (result.nextBatch == null || result.nextBatch == token) {
-          token = null;
+        token = result.nextBatch;
+        if (token == null) break;
+        if (seen.contains(token)) {
+          throw const ChatFailure(
+            'The server repeated a thread page. Refresh to try again.',
+          );
+        }
+        if (overlaps) {
+          _server.addAll(found);
+          return;
+        }
+        if (startedVisible && !_visible || !online || sort != order) {
+          _dirty = true;
           break;
         }
-        token = result.nextBatch;
+        if (!byCreation && pages >= (more ? 1 : _pages)) break;
+        if (byCreation && !_hasServerPage) {
+          _server.addAll(found);
+          _hasServerPage = true;
+          nextBatch = token;
+          _notify();
+        }
       }
       _server
         ..clear()
         ..addAll(found);
       nextBatch = token;
       _hasServerPage = true;
-      _pages = more ? _pages + pages : math.max(1, pages);
+      if (!byCreation) {
+        _pages = more ? _pages + pages : math.max(1, pages);
+        chat.rememberThreadOverviewPages(room, _pages);
+      }
     } catch (failure) {
       if (!_disposed && generation == _generation) {
         error = failure is ChatFailure
@@ -220,7 +272,7 @@ class ThreadOverviewController extends ChangeNotifier {
             // This fetch also covers activity whose timer has not fired yet.
             _refreshTimer?.cancel();
             _refreshTimer = null;
-            unawaited(refresh());
+            unawaited(_fetch(more: false, background: true));
           }
         }
       }

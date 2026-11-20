@@ -120,7 +120,7 @@ class _Backend extends ControlledBackend
   @override
   Future<List<String>> pinnedMessages(String room) async => [...pins];
   @override
-  Future<String?> pinPreview(String room, String event) async {
+  Future<String?> messagePreview(String room, String event) async {
     final pending = pendingPreviews[event];
     return pending == null ? 'Alex · Earlier decision' : await pending.future;
   }

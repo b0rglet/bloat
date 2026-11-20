@@ -426,7 +426,8 @@ class _ConversationToolsState extends State<_ConversationTools> {
                                     : FutureBuilder<String?>(
                                         future: previews.putIfAbsent(
                                           event,
-                                          () => tools.pinPreview(room, event),
+                                          () =>
+                                              tools.messagePreview(room, event),
                                         ),
                                         builder: (_, snapshot) => Text(
                                           snapshot.data ??

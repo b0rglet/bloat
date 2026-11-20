@@ -1408,9 +1408,39 @@ Future<void> main() async {
         () => controller.rooms.value.any((r) => r.id == historyRoom),
         'historical room sync',
       );
-      await controller.selectRoom(
-        controller.rooms.value.firstWhere((r) => r.id == historyRoom),
+      final historySelection = controller.rooms.value.firstWhere(
+        (r) => r.id == historyRoom,
       );
+      await controller.openThread(oldRoom, originalEvent);
+      await until(
+        () =>
+            controller.threadPanel.value?.timeline.value.threadRootId ==
+            originalEvent,
+        'encrypted thread active before switching rooms',
+      );
+      await until(
+        () => threadInput.hitTestable().evaluate().isNotEmpty,
+        'thread composer ready',
+      );
+      const roomSwitchDraft = 'Keep this draft while visiting another room';
+      await tester.enterText(threadInput, roomSwitchDraft);
+      await controller.selectRoom(historySelection);
+      expect(controller.threadSidebarOpen.value, isFalse);
+      await controller.selectRoom(oldRoom);
+      await until(
+        () =>
+            controller.threadPanel.value?.timeline.value.messages.any(
+              (message) => message.eventId == replyEvent,
+            ) ==
+            true,
+        'same encrypted thread restored after visiting another room',
+      );
+      expect(controller.threadTargetRoot.value, originalEvent);
+      expect(
+        tester.widget<BloatTextField>(threadInput).controller!.text,
+        roomSwitchDraft,
+      );
+      await controller.selectRoom(historySelection);
       await until(
         () =>
             !controller.timeline.value.loading &&

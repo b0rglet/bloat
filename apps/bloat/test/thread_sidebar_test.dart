@@ -80,6 +80,23 @@ void main() {
       expect(find.byKey(const ValueKey('thread-overview')), findsOneWidget);
       expect(find.text('An original message'), findsOneWidget);
       expect(find.text('2026-10-31 00:00:00'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('thread-sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Creation date'));
+      await tester.pumpAndSettle();
+      expect(main.workspace.threadSort, ThreadSort.creationDate);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('thread-overview')),
+          matching: find.text('2026-01-01 00:00:00'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('thread-sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recent activity'));
+      await tester.pumpAndSettle();
+      expect(main.workspace.threadSort, ThreadSort.recentActivity);
       expect(find.text('2 unread'), findsOneWidget);
       expect(find.text('Main room'), findsOneWidget);
       expect(main.timelineGeneration, generation);

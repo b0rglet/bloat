@@ -67,9 +67,11 @@ class WorkspaceSnapshot {
     this.appearance = const AppearancePreferences(),
     this.compositions = const {},
     this.threadReads = const {},
+    this.threadSort = ThreadSort.recentActivity,
   });
   final Map<String, String> drafts;
   final Map<String, ThreadReadPosition> threadReads;
+  final ThreadSort threadSort;
   final String? selectedRoomId, selectedSpaceId;
   final double usernameWidth, sidebarWidth;
   final Map<String, RoomReadProgress> readProgress;
@@ -80,6 +82,7 @@ class WorkspaceSnapshot {
 
   Map<String, Object?> toJson() => {
     'version': 4,
+    'threadSort': threadSort.name,
     'threadReads': threadReads.map(
       (key, value) => MapEntry(key, value.toJson()),
     ),
@@ -149,6 +152,11 @@ class WorkspaceSnapshot {
         throw const FormatException();
       }
       return WorkspaceSnapshot(
+        threadSort:
+            ThreadSort.values
+                .where((sort) => sort.name == value['threadSort'])
+                .firstOrNull ??
+            ThreadSort.recentActivity,
         threadReads: Map.unmodifiable(
           threadReads.map((key, value) {
             final position = ThreadReadPosition.fromJson(value);
@@ -253,6 +261,7 @@ WorkspaceSnapshot admitWorkspacePreferences(
     sendTyping: value.sendTyping,
     showTyping: value.showTyping,
     scrollAnchors: value.scrollAnchors,
+    threadSort: value.threadSort,
     appearance: value.appearance,
     compositions: value.compositions,
     threadReads: value.threadReads,

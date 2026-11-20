@@ -320,9 +320,9 @@ impl ChatSession {
         let event_id =
             EventId::parse(event).map_err(|_| CoreError::invalid("Invalid message ID."))?;
         let event = room
-            .event(&event_id, None)
+            .load_or_fetch_event(&event_id, None)
             .await
-            .map_err(|e| super::rooms::action_error("load pinned message", &e))?;
+            .map_err(|e| super::rooms::action_error("load message preview", &e))?;
         let ignored = self.client.subscribe_to_ignore_user_list_changes().get();
         if event
             .sender()

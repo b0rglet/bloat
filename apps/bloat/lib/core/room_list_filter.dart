@@ -12,8 +12,13 @@ enum RoomListFilter {
   bool includes(ChatRoom room) => switch (this) {
     all => true,
     unread =>
-      room.unreadCount > 0 || room.mentionCount > 0 || room.markedUnread,
-    mentions => room.mentionCount > 0,
+      room.unreadCount > 0 ||
+          room.mentionCount > 0 ||
+          room.markedUnread ||
+          room.unreadThreads.isNotEmpty,
+    mentions =>
+      room.mentionCount > 0 ||
+          room.unreadThreads.any((thread) => thread.mentions > 0),
     favourites => room.favourite,
   };
 

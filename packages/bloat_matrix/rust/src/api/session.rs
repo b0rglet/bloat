@@ -214,6 +214,11 @@ impl ChatSession {
         let _owner = Owner(&self.sync_running);
         let mut sequence = 0;
         let mut room_info = self.client.room_info_notable_update_receiver();
+        let thread_changes = self
+            .client
+            .local_thread_store()
+            .map(|store| store.unread_thread_changes())
+            .unwrap_or_default();
         let mut info_open = true;
         let mut retry_seconds = 1;
         let mut status = SyncStatus::Connecting;
@@ -244,6 +249,12 @@ impl ChatSession {
                     result = &mut sync => break result,
                     update = room_info.recv(), if info_open => {
                         if matches!(update, Err(broadcast::error::RecvError::Closed)) { info_open = false; continue; }
+                        if !metadata_dirty {
+                            metadata_refresh.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(50));
+                        }
+                        metadata_dirty = true;
+                    }
+                    _ = thread_changes.notified() => {
                         if !metadata_dirty {
                             metadata_refresh.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(50));
                         }

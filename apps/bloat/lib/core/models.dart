@@ -55,6 +55,13 @@ class MessageRevealRequest {
   final String eventId;
 }
 
+typedef UnreadThread = ({
+  String root,
+  int unread,
+  int notifications,
+  int mentions,
+});
+
 @immutable
 class ChatRoom {
   const ChatRoom({
@@ -65,6 +72,7 @@ class ChatRoom {
     this.unreadCount = 0,
     this.notificationCount = 0,
     this.mentionCount = 0,
+    this.unreadThreads = const [],
     this.markedUnread = false,
     this.latestEventId,
     this.latestActivityMs,
@@ -84,6 +92,7 @@ class ChatRoom {
   final bool isSpace;
   final List<String> spaceChildren;
   final int unreadCount, notificationCount, mentionCount;
+  final List<UnreadThread> unreadThreads;
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
   final int? latestActivityMs;
@@ -103,6 +112,7 @@ class ChatRoom {
           unreadCount == other.unreadCount &&
           notificationCount == other.notificationCount &&
           mentionCount == other.mentionCount &&
+          listEquals(unreadThreads, other.unreadThreads) &&
           markedUnread == other.markedUnread &&
           latestEventId == other.latestEventId &&
           latestActivityMs == other.latestActivityMs &&
@@ -132,6 +142,7 @@ class ChatRoom {
     notificationMode,
     favourite,
     Object.hashAll(spaceChildren),
+    Object.hashAll(unreadThreads),
   );
 
   ChatRoom withReadCounts({
@@ -147,6 +158,7 @@ class ChatRoom {
     unreadCount: unread,
     notificationCount: notifications,
     mentionCount: mentions,
+    unreadThreads: unreadThreads,
     markedUnread: reminder,
     latestEventId: latestEventId,
     latestActivityMs: latestActivityMs,
