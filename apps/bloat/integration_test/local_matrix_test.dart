@@ -656,6 +656,12 @@ Future<void> main() async {
         'decrypted peer reply',
       );
       await tester.pump(const Duration(seconds: 1));
+      final activeEvent = controller.timeline.value.messages
+          .firstWhere(
+            (m) => m.body == 'A reply while the conversation is visible',
+          )
+          .eventId;
+      expect(find.byKey(ValueKey('first-unread-$activeEvent')), findsNothing);
       expect(desktop.calls.where((call) => call.$1 == 'deliver'), isEmpty);
       await until(
         () => desktop.calls.any((call) => call.$1 == 'clearEvents'),
@@ -694,9 +700,6 @@ Future<void> main() async {
         find.byKey(ValueKey('first-unread-$backgroundEvent')),
         findsOneWidget,
       );
-      desktop.focused = false;
-      desktop.changes.add(const DesktopFocusChanged(false));
-      await tester.pump();
       await network(false);
       await until(
         () => controller.connection.value == ConnectionStatus.reconnecting,
@@ -711,6 +714,13 @@ Future<void> main() async {
         ),
         'durable local echo',
       );
+      await until(
+        () => find.text('New messages').evaluate().isEmpty,
+        'queuing a reply dismisses the divider before reconnecting',
+      );
+      desktop.focused = false;
+      desktop.changes.add(const DesktopFocusChanged(false));
+      await tester.pump();
       await network(true);
       await until(
         () => controller.connection.value == ConnectionStatus.online,

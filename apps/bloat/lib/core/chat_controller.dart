@@ -204,9 +204,45 @@ class ChatController {
   final timeline = ValueNotifier(const TimelineState());
   // Set only after the live end has actually been laid out by the conversation.
   final viewAtLiveEnd = ValueNotifier(false);
-  // A new visit starts when the reader leaves the window. Keep its first
-  // unread divider independent from receipt acknowledgements during the visit.
-  final unreadVisit = ValueNotifier(0);
+  final unreadDivider = ValueNotifier<String?>(null);
+  bool _readViewActive = true;
+  String? _dismissedUnread;
+
+  void setReadViewActive(bool active) {
+    if (_disposed || _readViewActive == active) return;
+    _readViewActive = active;
+    if (!active) {
+      _dismissedUnread = null;
+      unreadDivider.value = null;
+    }
+    _captureUnreadDivider(entering: true);
+  }
+
+  void _captureUnreadDivider({bool entering = false}) {
+    final state = timeline.value;
+    final room = state.room;
+    if (unreadDivider.value != null ||
+        room == null ||
+        state.loading ||
+        state.isHistorical) {
+      return;
+    }
+    // A saved scroll position means the reader was above the live end in
+    // the last settled layout. A sync or receipt can arrive between frames.
+    if (entering ||
+        !_readViewActive ||
+        _workspace.scrollAnchors.containsKey(state.draftKey)) {
+      final first = reads.firstUnread(room.id);
+      if (first != _dismissedUnread) unreadDivider.value = first;
+    }
+  }
+
+  void _dismissUnreadDivider(String room) {
+    if (!_readViewActive) return;
+    _dismissedUnread = reads.firstUnread(room);
+    unreadDivider.value = null;
+  }
+
   final showLatestReply = ValueNotifier(0);
   final notificationEvent = ValueNotifier<String?>(null);
   ValueNotifier<bool> get conversationObscured => _account.conversationObscured;
@@ -404,15 +440,12 @@ class ChatController {
       final draftIntent = _composer.draftIntentFor(key);
       await (backend as ThreadBackend).sendThreadText(room, threadRootId, body);
       await _acknowledgeDraft(key, draftIntent, body);
-      if (!_disposed &&
-          !preparingShutdown &&
-          generation == _generation &&
-          timeline.value.threadRootId == threadRootId) {
-        if (timeline.value.isHistorical) {
-          await returnToLive();
-        } else {
-          showLatestReply.value++;
-        }
+      if (timeline.value.threadRootId == threadRootId) {
+        await revealQueuedMessages(
+          room,
+          generation: generation,
+          followReply: true,
+        );
       }
       return;
     }
@@ -536,11 +569,19 @@ class ChatController {
         'This destination is unavailable for forwarding.',
       );
     }
+    final main = _parent ?? this;
+    final generation = main.timelineGeneration;
     await (owner as ConversationToolsBackend).forwardMessage(
       source,
       message.id,
       destination,
     );
+    if (!main._disposed &&
+        main.timelineGeneration == generation &&
+        main.timeline.value.room?.id == destination &&
+        !main.timeline.value.isThread) {
+      main._dismissUnreadDivider(destination);
+    }
   }, isSend: true);
 
   Future<void> votePoll(
@@ -774,6 +815,7 @@ class ChatController {
       if (current != null && current != selected) {
         selection.value = current;
         timeline.value = timeline.value.withRoom(current);
+        _captureUnreadDivider();
       }
     }
   }
@@ -1404,6 +1446,8 @@ class ChatController {
     }
     final previousId = _generation;
     final generation = ++_generation;
+    if (timeline.value.draftKey != draftKey) _dismissedUnread = null;
+    unreadDivider.value = null;
     _invalidateTimelineTargets();
     _composer.invalidateTarget(draftKey);
     _threadOriginFromParent = false;
@@ -1529,6 +1573,11 @@ class ChatController {
                   backend is EventNavigationBackend),
         );
         reads.timelineUpdate(timeline.value);
+        _captureUnreadDivider(
+          entering:
+              previous.loading ||
+              previous.messages.isEmpty && room.unreadCount > 0,
+        );
         if (_parent == null) _refreshThreadOrigin();
         _projectRooms();
         if (batch.sequence == 0 &&
@@ -1814,13 +1863,19 @@ class ChatController {
   Future<void> revealQueuedMessages(
     String room, {
     required int generation,
+    bool followReply = false,
   }) async {
-    if (!_disposed &&
-        !preparingShutdown &&
-        generation == _generation &&
-        timeline.value.room?.id == room &&
-        timeline.value.isHistorical) {
+    if (_disposed ||
+        preparingShutdown ||
+        generation != _generation ||
+        timeline.value.room?.id != room) {
+      return;
+    }
+    _dismissUnreadDivider(room);
+    if (timeline.value.isHistorical) {
       await returnToLive();
+    } else if (followReply) {
+      showLatestReply.value++;
     }
   }
 
@@ -2194,7 +2249,7 @@ class ChatController {
     selection.dispose();
     timeline.dispose();
     viewAtLiveEnd.dispose();
-    unreadVisit.dispose();
+    unreadDivider.dispose();
     showLatestReply.dispose();
     notificationEvent.dispose();
     reads.removeListener(_readChanged);

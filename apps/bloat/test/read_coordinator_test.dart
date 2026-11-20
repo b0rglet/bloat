@@ -104,6 +104,119 @@ void main() {
       );
 
   testWidgets(
+    'only a queued send dismisses the divider and preserves unread gaps',
+    (tester) async {
+      await prepare(tester);
+      final roomId = backend.current.id;
+      expect(controller.unreadDivider.value, r'$y');
+      backend.failSend = true;
+      await expectLater(
+        controller.submitMessage(roomId, 'Reply'),
+        throwsA(isA<ChatFailure>()),
+      );
+      expect(controller.unreadDivider.value, r'$y');
+
+      backend.failSend = false;
+      await controller.submitMessage(roomId, 'Reply');
+      expect(controller.unreadDivider.value, isNull);
+      expect(controller.reads.firstUnread(roomId), r'$y');
+      expect(controller.rooms.value.single.unreadCount, 3);
+      backend.timelines[controller.timelineGeneration]!.add(
+        TimelineBatch(
+          subscriptionId: controller.timelineGeneration,
+          sequence: 1,
+          messages: ids.map(message).toList(),
+          readStartKnown: true,
+        ),
+      );
+      await tester.pump();
+      expect(controller.unreadDivider.value, isNull);
+      desktop.eventStream.add(const DesktopFocusChanged(false));
+      await tester.pump();
+      expect(controller.unreadDivider.value, r'$y');
+    },
+  );
+
+  testWidgets('a late send in a previous room preserves the new room divider', (
+    tester,
+  ) async {
+    await prepare(tester);
+    final oldRoom = backend.current;
+    backend.sendGate = Completer<void>();
+    final pending = controller.sendText(oldRoom.id, 'Queued slowly');
+    final other = ChatRoom(
+      id: '!other:test',
+      name: 'Other',
+      unreadCount: 3,
+      latestEventId: ids.last,
+      readEventId: ids.first,
+      fullyReadEventId: ids.first,
+    );
+    backend.roomStream.add(
+      RoomListUpdate(rooms: [oldRoom, other], status: ConnectionStatus.online),
+    );
+    await controller.selectRoom(other);
+    backend.timelines[controller.timelineGeneration]!.add(
+      TimelineBatch(
+        subscriptionId: controller.timelineGeneration,
+        sequence: 0,
+        messages: ids.map(message).toList(),
+        readStartKnown: true,
+      ),
+    );
+    await tester.pump();
+    expect(controller.unreadDivider.value, r'$y');
+    backend.sendGate!.complete();
+    await pending;
+    expect(controller.unreadDivider.value, r'$y');
+  });
+
+  testWidgets(
+    'an active arrival stays unmarked and a hidden arrival survives a late enqueue',
+    (tester) async {
+      backend.current = room(latest: ids.first, unread: 0);
+      await prepare(tester, messages: [message(ids.first)]);
+      Future<void> arrive(int index) async {
+        backend.current = room(latest: ids[index], unread: 1);
+        backend.roomStream.add(
+          RoomListUpdate(
+            rooms: [backend.current],
+            status: ConnectionStatus.online,
+            actionRevision: backend.revision,
+          ),
+        );
+        backend.timelines[controller.timelineGeneration]!.add(
+          TimelineBatch(
+            subscriptionId: controller.timelineGeneration,
+            sequence: index,
+            messages: ids.take(index + 1).map(message).toList(),
+            readEventId: ids.first,
+            fullyReadEventId: ids.first,
+            readStartKnown: true,
+          ),
+        );
+        await tester.pump();
+      }
+
+      await arrive(1);
+      expect(controller.reads.firstUnread(backend.current.id), ids[1]);
+      expect(controller.unreadDivider.value, isNull);
+      report([ids[1]]);
+      await tester.pump(const Duration(milliseconds: 300));
+      backend.sendGate = Completer<void>();
+      final pending = controller.submitMessage(backend.current.id, 'Reply');
+      final uncover = controller.obscureConversation();
+      await arrive(2);
+      expect(controller.unreadDivider.value, ids[2]);
+      backend.sendGate!.complete();
+      await pending;
+      uncover();
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.unreadDivider.value, ids[2]);
+    },
+  );
+
+  testWidgets(
     'focus and actual visibility drive reads even with notifications disabled',
     (tester) async {
       await prepare(tester);

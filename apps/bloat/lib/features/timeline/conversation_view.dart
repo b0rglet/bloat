@@ -60,8 +60,6 @@ class _ConversationViewState extends State<ConversationView> {
   late TimelinePosition _position;
   ScrollController get _scroll => _position.scroll;
   bool _awayFromLatest = false;
-  String? _visitDivider;
-  int? _visit;
   final _viewportKey = GlobalKey();
   bool _reportPending = false;
   bool _restoring = false, _positionUnavailable = false;
@@ -128,7 +126,6 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   void _resetPosition() {
-    _visitDivider = null;
     _historyControlTimer?.cancel();
     _historyControlTimer = null;
     _historyControlReady = false;
@@ -379,7 +376,7 @@ class _ConversationViewState extends State<ConversationView> {
       listenable: Listenable.merge([
         widget.layout,
         widget.controller.selectedSearchResult,
-        widget.controller.unreadVisit,
+        widget.controller.unreadDivider,
       ]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
@@ -405,13 +402,7 @@ class _ConversationViewState extends State<ConversationView> {
           );
           final reversed = _position.reversedMessages;
           _position.viewportHeight = constraints.maxHeight;
-          final visit = widget.controller.unreadVisit.value;
-          if (visit != _visit) {
-            _visit = visit;
-            _visitDivider = null;
-          }
-          final firstUnread = _visitDivider ??= widget.controller.reads
-              .firstUnread(room.id);
+          final firstUnread = widget.controller.unreadDivider.value;
           final hit = widget.controller.selectedSearchResult.value;
           final selectedEvent = hit?.roomId == room.id ? hit?.eventId : null;
           final chat = BloatTheme.of(context).chat;

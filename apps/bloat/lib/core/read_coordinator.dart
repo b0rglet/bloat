@@ -120,7 +120,6 @@ class ReadCoordinator {
       (event) {
         if (event is DesktopFocusChanged) {
           _focusRevision++;
-          if (_focused && !event.focused) controller.unreadVisit.value++;
           _focused = event.focused;
           _viewChanged();
         }
@@ -151,6 +150,12 @@ class ReadCoordinator {
       controller.visibility.value.generation == controller.timelineGeneration;
 
   void _viewChanged() {
+    if (_disposed) return;
+    controller.setReadViewActive(
+      _focused &&
+          !controller.conversationObscured.value &&
+          !controller.inspectorCoversMain,
+    );
     final report = controller.visibility.value;
     if (_room != report.roomId || _generation != report.generation) {
       _matured.clear();
