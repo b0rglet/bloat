@@ -404,7 +404,7 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                           ),
                   ),
                 )
-              : ListView.builder(
+              : ListView.separated(
                   key: model.hasServerPage
                       ? PageStorageKey((
                           widget.controller.threadOverviewScrollScope,
@@ -413,7 +413,14 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                         ))
                       : null,
                   controller: _scroll,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  separatorBuilder: (_, _) => const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: BloatDivider(height: 1),
+                  ),
                   itemCount: items.length + (model.hasMore ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (index == items.length) {
@@ -434,188 +441,203 @@ class _ThreadOverviewState extends State<_ThreadOverview> {
                         ),
                       );
                     }
-                    final entry = items[index], last = entry.latest;
-                    final time = model.sort.timeOf(entry);
-                    return CupertinoButton(
+                    final entry = items[index];
+                    return _ThreadOverviewRow(
                       key: ValueKey('thread-summary-${entry.root.eventId}'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      minimumSize: Size.zero,
-                      onPressed: () => widget.onOpen(entry),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    entry.root.senderName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: colors.text,
-                                    ),
-                                  ),
-                                ),
-                                if (entry.root.authenticity.warning
-                                    case final warning?) ...[
-                                  const SizedBox(width: 4),
-                                  MessageWarningIcon(
-                                    message: warning,
-                                    onPressed: () => showMessageSecurityDetails(
-                                      context,
-                                      authenticity: entry.root.authenticity,
-                                      senderId: entry.root.senderId,
-                                      backend: widget.controller.accountBackend,
-                                      controller: widget.controller,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              time != null
-                                  ? bloatTimestamp(context, time)
-                                  : 'Unknown time',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: colors.secondaryText,
-                              ),
-                            ),
-                            if (entry.root.senderName.endsWith(
-                              ' (${entry.root.senderId})',
-                            ))
-                              Text(
-                                entry.root.senderId,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: colors.secondaryText,
-                                ),
-                              ),
-                            const SizedBox(height: 5),
-                            ThreadNameBuilder(
-                              names: widget.controller.threadNames,
-                              roomId: widget.controller.selection.value?.id,
-                              rootId: entry.root.eventId,
-                              active:
-                                  widget.controller.threadSidebarPage.value ==
-                                  ThreadSidebarPage.overview,
-                              builder: (context, name) => Text(
-                                name.name ?? entry.root.body,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.4,
-                                  color: colors.text,
-                                ),
-                              ),
-                            ),
-                            if (last != null) ...[
-                              const SizedBox(height: 8),
-                              if (last.senderName.endsWith(
-                                ' (${last.senderId})',
-                              ))
-                                Text(
-                                  last.senderId,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colors.secondaryText,
-                                  ),
-                                ),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (last.authenticity.warning
-                                      case final warning?) ...[
-                                    MessageWarningIcon(
-                                      message: warning,
-                                      onPressed: () =>
-                                          showMessageSecurityDetails(
-                                            context,
-                                            authenticity: last.authenticity,
-                                            senderId: last.senderId,
-                                            backend: widget
-                                                .controller
-                                                .accountBackend,
-                                            controller: widget.controller,
-                                          ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  Expanded(
-                                    child: Text(
-                                      '${last.senderName}: ${last.body}',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        height: 1.3,
-                                        color: colors.secondaryText,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Icon(
-                                  CupertinoIcons.bubble_left_bubble_right,
-                                  size: 13,
-                                  color: colors.secondaryText,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  '${entry.replyCount} ${entry.replyCount == 1 ? 'reply' : 'replies'}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colors.secondaryText,
-                                  ),
-                                ),
-                                const Spacer(),
-                                if ((entry.unreadCount ?? 0) > 0 ||
-                                    (entry.mentionCount ?? 0) > 0)
-                                  Flexible(
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(right: 8),
-                                      child: Text(
-                                        (entry.mentionCount ?? 0) > 0
-                                            ? '${entry.mentionCount} ${entry.mentionCount == 1 ? 'mention' : 'mentions'}'
-                                            : '${entry.unreadCount} unread',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: colors.text,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                Icon(
-                                  CupertinoIcons.chevron_right,
-                                  size: 12,
-                                  color: colors.secondaryText,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
+                      controller: widget.controller,
+                      entry: entry,
+                      time: model.sort.timeOf(entry),
+                      onOpen: () => widget.onOpen(entry),
                     );
                   },
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _ThreadOverviewRow extends StatelessWidget {
+  const _ThreadOverviewRow({
+    super.key,
+    required this.controller,
+    required this.entry,
+    required this.time,
+    required this.onOpen,
+  });
+
+  final ChatController controller;
+  final ThreadOverviewEntry entry;
+  final DateTime? time;
+  final VoidCallback onOpen;
+
+  static final _whitespace = RegExp(r'\s+');
+  static String _excerpt(String text) =>
+      text.replaceAll(_whitespace, ' ').trim();
+
+  Widget _withWarning(
+    BuildContext context,
+    ThreadMessagePreview message,
+    Widget label,
+  ) {
+    final warning = message.authenticity.warning;
+    if (warning == null) return label;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: label),
+        const SizedBox(width: 4),
+        MessageWarningIcon(
+          message: warning,
+          onPressed: () => showMessageSecurityDetails(
+            context,
+            authenticity: message.authenticity,
+            senderId: message.senderId,
+            backend: controller.accountBackend,
+            controller: controller,
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BloatTheme.of(context);
+    final root = entry.root, latest = entry.latest;
+    final mentions = entry.mentionCount ?? 0, unread = entry.unreadCount ?? 0;
+    final status = mentions > 0
+        ? '$mentions ${mentions == 1 ? 'mention' : 'mentions'}'
+        : unread > 0
+        ? '$unread unread'
+        : null;
+    final detailStyle = theme.text.small.copyWith(fontSize: 11);
+    return BloatListRow(
+      onTap: onOpen,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      title: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: ThreadNameBuilder(
+                names: controller.threadNames,
+                roomId: controller.selection.value?.id,
+                rootId: root.eventId,
+                active:
+                    controller.threadSidebarPage.value ==
+                    ThreadSidebarPage.overview,
+                builder: (_, name) => Text(
+                  _excerpt(name.name ?? root.body),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.text.title.copyWith(height: 1.3),
+                ),
+              ),
+            ),
+            if (status != null) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * .42,
+                ),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: mentions > 0
+                        ? theme.colors.selection
+                        : theme.colors.mutedSurface,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    status,
+                    semanticsLabel: mentions > 0 && unread > 0
+                        ? '$status, $unread unread'
+                        : null,
+                    style: detailStyle.copyWith(
+                      color: theme.colors.text,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (latest != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    CupertinoIcons.arrow_turn_down_right,
+                    size: 13,
+                    color: theme.colors.secondaryText,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: _withWarning(
+                      context,
+                      latest,
+                      latest.senderName.endsWith(' (${latest.senderId})')
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  latest.senderName,
+                                  style: theme.text.small,
+                                ),
+                                Text(
+                                  _excerpt(latest.body),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            )
+                          : Text(
+                              '${latest.senderName}: ${_excerpt(latest.body)}',
+                              semanticsLabel:
+                                  'Latest reply from ${latest.senderName}: ${latest.body}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: DefaultTextStyle(
+              style: detailStyle,
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 3,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _withWarning(context, root, Text('By ${root.senderName}')),
+                  Text(
+                    '${entry.replyCount} ${entry.replyCount == 1 ? 'reply' : 'replies'}',
+                  ),
+                  Text(
+                    time != null
+                        ? bloatTimestamp(context, time!)
+                        : 'Unknown time',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

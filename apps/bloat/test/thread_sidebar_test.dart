@@ -3,6 +3,8 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/thread_backend.dart';
+import 'package:bloat/features/threads/thread_sidebar.dart';
+import 'package:bloat/features/timeline/timeline_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glass/glass.dart';
 
@@ -13,6 +15,82 @@ import 'thread_panes_test.dart' show settleController;
 import 'support/glass_finders.dart';
 
 void main() {
+  testWidgets(
+    'compact thread rows keep both senders and their security actions identifiable',
+    (tester) async {
+      const starter = '@alex:design.example.org',
+          replier = '@alex:chat.example.net';
+      const rootWarning = MessageAuthenticity.unknownDevice;
+      const replyWarning = MessageAuthenticity.sentInClear;
+      final thread = ThreadOverviewEntry(
+        root: ThreadMessagePreview(
+          eventId: r'$topic',
+          senderName: 'Alex ($starter)',
+          senderId: starter,
+          authenticity: rootWarning,
+          body: 'Design\n\nreview',
+          timestamp: DateTime(2026),
+        ),
+        latest: ThreadMessagePreview(
+          eventId: r'$reply',
+          senderName: 'Alex ($replier)',
+          senderId: replier,
+          authenticity: replyWarning,
+          body: 'Ready\nto share',
+          timestamp: DateTime(2026, 2),
+        ),
+        replyCount: 14,
+        unreadCount: 7,
+        mentionCount: 2,
+      );
+      final backend = PaneBackend()
+        ..overviewPage = ThreadOverviewPage([thread]);
+      final main = ChatController(backend)..start();
+      final layout = TimelineLayout();
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      await main.selectRoom(firstRoom);
+      backend.publish(main, 'Room timeline');
+      main.showThreads();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Center(
+            child: SizedBox(
+              width: 300,
+              child: ThreadSidebar(controller: main, layout: layout),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text('Design review'),
+          preview = find.text('Ready to share');
+      expect(
+        tester.getTopLeft(title).dy,
+        lessThan(tester.getTopLeft(preview).dy),
+      );
+      expect(find.text('2 mentions'), findsOneWidget);
+      for (final label in ['By Alex ($starter)', 'Alex ($replier)']) {
+        expect(tester.widget<Text>(find.text(label)).maxLines, isNull);
+      }
+      for (final (warning, sender) in [
+        (rootWarning, starter),
+        (replyWarning, replier),
+      ]) {
+        await tester.tap(findGlassTooltip(warning.warning!));
+        await tester.pumpAndSettle();
+        expect(find.text('Sender: $sender'), findsOneWidget);
+        expect(main.threadPanel.value, isNull);
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await settleController(tester, main.dispose());
+      layout.dispose();
+    },
+  );
+
   testWidgets(
     'overview, thread and back retain separate drafts and do not expose hidden replies',
     (tester) async {
