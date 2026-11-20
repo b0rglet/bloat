@@ -204,6 +204,10 @@ class ChatController {
   final timeline = ValueNotifier(const TimelineState());
   // Set only after the live end has actually been laid out by the conversation.
   final viewAtLiveEnd = ValueNotifier(false);
+  // A new visit starts when the reader leaves the window. Keep its first
+  // unread divider independent from receipt acknowledgements during the visit.
+  final unreadVisit = ValueNotifier(0);
+  final showLatestReply = ValueNotifier(0);
   final notificationEvent = ValueNotifier<String?>(null);
   ValueNotifier<bool> get conversationObscured => _account.conversationObscured;
   ComposerState get _composer => _account.composer;
@@ -400,6 +404,16 @@ class ChatController {
       final draftIntent = _composer.draftIntentFor(key);
       await (backend as ThreadBackend).sendThreadText(room, threadRootId, body);
       await _acknowledgeDraft(key, draftIntent, body);
+      if (!_disposed &&
+          !preparingShutdown &&
+          generation == _generation &&
+          timeline.value.threadRootId == threadRootId) {
+        if (timeline.value.isHistorical) {
+          await returnToLive();
+        } else {
+          showLatestReply.value++;
+        }
+      }
       return;
     }
     if (!composition.targetLoaded) {
@@ -688,8 +702,10 @@ class ChatController {
         for (final room in _rawRooms) {
           reads.roomUpdate(room);
         }
-        rooms.value = List.unmodifiable(_rawRooms.map(reads.project));
-        invitations.value = List.unmodifiable(update.invitations);
+        _projectRooms();
+        if (!listEquals(invitations.value, update.invitations)) {
+          invitations.value = List.unmodifiable(update.invitations);
+        }
         final selected = selection.value;
         if (selected != null) {
           final current = rooms.value
@@ -697,10 +713,6 @@ class ChatController {
               .firstOrNull;
           if (current == null) {
             unawaited(_clearTimeline());
-          } else {
-            selection.value = current;
-            final state = timeline.value;
-            timeline.value = state.withRoom(current);
           }
         }
         _reconcileInvitation();
@@ -752,13 +764,14 @@ class ChatController {
 
   void _projectRooms() {
     if (_disposed || _parent != null) return;
-    rooms.value = List.unmodifiable(_rawRooms.map(reads.project));
+    final next = _rawRooms.map(reads.project).toList(growable: false);
+    if (!listEquals(rooms.value, next)) rooms.value = List.unmodifiable(next);
     final selected = selection.value;
     if (selected != null) {
       final current = rooms.value
           .where((room) => room.id == selected.id)
           .firstOrNull;
-      if (current != null) {
+      if (current != null && current != selected) {
         selection.value = current;
         timeline.value = timeline.value.withRoom(current);
       }
@@ -819,6 +832,13 @@ class ChatController {
     _publishWorkspace(next);
   }
 
+  // Each entry contributes its JSON key, value and one separator. A nonempty
+  // object then needs one additional byte for the surrounding braces.
+  late final _anchorBytes = {
+    for (final e in _workspace.scrollAnchors.entries)
+      e.key: scrollAnchorBytes({e.key: e.value}) - 1,
+  };
+
   void saveScrollAnchor(String roomId, ScrollAnchor? anchor) {
     if (_account.workspaceFrozen) return;
     if (_parent != null) {
@@ -829,10 +849,16 @@ class ChatController {
     if (anchor?.isPersistable == false) anchor = null;
     if (_workspace.scrollAnchors[roomId] == anchor) return;
     final anchors = Map.of(_workspace.scrollAnchors)..remove(roomId);
-    if (anchor != null) anchors[roomId] = anchor;
-    while (anchors.length > maxScrollAnchors ||
-        scrollAnchorBytes(anchors) > maxScrollAnchorBytes) {
-      anchors.remove(anchors.keys.first);
+    _anchorBytes.remove(roomId);
+    if (anchor != null) {
+      anchors[roomId] = anchor;
+      _anchorBytes[roomId] = scrollAnchorBytes({roomId: anchor}) - 1;
+    }
+    var bytes = _anchorBytes.values.fold(1, (sum, size) => sum + size);
+    while (anchors.length > maxScrollAnchors || bytes > maxScrollAnchorBytes) {
+      final oldest = anchors.keys.first;
+      bytes -= _anchorBytes.remove(oldest)!;
+      anchors.remove(oldest);
     }
     final next = WorkspaceSnapshot(
       appearance: _workspace.appearance,
@@ -2168,6 +2194,8 @@ class ChatController {
     selection.dispose();
     timeline.dispose();
     viewAtLiveEnd.dispose();
+    unreadVisit.dispose();
+    showLatestReply.dispose();
     notificationEvent.dispose();
     reads.removeListener(_readChanged);
     reads.dispose();

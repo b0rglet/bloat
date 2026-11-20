@@ -1,10 +1,12 @@
+import 'package:flutter/foundation.dart';
+
 import '../../core/models.dart';
 import 'timeline_layout.dart';
 
 /// Bounded geometry only. Unknown offscreen rows use estimates, while mounted
 /// rows always lay out at their natural height. The index follows the current
 /// immutable message snapshot.
-class TimelineExtents {
+class TimelineExtents extends ChangeNotifier {
   final _heights = <String, (int, double)>{};
   List<ChatMessage> _messages = const [];
   final _signatures = <String, int>{};
@@ -14,7 +16,7 @@ class TimelineExtents {
   double _estimate = 27;
   double _bottomPadding = TimelineLayout.verticalPadding;
   bool _dirty = true;
-  bool changedDuringLayout = false;
+  bool _changedDuringLayout = false;
   bool hasShape(Object shape) => _shape == shape;
   int? indexOf(String id) => _indices[id];
 
@@ -77,7 +79,16 @@ class TimelineExtents {
     final old = _heights[id];
     if (old?.$1 == signature && (old!.$2 - height).abs() < .01) return;
     _heights[id] = (signature, height);
-    _dirty = changedDuringLayout = true;
+    final previousHeight = old?.$1 == signature ? old!.$2 : _estimate;
+    if ((height - previousHeight).abs() >= .01) {
+      _dirty = _changedDuringLayout = true;
+    }
+  }
+
+  void publishMeasurements() {
+    if (!_changedDuringLayout) return;
+    _changedDuringLayout = false;
+    notifyListeners();
   }
 
   List<double> get prefix {

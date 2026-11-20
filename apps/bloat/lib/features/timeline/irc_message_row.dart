@@ -221,7 +221,7 @@ class MessageRow extends StatelessWidget {
         ),
       ),
     );
-    return ColoredBox(
+    final row = ColoredBox(
       key: targeted ? ValueKey('target-message-${message.eventId}') : null,
       color: searchResult ? colors.selection : CupertinoColors.transparent,
       child: _stackIfNeeded(
@@ -538,25 +538,35 @@ class MessageRow extends StatelessWidget {
                 ),
               ),
             ),
-          if (firstUnread)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: Semantics(
-                label: 'First unread message',
-                child: GlassTooltip(
-                  message: 'Unread messages start here',
-                  child: Container(
-                    key: ValueKey('first-unread-${message.eventId}'),
-                    height: 1,
-                    color: colors.border,
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
+    );
+    if (!firstUnread) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SelectionContainer.disabled(
+          child: Padding(
+            key: ValueKey('first-unread-${message.eventId}'),
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                Text(
+                  'New messages',
+                  style: TextStyle(
+                    color: colors.accent,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(child: Container(height: 1, color: colors.accent)),
+              ],
+            ),
+          ),
+        ),
+        row,
+      ],
     );
   }
 }
@@ -580,7 +590,6 @@ Widget _messageColumns({
       : row;
 }
 
-// Most rows have no overlays. Keep their normal layout shallow; receipt and
-// unread overlays retain the same Stack layout when present.
+// Only rows with read receipts or a message target need an overlay stack.
 Widget _stackIfNeeded({required List<Widget> children}) =>
     children.length == 1 ? children.single : Stack(children: children);

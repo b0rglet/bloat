@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   for (final scenario in ['plain', 'wrapped', 'reply', 'attachment']) {
     testWidgets(
-      '$scenario row keeps its geometry with unread and receipt overlays',
+      '$scenario row keeps its column geometry below the new-messages divider',
       (tester) async {
         ChatMessage message(String id, bool decorated) => ChatMessage(
           id: id,
@@ -71,8 +71,18 @@ void main() {
           await tester.pumpAndSettle();
           final plain = find.byKey(const ValueKey('plain'));
           final decorated = find.byKey(const ValueKey('decorated'));
+          final divider = tester.getRect(
+            find.byKey(const ValueKey(r'first-unread-$second')),
+          );
+          final decoratedRect = tester.getRect(decorated);
+          expect(divider.topLeft, decoratedRect.topLeft);
           final first = tester.getRect(plain),
-              second = tester.getRect(decorated);
+              second = Rect.fromLTRB(
+                decoratedRect.left,
+                divider.bottom,
+                decoratedRect.right,
+                decoratedRect.bottom,
+              );
           expect(first.size, second.size);
           for (final text in ['Bob', '2026-10-30 12:34:00']) {
             final a = tester.getRect(
@@ -90,10 +100,6 @@ void main() {
             find.byKey(const ValueKey('message-body-second')),
           );
           expect(bodyA.shift(-first.topLeft), bodyB.shift(-second.topLeft));
-          expect(
-            find.byKey(const ValueKey('first-unread-\$second')),
-            findsOneWidget,
-          );
           expect(
             find.byKey(const ValueKey('read-receipts-\$second')),
             findsOneWidget,

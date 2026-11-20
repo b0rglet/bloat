@@ -43,7 +43,16 @@ class _WindowedTimelineState extends State<WindowedTimeline> {
   @override
   void initState() {
     super.initState();
+    widget.extents.addListener(_measurementsChanged);
     _selection.addListener(_selectionChanged);
+  }
+
+  void _measurementsChanged() {
+    // Only the sliver spacers need the new heights. Keep the composer, header
+    // and timestamp measurements out of ordinary scrolling frames.
+    setState(() {
+      if (_selection.messageIds.isNotEmpty) _rows = null;
+    });
   }
 
   void _selectionChanged() {
@@ -62,6 +71,7 @@ class _WindowedTimelineState extends State<WindowedTimeline> {
 
   @override
   void dispose() {
+    widget.extents.removeListener(_measurementsChanged);
     _selection.removeListener(_selectionChanged);
     _selection.dispose();
     super.dispose();
@@ -70,6 +80,10 @@ class _WindowedTimelineState extends State<WindowedTimeline> {
   @override
   void didUpdateWidget(WindowedTimeline oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.extents != widget.extents) {
+      oldWidget.extents.removeListener(_measurementsChanged);
+      widget.extents.addListener(_measurementsChanged);
+    }
     if (oldWidget.revision != widget.revision) {
       _builtRows.clear();
       _rows = null;

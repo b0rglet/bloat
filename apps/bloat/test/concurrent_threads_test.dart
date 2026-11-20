@@ -107,6 +107,30 @@ class PaneBackend extends ControlledBackend
 }
 
 void main() {
+  test(
+    'sending from thread history returns that pane to live replies',
+    () async {
+      final main = ChatController(PaneBackend())..start();
+      addTearDown(main.dispose);
+      await main.selectRoom(firstRoom);
+      final mainGeneration = main.timelineGeneration;
+      await main.openThread(firstRoom, r'$root', eventId: r'$reply');
+      final pane = main.threadPanel.value!;
+      final backend = pane.backend as PaneBackend;
+      backend.publish(pane, 'reply');
+      await pane.submitMessage(
+        firstRoom.id,
+        'new reply',
+        draftKey: pane.timeline.value.draftKey,
+        threadRootId: r'$root',
+      );
+      expect(backend.sends.single, (firstRoom.id, r'$root', 'new reply'));
+      expect(pane.timeline.value.isHistorical, isFalse);
+      expect(pane.timeline.value.threadRootId, r'$root');
+      expect(main.timelineGeneration, mainGeneration);
+    },
+  );
+
   test('a link to a known reply opens the side context and preserves the live room', () async {
     final backend = PaneBackend();
     final main = ChatController(backend)..start();

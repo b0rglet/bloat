@@ -171,6 +171,107 @@ void main() {
     expect(tracker.firstUnread(incoming.id), fresh);
   });
 
+  test('a new SDK count can arrive before the room preview changes', () {
+    final old = room(read: ids.last, fully: ids.last, unread: 0);
+    window(tracker, old);
+    final incoming = room(read: ids.last, fully: ids.last, unread: 2);
+    tracker.roomUpdate(incoming);
+    expect(tracker.project(incoming).unreadCount, 2);
+    expect(tracker.project(incoming).notificationCount, 2);
+    // A duplicate snapshot cannot consume the delta.
+    window(tracker, incoming);
+    expect(tracker.project(incoming).unreadCount, 2);
+    tracker.roomUpdate(old);
+    expect(tracker.project(old).unreadCount, 0);
+  });
+
+  test(
+    'a coalesced SDK receipt and arrival cannot hide a closed room badge',
+    () {
+      final old = room();
+      window(tracker, old);
+      for (final id in ids.skip(1)) {
+        viewed(tracker, id);
+      }
+      final incoming = room(latest: 'new', unread: 1);
+      tracker.roomUpdate(incoming);
+      expect(tracker.project(incoming).unreadCount, 1);
+      window(tracker, incoming, events: [...ids, 'new']);
+      expect(tracker.firstUnread(old.id), 'new');
+      viewed(tracker, 'new');
+      expect(tracker.project(incoming).unreadCount, 0);
+    },
+  );
+
+  test('an unknown latest event cannot make a cached window authoritative', () {
+    ChatRoom summary(int unread) => ChatRoom(
+      id: '!room:test',
+      name: 'Room',
+      readEventId: ids.first,
+      fullyReadEventId: ids.first,
+      unreadCount: unread,
+      notificationCount: unread,
+    );
+    window(tracker, summary(3));
+    for (final id in ids.skip(1)) {
+      viewed(tracker, id);
+    }
+    tracker.roomUpdate(summary(0));
+    tracker.roomUpdate(summary(1));
+    expect(tracker.project(summary(1)).unreadCount, 1);
+    expect(tracker.project(summary(1)).notificationCount, 1);
+    window(tracker, summary(1), events: [...ids, 'new']);
+    expect(tracker.firstUnread('!room:test'), 'new');
+    viewed(tracker, 'new');
+    expect(tracker.project(summary(1)).unreadCount, 0);
+  });
+
+  test('losing the room preview cannot reinstate the count at mark-read', () {
+    final old = room(unread: 350);
+    window(tracker, old);
+    tracker.markRead(old);
+    final hidden = ChatRoom(
+      id: old.id,
+      name: old.name,
+      readEventId: old.readEventId,
+      fullyReadEventId: old.fullyReadEventId,
+      unreadCount: 350,
+    );
+    tracker.roomUpdate(hidden);
+    expect(tracker.project(hidden).unreadCount, 0);
+    final incoming = hidden.withReadCounts(
+      unread: 351,
+      notifications: 1,
+      mentions: 0,
+      reminder: false,
+    );
+    tracker.roomUpdate(incoming);
+    expect(tracker.project(incoming).unreadCount, 1);
+  });
+
+  test(
+    'a restored clear without a current preview cannot hide offline arrivals',
+    () {
+      final restored = ReadTracker({
+        '!room:test': RoomReadProgress(
+          seen: ids.last,
+          fullyRead: ids.last,
+          clearedLatest: ids.last,
+        ),
+      });
+      addTearDown(restored.dispose);
+      final fresh = ChatRoom(
+        id: '!room:test',
+        name: 'Room',
+        readEventId: ids.first,
+        fullyReadEventId: ids.first,
+        unreadCount: 5,
+      );
+      restored.roomUpdate(fresh);
+      expect(restored.project(fresh).unreadCount, 5);
+    },
+  );
+
   test('partial/tall messages require contiguous viewed coverage and reset on reflow', () {
     window(tracker, room());
     expect(

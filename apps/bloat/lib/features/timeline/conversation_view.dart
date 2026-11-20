@@ -60,6 +60,8 @@ class _ConversationViewState extends State<ConversationView> {
   late TimelinePosition _position;
   ScrollController get _scroll => _position.scroll;
   bool _awayFromLatest = false;
+  String? _visitDivider;
+  int? _visit;
   final _viewportKey = GlobalKey();
   bool _reportPending = false;
   bool _restoring = false, _positionUnavailable = false;
@@ -105,9 +107,17 @@ class _ConversationViewState extends State<ConversationView> {
   void initState() {
     super.initState();
     widget.controller.messageReveal.addListener(_revealMessage);
+    widget.controller.showLatestReply.addListener(_showLatestReply);
     _resetPosition();
     _revealMessage();
     _reportVisible();
+  }
+
+  void _showLatestReply() {
+    if (!mounted || !widget.visible || !widget.state.isThread) return;
+    _position.latest();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (_restoring) setState(() => _restoring = false);
   }
 
   void _scrollChanged() {
@@ -118,6 +128,7 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   void _resetPosition() {
+    _visitDivider = null;
     _historyControlTimer?.cancel();
     _historyControlTimer = null;
     _historyControlReady = false;
@@ -214,10 +225,7 @@ class _ConversationViewState extends State<ConversationView> {
       final controller = widget.controller;
       final wasRestoring = _restoring;
       final visibleRows = _position.afterLayout();
-      if (_position.extents.changedDuringLayout) {
-        _position.extents.changedDuringLayout = false;
-        setState(() {});
-      }
+      _position.extents.publishMeasurements();
       if (_position.restoring && !_position.targetLoaded) {
         if (!widget.state.loadingEarlier) {
           if (!widget.state.isHistorical &&
@@ -350,6 +358,7 @@ class _ConversationViewState extends State<ConversationView> {
     _historyControlTimer?.cancel();
     _revealTimer?.cancel();
     widget.controller.messageReveal.removeListener(_revealMessage);
+    widget.controller.showLatestReply.removeListener(_showLatestReply);
     _closeReadMenu();
     _position.dispose();
     super.dispose();
@@ -370,6 +379,7 @@ class _ConversationViewState extends State<ConversationView> {
       listenable: Listenable.merge([
         widget.layout,
         widget.controller.selectedSearchResult,
+        widget.controller.unreadVisit,
       ]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
@@ -395,7 +405,13 @@ class _ConversationViewState extends State<ConversationView> {
           );
           final reversed = _position.reversedMessages;
           _position.viewportHeight = constraints.maxHeight;
-          final firstUnread = widget.controller.reads.firstUnread(room.id);
+          final visit = widget.controller.unreadVisit.value;
+          if (visit != _visit) {
+            _visit = visit;
+            _visitDivider = null;
+          }
+          final firstUnread = _visitDivider ??= widget.controller.reads
+              .firstUnread(room.id);
           final hit = widget.controller.selectedSearchResult.value;
           final selectedEvent = hit?.roomId == room.id ? hit?.eventId : null;
           final chat = BloatTheme.of(context).chat;

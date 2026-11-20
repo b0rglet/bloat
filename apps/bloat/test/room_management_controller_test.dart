@@ -18,6 +18,39 @@ void main() {
     await Future<void>.delayed(Duration.zero);
   });
   tearDown(() => controller.dispose());
+  test(
+    'identical syncs preserve the sidebar and the selected timeline',
+    () async {
+      await controller.selectRoom(firstRoom);
+      await Future<void>.delayed(Duration.zero);
+      final list = controller.rooms.value;
+      final timeline = controller.timeline.value;
+      final invites = controller.invitations.value;
+      final copy = firstRoom.withReadCounts(
+        unread: 0,
+        notifications: 0,
+        mentions: 0,
+        reminder: false,
+      );
+      backend.publish(rooms: [copy, secondRoom]);
+      expect(controller.rooms.value, same(list));
+      expect(controller.timeline.value, same(timeline));
+      expect(controller.invitations.value, same(invites));
+      backend.publish(
+        rooms: [
+          copy,
+          secondRoom.withReadCounts(
+            unread: 2,
+            notifications: 1,
+            mentions: 0,
+            reminder: false,
+          ),
+        ],
+      );
+      expect(controller.rooms.value.last.unreadCount, 2);
+      expect(controller.timeline.value, same(timeline));
+    },
+  );
   test('invitations never open a timeline until explicitly accepted', () async {
     await controller.selectInvitation(incomingInvite);
     expect(controller.selection.value, isNull);

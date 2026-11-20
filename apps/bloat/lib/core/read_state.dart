@@ -147,8 +147,16 @@ class _ReadItem {
   final bool own, readable, counted, highlighted, notifiable;
 }
 
+typedef _ReadCounts = ({int unread, int notifications, int mentions});
+
+_ReadCounts _sdkCounts(ChatRoom room) => (
+  unread: room.unreadCount,
+  notifications: room.notificationCount,
+  mentions: room.mentionCount,
+);
+
 class _Window {
-  _Window(TimelineState state)
+  _Window(TimelineState state, this.unreadAtSnapshot)
     : room = state.room!,
       items = state.messages
           .where((m) => m.eventId != null)
@@ -170,11 +178,18 @@ class _Window {
   // Earliest row that the SDK count or an overlapping live window places in
   // the unread range. This estimate never advances a receipt.
   int unreadStart = 0;
+  // With no preview ID, only allocate the count observed with this live
+  // snapshot to its rows. A later increase can belong to a closed room.
+  int unreadAtSnapshot;
 
   int sdkStart(ChatRoom raw) {
     final receipt = index(raw.readEventId ?? read);
-    if (!containsTail(raw)) return receipt >= 0 ? receipt + 1 : items.length;
-    var remaining = raw.unreadCount;
+    if (raw.latestEventId != null && !containsTail(raw)) {
+      return receipt >= 0 ? receipt + 1 : items.length;
+    }
+    var remaining = raw.latestEventId == null
+        ? math.min(unreadAtSnapshot, raw.unreadCount)
+        : raw.unreadCount;
     var start = items.length;
     while (start > receipt + 1 && remaining > 0) {
       if (items[--start].counted) remaining--;
@@ -183,7 +198,7 @@ class _Window {
   }
 
   bool containsTail(ChatRoom raw) =>
-      raw.latestEventId == null || raw.latestEventId == items.lastOrNull?.id;
+      raw.latestEventId != null && raw.latestEventId == items.lastOrNull?.id;
 
   // The SDK can use room creation as the initial position when the account
   // has no receipt. The beginning of room history alone says nothing about
@@ -222,6 +237,9 @@ class ReadTracker extends ChangeNotifier {
   final _windows = <String, _Window>{};
   final _historyWindows = <String, _Window>{};
   final _rooms = <String, ChatRoom>{};
+  // SDK counts can change before its latest-event preview. Only the counts
+  // already outstanding at a local clear can be stale for that event.
+  final _countsAtClear = <String, _ReadCounts>{};
   final _viewedSets = Expando<Set<String>>();
   final _coverage = <(String, String), (int, List<(double, double)>)>{};
   Map<String, RoomReadProgress> get progress => Map.unmodifiable(_progress);
@@ -237,9 +255,26 @@ class ReadTracker extends ChangeNotifier {
         room.markedUnread == p.reminder) {
       _put(room.id, _copy(p, clearReminder: true));
     }
+    if (prior == room) return;
+    final previous = _countsAtClear[room.id];
+    if (p?.clearedLatest != null &&
+        (room.latestEventId == p!.clearedLatest ||
+            room.latestEventId == null && previous != null)) {
+      _countsAtClear[room.id] = previous == null
+          ? _sdkCounts(room)
+          : (
+              unread: math.min(previous.unread, room.unreadCount),
+              notifications: math.min(
+                previous.notifications,
+                room.notificationCount,
+              ),
+              mentions: math.min(previous.mentions, room.mentionCount),
+            );
+    }
     final w = _windows[room.id];
     final progress = _progress[room.id];
     if (w != null && progress != null) {
+      w.unreadAtSnapshot = math.min(w.unreadAtSnapshot, room.unreadCount);
       final full = persistableTimelineIdentity(room.fullyReadEventId);
       final fullChanged =
           full != null &&
@@ -273,7 +308,7 @@ class ReadTracker extends ChangeNotifier {
     final room = state.room;
     if (room == null || state.loading) return;
     final raw = _rooms[room.id] ?? room;
-    final window = _Window(state);
+    final window = _Window(state, raw.unreadCount);
     if (state.isReadContext) {
       _historyWindows.remove(room.id);
       _historyWindows[room.id] = window;
@@ -322,10 +357,10 @@ class ReadTracker extends ChangeNotifier {
     RoomReadProgress p,
   ) {
     final sdkStart = w.sdkStart(raw);
-    final sdkOutside = w.containsTail(raw)
+    final sdkOutside = w.containsTail(raw) || raw.latestEventId == null
         ? math.max(
             0,
-            raw.unreadCount -
+            (raw.latestEventId == null ? w.unreadAtSnapshot : raw.unreadCount) -
                 w.items.skip(sdkStart).where((m) => m.counted).length,
           )
         : 0;
@@ -443,6 +478,7 @@ class ReadTracker extends ChangeNotifier {
 
   void _removeProgress(String room) {
     _progress.remove(room);
+    _countsAtClear.remove(room);
     _usedBytes -= _sizes.remove(room) ?? 0;
   }
 
@@ -505,7 +541,18 @@ class ReadTracker extends ChangeNotifier {
     for (final key in evict) {
       _removeProgress(key);
     }
+    final raw = _rooms[room];
+    final baseline = next.clearedLatest == old?.clearedLatest
+        ? _countsAtClear[room]
+        : null;
     _removeProgress(room);
+    if (next.clearedLatest != null &&
+        raw != null &&
+        (baseline != null ||
+            next.clearedLatest != old?.clearedLatest ||
+            raw.latestEventId == next.clearedLatest)) {
+      _countsAtClear[room] = baseline ?? _sdkCounts(raw);
+    }
     _progress[room] = next;
     _sizes[room] = size;
     _usedBytes += size;
@@ -603,8 +650,8 @@ class ReadTracker extends ChangeNotifier {
               !m.counted || w.index(m.id) <= fullIndex || viewed.contains(m.id),
         );
     final completeTail =
-        raw?.latestEventId != null &&
-        raw?.latestEventId == w.items.lastOrNull?.id;
+        raw?.latestEventId == w.items.lastOrNull?.id ||
+        raw?.latestEventId == null && full == w.items.lastOrNull?.id;
     final next = _copy(
       p,
       fullyRead: full,
@@ -840,6 +887,9 @@ class ReadTracker extends ChangeNotifier {
         'Local read tracking is full. Sync pending progress and try again.',
       );
     }
+    if (latest != null) {
+      _countsAtClear[room.id] = _sdkCounts(_rooms[room.id] ?? room);
+    }
     final window = _windows[room.id];
     if (latest != null && window != null && window.index(latest) < 0) {
       _windows.remove(room.id);
@@ -959,6 +1009,36 @@ class ReadTracker extends ChangeNotifier {
           0,
           mentions - newlyViewed.where((m) => m.highlighted).length,
         );
+      }
+    }
+    final cleared = p.clearedLatest;
+    final baseline = _countsAtClear[room.id];
+    if (baseline != null &&
+        cleared != null &&
+        p.fullyRead == cleared &&
+        (w == null || w.items.lastOrNull?.id == cleared) &&
+        (room.latestEventId == null ||
+            room.latestEventId == cleared ||
+            room.latestEventId != room.fullyReadEventId)) {
+      if (room.latestEventId == null && room.readEventId != cleared) {
+        // Losing the preview does not invalidate a completed local read. Until
+        // the SDK receipt catches up, only growth beyond that clear is new.
+        unread = notifications = mentions = 0;
+      }
+      unread = math.max(unread, room.unreadCount - baseline.unread);
+      notifications = math.max(
+        notifications,
+        room.notificationCount - baseline.notifications,
+      );
+      mentions = math.max(mentions, room.mentionCount - baseline.mentions);
+      // A positive count at a different, unseen tail cannot consist entirely
+      // of messages in the old window, even if a receipt echo was coalesced.
+      if (room.unreadCount > 0 &&
+          room.latestEventId != null &&
+          room.latestEventId != cleared &&
+          room.latestEventId != room.readEventId &&
+          !locallyViewed(room.id, room.latestEventId!)) {
+        unread = math.max(unread, 1);
       }
     }
     return room.withReadCounts(

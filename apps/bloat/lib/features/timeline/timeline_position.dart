@@ -305,5 +305,8 @@ class TimelinePosition {
     owner.saveScrollAnchor(roomId, null);
   }
 
-  void dispose() => scroll.dispose();
+  void dispose() {
+    extents.dispose();
+    scroll.dispose();
+  }
 }

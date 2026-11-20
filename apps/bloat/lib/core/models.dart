@@ -91,6 +91,49 @@ class ChatRoom {
   final RoomNotificationMode? notificationMode;
   final bool favourite;
 
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChatRoom &&
+          id == other.id &&
+          name == other.name &&
+          topic == other.topic &&
+          encrypted == other.encrypted &&
+          isSpace == other.isSpace &&
+          unreadCount == other.unreadCount &&
+          notificationCount == other.notificationCount &&
+          mentionCount == other.mentionCount &&
+          markedUnread == other.markedUnread &&
+          latestEventId == other.latestEventId &&
+          latestActivityMs == other.latestActivityMs &&
+          readEventId == other.readEventId &&
+          fullyReadEventId == other.fullyReadEventId &&
+          spaceAvatar == other.spaceAvatar &&
+          notificationMode == other.notificationMode &&
+          favourite == other.favourite &&
+          listEquals(spaceChildren, other.spaceChildren);
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    topic,
+    encrypted,
+    isSpace,
+    unreadCount,
+    notificationCount,
+    mentionCount,
+    markedUnread,
+    latestEventId,
+    latestActivityMs,
+    readEventId,
+    fullyReadEventId,
+    spaceAvatar,
+    notificationMode,
+    favourite,
+    Object.hashAll(spaceChildren),
+  );
+
   ChatRoom withReadCounts({
     required int unread,
     required int notifications,
@@ -341,6 +384,20 @@ class RoomInvitation {
   });
   final String id, name, inviterId, inviterName;
   final bool encrypted, isDirect;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RoomInvitation &&
+      id == other.id &&
+      name == other.name &&
+      inviterId == other.inviterId &&
+      inviterName == other.inviterName &&
+      encrypted == other.encrypted &&
+      isDirect == other.isDirect;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, inviterId, inviterName, encrypted, isDirect);
 }
 
 @immutable

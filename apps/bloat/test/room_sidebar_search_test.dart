@@ -286,6 +286,30 @@ void main() {
       await tester.tap(find.text('Favourites first'));
       await tester.pumpAndSettle();
       expect(find.text('Muted favourite'), findsNWidgets(accountCount));
+      navigation.selectSpace((
+        accountId: '${accountCount - 1}',
+        spaceId: '!space:test',
+      ));
+      owner.joined = [
+        for (final room in owner.joined)
+          if (room.id == '!notes:test')
+            room.withReadCounts(
+              unread: 1,
+              notifications: 1,
+              mentions: 0,
+              reminder: false,
+            )
+          else
+            room,
+      ];
+      owner.publish();
+      await tester.pumpAndSettle();
+      await search('something else');
+      await tester.tap(find.byKey(const ValueKey('show-unread-conversations')));
+      await tester.pumpAndSettle();
+      expect(navigation.selectedSpace, isNull);
+      expect(find.text('Team  Notes'), findsOneWidget);
+      expect(find.text('Lobby'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

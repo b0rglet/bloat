@@ -673,6 +673,30 @@ Future<void> main() async {
         desktop.calls.lastWhere((call) => call.$1 == 'deliver').$2!['room'],
         roomId,
       );
+      final backgroundEvent = desktop.calls
+          .lastWhere((call) => call.$1 == 'deliver')
+          .$2!['event'];
+      await until(
+        () =>
+            controller.rooms.value
+                .singleWhere((r) => r.id == roomId)
+                .unreadCount >
+            0,
+        'room badge for the background notification',
+      );
+      desktop.focused = true;
+      desktop.changes.add(const DesktopFocusChanged(true));
+      await until(
+        () => controller.reads.locallyViewed(roomId, backgroundEvent as String),
+        'reading the background message on manual window focus',
+      );
+      expect(
+        find.byKey(ValueKey('first-unread-$backgroundEvent')),
+        findsOneWidget,
+      );
+      desktop.focused = false;
+      desktop.changes.add(const DesktopFocusChanged(false));
+      await tester.pump();
       await network(false);
       await until(
         () => controller.connection.value == ConnectionStatus.reconnecting,
@@ -766,6 +790,20 @@ Future<void> main() async {
         'A thread reply through the macOS composer',
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await until(() {
+        final reply = thread.timeline.value.messages
+            .where((m) => m.body == 'A thread reply through the macOS composer')
+            .singleOrNull;
+        return reply != null &&
+            find
+                .descendant(
+                  of: panel,
+                  matching: find.byKey(ValueKey('message-body-${reply.id}')),
+                )
+                .hitTestable()
+                .evaluate()
+                .isNotEmpty;
+      }, 'own reply visible in the original open thread pane');
       var peerThreadReceived = false, peerThreadOpened = false;
       final peerThread = await bob.createTimelineView();
       final peerThreadStream = (peerThread as ThreadBackend)
@@ -938,10 +976,62 @@ Future<void> main() async {
         tester.widget<BloatTextField>(threadInput).controller!.text,
         'Keep this independent thread draft',
       );
+      final replyEvent = controller.threadPanel.value!.timeline.value.messages
+          .firstWhere(
+            (m) => m.body == 'A thread reply through the macOS composer',
+          )
+          .eventId!;
       await tester.tap(findGlassTooltip('Close sidebar'));
       await until(
         () => controller.threadPanel.value == null && panel.evaluate().isEmpty,
         'restored main timeline',
+      );
+      await controller.openThread(
+        controller.selection.value!,
+        originalEvent,
+        eventId: replyEvent,
+      );
+      await until(
+        () =>
+            controller.threadPanel.value?.timeline.value.isHistorical == true &&
+            threadInput.hitTestable().evaluate().isNotEmpty,
+        'thread opened at a specific reply',
+      );
+      await network(false);
+      const queuedThread = 'Offline reply from a historical thread';
+      await tester.enterText(threadInput, queuedThread);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      final sentPane = controller.threadPanel.value!;
+      await until(() {
+        final row = sentPane.timeline.value.messages
+            .where((m) => m.body == queuedThread)
+            .singleOrNull;
+        return !sentPane.timeline.value.isHistorical &&
+            row != null &&
+            row.status == SendStatus.pending &&
+            find
+                .descendant(
+                  of: panel,
+                  matching: find.byKey(ValueKey('message-body-${row.id}')),
+                )
+                .hitTestable()
+                .evaluate()
+                .isNotEmpty;
+      }, 'queued reply visible in the same pane before reconnecting');
+      await network(true);
+      await until(() {
+        final row = sentPane.timeline.value.messages
+            .where((m) => m.body == queuedThread)
+            .singleOrNull;
+        return row?.eventId != null &&
+            row?.threadRootId == originalEvent &&
+            row?.status == SendStatus.sent;
+      }, 'queued thread reply reconciled once');
+      expect(controller.timelineGeneration, mainGeneration);
+      await controller.closeThread();
+      await until(
+        () => panel.evaluate().isEmpty,
+        'thread panel dismissed after reconnect',
       );
       original = controller.timeline.value.messages.firstWhere(
         (m) => m.eventId == originalEvent,
@@ -1266,6 +1356,41 @@ Future<void> main() async {
         'join dialog closed',
       );
       expect(controller.selection.value!.encrypted, isFalse);
+      final oldRoom = controller.rooms.value.firstWhere((r) => r.id == roomId);
+      // The newly joined room has no older unread gaps from the offline,
+      // thread, or moderation scenarios above.
+      final notificationRoom = controller.selection.value!.id;
+      desktop.focused = true;
+      desktop.changes.add(const DesktopFocusChanged(true));
+      await bob.sendText(
+        notificationRoom,
+        'Last message before leaving this conversation',
+      );
+      await until(() {
+        final event = controller.timeline.value.messages
+            .where(
+              (m) => m.body == 'Last message before leaving this conversation',
+            )
+            .firstOrNull
+            ?.eventId;
+        return event != null &&
+            controller.reads.locallyViewed(notificationRoom, event) &&
+            controller.selection.value!.unreadCount == 0;
+      }, 'the preceding peer message was viewed and the room is read');
+      await controller.selectRoom(oldRoom);
+      await bob.sendText(notificationRoom, 'Unread in the other conversation');
+      final closedRoomBadge = find.descendant(
+        of: find.byKey(ValueKey('room-$notificationRoom')),
+        matching: find.text('1'),
+      );
+      await until(
+        () => closedRoomBadge.hitTestable().evaluate().isNotEmpty,
+        'a new unread badge on a previously read, closed room',
+      );
+      expect(controller.selection.value!.id, roomId);
+      desktop.focused = false;
+      desktop.changes.add(const DesktopFocusChanged(false));
+      await tester.pump();
       final history = await roomFixture('history');
       final historyRoom = history['room'] as String;
       final targetEvent = history['event'] as String;

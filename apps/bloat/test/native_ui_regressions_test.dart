@@ -95,11 +95,19 @@ void main() {
       find.byKey(const ValueKey(r'target-message-$linked')),
     );
     expect(box.color, CupertinoColors.transparent);
-    final marker = tester.widget<Container>(
-      find.byKey(const ValueKey(r'first-unread-$linked')),
+    final marker = find.byKey(const ValueKey(r'first-unread-$linked'));
+    expect(
+      find.descendant(of: marker, matching: find.text('New messages')),
+      findsOneWidget,
     );
-    final context = tester.element(find.byType(MessageRow));
-    expect(marker.color, BloatTheme.of(context).colors.border);
+    expect(
+      tester.getBottomLeft(marker).dy,
+      lessThanOrEqualTo(
+        tester
+            .getTopLeft(find.byKey(const ValueKey(r'target-message-$linked')))
+            .dy,
+      ),
+    );
   });
 
   testWidgets('an unsent local echo cannot become a navigation highlight', (

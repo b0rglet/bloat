@@ -91,6 +91,52 @@ class _RoomSidebarState extends State<RoomSidebar> {
   RoomListFilter _filter = RoomListFilter.all;
   final _favouritePending = <(ChatController, String)>{};
 
+  void _showUnread() {
+    final navigation = widget.navigation;
+    if (navigation != null) {
+      navigation.selectSpace(null);
+    } else {
+      widget.controller.selectSpace(null);
+    }
+    setState(() {
+      _search.clear();
+      _filter = RoomListFilter.unread;
+    });
+  }
+
+  Widget _filterSummary(BuildContext context) {
+    final rooms =
+        widget.navigation?.allRooms.map((entry) => entry.room) ??
+        widget.controller.rooms.value.where((room) => !room.isSpace);
+    final unread = rooms
+        .where(_includedInSort)
+        .where(RoomListFilter.unread.includes)
+        .length;
+    final title = Text(_filter.label, style: BloatTheme.of(context).text.small);
+    if (unread == 0) return title;
+    final label =
+        'Show $unread unread ${unread == 1 ? 'conversation' : 'conversations'} across all spaces';
+    return Wrap(
+      spacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        title,
+        GlassTooltip(
+          message: label,
+          child: GlassButton(
+            key: const ValueKey('show-unread-conversations'),
+            semanticLabel: label,
+            size: GlassControlSize.small,
+            style: GlassButtonStyle.tinted,
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            onPressed: _showUnread,
+            child: Text('$unread unread', style: const TextStyle(fontSize: 11)),
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _roomMenu(
     ChatController controller,
     String roomId,
@@ -1105,9 +1151,9 @@ class _RoomSidebarState extends State<RoomSidebar> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      _filter.label,
-                      style: BloatTheme.of(context).text.small,
+                    child: ListenableBuilder(
+                      listenable: widget.navigation ?? widget.controller.rooms,
+                      builder: (context, _) => _filterSummary(context),
                     ),
                   ),
                   if (_spaceTitle != null &&

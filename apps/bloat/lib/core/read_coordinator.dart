@@ -120,6 +120,7 @@ class ReadCoordinator {
       (event) {
         if (event is DesktopFocusChanged) {
           _focusRevision++;
+          if (_focused && !event.focused) controller.unreadVisit.value++;
           _focused = event.focused;
           _viewChanged();
         }
