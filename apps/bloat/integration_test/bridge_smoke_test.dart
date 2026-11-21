@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:integration_test/integration_test.dart';
@@ -282,10 +284,31 @@ void main() {
           'notDetermined',
           'provisional',
           'unknown',
+          // A Linux session without a notification daemon has no permission
+          // state; Bloat presents it as unavailable, not as denied.
+          if (Platform.isLinux) 'unsupported',
         ]),
       );
       // This test deliberately neither requests authorization nor posts an alert.
-      await const DesktopServices().invoke<void>('cancelAuthentication');
+      final cancellation = const DesktopServices().invoke<void>(
+        'cancelAuthentication',
+      );
+      if (Platform.isLinux) {
+        // Linux has no browser authentication service yet. It must fail
+        // explicitly instead of reporting a successful cancellation.
+        await expectLater(
+          cancellation,
+          throwsA(
+            isA<PlatformException>().having(
+              (error) => error.code,
+              'code',
+              'unsupported',
+            ),
+          ),
+        );
+      } else {
+        await cancellation;
+      }
     },
   );
 
