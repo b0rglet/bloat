@@ -27,15 +27,44 @@ struct _MyApplication {
   gboolean withdrawn;
   gboolean exit_pending;
   gboolean first_frame_received;
+  // Set by the first frame or the reveal fallback; the window may then map.
+  gboolean revealable;
+  guint reveal_timeout;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// A window normally maps on Flutter's first frame so it never shows an
+// unpainted surface. If a GPU or driver never produces that frame, the hidden
+// process would still hold the instance lease and every later launch would only
+// activate an invisible window. Reveal it after this bound so the user can see
+// and close it.
+constexpr guint kRevealFallbackSeconds = 10;
+
+static void reveal(MyApplication* self) {
+  if (self->reveal_timeout != 0) {
+    g_source_remove(self->reveal_timeout);
+    self->reveal_timeout = 0;
+  }
+  self->revealable = TRUE;
+  if (self->window && !self->withdrawn)
+    gtk_widget_show(GTK_WIDGET(self->window));
+}
+
 // Called when first Flutter frame received.
-static void first_frame_cb(MyApplication* self, FlView* view) {
+static void first_frame_cb(MyApplication* self, FlView*) {
   self->first_frame_received = TRUE;
-  if (!self->withdrawn)
-    gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  reveal(self);
+}
+
+static gboolean reveal_fallback(gpointer data) {
+  auto* self = MY_APPLICATION(data);
+  self->reveal_timeout = 0;
+  if (!self->first_frame_received)
+    g_printerr("Bloat has not drawn its first frame after %u seconds; showing "
+               "its window anyway.\n", kRevealFallbackSeconds);
+  reveal(self);
+  return G_SOURCE_REMOVE;
 }
 
 static void withdraw(MyApplication* self) {
@@ -47,7 +76,7 @@ static void withdraw(MyApplication* self) {
 static void restore(MyApplication* self) {
   if (self->quit_deadline->armed()) return;
   self->withdrawn = FALSE;
-  if (self->window && self->first_frame_received) {
+  if (self->window && self->revealable) {
     gtk_window_deiconify(self->window);
     gtk_window_present(self->window);
   }
@@ -142,6 +171,7 @@ static void my_application_activate(GApplication* application) {
     return;
   }
   self->first_frame_received = FALSE;
+  self->revealable = FALSE;
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   self->window = window;
@@ -207,6 +237,8 @@ static void my_application_activate(GApplication* application) {
   g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
+  self->reveal_timeout =
+      g_timeout_add_seconds(kRevealFallbackSeconds, reveal_fallback, self);
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
@@ -281,6 +313,10 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  if (self->reveal_timeout != 0) {
+    g_source_remove(self->reveal_timeout);
+    self->reveal_timeout = 0;
+  }
   if (self->window) {
     g_signal_handlers_disconnect_by_data(self->window, self);
     g_object_remove_weak_pointer(G_OBJECT(self->window),

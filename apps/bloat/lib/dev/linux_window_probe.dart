@@ -137,7 +137,26 @@ Future<String> _shown() async {
   return mapped.single;
 }
 
+// The runner reveals a window that never draws after ten seconds. Hold the
+// first frame indefinitely and require the original window to map anyway.
+Future<void> _probeNoFrame(WidgetsBinding binding) async {
+  final started = Stopwatch()..start();
+  final initial = await _windows();
+  _checks['initial_owned_windows'] = initial;
+  _check('initial_windows_exist', initial.isNotEmpty);
+  await _hidden('initial');
+  _stage = 'reveal_fallback';
+  final window = await _shown();
+  _checks['revealed_after_ms'] = started.elapsedMilliseconds;
+  _check('main_window_existed_before_reveal', initial.contains(window));
+  _check('revealed_without_frame', !binding.firstFrameRasterized);
+  // Dart starts after GTK activation, so this lower bound is conservative.
+  _check('revealed_by_fallback', started.elapsed >= const Duration(seconds: 5));
+  _check('no_framework_errors', _frameworkErrors.isEmpty);
+}
+
 Future<void> _probe(WidgetsBinding binding, String mode) async {
+  if (mode == 'noframe') return _probeNoFrame(binding);
   final reopened = Completer<void>();
   Object? reopenError;
   _quit.setMethodCallHandler((call) async {
@@ -208,9 +227,9 @@ Future<void> _probe(WidgetsBinding binding, String mode) async {
 Future<void> main() async {
   final mode =
       Platform.environment['BLOAT_LINUX_WINDOW_PROBE_MODE'] ?? 'normal';
-  if (!Platform.isLinux || !{'normal', 'withdrawn'}.contains(mode)) {
+  if (!Platform.isLinux || !{'normal', 'withdrawn', 'noframe'}.contains(mode)) {
     stderr.writeln(
-      'Use normal or withdrawn mode in an isolated Linux X11 session.',
+      'Use normal, withdrawn or noframe mode in an isolated Linux X11 session.',
     );
     exit(2);
   }

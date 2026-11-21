@@ -13,7 +13,7 @@ hash is a build failure, never permission to use an unverified library.
 | Notifications | `desktop_services/linux`: asynchronous GIO calls to the session's freedesktop notification service; actual daemon capabilities determine availability. |
 | Focus and window actions | The same plugin observes the primary GTK window. Focus/read exposure does not depend on notification permission. |
 | Delivery and click admission | `desktop_services/common/notification_gate.*`, shared with Windows. Matrix/account/read/mute/preview decisions stay in Bloat. |
-| Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. |
+| Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. The window maps on Flutter's first frame, or after 10 seconds without one, so a renderer that never draws cannot hide the lease holder. |
 | Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls. Explicit activation can cancel a pending quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt, then removes its item; undecodable legacy records fail closed and are preserved. There is no plaintext fallback. |
@@ -145,7 +145,10 @@ An acknowledged D-Bus activation checks that the original process keeps the same
 owned X windows hidden. After frame release, exactly one original window must
 map and survive minimize/restore. The `withdrawn` mode renders while hidden,
 then checks the existing reopen/finish exchange. It exercises unarmed quit
-presentation, not the 200 ms user-quit watchdog race.
+presentation, not the 200 ms user-quit watchdog race. The `noframe` mode never
+releases the first frame: the runner must reveal the same window after its
+10-second fallback, so a GPU or driver that never draws cannot leave a hidden
+process holding the instance lease.
 
 Build its Flutter-only assets in a temporary package outside this Pub workspace
 with the pinned SDK. This avoids loading Matrix or any account code:
@@ -207,7 +210,7 @@ are those used for the isolated Xvfb check, not a rendering-performance test.
 (
   set -eu
   : "${probe_display:?Set probe_display to the disposable X11 display}"
-  for mode in normal withdrawn; do
+  for mode in normal withdrawn noframe; do
     probe_state=$(mktemp -d "$window_fixture/state-$mode-XXXXXX")
     mkdir -m 700 "$probe_state/data" "$probe_state/config" \
       "$probe_state/cache" "$probe_state/runtime"
@@ -222,8 +225,8 @@ are those used for the isolated Xvfb check, not a rendering-performance test.
 )
 ```
 
-Require exit zero and `BLOAT_LINUX_WINDOWS_RESULT` with `passed: true` for both
-modes. Preserve failure output; a failed fixture precondition is not regression
+Require exit zero and `BLOAT_LINUX_WINDOWS_RESULT` with `passed: true` for every
+mode. Preserve failure output; a failed fixture precondition is not regression
 evidence. Remove the owned temporary package/state directories afterward. This
 does not establish Wayland, notification-daemon, account or release-packaging
 acceptance, and emulated execution times are not hardware quit measurements.
