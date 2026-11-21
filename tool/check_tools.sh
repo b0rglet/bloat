@@ -36,5 +36,6 @@ exec dart test --reporter expanded \
   tool/test_sdk_patches.dart \
   tool/test_desktop_acceptance.dart \
   tool/test_windows_package.dart \
+  tool/test_linux_package.dart \
   tool/test_windows_validation.dart \
   packages/bloat_matrix/tool/test_audit_bundle.dart

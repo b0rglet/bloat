@@ -126,6 +126,41 @@ cancelled while the browser is "closed"; the second completes the provider's
 real login form, opens the callback with `gio open`, and must end signed in
 with the account restorable from the disposable keyring.
 
+## Installation and packaging
+
+The release bundle (`flutter build linux --release`) carries its desktop entry,
+AppStream metadata (`share/metainfo/dev.slopbot.bloat.metainfo.xml`) and icons
+at 16–512 px. A bundle run in place uses its own icon for the window when the
+icon theme has none.
+
+[`package_linux.dart`](../tool/package_linux.dart) audits a release bundle
+like the Windows packager: no links or development artifacts (such as a debug
+`kernel_blob.bin`), every ELF image for the chosen CPU, the Matrix library
+identical to `dnix.lock`, no fixture entry point in the AOT snapshot, the
+desktop entry routing browser sign-in, every icon size, and bundled license
+assets matching the checkout. It then writes a reproducible
+`bloat-linux-<arch>.tar.gz`, with `SHA256SUMS`, an installation receipt and an
+audit manifest:
+
+```sh
+dart tool/package_linux.dart --bundle apps/bloat/build/linux/x64/release/bundle \
+  --arch x86_64 --output /path/to/new/directory
+```
+
+The archive's [`install.sh`](../tool/linux/install.sh) installs for the current
+user, by default under `~/.local` (`--prefix DIR` chooses another): the
+application in `lib/dev.slopbot.bloat`, a `bin/bloat` link, and the desktop
+entry, icons and metadata under `share`. It verifies every file against
+`SHA256SUMS` before and after copying, refuses while Bloat holds its instance
+lease, replaces an earlier installation by renaming, writes an absolute `Exec`
+path, refreshes the desktop database and makes Bloat the handler of
+`x-scheme-handler/dev.slopbot.bloat` (with `gio mime` or `xdg-mime`) so browser
+sign-in returns to it. [`uninstall.sh`](../tool/linux/uninstall.sh) removes
+exactly those files and that one association. Neither touches saved accounts,
+encrypted data or the keyring. `tool/test_linux_package.dart` covers the audit,
+the archive and both scripts in a temporary home, including a modified package
+and a running instance.
+
 ## Local checks
 
 ```sh
@@ -343,5 +378,5 @@ CPU, using disposable accounts and an isolated credential namespace:
 - Measure native close and Ctrl+Q, including a blocked UI and pending network
   work; verify no surviving Bloat process or hidden background helper.
 - Check second-launch activation, competing session buses and crash recovery.
-- Complete file/browser services and desktop installation/integration before
-  describing this as a complete Linux port.
+- Install the audited package on the intended desktop and check the launcher,
+  icon, unread badge and browser sign-in from the installed entry.

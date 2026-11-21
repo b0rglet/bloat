@@ -156,6 +156,24 @@ static void quit_method(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   fl_method_call_respond_success(call, nullptr, nullptr);
 }
 
+// An installed desktop provides the icon theme entry. A bundle run from its
+// build or install directory uses its own copy, so X11 window managers and
+// task switchers still show Bloat's icon.
+static void set_window_icon(GtkWindow* window) {
+  if (gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), APPLICATION_ID)) {
+    gtk_window_set_icon_name(window, APPLICATION_ID);
+    return;
+  }
+  g_autofree gchar* executable = g_file_read_link("/proc/self/exe", nullptr);
+  if (executable == nullptr) return;
+  g_autofree gchar* directory = g_path_get_dirname(executable);
+  g_autofree gchar* icon =
+      g_build_filename(directory, "share", "icons", "hicolor", "256x256",
+                       "apps", APPLICATION_ID ".png", nullptr);
+  if (g_file_test(icon, G_FILE_TEST_IS_REGULAR))
+    gtk_window_set_icon_from_file(window, icon, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -207,6 +225,7 @@ static void my_application_activate(GApplication* application) {
   }
 
   gtk_window_set_default_size(window, 1280, 720);
+  set_window_icon(window);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
