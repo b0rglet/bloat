@@ -387,6 +387,14 @@ acceptance, and emulated execution times are not hardware quit measurements.
 
 ## Recorded validation
 
+The [2026-11-21 x86_64 record](benchmarks/linux-desktop-x86_64-20261121.json)
+covers this Linux implementation on an Ubuntu 24.04 VM: the headless check,
+the real application's file dialogs, browser sign-in against a real OAuth
+issuer, Settings windows, the first-frame and stalled-quit fixtures, competing
+session buses, crash recovery and an installed package. Runtime checks used
+Xvfb/Openbox with private session buses and disposable keyrings; its limits
+list what a person or another desktop must still check.
+
 The [2026-11-10 Darwin protocol record](benchmarks/linux-services-darwin-arm64-20261110.json)
 records current native channel, notification, lease and quit-policy checks on
 this Mac and their source fingerprints. The current Matrix hashes reuse the

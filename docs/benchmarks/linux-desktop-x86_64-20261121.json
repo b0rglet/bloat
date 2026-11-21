@@ -1,0 +1,88 @@
+{
+  "recordedAtUtc": "2026-11-21T15:46:44.876839Z",
+  "scope": "Linux desktop review and Linux service implementation on branch linux-review-20261121; local working tree, not a published release",
+  "baseCommit": "d37b7722d1f89fad5ec5d6826cfeaec5c9d21656",
+  "linuxEnvironment": {
+    "distribution": "Ubuntu 24.04.5 LTS x86_64",
+    "kernel": "7.0.0-43-generic",
+    "virtualization": "VM, 4 vCPUs, 15 GiB RAM",
+    "desktop": "GNOME 46 on Wayland for the user session; tests on Xvfb + Openbox (X11) with private D-Bus session buses and a disposable gnome-keyring (46.1)",
+    "gtk": "3.24.41",
+    "gio": "2.80.0",
+    "compiler": "GCC 13.3.0 (host); pinned Nix toolchain for native suites",
+    "flutter": "3.47.2",
+    "renderer": "Impeller (OpenGL ES) on Xvfb/llvmpipe"
+  },
+  "headlessRegression": {
+    "command": "tool/check.sh --headless steps, run continue-on-failure",
+    "passed": [
+      "dart analyze",
+      "apps/bloat 1441/1441",
+      "bloat_matrix 60/60",
+      "desktop_services 66/66",
+      "portable Windows native 6/6",
+      "Linux native suites 7/7 and runner policy 1/1 (--nix)",
+      "glass 107/107",
+      "glass showcase 12/12",
+      "Rust formatting and Clippy",
+      "patched SDK crate tests",
+      "sdk_patches",
+      "native_licenses"
+    ],
+    "loadSensitive": {
+      "rustMainCrate": "185 passed, 2 fixture-deadline failures at default parallelism; login tests pass 14/14 with --test-threads=1",
+      "matrixSdkCommon": "165 passed, 1 cross-process lock timing failure; cross_process_lock passes 5/5 alone",
+      "toolTests": "279 passed, 22 skipped (macOS-only), 6 timeouts under parallel load; each affected file passes alone"
+    },
+    "unchangedByThisBranch": "No Rust, SDK or affected tool-runtime source changed on this branch"
+  },
+  "linuxIntegration": {
+    "fileDialogs": "integration_test/linux_file_dialogs_test.dart in the real app: GTK chooser pick and chunked read, cancel, atomic save, streamed save, copy image then paste PNG: 3/3",
+    "fileDisplaySuite": "linux_files_test --desktop: GTK clipboard files/images and a real X11 drag and drop: pass",
+    "browserSignIn": "tool/test_linux_browser.dart: Tuwunel issuer with MAS upstream identity, scripted browser behind a private desktop handler, callback via gio open and the desktop entry, disposable keyring, account restored afterwards: pass",
+    "settingsWindows": "tool/test_linux_app_windows.dart on the release app: separate window, reuse, window-manager close, Done button, reopen same window, Ctrl+Q quits: pass",
+    "windowFixture": {
+      "normal": true,
+      "withdrawn": true,
+      "noframe": true,
+      "noframeWithPreviousRunner": false
+    },
+    "stalledQuitMs": {
+      "ctrlQ": [
+        291,
+        294,
+        294,
+        306,
+        311,
+        327,
+        330,
+        340,
+        359,
+        361
+      ],
+      "windowManagerClose": [
+        323,
+        324,
+        341,
+        347,
+        351
+      ]
+    },
+    "competingSessionBuses": "Second private session sharing the data directory exited 1 with 'Bloat is already running in another desktop session.'; one process remained",
+    "crashRecovery": "SIGKILL left the lease file but released its lock; relaunch showed its window in 3.3 s including private bus and keyring setup; clean quit, no remaining process",
+    "package": "Real release bundle audited and packaged (43 MB tar.gz); install.sh into a temporary home, launched through the installed desktop entry (window 1.06 s, icon and WM_CLASS set), stray callback forwarded and ignored, Ctrl+Q, uninstall.sh removed every installed file and the scheme association"
+  },
+  "findings": [
+    "Flutter 3.47 runs Dart on the GTK thread on Linux by default; a blocked isolate blocks the close request (documented; the desktop's not-responding prompt applies).",
+    "Flutter 3.47 Linux windowing: destroying a secondary view aborts on X11 (GLX BadAccess); no view focus events; a harmless g_signal_connect_object critical at window creation. Worked around in linux_app_windows.dart.",
+    "Flutter 3.47 software renderer crashes the release app on X11 (Impeller DlText on a Skia canvas); Impeller GLES works.",
+    "GLib resolves a private URI scheme only from mimeapps.list or an indexed desktop database; install.sh does both."
+  ],
+  "limits": [
+    "Runtime checks ran on Xvfb/Openbox (X11) on one x86_64 VM; no KDE, real GNOME X11 session or ARM64 hardware run is claimed.",
+    "GNOME notification banners and clicks on the user's Wayland session were not observed by a person.",
+    "Launcher badges were verified on a private bus, not in a running dock.",
+    "The macOS-only multi-account soak host was not ported."
+  ],
+  "cleanup": "Temporary sessions, keyrings, homes, packages and fixture servers removed; logs and screenshots kept in the session scratch directory only."
+}
