@@ -1,10 +1,8 @@
 /// Typed services backed by the registered native platform channels.
 library;
 
-import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:file_selector_linux/file_selector_linux.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -486,37 +484,6 @@ class DesktopFiles {
       descriptor?.dispose();
       buffer.dispose();
     }
-  }
-
-  Future<bool> saveImage(String name, Uint8List bytes) async {
-    if (defaultTargetPlatform != TargetPlatform.linux) return save(name, bytes);
-    if (bytes.isEmpty || bytes.length > DesktopFile.maximumBytes) {
-      throw const DesktopException(
-        DesktopErrorCode.invalidInput,
-        'Invalid image size.',
-      );
-    }
-    final basename = name
-        .split(RegExp(r'[/\\]'))
-        .last
-        .replaceAll(RegExp(r'[\x00-\x1f]'), '');
-    final path = await FileSelectorLinux().getSavePath(
-      suggestedName: basename.isEmpty || basename == '.' || basename == '..'
-          ? 'image'
-          : basename,
-    );
-    if (path == null) return false;
-    final parent = File(path).parent;
-    final staging = await Directory('${parent.path}/.bloat-export-')
-        .createTemp();
-    try {
-      final file = File('${staging.path}/image');
-      await file.writeAsBytes(bytes, flush: true);
-      await file.rename(path);
-    } finally {
-      await staging.delete(recursive: true);
-    }
-    return true;
   }
 
   /// Pick an explicit destination for a bounded, atomic file export.

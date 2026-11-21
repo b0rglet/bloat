@@ -358,7 +358,7 @@ class _AttachmentViewState extends State<AttachmentView> {
         builder: (_) => ImageViewer(
           bytes: bytes,
           name: name,
-          onSave: desktop.canSaveImages
+          onSave: desktop.filesAvailable
               ? () => desktop.saveImage(name, bytes, viewId: viewId)
               : null,
         ),

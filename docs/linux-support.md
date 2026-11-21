@@ -16,6 +16,7 @@ hash is a build failure, never permission to use an unverified library.
 | Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. The window maps on Flutter's first frame, or after 10 seconds without one, so a renderer that never draws cannot hide the lease holder. |
 | Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls. Explicit activation can cancel a pending quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
+| Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
 | Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt, then removes its item; undecodable legacy records fail closed and are preserved. There is no plaintext fallback. |
 
 The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
@@ -64,14 +65,33 @@ because the desktop owns banners, the lock screen and Do Not Disturb. A missing
 notification daemon is described as unavailable, not as a denied permission, and
 desktop settings are not offered for it.
 
-General attachment dialogs, pasting attachments, file drops, browser OAuth/SSO callbacks and
-separate Settings windows still need Linux implementations. Unsupported service
-calls fail explicitly; they are not reported as successful or user-cancelled.
-The composer omits Attach and file-drop handling while retaining normal text
-paste. An inline image supports **Copy image** through GTK and **Save image…**
-through a native file chooser. General attachment Save and About's source
-archive export are disabled with an explanation that saving is unavailable on
-this platform. File-service errors are not presented as attachment size limits.
+## Files, clipboard and drops
+
+`desktop_services/linux/linux_files.*` implements the same file service as
+Windows. Requests run one at a time, in order; file I/O runs on GLib worker
+threads and replies on the GTK thread.
+
+- **Attach** opens GTK's native file chooser (the desktop portal when GTK uses
+  one) for up to four files. Each chosen file is opened once, at selection;
+  Dart then reads that descriptor in 256 KiB chunks, so renaming or replacing
+  the path afterwards cannot change what is sent. Folders, empty files, FIFOs
+  and other special files are refused before any read. At most 64 selected
+  files may be open at once.
+- **Paste** takes files from `text/uri-list` or `x-special/gnome-copied-files`,
+  then images: `image/png` as is, any other GdkPixbuf format converted to PNG
+  (`clipboard.png`). With neither, the composer pastes text as usual. Only local
+  files can be attached.
+- **Drops** accept `text/uri-list` on the Flutter view only while Bloat has set
+  a drop destination; a drop whose destination changed while its files were
+  opened is discarded.
+- **Save** and streamed exports use a native save dialog with overwrite
+  confirmation, write to a staging file created with `O_EXCL` beside the
+  destination, `fsync` it and rename it over the destination only on commit.
+  A replaced file keeps its owner, group and permission bits (or the export is
+  refused); links and hard-linked destinations are refused. Cancelling, failure
+  and engine disposal remove the staging file.
+
+Inline images use the same native save as other attachments.
 Settings currently uses Bloat's existing in-window presentation on Linux.
 
 ## Local checks
@@ -93,9 +113,10 @@ When the installed Flutter checkout contains engine sources, the wrapper also
 compiles the production plugin with Flutter's real channel/codec sources and a
 test messenger. It covers wire validation, event subscriptions, engine ownership,
 missing host metadata, missing services and cancellation/disposal under load.
-Known unimplemented file and browser-authentication calls report
-`unsupported` even when their payload contains attachment bytes; malformed or
-oversized requests to other operations retain the channel's input checks.
+File requests are validated before their payloads reach the file service
+(attachment bytes are outside the notification request budget), and dialogs
+report `notReady` without a display. Malformed or oversized requests to other
+operations retain the channel's input checks.
 Storage requests are validated on the main thread and answered from the
 storage thread; disposal settles any that are still pending.
 No actual GTK window or Flutter engine is claimed by that null-view harness.
@@ -112,6 +133,24 @@ It uses a private notification daemon and tests real GTK reveal on a fresh
 click, quiet duplicate/replayed actions and revoked-account rejection. It fails
 if no display is available; the ordinary headless suite does not claim this
 extra check.
+
+Likewise `linux_files_test --desktop` (for example
+`xvfb-run -a .../linux_files_test --desktop`, with `xdotool` installed) pastes
+real GTK clipboard files and images and performs a real X11 drag and drop onto
+a drop target. The headless `linux_files_test` covers selection sources,
+limits, atomic and streamed saves, ordering, disposal and drop destinations
+with scripted dialog selections.
+
+The real application's GTK dialogs, clipboard and exports are exercised by
+[`linux_file_dialogs_test.dart`](../apps/bloat/integration_test/linux_file_dialogs_test.dart).
+It types paths into dialogs it opens, so run it only on a disposable X11
+display with a window manager and `xdotool`, in a private session:
+
+```sh
+cd apps/bloat
+BLOAT_LINUX_FILE_DIALOGS=1 dart ../../tool/linux_private_session.dart --no-keyring -- \
+  flutter test integration_test/linux_file_dialogs_test.dart -d linux
+```
 
 Run app-level Secret Service checks with
 [`linux_private_session.dart`](../tool/linux_private_session.dart). It runs a

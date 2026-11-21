@@ -139,9 +139,7 @@ void main() {
         await open(tester);
         await paste(tester);
         expect(desktop.pasteRequests, 1);
-        // The Linux service may reject before the channel if its native layer
-        // is unavailable. Both typed unsupported paths must preserve text paste.
-        if (platform != TargetPlatform.linux) expect(nativePastes, 1);
+        expect(nativePastes, 1);
         expect(clipboardReads, greaterThan(0));
         expect(text(tester), clipboardText);
         expect(find.text('Could not paste the attachment.'), findsNothing);

@@ -110,27 +110,25 @@ Future<void> _open(
 }
 
 void main() {
-  testWidgets(
-    'Linux explains unavailable source export and keeps licenses readable',
-    (tester) async {
-      await _open(tester, _LicenseBundle());
-      final save = find.ancestor(
-        of: find.text('Save MPL source…'),
-        matching: find.byType(BloatTextButton),
-      );
-      expect(tester.widget<BloatTextButton>(save).onPressed, isNull);
-      expect(
-        find.text('Saving the source archive is unavailable on this platform.'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('matrix-sdk 0.19.1'));
-      await tester.pumpAndSettle();
-      expect(find.text('Native SDK Apache terms'), findsOneWidget);
-      expect(find.text('Source archive saved.'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.linux),
-  );
+  testWidgets('Linux offers source export and keeps licenses readable', (
+    tester,
+  ) async {
+    await _open(tester, _LicenseBundle());
+    final save = find.ancestor(
+      of: find.text('Save MPL source…'),
+      matching: find.byType(BloatTextButton),
+    );
+    expect(tester.widget<BloatTextButton>(save).onPressed, isNotNull);
+    expect(
+      find.text('Saving the source archive is unavailable on this platform.'),
+      findsNothing,
+    );
+    await tester.tap(find.text('matrix-sdk 0.19.1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Native SDK Apache terms'), findsOneWidget);
+    expect(find.text('Source archive saved.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('unsupported source export explains the missing service', (
     tester,

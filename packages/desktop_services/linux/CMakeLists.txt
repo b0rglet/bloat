@@ -11,6 +11,7 @@ pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1>=0.18.6)
 add_library(${PLUGIN_NAME} SHARED
   desktop_services_plugin.cc
   desktop_shell.cpp
+  linux_files.cpp
   notifications.cpp
   secret_store.cpp
   ../common/notification_gate.cpp

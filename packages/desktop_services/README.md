@@ -7,8 +7,9 @@ Flutter SDK. It does not depend on Matrix, Rust, Glass or a binding generator.
 
 Linux implements GTK window focus/actions, asynchronous freedesktop
 notifications through GIO, Secret Service storage, launcher-entry badges and a
-launcher for the current desktop's notification settings. Its backend shares
-the portable notification gate with Windows. File/browser services remain
+launcher for the current desktop's notification settings, plus GTK file
+dialogs, clipboard files and images, drops and atomic exports. Its backend
+shares the portable notification gate with Windows. Browser sign-in remains
 unsupported. See [Linux implementation and acceptance](../../docs/linux-support.md)
 for dependencies, checks and runtime limitations. macOS declares a minimum of
 12.0; the current real-OS acceptance machine runs 27.0.1.

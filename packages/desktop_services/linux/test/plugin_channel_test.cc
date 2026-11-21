@@ -224,6 +224,7 @@ void TestWireValidation() {
   auto* capabilities = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(response));
   assert(fl_value_get_bool(fl_value_lookup_string(capabilities, "notifications")));
   assert(!fl_value_get_bool(fl_value_lookup_string(capabilities, "window")));
+  // These tests have no display, so file dialogs are unavailable.
   assert(!fl_value_get_bool(fl_value_lookup_string(capabilities, "files")));
   assert(!fl_value_get_bool(fl_value_lookup_string(capabilities, "authentication")));
   for (const auto* method : {"window.state", "window.show", "window.close", "window.appearance"})
@@ -244,19 +245,19 @@ void TestWireValidation() {
 
 void TestUnsupportedServices() {
   Engine engine;
-  for (const auto* method : {"files.pick", "files.paste", "files.dropContext",
-                             "authentication.start", "authentication.cancel",
+  for (const auto* method : {"files.unknown", "authentication.start", "authentication.cancel",
                              "storage.list"}) {
     engine.Error(engine.Call(method), "unsupported");
   }
   // Real StandardMethodCodec Uint8Lists: both are valid file exports. The
   // larger payload exceeds the unrelated notification/control request budget.
+  // Without a display there is no save dialog.
   for (const auto size : {std::size_t{1}, std::size_t{256 * 1024 + 1}}) {
     const std::vector<guint8> bytes(size, 0x42);
     g_autoptr(FlValue) args = fl_value_new_map();
     fl_value_set_string_take(args, "name", fl_value_new_string("synthetic.bin"));
     fl_value_set_string_take(args, "bytes", fl_value_new_uint8_list(bytes.data(), bytes.size()));
-    engine.Error(engine.Call("files.save", args), "unsupported");
+    engine.Error(engine.Call("files.save", args), "notReady");
     // Bypassing argument validation is confined to unimplemented services.
     engine.Error(engine.Call("notifications.configure", args), "invalidInput");
     engine.Error(engine.Call("unknown.operation", args), "invalidInput");
@@ -269,6 +270,71 @@ void TestUnsupportedServices() {
   engine.Error(engine.Call("files.save", args), "notReady");
   engine.Error(engine.Call("authentication.start"), "notReady");
   engine.Error(engine.Call("storage.read"), "notReady");
+}
+
+FlValue* FileArgs(std::initializer_list<std::pair<const char*, FlValue*>> fields) {
+  auto* args = fl_value_new_map();
+  for (const auto& [name, value] : fields) fl_value_set_string_take(args, name, value);
+  return args;
+}
+
+FlValue* Uint8s(std::size_t size) {
+  const std::vector<guint8> bytes(size, 0x5a);
+  return fl_value_new_uint8_list(bytes.data(), bytes.size());
+}
+
+// Request validation and the non-interactive file operations. Dialogs, the
+// clipboard and drops are covered by linux_files_test.
+void TestFileRequests() {
+  Engine engine;
+  const std::vector<std::pair<const char*, FlValue*>> invalid = {
+      {"files.save", FileArgs({{"name", fl_value_new_string("a.bin")}})},
+      {"files.save", FileArgs({{"name", fl_value_new_string("a.bin")}, {"bytes", Uint8s(0)}})},
+      {"files.save", FileArgs({{"name", fl_value_new_string("a.bin")}, {"bytes", Uint8s(16 * 1024 * 1024 + 1)}})},
+      {"files.save", FileArgs({{"name", fl_value_new_string("")}, {"bytes", Uint8s(1)}})},
+      {"files.beginSave", FileArgs({})},
+      {"files.writeSave", FileArgs({{"id", fl_value_new_string("export")}})},
+      {"files.writeSave", FileArgs({{"id", fl_value_new_string("export")}, {"bytes", Uint8s(256 * 1024 + 1)}})},
+      {"files.commitSave", FileArgs({})},
+      {"files.read", FileArgs({{"id", fl_value_new_string("source")}, {"offset", fl_value_new_int(0)}})},
+      {"files.read", FileArgs({{"id", fl_value_new_string("source")}, {"offset", fl_value_new_int(-1)},
+                               {"length", fl_value_new_int(1)}})},
+      {"files.read", FileArgs({{"id", fl_value_new_string("source")}, {"offset", fl_value_new_int(0)},
+                               {"length", fl_value_new_int(256 * 1024 + 1)}})},
+      {"files.read", FileArgs({{"id", fl_value_new_string(std::string(129, 'i').c_str())},
+                               {"offset", fl_value_new_int(0)}, {"length", fl_value_new_int(1)}})},
+      {"files.closeRead", FileArgs({})},
+      {"files.dropContext", FileArgs({{"context", fl_value_new_string("not a map")}})},
+      {"files.dropContext", FileArgs({{"context", FileArgs({{"context", fl_value_new_string("composer")},
+                                                             {"epoch", fl_value_new_int(-1)}})}})},
+  };
+  for (const auto& [method, args] : invalid) {
+    engine.Error(engine.Call(method, args), "invalidInput");
+    fl_value_unref(args);
+  }
+  g_autoptr(FlValue) window = FileArgs({{"viewId", fl_value_new_int(3)}});
+  engine.Error(engine.Call("files.pick", window), "unsupported");
+  for (const auto* method : {"files.pick", "files.paste"}) engine.Error(engine.Call(method), "notReady");
+  g_autoptr(FlValue) begin = FileArgs({{"name", fl_value_new_string("a.bin")}});
+  engine.Error(engine.Call("files.beginSave", begin), "notReady");
+  g_autoptr(FlValue) context = FileArgs({{"context", FileArgs({{"context", fl_value_new_string("composer")},
+                                                               {"epoch", fl_value_new_int(4)}})}});
+  engine.Success(engine.Call("files.dropContext", context));
+  g_autoptr(FlValue) cleared = FileArgs({{"context", fl_value_new_null()}});
+  engine.Success(engine.Call("files.dropContext", cleared));
+  // Unknown sources and exports are closed; closing or cancelling them is idempotent.
+  g_autoptr(FlValue) read = FileArgs({{"id", fl_value_new_string("source")}, {"offset", fl_value_new_int(0)},
+                                      {"length", fl_value_new_int(1)}});
+  engine.Error(engine.Call("files.read", read), "failed");
+  g_autoptr(FlValue) source = FileArgs({{"id", fl_value_new_string("source")}});
+  engine.Success(engine.Call("files.closeRead", source));
+  g_autoptr(FlValue) write = FileArgs({{"id", fl_value_new_string("export")}, {"bytes", Uint8s(256 * 1024)}});
+  engine.Error(engine.Call("files.writeSave", write), "failed");
+  g_autoptr(FlValue) transfer = FileArgs({{"id", fl_value_new_string("export")}});
+  engine.Error(engine.Call("files.commitSave", transfer), "failed");
+  engine.Success(engine.Call("files.cancelSave", transfer));
+  engine.Success(engine.Call("dispose"));
+  engine.Error(engine.Call("files.read", read), "notReady");
 }
 
 FlValue* StorageArgs(const char* key, const char* value = nullptr) {
@@ -349,7 +415,7 @@ void TestPendingDispose() {
   std::vector<std::shared_ptr<Response>> pending;
   for (int i = 0; i < 128; ++i) pending.push_back(engine.Call("notifications.settings"));
   engine.Error(engine.Call("notifications.settings"), "notReady");
-  engine.Error(engine.Call("files.pick"), "unsupported");
+  engine.Error(engine.Call("files.pick"), "notReady");
   // A saturated queue must still permit disposal. The production handler is
   // expected to drain every admitted request exactly once, including the late
   // g_bus_get cancellation callback.
@@ -666,6 +732,8 @@ int main(int argc, char** argv) {
   TestWireValidation();
   std::puts("Plugin unsupported services and typed file exports");
   TestUnsupportedServices();
+  std::puts("Plugin file requests");
+  TestFileRequests();
   std::puts("Plugin secure storage requests");
   TestStorageRequests();
   std::puts("Plugin events and engine ownership");

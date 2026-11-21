@@ -52,49 +52,11 @@ void main() {
     expect(requestedViews, [71, null]);
   });
 
-  test(
-    'Linux reports missing file services rather than a cancelled chooser',
-    () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      messenger.setMockMethodCallHandler(methods, (call) async {
-        calls.add(call.method);
-        throw PlatformException(
-          code: 'unsupported',
-          message: 'Files are unavailable.',
-        );
-      });
-      for (final paste in [false, true]) {
-        await expectLater(
-          desktop.pickAttachments(paste: paste),
-          throwsA(
-            isA<PlatformException>()
-                .having((error) => error.code, 'code', 'unsupported')
-                .having(
-                  (error) => error.message,
-                  'message',
-                  'File services are unavailable on this platform.',
-                ),
-          ),
-        );
-      }
-      await expectLater(
-        desktop.saveAttachment('fixture.txt', Uint8List(1)),
-        throwsA(
-          isA<PlatformException>().having(
-            (error) => error.code,
-            'code',
-            'unsupported',
-          ),
-        ),
-      );
-      await desktop.setAttachmentDropContext(context: 'fixture', epoch: 1);
-      expect(desktop.available, isTrue);
-      expect(desktop.filesAvailable, isFalse);
-      expect(calls, isEmpty);
-    },
-  );
-
-  for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+  for (final platform in [
+    TargetPlatform.macOS,
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+  ]) {
     group(platform.name, () {
       setUp(() => debugDefaultTargetPlatformOverride = platform);
 

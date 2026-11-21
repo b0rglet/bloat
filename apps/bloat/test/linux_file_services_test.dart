@@ -46,10 +46,13 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final calls = <String>[];
+  Future<Object?> Function(MethodCall)? reply;
   setUp(() {
     calls.clear();
+    reply = null;
     messenger.setMockMethodCallHandler(methods, (call) async {
       calls.add(call.method);
+      if (reply case final handle?) return handle(call);
       throw PlatformException(
         code: 'unsupported',
         message: 'Synthetic file service unavailable.',
@@ -89,10 +92,11 @@ void main() {
   }
 
   testWidgets(
-    'Linux hides Attach and file drops while ordinary text paste works',
+    'Linux offers Attach and pastes text when the clipboard has no files',
     (tester) async {
+      reply = (call) async => call.method == 'files.paste' ? [] : null;
       await composer(tester);
-      expect(_icon('Attach files'), findsNothing);
+      expect(_icon('Attach files'), findsOneWidget);
       final input = find.byKey(const ValueKey('message-input'));
       await tester.tap(input);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -103,7 +107,7 @@ void main() {
         tester.widget<BloatTextField>(input).controller!.text,
         'Plain Linux paste',
       );
-      expect(calls, isEmpty);
+      expect(calls, contains('files.paste'));
       expect(find.byKey(const ValueKey('staged-files')), findsNothing);
       expect(find.textContaining('16 MiB'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -113,7 +117,7 @@ void main() {
 
   for (final sidebar in [false, true]) {
     testWidgets(
-      'Linux ${sidebar ? 'sidebar' : 'timeline'} disables Save but still loads image previews',
+      'Linux ${sidebar ? 'sidebar' : 'timeline'} saves through the native dialog and loads image previews',
       (tester) async {
         var loads = 0;
         final bytes = base64Decode(
@@ -148,21 +152,16 @@ void main() {
           ),
         );
         expect(loads, 0);
-        if (sidebar) {
-          expect(
-            tester
-                .widget<BloatIconButton>(
-                  _icon('Saving attachments is unavailable on this platform.'),
-                )
-                .onPressed,
-            isNull,
-          );
-        } else {
+        expect(
+          _icon('Saving attachments is unavailable on this platform.'),
+          findsNothing,
+        );
+        if (!sidebar) {
           final save = find.ancestor(
             of: find.text('Save…'),
             matching: find.byType(BloatTextButton),
           );
-          expect(tester.widget<BloatTextButton>(save).onPressed, isNull);
+          expect(tester.widget<BloatTextButton>(save).onPressed, isNotNull);
         }
         await tester.tap(
           sidebar ? _icon('Load preview') : find.text('Load preview'),
@@ -180,7 +179,11 @@ void main() {
     );
   }
 
-  for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+  for (final platform in [
+    TargetPlatform.macOS,
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+  ]) {
     testWidgets(
       '${platform.name} unavailable picker is not misreported as a file-size error',
       (tester) async {

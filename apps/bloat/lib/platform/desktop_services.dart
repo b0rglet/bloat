@@ -133,11 +133,8 @@ class DesktopServices {
           defaultTargetPlatform == TargetPlatform.linux);
 
   /// File dialogs, attachment clipboard access and drops have native providers
-  /// on macOS and Windows. Linux notifications/window support is independent.
-  bool get filesAvailable =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows);
+  /// on macOS, Windows and Linux.
+  bool get filesAvailable => available;
 
   void _requireFiles() {
     if (!filesAvailable) {
@@ -478,16 +475,10 @@ class DesktopServices {
     return os.DesktopServices(viewId: viewId).files.beginSave(name);
   }
 
-  bool get canSaveImages =>
-      filesAvailable ||
-      (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux);
-
   Future<void> copyImage(Uint8List bytes) => _platform.files.copyImage(bytes);
 
   Future<bool> saveImage(String name, Uint8List bytes, {int? viewId}) =>
-      filesAvailable
-      ? saveAttachment(name, bytes, viewId: viewId)
-      : os.DesktopServices(viewId: viewId).files.saveImage(name, bytes);
+      saveAttachment(name, bytes, viewId: viewId);
 
   Future<bool> saveAttachment(
     String name,

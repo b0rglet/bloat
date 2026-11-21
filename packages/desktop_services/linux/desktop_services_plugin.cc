@@ -1,6 +1,7 @@
 #include "include/desktop_services/desktop_services_plugin.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <deque>
 #include <exception>
@@ -8,11 +9,13 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "desktop_shell.h"
+#include "linux_files.h"
 #include "notifications.h"
 #include "secret_store.h"
 
@@ -105,6 +108,38 @@ void Set(FlValue* map, const char* key, FlValue* value) {
   fl_value_set_string_take(map, key, value);
 }
 
+bool Integer(FlValue* value, std::int64_t minimum, std::int64_t maximum, std::int64_t& result) {
+  if (value == nullptr || fl_value_get_type(value) != FL_VALUE_TYPE_INT) return false;
+  result = fl_value_get_int(value);
+  return result >= minimum && result <= maximum;
+}
+
+bool Bytes(FlValue* value, std::size_t maximum, std::vector<std::uint8_t>& result) {
+  if (value == nullptr || fl_value_get_type(value) != FL_VALUE_TYPE_UINT8_LIST) return false;
+  const auto length = fl_value_get_length(value);
+  if (length == 0 || length > maximum) return false;
+  const auto* bytes = fl_value_get_uint8_list(value);
+  result.assign(bytes, bytes + length);
+  return true;
+}
+
+FlValue* FileValues(const std::vector<LinuxFile>& files) {
+  auto* values = fl_value_new_list();
+  for (const auto& file : files) {
+    auto* value = fl_value_new_map();
+    Set(value, "name", fl_value_new_string(file.name.c_str()));
+    Set(value, "mime", fl_value_new_string(file.mime.c_str()));
+    if (file.id.empty()) {
+      Set(value, "bytes", fl_value_new_uint8_list(file.bytes.data(), file.bytes.size()));
+    } else {
+      Set(value, "id", fl_value_new_string(file.id.c_str()));
+      Set(value, "size", fl_value_new_int(static_cast<std::int64_t>(file.size)));
+    }
+    fl_value_append_take(values, value);
+  }
+  return values;
+}
+
 // Every engine in the process shares one storage thread, which serializes all
 // Secret Service access. It is never destroyed: process exit ends it, even if
 // it is waiting for the user to answer a keyring prompt.
@@ -143,6 +178,13 @@ class Services : public std::enable_shared_from_this<Services> {
       focus_handler_ = g_signal_connect(top, "notify::is-active", G_CALLBACK(FocusChanged), this);
       destroy_handler_ = g_signal_connect(top, "destroy", G_CALLBACK(WindowDestroyed), this);
     }
+    // Files are disposed with this object, so the drop callback cannot outlive it.
+    files_ = std::make_unique<LinuxFiles>(
+        top != nullptr && GTK_IS_WINDOW(top) ? GTK_WINDOW(top) : nullptr,
+        view == nullptr ? nullptr : GTK_WIDGET(view),
+        [this](LinuxFileResult result, LinuxDropContext context) {
+          FilesDropped(std::move(result), std::move(context));
+        });
   }
 
   ~Services() {
@@ -213,10 +255,13 @@ class Services : public std::enable_shared_from_this<Services> {
       Storage(call, method, args);
       return;
     }
-    // Unimplemented services do not interpret their payloads. Valid file bytes
-    // in particular are outside the notification/control request schema.
-    if (method.rfind("files.", 0) == 0 ||
-        method.rfind("authentication.", 0) == 0) {
+    // File payloads are outside the notification/control request budget.
+    if (method.rfind("files.", 0) == 0) {
+      Files(call, method, args);
+      return;
+    }
+    // Unimplemented services do not interpret their payloads.
+    if (method.rfind("authentication.", 0) == 0) {
       fl_method_call_respond_error(call, "unsupported", "This desktop operation is not implemented on Linux.", nullptr, nullptr);
       return;
     }
@@ -248,7 +293,7 @@ class Services : public std::enable_shared_from_this<Services> {
       g_autoptr(FlValue) value = fl_value_new_map();
       Set(value, "notifications", fl_value_new_bool(notification_owner_));
       Set(value, "window", fl_value_new_bool(window != nullptr));
-      Set(value, "files", fl_value_new_bool(false));
+      Set(value, "files", fl_value_new_bool(gdk_display_get_default() != nullptr));
       Set(value, "authentication", fl_value_new_bool(false));
       Finish(id, value);
     } else if (method.rfind("window.", 0) == 0) {
@@ -282,6 +327,7 @@ class Services : public std::enable_shared_from_this<Services> {
   std::deque<std::uint64_t> waiting_;
   std::unique_ptr<LinuxNotifications> notifications_;
   std::unique_ptr<LinuxLauncherBadge> badge_;
+  std::unique_ptr<LinuxFiles> files_;
 
   static void FocusChanged(GObject*, GParamSpec*, gpointer data) {
     auto* self = static_cast<Services*>(data);
@@ -374,6 +420,8 @@ class Services : public std::enable_shared_from_this<Services> {
     if (connection_cancel_) g_cancellable_cancel(connection_cancel_);
     if (notifications_) notifications_->Dispose();
     badge_.reset();
+    // Settles every file request (as cancelled) and removes unfinished exports.
+    if (files_) files_->Dispose();
     while (!pending_.empty()) Fail(pending_.begin()->first, "notReady", "Desktop services have closed.");
     waiting_.clear();
     if (listening_) {
@@ -493,6 +541,157 @@ class Services : public std::enable_shared_from_this<Services> {
             self->Finish(id);
           }
         });
+  }
+
+  void FilesDropped(LinuxFileResult result, LinuxDropContext context) {
+    g_autoptr(FlValue) event = fl_value_new_map();
+    auto* captured = fl_value_new_map();
+    Set(captured, "context", fl_value_new_string(context.context.c_str()));
+    Set(captured, "epoch", fl_value_new_int(context.epoch));
+    Set(event, "context", captured);
+    if (result.status == LinuxFileResult::Status::kFailed) {
+      Set(event, "type", fl_value_new_string("dropError"));
+      Set(event, "message", fl_value_new_string(result.error.c_str()));
+    } else {
+      Set(event, "type", fl_value_new_string("files"));
+      Set(event, "files", FileValues(result.files));
+    }
+    Event(event);
+  }
+
+  // Dialogs, clipboard files and exports. Validation happens here; LinuxFiles
+  // runs one operation at a time and performs file I/O off this thread.
+  void Files(FlMethodCall* call, const std::string& method, FlValue* args) {
+    auto refuse = [call](const char* code, const char* message) {
+      fl_method_call_respond_error(call, code, message, nullptr, nullptr);
+    };
+    if (Field(args, "viewId") != nullptr) {
+      refuse("unsupported", "Explicit windows are not supported on Linux.");
+      return;
+    }
+    if (method == "files.dropContext") {
+      auto* value = Field(args, "context");
+      std::string context;
+      std::int64_t epoch = 0;
+      if (value == nullptr || fl_value_get_type(value) == FL_VALUE_TYPE_NULL) {
+        files_->SetDropContext(std::nullopt);
+      } else if (fl_value_get_type(value) == FL_VALUE_TYPE_MAP &&
+                 Text(Field(value, "context"), context) &&
+                 Integer(Field(value, "epoch"), 0, INT64_MAX, epoch)) {
+        files_->SetDropContext(LinuxDropContext{std::move(context), epoch});
+      } else {
+        refuse("invalidInput", "Invalid file drop context.");
+        return;
+      }
+      fl_method_call_respond_success(call, nullptr, nullptr);
+      return;
+    }
+    enum class Kind { kSelect, kSave, kBegin, kUpdate, kRead, kClose } kind;
+    if (method == "files.pick" || method == "files.paste") kind = Kind::kSelect;
+    else if (method == "files.save") kind = Kind::kSave;
+    else if (method == "files.beginSave") kind = Kind::kBegin;
+    else if (method == "files.writeSave" || method == "files.commitSave" || method == "files.cancelSave")
+      kind = Kind::kUpdate;
+    else if (method == "files.read") kind = Kind::kRead;
+    else if (method == "files.closeRead") kind = Kind::kClose;
+    else {
+      refuse("unsupported", "This file operation is not implemented on Linux.");
+      return;
+    }
+    std::string text;
+    std::vector<std::uint8_t> bytes;
+    std::int64_t offset = 0, length = 0;
+    const bool valid = [&] {
+      switch (kind) {
+        case Kind::kSelect: return true;
+        case Kind::kSave:
+          return Text(Field(args, "name"), text, 1024) &&
+                 Bytes(Field(args, "bytes"), LinuxFiles::kMaxBytes, bytes);
+        case Kind::kBegin: return Text(Field(args, "name"), text, 1024);
+        case Kind::kUpdate:
+          return Text(Field(args, "id"), text, 1024) &&
+                 (method != "files.writeSave" || Bytes(Field(args, "bytes"), LinuxFiles::kMaxChunk, bytes));
+        case Kind::kRead:
+          return Text(Field(args, "id"), text, 128) && Integer(Field(args, "offset"), 0, INT64_MAX, offset) &&
+                 Integer(Field(args, "length"), 1, LinuxFiles::kMaxChunk, length);
+        case Kind::kClose: return Text(Field(args, "id"), text, 128);
+      }
+      return false;
+    }();
+    if (!valid) {
+      refuse("invalidInput", "Invalid file request.");
+      return;
+    }
+    const bool interactive = kind == Kind::kSelect || kind == Kind::kSave || kind == Kind::kBegin;
+    if (interactive && gdk_display_get_default() == nullptr) {
+      refuse("notReady", "File dialogs and the clipboard require a desktop session.");
+      return;
+    }
+    if (pending_.size() >= kMaximumPending) {
+      refuse("notReady", "Too many desktop requests are pending.");
+      return;
+    }
+    const auto id = ++next_request_;
+    pending_.emplace(id, FL_METHOD_CALL(g_object_ref(call)));
+    auto done = [weak = weak_from_this(), id, kind](LinuxFileResult result) {
+      auto self = weak.lock();
+      if (!self) return;
+      using Status = LinuxFileResult::Status;
+      if (result.status == Status::kFailed) {
+        self->Fail(id, "failed", result.error.c_str());
+      } else if (kind == Kind::kSave) {
+        g_autoptr(FlValue) saved = fl_value_new_bool(result.status == Status::kSucceeded);
+        self->Finish(id, saved);
+      } else if (kind == Kind::kBegin) {
+        g_autoptr(FlValue) transfer = result.status == Status::kSucceeded
+            ? fl_value_new_string(result.transfer.c_str()) : fl_value_new_null();
+        self->Finish(id, transfer);
+      } else if (result.status == Status::kCancelled) {
+        self->Fail(id, "cancelled", kind == Kind::kSelect ? "File selection was cancelled."
+                                                          : "The file operation was cancelled.");
+      } else if (kind == Kind::kSelect) {
+        g_autoptr(FlValue) files = FileValues(result.files);
+        self->Finish(id, files);
+      } else if (kind == Kind::kRead) {
+        if (result.files.empty()) {
+          self->Fail(id, "failed", "The file source could not be read.");
+          return;
+        }
+        const auto& chunk = result.files.front().bytes;
+        g_autoptr(FlValue) value = fl_value_new_uint8_list(chunk.data(), chunk.size());
+        self->Finish(id, value);
+      } else {
+        self->Finish(id);
+      }
+    };
+    bool started = false;
+    try {
+      switch (kind) {
+        case Kind::kSelect:
+          started = method == "files.pick" ? files_->Pick(done) : files_->Paste(done);
+          break;
+        case Kind::kSave: started = files_->Save(std::move(text), std::move(bytes), done); break;
+        case Kind::kBegin: started = files_->BeginSave(std::move(text), done); break;
+        case Kind::kUpdate:
+          started = files_->UpdateSave(method == "files.writeSave" ? LinuxSaveOperation::kWrite
+                                       : method == "files.commitSave" ? LinuxSaveOperation::kCommit
+                                                                      : LinuxSaveOperation::kCancel,
+                                       std::move(text), std::move(bytes), done);
+          break;
+        case Kind::kRead:
+        case Kind::kClose:
+          started = files_->ReadSource(std::move(text), static_cast<std::uint64_t>(offset),
+                                       static_cast<std::uint32_t>(length), kind == Kind::kClose, done);
+          break;
+      }
+    } catch (const std::invalid_argument& error) {
+      Fail(id, "invalidInput", error.what());
+      return;
+    } catch (const std::exception&) {
+      Fail(id, "failed", "The file operation could not start.");
+      return;
+    }
+    if (!started) Fail(id, "notReady", "File operations are unavailable.");
   }
 
   // Notification presentation (banners, lock screen, sound) belongs to the
