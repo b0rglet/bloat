@@ -155,6 +155,7 @@ void main() {
               },
           onSignedIn: (_) => fail('The fixture never signs in.'),
           onCancel: onCancel,
+          browserAvailable: () async => false,
         ),
       ),
     );

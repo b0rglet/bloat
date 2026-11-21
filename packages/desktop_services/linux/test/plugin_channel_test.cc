@@ -245,10 +245,21 @@ void TestWireValidation() {
 
 void TestUnsupportedServices() {
   Engine engine;
-  for (const auto* method : {"files.unknown", "authentication.start", "authentication.cancel",
-                             "storage.list"}) {
+  for (const auto* method : {"files.unknown", "authentication.unknown", "storage.list"}) {
     engine.Error(engine.Call(method), "unsupported");
   }
+  // Browser sign-in validates its request, and needs a host application whose
+  // desktop entry handles the callback scheme; this test has neither.
+  engine.Error(engine.Call("authentication.start"), "invalidInput");
+  g_autoptr(FlValue) sign_in = fl_value_new_map();
+  fl_value_set_string_take(sign_in, "url", fl_value_new_string("https://auth.example/authorize"));
+  fl_value_set_string_take(sign_in, "callback", fl_value_new_string("dev.slopbot.bloat:/auth/callback"));
+  engine.Error(engine.Call("authentication.start", sign_in), "failed");
+  g_autoptr(FlValue) insecure = fl_value_new_map();
+  fl_value_set_string_take(insecure, "url", fl_value_new_string("http://auth.example/authorize"));
+  fl_value_set_string_take(insecure, "callback", fl_value_new_string("dev.slopbot.bloat:/auth/callback"));
+  engine.Error(engine.Call("authentication.start", insecure), "invalidInput");
+  engine.Success(engine.Call("authentication.cancel"));
   // Real StandardMethodCodec Uint8Lists: both are valid file exports. The
   // larger payload exceeds the unrelated notification/control request budget.
   // Without a display there is no save dialog.

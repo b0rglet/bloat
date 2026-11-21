@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/app/desktop_shell.dart';
+import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/core/native_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
@@ -38,7 +39,7 @@ class ObservedBrowserAttempt extends BrowserLoginAttempt {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'Bloat browser login cancels and signs in through native macOS browser',
+    'Bloat browser login cancels and signs in through the native browser',
     (tester) async {
       final env = Platform.environment;
       final server = env['BLOAT_OAUTH_SERVER'];
@@ -94,7 +95,21 @@ void main() {
               lastFailure ?? 'The browser attempt should remain cancellable.',
         );
         await tester.tap(find.text('Cancel browser sign-in'));
-        await tester.pump(const Duration(seconds: 1));
+        // The cancelled attempt releases its SDK state before the button is
+        // enabled again; a tap before that is ignored.
+        final enabled = DateTime.now().add(const Duration(seconds: 30));
+        while (tester
+                    .widget<BloatButton>(
+                      find.ancestor(
+                        of: find.text('Continue in browser'),
+                        matching: find.byType(BloatButton),
+                      ),
+                    )
+                    .onPressed ==
+                null &&
+            DateTime.now().isBefore(enabled)) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
         expect(await vault.read(), isNull);
         expect(find.byType(LoginScreen), findsOneWidget);
         debugPrint('BLOAT_BROWSER_UI_READY');
@@ -104,7 +119,11 @@ void main() {
             DateTime.now().isBefore(deadline)) {
           await tester.pump(const Duration(milliseconds: 200));
         }
-        expect(find.byType(DesktopShell), findsOneWidget);
+        expect(
+          find.byType(DesktopShell),
+          findsOneWidget,
+          reason: lastFailure ?? 'Browser sign-in did not complete.',
+        );
         final shell = tester.widget<DesktopShell>(find.byType(DesktopShell));
         closeController = shell.controller.dispose;
         final saved = await vault.read();

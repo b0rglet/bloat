@@ -17,6 +17,11 @@ constexpr std::size_t kMaxActivationBytes = 16 * 1024;
 std::optional<std::vector<std::uint8_t>> EncodeActivation(const Activation& value);
 std::optional<Activation> DecodeActivation(const std::vector<std::uint8_t>& frame);
 
+// The scheme, optional host and path of a private-use callback URI, for exact
+// route comparison; nullopt if outside the strict supported subset. A
+// registration may not carry a query or fragment. Shared with Linux.
+std::optional<std::string> CallbackRoute(const std::string& uri, bool registration);
+
 enum class ActivationResult { kAccepted, kRejected, kUnavailable, kNotPrimary };
 
 // Uncertain is a local outcome after a write with no valid reply. Never retry

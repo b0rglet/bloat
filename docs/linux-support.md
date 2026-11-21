@@ -17,6 +17,7 @@ hash is a build failure, never permission to use an unverified library.
 | Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls. Explicit activation can cancel a pending quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
+| Browser sign-in | `desktop_services/linux/linux_browser.*`: default browser, callback through the installed desktop entry's `dev.slopbot.bloat:` scheme and GApplication `open`; see [Browser sign-in](#browser-sign-in). |
 | Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt, then removes its item; undecodable legacy records fail closed and are preserved. There is no plaintext fallback. |
 
 The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
@@ -93,6 +94,37 @@ threads and replies on the GTK thread.
 
 Inline images use the same native save as other attachments.
 Settings currently uses Bloat's existing in-window presentation on Linux.
+
+## Browser sign-in
+
+`desktop_services/linux/linux_browser.*` opens the authorization URL with the
+desktop's default browser (`g_app_info_launch_default_for_uri_async`, through
+the portal when sandboxed). Only `https`, or `http` to a loopback host, is
+opened. The provider redirects to `dev.slopbot.bloat:/auth/callback`; the
+installed desktop entry (`Exec=… %u`,
+`MimeType=x-scheme-handler/dev.slopbot.bloat;`) launches Bloat with that URI,
+and the runner forwards it to the running instance as GApplication `open`
+(`G_APPLICATION_HANDLES_OPEN`) and exits. Only a URI whose scheme, host and
+path exactly match the pending callback completes the request, with the same
+strict route parser as Windows; the SDK still validates state and PKCE. A
+callback cannot start a sign-in: without a pending request it is ignored, and a
+callback launch with no running Bloat simply starts Bloat. Cancel, quit and
+engine disposal settle the request as cancelled.
+
+Browser sign-in needs that desktop entry to be the handler for the scheme, so
+the login screen offers it only when the plugin reports the capability.
+Otherwise it offers password sign-in and says that browser sign-in becomes
+available once Bloat is installed for this desktop. GLib resolves a private
+scheme from `mimeapps.list` or an indexed desktop database, so an installer
+must run `update-desktop-database` or set the default handler.
+
+[`test_linux_browser.dart`](../tool/test_linux_browser.dart) checks the whole
+path with a real Matrix OAuth issuer (Tuwunel with MAS upstream identity), a
+private desktop that maps http/https to a scripted browser and the callback
+scheme to the test build, and a private keyring session. The first attempt is
+cancelled while the browser is "closed"; the second completes the provider's
+real login form, opens the callback with `gio open`, and must end signed in
+with the account restorable from the disposable keyring.
 
 ## Local checks
 

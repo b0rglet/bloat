@@ -3,11 +3,13 @@ Version=1.0
 Type=Application
 Name=Bloat
 Comment=Matrix desktop chat
-Exec=bloat
+Exec=bloat %u
 Icon=dev.slopbot.bloat
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
 StartupWMClass=dev.slopbot.bloat
 StartupNotify=true
+# Browser sign-in returns through Bloat's own URI scheme.
+MimeType=x-scheme-handler/dev.slopbot.bloat;
 # The executable owns GApplication activation; no D-Bus service is installed.
 DBusActivatable=false

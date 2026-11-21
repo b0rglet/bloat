@@ -25,12 +25,17 @@ class LoginScreen extends StatefulWidget {
     required this.signIn,
     required this.onSignedIn,
     this.browserAttempt,
+    this.browserAvailable,
     this.onAbout,
     this.onArchives,
     this.onCancel,
   });
   final SignIn signIn;
   final BrowserLoginAttempt Function()? browserAttempt;
+
+  /// Linux browser sign-in needs Bloat's installed desktop entry to receive
+  /// the callback. Defaults to the native capability report.
+  final Future<bool> Function()? browserAvailable;
   final ValueChanged<ChatBackend> onSignedIn;
   final VoidCallback? onAbout, onArchives;
   final VoidCallback? onCancel;
@@ -54,10 +59,35 @@ class _LoginScreenState extends State<LoginScreen> {
   bool get _nativeLogin =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
+  bool _linuxBrowser = false;
+
+  bool get _linux => !kIsWeb && defaultTargetPlatform == TargetPlatform.linux;
+
   bool get _browserLogin =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows);
+          defaultTargetPlatform == TargetPlatform.windows ||
+          _linux && _linuxBrowser);
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_linux) return;
+    final available =
+        widget.browserAvailable ??
+        () async =>
+            (await const os.DesktopServices().capabilities()).authentication;
+    unawaited(
+      available().then(
+        (value) {
+          if (mounted && value) setState(() => _linuxBrowser = true);
+        },
+        onError: (Object _) {
+          /* Password sign-in remains available. */
+        },
+      ),
+    );
+  }
 
   Future<void> _browserSignIn() async {
     if (_busy || !_browserLogin) return;
@@ -272,7 +302,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           const SizedBox(height: 16),
                           Text(
-                            _browserLogin ? 'Or use your password' : 'Sign in with your password. Browser sign-in is not yet available on this platform.',
+                            _browserLogin
+                                ? 'Or use your password'
+                                : _linux
+                                ? 'Sign in with your password. Browser sign-in becomes available once Bloat is installed for this desktop.'
+                                : 'Sign in with your password. Browser sign-in is not yet available on this platform.',
                             style: TextStyle(
                               color: colors.secondaryText,
                               fontSize: 12,

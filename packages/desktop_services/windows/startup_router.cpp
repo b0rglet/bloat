@@ -90,6 +90,10 @@ std::optional<std::string> Route(const std::string& uri, bool registration) {
 }
 }  // namespace
 
+std::optional<std::string> CallbackRoute(const std::string& uri, bool registration) {
+  return Route(uri, registration);
+}
+
 std::optional<std::vector<std::uint8_t>> EncodeActivation(const Activation& value) {
   if (!Valid(value)) return std::nullopt;
   std::vector<std::uint8_t> bytes;

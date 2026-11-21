@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "desktop_shell.h"
+#include "linux_browser.h"
 #include "linux_files.h"
 #include "notifications.h"
 #include "secret_store.h"
@@ -260,11 +261,6 @@ class Services : public std::enable_shared_from_this<Services> {
       Files(call, method, args);
       return;
     }
-    // Unimplemented services do not interpret their payloads.
-    if (method.rfind("authentication.", 0) == 0) {
-      fl_method_call_respond_error(call, "unsupported", "This desktop operation is not implemented on Linux.", nullptr, nullptr);
-      return;
-    }
     std::size_t bytes = 256 * 1024;
     if (!Bounded(args, bytes)) {
       fl_method_call_respond_error(call, "invalidInput", "Invalid or oversized desktop request.", nullptr, nullptr);
@@ -294,8 +290,10 @@ class Services : public std::enable_shared_from_this<Services> {
       Set(value, "notifications", fl_value_new_bool(notification_owner_));
       Set(value, "window", fl_value_new_bool(window != nullptr));
       Set(value, "files", fl_value_new_bool(gdk_display_get_default() != nullptr));
-      Set(value, "authentication", fl_value_new_bool(false));
+      Set(value, "authentication", fl_value_new_bool(Browser().Available()));
       Finish(id, value);
+    } else if (method.rfind("authentication.", 0) == 0) {
+      Authentication(id, method, args);
     } else if (method.rfind("window.", 0) == 0) {
       Window(id, method, args);
     } else if (method == "notifications.openSettings") {
@@ -328,6 +326,7 @@ class Services : public std::enable_shared_from_this<Services> {
   std::unique_ptr<LinuxNotifications> notifications_;
   std::unique_ptr<LinuxLauncherBadge> badge_;
   std::unique_ptr<LinuxFiles> files_;
+  std::unique_ptr<LinuxBrowserSignIn> browser_;
 
   static void FocusChanged(GObject*, GParamSpec*, gpointer data) {
     auto* self = static_cast<Services*>(data);
@@ -422,6 +421,7 @@ class Services : public std::enable_shared_from_this<Services> {
     badge_.reset();
     // Settles every file request (as cancelled) and removes unfinished exports.
     if (files_) files_->Dispose();
+    if (browser_) browser_->Dispose();
     while (!pending_.empty()) Fail(pending_.begin()->first, "notReady", "Desktop services have closed.");
     waiting_.clear();
     if (listening_) {
@@ -539,6 +539,46 @@ class Services : public std::enable_shared_from_this<Services> {
             self->Finish(id, text);
           } else {
             self->Finish(id);
+          }
+        });
+  }
+
+  // The host application exists by the time Dart can ask for sign-in.
+  LinuxBrowserSignIn& Browser() {
+    if (!browser_) browser_ = std::make_unique<LinuxBrowserSignIn>(g_application_get_default());
+    return *browser_;
+  }
+
+  void Authentication(std::uint64_t id, const std::string& method, FlValue* args) {
+    if (method == "authentication.cancel") {
+      Browser().Cancel();
+      Finish(id);
+      return;
+    }
+    if (method != "authentication.start") {
+      Fail(id, "unsupported", "This authentication operation is not implemented on Linux.");
+      return;
+    }
+    std::string url, callback;
+    if (!Text(Field(args, "url"), url, 16384) || !Text(Field(args, "callback"), callback, 16384)) {
+      Invalid(id);
+      return;
+    }
+    auto* display = gdk_display_get_default();
+    g_autoptr(GdkAppLaunchContext) context =
+        display == nullptr ? nullptr : gdk_display_get_app_launch_context(display);
+    Browser().Start(url, callback, context == nullptr ? nullptr : G_APP_LAUNCH_CONTEXT(context),
+        [weak = weak_from_this(), id](std::optional<std::string> uri, const char* code,
+                                      const char* message) {
+          auto self = weak.lock();
+          if (uri) {
+            if (self) {
+              g_autoptr(FlValue) value = fl_value_new_string(uri->c_str());
+              self->Finish(id, value);
+            }
+            Wipe(uri->data(), uri->size());
+          } else if (self) {
+            self->Fail(id, code, message);
           }
         });
   }
