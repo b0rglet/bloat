@@ -80,7 +80,11 @@ record operations preserve unrelated keys and never delete an item after a
 failed update. A process-wide queue serializes calls; competing processes receive
 retryable `notReady` while another holds the vault lock. Bloat chooses its
 application/fixture namespace. Windows keeps
-its existing unscoped DPAPI store; explicit scopes are rejected there.
+its existing unscoped DPAPI store; explicit scopes are rejected there. Linux
+keeps unscoped records in one Secret Service item per application and rejects
+scopes; libsecret and its unlock prompts run on a storage thread, never on the
+GTK main loop. Its first request imports records left by `flutter_secure_storage`
+once.
 `DesktopException` distinguishes unsupported,
 denied, cancelled, not-ready, invalid-input and failed operations. Picker
 cancellation throws `cancelled`, an empty clipboard selection is an empty list,

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "notifications.h"
+#include "secret_store.h"
 
 namespace desktop_services {
 namespace {
@@ -103,6 +104,23 @@ void Set(FlValue* map, const char* key, FlValue* value) {
   fl_value_set_string_take(map, key, value);
 }
 
+// Every engine in the process shares one storage thread, which serializes all
+// Secret Service access. It is never destroyed: process exit ends it, even if
+// it is waiting for the user to answer a keyring prompt.
+LinuxStorageWorker* SharedStorage(const char* application_id, const char* name) {
+  static LinuxStorageWorker* worker = nullptr;
+  static std::string owner;
+  if (worker == nullptr) {
+    owner = application_id;
+    worker = new LinuxStorageWorker(NewSecretServiceStore(owner, name == nullptr ? "" : name));
+  }
+  return owner == application_id ? worker : nullptr;
+}
+
+const char* StorageErrorCode(StoreError error) {
+  return error == StoreError::kInvalid || error == StoreError::kLimit ? "invalidInput" : "failed";
+}
+
 const char* ErrorCode(LinuxNotificationError error) {
   switch (error) {
     case LinuxNotificationError::kNone: return nullptr;
@@ -189,11 +207,15 @@ class Services : public std::enable_shared_from_this<Services> {
       fl_method_call_respond_success(call, nullptr, nullptr);
       return;
     }
+    // Storage values may exceed the notification/control request budget.
+    if (method.rfind("storage.", 0) == 0) {
+      Storage(call, method, args);
+      return;
+    }
     // Unimplemented services do not interpret their payloads. Valid file bytes
     // in particular are outside the notification/control request schema.
     if (method.rfind("files.", 0) == 0 ||
-        method.rfind("authentication.", 0) == 0 ||
-        method.rfind("storage.", 0) == 0) {
+        method.rfind("authentication.", 0) == 0) {
       fl_method_call_respond_error(call, "unsupported", "This desktop operation is not implemented on Linux.", nullptr, nullptr);
       return;
     }
@@ -412,6 +434,61 @@ class Services : public std::enable_shared_from_this<Services> {
         }
       }
     }, weak);
+  }
+
+  // Opaque records in the Secret Service, unscoped like Windows. Libsecret and
+  // any unlock prompt run on the storage thread; this thread only validates and
+  // later delivers the reply.
+  void Storage(FlMethodCall* call, const std::string& method, FlValue* args) {
+    const bool read = method == "storage.read", write = method == "storage.write";
+    if (!read && !write && method != "storage.delete") {
+      fl_method_call_respond_error(call, "unsupported", "This storage operation is not implemented on Linux.", nullptr, nullptr);
+      return;
+    }
+    auto* scope = Field(args, "scope");
+    if (scope != nullptr && fl_value_get_type(scope) != FL_VALUE_TYPE_NULL) {
+      fl_method_call_respond_error(call, "unsupported", "Scoped secure storage is not supported on Linux.", nullptr, nullptr);
+      return;
+    }
+    std::string key, value;
+    if (!Text(Field(args, "key"), key, ProtectedStore::kMaxKey) ||
+        key.rfind("desktop_services.", 0) == 0 ||
+        (write && !Text(Field(args, "value"), value, ProtectedStore::kMaxValue, true))) {
+      Wipe(value.data(), value.size());
+      fl_method_call_respond_error(call, "invalidInput", "Invalid secure storage request.", nullptr, nullptr);
+      return;
+    }
+    auto* application = g_application_get_default();
+    const char* identifier = application == nullptr ? nullptr : g_application_get_application_id(application);
+    auto* storage = identifier == nullptr ? nullptr : SharedStorage(identifier, g_get_application_name());
+    if (storage == nullptr) {
+      Wipe(value.data(), value.size());
+      fl_method_call_respond_error(call, "notReady", "The host application identity is unavailable.", nullptr, nullptr);
+      return;
+    }
+    if (pending_.size() >= kMaximumPending) {
+      Wipe(value.data(), value.size());
+      fl_method_call_respond_error(call, "notReady", "Too many desktop requests are pending.", nullptr, nullptr);
+      return;
+    }
+    const auto id = ++next_request_;
+    pending_.emplace(id, FL_METHOD_CALL(g_object_ref(call)));
+    storage->Submit(read ? LinuxStoreOperation::kRead
+                         : write ? LinuxStoreOperation::kWrite : LinuxStoreOperation::kDelete,
+        std::move(key), std::move(value),
+        [weak = weak_from_this(), id](std::optional<StoreError> error,
+                                      const std::optional<std::string>& result) {
+          auto self = weak.lock();
+          if (!self) return;
+          if (error) {
+            self->Fail(id, StorageErrorCode(*error), StoreFailure(*error).what());
+          } else if (result) {
+            g_autoptr(FlValue) text = fl_value_new_string(result->c_str());
+            self->Finish(id, text);
+          } else {
+            self->Finish(id);
+          }
+        });
   }
 
   void Window(std::uint64_t id, const std::string& method, FlValue* args) {

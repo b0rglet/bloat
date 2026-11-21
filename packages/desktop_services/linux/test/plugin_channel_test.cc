@@ -244,7 +244,7 @@ void TestUnsupportedServices() {
   Engine engine;
   for (const auto* method : {"files.pick", "files.paste", "files.dropContext",
                              "authentication.start", "authentication.cancel",
-                             "storage.read", "storage.write", "storage.delete"}) {
+                             "storage.list"}) {
     engine.Error(engine.Call(method), "unsupported");
   }
   // Real StandardMethodCodec Uint8Lists: both are valid file exports. The
@@ -267,6 +267,54 @@ void TestUnsupportedServices() {
   engine.Error(engine.Call("files.save", args), "notReady");
   engine.Error(engine.Call("authentication.start"), "notReady");
   engine.Error(engine.Call("storage.read"), "notReady");
+}
+
+FlValue* StorageArgs(const char* key, const char* value = nullptr) {
+  auto* args = fl_value_new_map();
+  if (key != nullptr) fl_value_set_string_take(args, "key", fl_value_new_string(key));
+  if (value != nullptr) fl_value_set_string_take(args, "value", fl_value_new_string(value));
+  return args;
+}
+
+void TestStorageRequests() {
+  Engine engine;
+  for (const auto* method : {"storage.read", "storage.write", "storage.delete"})
+    engine.Error(engine.Call(method), "invalidInput");
+  g_autoptr(FlValue) reserved = StorageArgs("desktop_services.legacy-flutter-secure-storage.v1");
+  engine.Error(engine.Call("storage.read", reserved), "invalidInput");
+  g_autoptr(FlValue) oversized_key = StorageArgs(std::string(1025, 'k').c_str());
+  engine.Error(engine.Call("storage.read", oversized_key), "invalidInput");
+  g_autoptr(FlValue) missing_value = StorageArgs("record");
+  engine.Error(engine.Call("storage.write", missing_value), "invalidInput");
+  g_autoptr(FlValue) oversized_value =
+      StorageArgs("record", std::string(1024 * 1024 + 1, 'v').c_str());
+  engine.Error(engine.Call("storage.write", oversized_value), "invalidInput");
+  g_autoptr(FlValue) scoped = StorageArgs("record");
+  fl_value_set_string_take(scoped, "scope", fl_value_new_string("scope"));
+  engine.Error(engine.Call("storage.read", scoped), "unsupported");
+
+  // Without the host application's identity there is no record owner.
+  g_autoptr(FlValue) record = StorageArgs("record");
+  engine.Error(engine.Call("storage.read", record), "notReady");
+
+  // With an identity, valid requests reach the storage thread, including values
+  // above the notification/control request budget. These tests have no session
+  // bus, so the Secret Service is unavailable and each request fails cleanly.
+  g_autoptr(GApplication) application = g_application_new(
+      "dev.slopbot.desktop-services-channel-test", G_APPLICATION_DEFAULT_FLAGS);
+  g_application_set_default(application);
+  g_autoptr(FlValue) large = StorageArgs("record", std::string(256 * 1024 + 1, 'v').c_str());
+  auto write = engine.Call("storage.write", large);
+  auto read = engine.Call("storage.read", record);
+  auto erase = engine.Call("storage.delete", record);
+  engine.Error(write, "failed");
+  engine.Error(read, "failed");
+  engine.Error(erase, "failed");
+  // A request still on the storage thread is settled by disposal.
+  auto pending = engine.Call("storage.read", record);
+  engine.Success(engine.Call("dispose"));
+  engine.Error(pending, "notReady");
+  g_application_set_default(nullptr);
 }
 
 void TestEventsAndOwnership() {
@@ -547,6 +595,8 @@ int main(int argc, char** argv) {
   TestWireValidation();
   std::puts("Plugin unsupported services and typed file exports");
   TestUnsupportedServices();
+  std::puts("Plugin secure storage requests");
+  TestStorageRequests();
   std::puts("Plugin events and engine ownership");
   TestEventsAndOwnership();
   std::puts("Plugin saturated disposal");

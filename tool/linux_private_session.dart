@@ -1,0 +1,277 @@
+// Runs a command in a private D-Bus session with a disposable Secret Service.
+//
+// The session bus has no service directories, so nothing can be activated on
+// it: no second keyring daemon, portal or gvfs instance can start with the
+// user's data. XDG_DATA_HOME and XDG_RUNTIME_DIR point at a temporary
+// directory, so the keyring daemon cannot load or reach the user's keyring.
+// The user's display stays reachable for GUI tests. --prompter additionally
+// allows activating only the desktop's keyring prompter, so an unlock request
+// shows a real prompt that stays pending until answered.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:args/args.dart';
+
+import 'lib/managed_process.dart';
+import 'lib/tool_runtime.dart';
+
+const _usage =
+    'Usage: dart tool/linux_private_session.dart [--locked] [--prompter] [--no-keyring] -- command [arguments...]';
+const _prompters = [
+  'org.gnome.keyring.SystemPrompter.service',
+  'org.gnome.keyring.PrivatePrompter.service',
+];
+
+Future<void> main(List<String> arguments) => toolMain(() async {
+  final parser = ArgParser()
+    ..addFlag('locked', negatable: false, help: 'Lock the disposable keyring.')
+    ..addFlag('no-keyring', negatable: false, help: 'Start no Secret Service.')
+    ..addFlag(
+      'prompter',
+      negatable: false,
+      help: 'Allow the desktop keyring prompter to show unlock prompts.',
+    )
+    ..addFlag('help', abbr: 'h', negatable: false);
+  final ArgResults args;
+  try {
+    args = parser.parse(arguments);
+  } on FormatException catch (error) {
+    throw ToolFailure('${error.message}\n$_usage', exitCode: 2);
+  }
+  if (args['help'] as bool) {
+    stdout.writeln('$_usage\n${parser.usage}');
+    return;
+  }
+  final command = args.rest;
+  final locked = args['locked'] as bool,
+      prompter = args['prompter'] as bool,
+      keyring = !(args['no-keyring'] as bool);
+  if (command.isEmpty || ((locked || prompter) && !keyring)) {
+    throw ToolFailure(_usage, exitCode: 2);
+  }
+  if (!Platform.isLinux) {
+    throw const ToolFailure('Private Secret Service sessions require Linux.');
+  }
+  final session = await _PrivateSession.start(
+    keyring: keyring,
+    locked: locked,
+    prompter: prompter,
+  );
+  registerToolCleanup(session.close);
+  final child = await ManagedProcess.start(
+    command,
+    directory: Directory.current.path,
+    groupWrapper: '${repoRoot.path}/tool/lib/process_group.dart',
+    environment: session.environment,
+    mode: ProcessStartMode.inheritStdio,
+  );
+  try {
+    exitCode = await child.wait(child.exitCode);
+  } finally {
+    await child.stop();
+  }
+});
+
+final class _PrivateSession {
+  _PrivateSession._(this.root, this.environment, this._bus, this._keyring);
+
+  final Directory root;
+  final Map<String, String> environment;
+  final ManagedProcess _bus;
+  final ManagedProcess? _keyring;
+  Future<void>? _closing;
+
+  static Future<_PrivateSession> start({
+    required bool keyring,
+    required bool locked,
+    required bool prompter,
+  }) async {
+    final root = await Directory.systemTemp.createTemp(
+      'bloat-private-session-',
+    );
+    ManagedProcess? bus, daemon;
+    try {
+      final data = Directory('${root.path}/data');
+      final runtime = Directory('${root.path}/runtime');
+      for (final directory in [root, data, runtime]) {
+        await directory.create();
+        PosixTools.instance.chmod(directory.path, 0x1c0);
+      }
+      // Activated services inherit the bus's environment, so the bus starts
+      // with the private directories already in place.
+      final environment = Map<String, String>.of(Platform.environment)
+        ..remove('DBUS_SESSION_BUS_ADDRESS')
+        ..remove('GNOME_KEYRING_CONTROL')
+        ..remove('SSH_AUTH_SOCK')
+        ..['XDG_DATA_HOME'] = data.path
+        ..['XDG_RUNTIME_DIR'] = runtime.path;
+      // A relative Wayland socket name resolves against XDG_RUNTIME_DIR.
+      final wayland = Platform.environment['WAYLAND_DISPLAY'];
+      final userRuntime = Platform.environment['XDG_RUNTIME_DIR'];
+      if (wayland != null && !wayland.startsWith('/') && userRuntime != null) {
+        environment['WAYLAND_DISPLAY'] = '$userRuntime/$wayland';
+      }
+      final services = Directory('${root.path}/services');
+      if (prompter) await _copyPrompters(services);
+      final config = File('${root.path}/bus.conf');
+      await config.writeAsString('''
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:dir=${runtime.path}</listen>
+  <auth>EXTERNAL</auth>
+${prompter ? '  <servicedir>${services.path}</servicedir>\n' : ''}  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+''');
+      bus = await ManagedProcess.start(
+        [
+          'dbus-daemon',
+          '--config-file=${config.path}',
+          '--nofork',
+          '--print-address',
+        ],
+        directory: root.path,
+        groupWrapper: '${repoRoot.path}/tool/lib/process_group.dart',
+        environment: environment,
+        newSession: false,
+      );
+      unawaited(bus.process.stderr.drain<void>());
+      final address = await bus.wait(
+        bus.process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first
+            .timeout(const Duration(seconds: 10)),
+      );
+      if (!address.startsWith('unix:')) {
+        throw const ToolFailure('The private session bus did not start.');
+      }
+      environment['DBUS_SESSION_BUS_ADDRESS'] = address;
+      if (keyring) {
+        daemon = await ManagedProcess.start(
+          [
+            'gnome-keyring-daemon',
+            '--foreground',
+            '--unlock',
+            '--components=secrets',
+          ],
+          directory: root.path,
+          groupWrapper: '${repoRoot.path}/tool/lib/process_group.dart',
+          environment: environment,
+          newSession: false,
+        );
+        unawaited(daemon.process.stdout.drain<void>());
+        unawaited(daemon.process.stderr.drain<void>());
+        // A random password that only this process ever sees.
+        daemon.process.stdin.add(utf8.encode(secureHex(24)));
+        await daemon.process.stdin.close();
+        await _waitForKeyring(address, data, daemon);
+        if (locked) {
+          await capture([
+            'gdbus',
+            'call',
+            '--address',
+            address,
+            '--dest',
+            'org.freedesktop.secrets',
+            '--object-path',
+            '/org/freedesktop/secrets',
+            '--method',
+            'org.freedesktop.Secret.Service.Lock',
+            '[objectpath "/org/freedesktop/secrets/collection/login"]',
+          ]);
+        }
+      }
+      if (keyring) {
+        environment['GNOME_KEYRING_CONTROL'] = '${runtime.path}/keyring';
+      }
+      return _PrivateSession._(root, environment, bus, daemon);
+    } catch (_) {
+      await daemon?.stop();
+      await bus?.stop();
+      await _remove(root);
+      rethrow;
+    }
+  }
+
+  // Only the prompter's own activation files, from the desktop's data dirs.
+  static Future<void> _copyPrompters(Directory services) async {
+    await services.create();
+    final dirs = (Platform.environment['XDG_DATA_DIRS'] ?? '')
+        .split(':')
+        .where((dir) => dir.isNotEmpty)
+        .toList();
+    if (dirs.isEmpty) dirs.addAll(['/usr/local/share', '/usr/share']);
+    var found = false;
+    for (final name in _prompters) {
+      for (final dir in dirs) {
+        final source = File('$dir/dbus-1/services/$name');
+        if (await source.exists()) {
+          await source.copy('${services.path}/$name');
+          found = true;
+          break;
+        }
+      }
+    }
+    if (!found) {
+      throw const ToolFailure('No desktop keyring prompter service was found.');
+    }
+  }
+
+  static Future<void> _waitForKeyring(
+    String address,
+    Directory data,
+    ManagedProcess daemon,
+  ) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (DateTime.now().isBefore(deadline)) {
+      if (daemon.code != null) {
+        throw const ToolFailure('The disposable keyring daemon exited.');
+      }
+      final result = await captureResult([
+        'gdbus',
+        'call',
+        '--address',
+        address,
+        '--dest',
+        'org.freedesktop.secrets',
+        '--object-path',
+        '/org/freedesktop/secrets',
+        '--method',
+        'org.freedesktop.Secret.Service.ReadAlias',
+        'default',
+      ]);
+      if (result.exitCode == 0 &&
+          (result.stdout as String).contains('/collection/login') &&
+          await File('${data.path}/keyrings/login.keyring').exists()) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    throw const ToolFailure('The disposable keyring did not become ready.');
+  }
+
+  Future<void> close() => _closing ??= (() async {
+    await _keyring?.stop();
+    await _bus.stop();
+    await _remove(root);
+  })();
+
+  static Future<void> _remove(Directory root) async {
+    for (var attempt = 0; attempt < 50; attempt++) {
+      try {
+        if (await root.exists()) await root.delete(recursive: true);
+        return;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    throw ToolFailure('Could not remove the private session at ${root.path}.');
+  }
+}

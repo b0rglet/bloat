@@ -166,6 +166,9 @@ class DesktopStorage {
   /// macOS stores all opaque records within [scope] in one protected Keychain
   /// item. Native serialization keeps each record mutation atomic. Windows
   /// retains its existing application vault and accepts unscoped calls only.
+  /// Linux keeps unscoped records in one Secret Service item per application,
+  /// accessed off the GTK main thread, and imports the records left by
+  /// flutter_secure_storage once.
   Map<String, Object?> _arguments(String key, String? scope) {
     if (scope != null &&
         (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS)) {

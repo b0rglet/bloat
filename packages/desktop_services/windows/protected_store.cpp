@@ -72,12 +72,15 @@ class Reader {
 };
 
 void Load(ProtectedStoreBackend& backend, Records& records) {
-  const auto encrypted = backend.Read();
-  if (!encrypted) return;
-  if (encrypted->empty() || encrypted->size() > ProtectedStore::kMaxCiphertext) {
+  auto read = backend.Read();
+  if (!read) return;
+  // A backend whose OS service protects the records returns them unchanged,
+  // so the protected bytes may be plaintext too.
+  const Plaintext encrypted{std::move(*read)};
+  if (encrypted.bytes.empty() || encrypted.bytes.size() > ProtectedStore::kMaxCiphertext) {
     throw StoreFailure(StoreError::kCorrupt);
   }
-  Plaintext plain{backend.Unprotect(*encrypted)};
+  Plaintext plain{backend.Unprotect(encrypted.bytes)};
   if (plain.bytes.size() > ProtectedStore::kMaxPlaintext) {
     throw StoreFailure(StoreError::kCorrupt);
   }
@@ -116,11 +119,12 @@ void Save(ProtectedStoreBackend& backend, const Records& records) {
     Append32(plain.bytes, static_cast<std::uint32_t>(entry.second.size()));
     plain.bytes.insert(plain.bytes.end(), entry.second.begin(), entry.second.end());
   }
-  const auto protected_bytes = backend.Protect(plain.bytes);
-  if (protected_bytes.empty() || protected_bytes.size() > ProtectedStore::kMaxCiphertext) {
+  const Plaintext protected_bytes{backend.Protect(plain.bytes)};
+  if (protected_bytes.bytes.empty() ||
+      protected_bytes.bytes.size() > ProtectedStore::kMaxCiphertext) {
     throw StoreFailure(StoreError::kLimit);
   }
-  backend.Publish(protected_bytes);
+  backend.Publish(protected_bytes.bytes);
 }
 }  // namespace
 

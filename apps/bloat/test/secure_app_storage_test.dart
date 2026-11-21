@@ -232,4 +232,33 @@ void main() {
       );
     },
   );
+
+  test(
+    'Linux uses the unscoped desktop store instead of flutter_secure_storage',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      const storage = SecureAppStorage(namespace: 'linux-test');
+      expect(await storage.read('key'), isNull);
+      await storage.write('key', 'value');
+      expect(await storage.read('key'), 'value');
+      await storage.delete('key');
+      expect(await storage.read('key'), isNull);
+      expect(calls.map((call) => call.method), [
+        'storage.read',
+        'storage.write',
+        'storage.read',
+        'storage.delete',
+        'storage.read',
+      ]);
+      expect(
+        calls.every((call) => !(call.arguments as Map).containsKey('scope')),
+        isTrue,
+      );
+      fail = true;
+      await expectLater(
+        storage.read('key'),
+        throwsA(isA<os.DesktopException>()),
+      );
+    },
+  );
 }

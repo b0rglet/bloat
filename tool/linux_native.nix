@@ -13,6 +13,9 @@ in pkgs.mkShell {
     pkgs.libsysprof-capture
     pkgs.pcre2
     pkgs.gtk3
+    pkgs.libsecret
+    # Secret Service tests start a disposable daemon on a private bus.
+    pkgs.gnome-keyring
     pkgs.dbus
     pkgs.pkg-config
     pkgs.cmake

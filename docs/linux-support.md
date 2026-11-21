@@ -16,7 +16,7 @@ hash is a build failure, never permission to use an unverified library.
 | Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. |
 | Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls. Explicit activation can cancel a pending quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
-| Secrets | Bloat's existing `flutter_secure_storage` Linux implementation uses Secret Service/libsecret. There is no plaintext fallback. |
+| Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt, then removes its item; undecodable legacy records fail closed and are preserved. There is no plaintext fallback. |
 
 The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
 `~/.local/share/dev.slopbot.bloat`). `instance.lock` is held for the process
@@ -72,17 +72,22 @@ dart tool/test_linux_native.dart --nix --report .tools/linux-native-reports
 
 This uses the repository-pinned GIO/GTK/D-Bus/CMake environment, starts isolated
 test session buses, and exercises the production notification backend, the
-shared delivery gate, and the runner's storage/lease/deadline code. It never
-posts to the user's notification daemon. On macOS, the same GIO tests run as
+shared delivery gate, the Secret Service record store and the runner's
+storage/lease/deadline code. Storage tests run a disposable
+`gnome-keyring-daemon` on a private bus without service activation, including
+the legacy import and a locked keyring. It never posts to the user's
+notification daemon or reaches the user's keyring. On macOS, the same GIO tests run as
 native macOS processes; that is protocol testing, not a Linux desktop run.
 
 When the installed Flutter checkout contains engine sources, the wrapper also
 compiles the production plugin with Flutter's real channel/codec sources and a
 test messenger. It covers wire validation, event subscriptions, engine ownership,
 missing host metadata, missing services and cancellation/disposal under load.
-Known unimplemented file, browser-authentication and storage calls report
+Known unimplemented file and browser-authentication calls report
 `unsupported` even when their payload contains attachment bytes; malformed or
 oversized requests to other operations retain the channel's input checks.
+Storage requests are validated on the main thread and answered from the
+storage thread; disposal settles any that are still pending.
 No actual GTK window or Flutter engine is claimed by that null-view harness.
 Select another pinned source checkout explicitly when needed:
 
@@ -98,8 +103,29 @@ click, quiet duplicate/replayed actions and revoked-account rejection. It fails
 if no display is available; the ordinary headless suite does not claim this
 extra check.
 
+Run app-level Secret Service checks with
+[`linux_private_session.dart`](../tool/linux_private_session.dart). It runs a
+command on a private session bus with a disposable gnome-keyring (unlocked, or
+locked with `--locked`) and temporary `XDG_DATA_HOME`/`XDG_RUNTIME_DIR`, so it
+never reaches the user's keyring or app data. The bus has no service
+directories; `--prompter` allows activating only the desktop's keyring
+prompter. The display stays reachable.
+
+```sh
+cd apps/bloat
+dart ../../tool/linux_private_session.dart -- \
+  flutter test integration_test/bridge_smoke_test.dart -d linux
+BLOAT_LOCKED_KEYRING=1 dart ../../tool/linux_private_session.dart --locked --prompter -- \
+  flutter test integration_test/linux_locked_keyring_test.dart -d linux
+```
+
+The second command leaves a real unlock prompt unanswered and requires other
+desktop calls to complete meanwhile. With the earlier synchronous storage
+plugin, the GTK main loop waited for the prompt and the test never finished.
+
 Without `--nix`, install a C++20 compiler, CMake, Ninja, pkg-config, GLib/GIO,
-GTK3 development headers and `dbus-daemon`. The test command fails if its required
+GTK3 and libsecret development headers, `dbus-daemon` and
+`gnome-keyring-daemon`. The test command fails if its required
 dependencies are unavailable. `bash tool/check.sh --headless` includes these
 suites on macOS/Linux as well as the existing Dart, Rust and other native checks.
 

@@ -20,23 +20,27 @@ class SecureAppStorage {
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
   static const _desktop = os.DesktopServices();
-  bool get _windows =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  // Windows and Linux keep one unscoped store per application. On Linux, the
+  // Secret Service and its unlock prompts run off the GTK main thread.
+  bool get _unscoped =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
   bool get _macos => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
   Future<String?> read(String key) => _macos
       ? _desktop.storage.read(key, scope: namespace)
-      : _windows
+      : _unscoped
       ? _desktop.storage.read(key)
       : _storage.read(key: key);
   Future<void> write(String key, String value) => _macos
       ? _desktop.storage.write(key, value, scope: namespace)
-      : _windows
+      : _unscoped
       ? _desktop.storage.write(key, value)
       : _storage.write(key: key, value: value);
   Future<void> delete(String key) => _macos
       ? _desktop.storage.delete(key, scope: namespace)
-      : _windows
+      : _unscoped
       ? _desktop.storage.delete(key)
       : _storage.delete(key: key);
 }
