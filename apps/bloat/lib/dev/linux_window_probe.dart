@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -155,8 +156,31 @@ Future<void> _probeNoFrame(WidgetsBinding binding) async {
   _check('no_framework_errors', _frameworkErrors.isEmpty);
 }
 
+// Shows the window, then never completes Flutter's app-exit request, like a
+// quit waiting on a save or network request that does not finish. The harness
+// sends Ctrl+Q or a window-manager close: the runner hides the window and its
+// watchdog must end the process. (Flutter 3.47 runs Dart on the GTK thread on
+// Linux, so an isolate that blocks its thread also blocks the close request.)
+class _StalledExit with WidgetsBindingObserver {
+  @override
+  Future<AppExitResponse> didRequestAppExit() =>
+      Completer<AppExitResponse>().future;
+}
+
+Future<void> _probeStalledQuit(WidgetsBinding binding) async {
+  binding.addObserver(_StalledExit());
+  binding.allowFirstFrame();
+  await binding.waitUntilFirstFrameRasterized.timeout(_deadline);
+  final window = await _shown();
+  stdout.writeln('BLOAT_LINUX_WINDOWS_STALLED $window');
+  await stdout.flush();
+  await Future<void>.delayed(const Duration(minutes: 2));
+  throw StateError('The quit watchdog did not end the process.');
+}
+
 Future<void> _probe(WidgetsBinding binding, String mode) async {
   if (mode == 'noframe') return _probeNoFrame(binding);
+  if (mode == 'stalledquit') return _probeStalledQuit(binding);
   final reopened = Completer<void>();
   Object? reopenError;
   _quit.setMethodCallHandler((call) async {
@@ -227,9 +251,10 @@ Future<void> _probe(WidgetsBinding binding, String mode) async {
 Future<void> main() async {
   final mode =
       Platform.environment['BLOAT_LINUX_WINDOW_PROBE_MODE'] ?? 'normal';
-  if (!Platform.isLinux || !{'normal', 'withdrawn', 'noframe'}.contains(mode)) {
+  if (!Platform.isLinux ||
+      !{'normal', 'withdrawn', 'noframe', 'stalledquit'}.contains(mode)) {
     stderr.writeln(
-      'Use normal, withdrawn or noframe mode in an isolated Linux X11 session.',
+      'Use normal, withdrawn, noframe or stalledquit mode in an isolated Linux X11 session.',
     );
     exit(2);
   }

@@ -14,7 +14,7 @@ hash is a build failure, never permission to use an unverified library.
 | Focus and window actions | The same plugin observes the primary GTK window. Focus/read exposure does not depend on notification permission. |
 | Delivery and click admission | `desktop_services/common/notification_gate.*`, shared with Windows. Matrix/account/read/mute/preview decisions stay in Bloat. |
 | Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. The window maps on Flutter's first frame, or after 10 seconds without one, so a renderer that never draws cannot hide the lease holder. |
-| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls. Explicit activation can cancel a pending quit. |
+| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit. Flutter 3.47 runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself; the desktop's not-responding prompt then offers to force quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
 | Browser sign-in | `desktop_services/linux/linux_browser.*`: default browser, callback through the installed desktop entry's `dev.slopbot.bloat:` scheme and GApplication `open`; see [Browser sign-in](#browser-sign-in). |
@@ -264,7 +264,12 @@ then checks the existing reopen/finish exchange. It exercises unarmed quit
 presentation, not the 200 ms user-quit watchdog race. The `noframe` mode never
 releases the first frame: the runner must reveal the same window after its
 10-second fallback, so a GPU or driver that never draws cannot leave a hidden
-process holding the instance lease.
+process holding the instance lease. The `stalledquit` mode shows the window,
+prints `BLOAT_LINUX_WINDOWS_STALLED <window>` and never completes Flutter's
+app-exit request, like a quit waiting on a save or network request that does
+not finish. It does not judge itself: a harness sends Ctrl+Q or the window
+manager's close to that window and requires the process to exit shortly after
+the 200 ms deadline.
 
 Build its Flutter-only assets in a temporary package outside this Pub workspace
 with the pinned SDK. This avoids loading Matrix or any account code:
