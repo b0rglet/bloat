@@ -155,6 +155,7 @@ Future<void> main() => toolMain(
             .firstOrNull,
       );
       if (received['attachment']['encrypted'] != true ||
+          received['body'] != 'TLS **file caption**' ||
           received['attachment']['name'] != 'tls-upload.bin' ||
           received['attachment']['size'] != 20 * 1024 * 1024 + 13) {
         throw const ToolFailure('The TLS upload lost encrypted metadata.');

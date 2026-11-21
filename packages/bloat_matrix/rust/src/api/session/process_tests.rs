@@ -643,7 +643,7 @@ impl Worker {
                     transfer.write(offset, bytes).await.map_err(core)?;
                     offset += length;
                 }
-                transfer.enqueue().await.map_err(core)?;
+                transfer.enqueue(args["caption"].as_str().map(str::to_owned)).await.map_err(core)?;
                 transfer.cancel().await;
                 Ok(Value::Null)
             }

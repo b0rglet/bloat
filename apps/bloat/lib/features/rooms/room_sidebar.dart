@@ -1201,7 +1201,7 @@ class _RoomSidebarState extends State<RoomSidebar> {
                             BloatMenuItem(
                               value: (accountId: _newAccountId, action: 'link'),
                               child: Text(
-                                'Open message link… (${desktopShortcutLabel('L')})',
+                                'Open Matrix link… (${desktopShortcutLabel('L')})',
                               ),
                             ),
                           ],

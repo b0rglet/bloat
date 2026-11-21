@@ -225,6 +225,40 @@ class _MessageComposerState extends State<MessageComposer> {
   final _attachments = <DesktopFile>[];
   StreamSubscription<DesktopEvent>? _desktopEvents;
   bool _queuingAttachments = false;
+  int _editRequest = 0;
+
+  Future<void> _editLast() async {
+    final request = ++_editRequest;
+    final controller = widget.controller;
+    final revision = controller.composerEditRevision;
+    bool current() =>
+        mounted &&
+        request == _editRequest &&
+        widget.active &&
+        _focus.hasFocus &&
+        controller.composerEditRevision == revision &&
+        _attachments.isEmpty &&
+        !_sending &&
+        !_isComposing;
+    void report(String message) {
+      if (current()) _attachmentError(message);
+    }
+
+    try {
+      await controller.editLastSentMessage(
+        _draftKey,
+        isCurrent: current,
+        onUnavailable: report,
+      );
+    } catch (error) {
+      report(
+        error is ChatFailure
+            ? error.message
+            : 'Could not find your last message.',
+      );
+    }
+  }
+
   DesktopFile? _transferringAttachment;
 
   Future<void> _pick({bool paste = false}) async {
@@ -247,7 +281,13 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   void _stage(List<DesktopFile> values) {
-    if (!mounted || values.isEmpty) {
+    if (!mounted ||
+        !widget.active ||
+        _composition != null ||
+        _queuingAttachments ||
+        widget.controller.roomActions.value[widget.room.id]?.blocksSending ==
+            true ||
+        values.isEmpty) {
       for (final file in values) {
         unawaited(file.close().catchError((Object _) {}));
       }
@@ -262,6 +302,7 @@ class _MessageComposerState extends State<MessageComposer> {
     }
     widget.controller.recordComposerInteraction();
     setState(() => _attachments.addAll(values));
+    _focus.requestFocus();
   }
 
   bool get _canAttach =>
@@ -270,61 +311,58 @@ class _MessageComposerState extends State<MessageComposer> {
       (widget.threadRootId == null ||
           widget.controller.backend is ThreadMediaBackend);
 
-  Future<void> _sendAttachments() =>
-      widget.controller.finishBeforeShutdown(_queueAttachments, isSend: true);
-
-  Future<void> _queueAttachments() async {
-    final backend = widget.controller.backend;
-    if (!_canAttach || _queuingAttachments || _composition != null) {
-      return;
-    }
-    widget.controller.recordComposerInteraction();
-    final generation = widget.controller.timelineGeneration;
+  Future<bool> _queueAttachments(String body) async {
+    final controller = widget.controller,
+        room = widget.room.id,
+        root = widget.threadRootId;
+    final backend = controller.backend;
+    final files = List.of(_attachments);
     setState(() => _queuingAttachments = true);
     try {
-      for (final attachment in _attachments.toList()) {
-        if (!widget.controller.acceptingSends) return;
+      for (final attachment in files) {
+        if (!mounted ||
+            !controller.acceptingSends ||
+            controller.roomActions.value[room]?.blocksSending == true) {
+          return false;
+        }
+        final caption =
+            identical(attachment, files.last) && body.trim().isNotEmpty
+            ? body
+            : null;
         _transferringAttachment = attachment;
         if (backend is MediaTransferBackend) {
           await (backend as MediaTransferBackend).sendAttachmentStream(
-            widget.room.id,
+            room,
             attachment.name,
             attachment.mime,
             attachment.size,
             attachment.openRead(),
-            threadRoot: widget.threadRootId,
+            threadRoot: root,
+            caption: caption,
           );
-        } else if (widget.threadRootId case final root?) {
+        } else if (root != null) {
           await (backend as ThreadMediaBackend).sendThreadAttachment(
-            widget.room.id,
+            room,
             root,
             attachment.name,
             attachment.mime,
             attachment.bytes,
+            caption: caption,
           );
         } else {
           await (backend as MediaBackend).sendAttachment(
-            widget.room.id,
+            room,
             attachment.name,
             attachment.mime,
             attachment.bytes,
+            caption: caption,
           );
         }
+        if (mounted) setState(() => _attachments.remove(attachment));
         await attachment.close().catchError((Object _) {});
         _transferringAttachment = null;
-        if (!mounted) return;
-        setState(() => _attachments.remove(attachment));
       }
-      await widget.controller.revealQueuedMessages(
-        widget.room.id,
-        generation: generation,
-      );
-    } catch (error) {
-      _attachmentError(
-        error is ChatFailure
-            ? error.message
-            : 'Could not queue the attachment. Your selection has been kept.',
-      );
+      return true;
     } finally {
       if (!mounted) {
         await _transferringAttachment?.close().catchError((Object _) {});
@@ -385,7 +423,10 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   void _attachmentFocusChanged() {
-    if (!_focus.hasFocus) widget.controller.stopTyping(this);
+    if (!_focus.hasFocus) {
+      _editRequest++;
+      widget.controller.stopTyping(this);
+    }
     if (_focus.hasFocus && widget.active) {
       widget.controller.focusAttachmentComposer(_draftKey);
     }
@@ -500,19 +541,37 @@ class _MessageComposerState extends State<MessageComposer> {
     }
   }
 
+  bool get _hasFiles => _attachments.isNotEmpty && _composition == null;
+  bool get _hasContent =>
+      _hasFiles ||
+      _text.text.trim().isNotEmpty ||
+      (_composition?.kind == CompositionKind.edit &&
+          _composition?.target.attachment != null);
+
   Future<void> _send() async {
-    if (_sending ||
+    if (!widget.active ||
+        _sending ||
+        _queuingAttachments ||
         _invalidTarget ||
         widget.controller.roomActions.value[widget.room.id]?.blocksSending ==
             true ||
-        _text.text.trim().isEmpty) {
+        !_hasContent) {
       return;
     }
     final body = _text.text;
     widget.controller.stopTyping(this);
     widget.controller.recordComposerInteraction();
     try {
-      if (_composition == null && RegExp(r'^/poll(?:\s|$)').hasMatch(body)) {
+      if (_hasFiles) {
+        await widget.controller.submitAttachments(
+          widget.room.id,
+          _draftKey,
+          body,
+          () => _queueAttachments(body),
+          threadRoot: widget.threadRootId,
+        );
+      } else if (_composition == null &&
+          RegExp(r'^/poll(?:\s|$)').hasMatch(body)) {
         if (body.trimRight() != '/poll') {
           throw const ChatFailure(
             'Use /poll on its own to open the poll editor.',
@@ -544,7 +603,7 @@ class _MessageComposerState extends State<MessageComposer> {
       }
       if (!mounted) return;
       _syncFromController();
-      _focus.requestFocus();
+      if (widget.active) _focus.requestFocus();
     } catch (error) {
       if (mounted) {
         showBloatNotice(
@@ -589,6 +648,40 @@ class _MessageComposerState extends State<MessageComposer> {
         _buildComposer(context, actions[widget.room.id]?.blocksSending == true),
   );
 
+  Widget _fileChips(double maxWidth) => ConstrainedBox(
+    key: const ValueKey('staged-files'),
+    constraints: BoxConstraints(maxWidth: maxWidth),
+    child: Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 3,
+        children: [
+          for (final file in _attachments)
+            BloatAttachmentTag(
+              label: GlassTooltip(
+                message: file.name,
+                excludeFromSemantics: true,
+                child: Text(
+                  file.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              onDeleted: _queuingAttachments
+                  ? null
+                  : () {
+                      widget.controller.recordComposerInteraction();
+                      setState(() => _attachments.remove(file));
+                      unawaited(file.close().catchError((Object _) {}));
+                      _focus.requestFocus();
+                    },
+            ),
+        ],
+      ),
+    ),
+  );
+
   Widget _buildComposer(BuildContext context, bool blocked) {
     final theme = BloatTheme.of(context);
     final colors = theme.colors;
@@ -617,7 +710,8 @@ class _MessageComposerState extends State<MessageComposer> {
                 style: theme.text.small,
               ),
             ),
-          if (_composition == null &&
+          if (!_hasFiles &&
+              _composition == null &&
               _text.text.startsWith('/') &&
               !_text.text.contains(RegExp(r'\s')))
             Wrap(
@@ -718,48 +812,6 @@ class _MessageComposerState extends State<MessageComposer> {
                             ),
                         ],
                       ),
-              ),
-            ),
-          if (_attachments.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final file in _attachments)
-                          BloatAttachmentTag(
-                            label: Text(
-                              file.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            onDeleted: _queuingAttachments
-                                ? null
-                                : () {
-                                    widget.controller
-                                        .recordComposerInteraction();
-                                    setState(() => _attachments.remove(file));
-                                    unawaited(
-                                      file.close().catchError((Object _) {}),
-                                    );
-                                  },
-                          ),
-                      ],
-                    ),
-                  ),
-                  BloatTextButton(
-                    onPressed:
-                        blocked || _queuingAttachments || _composition != null
-                        ? null
-                        : _sendAttachments,
-                    child: Text(
-                      _queuingAttachments ? 'Queuing…' : 'Send attachments',
-                    ),
-                  ),
-                ],
               ),
             ),
           if (_composition != null)
@@ -891,6 +943,24 @@ class _MessageComposerState extends State<MessageComposer> {
                       if (_mentionKey(event) == KeyEventResult.handled) {
                         return KeyEventResult.handled;
                       }
+                      final keyboard = HardwareKeyboard.instance;
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                          !keyboard.isShiftPressed &&
+                          !keyboard.isControlPressed &&
+                          !keyboard.isAltPressed &&
+                          !keyboard.isMetaPressed &&
+                          !blocked &&
+                          widget.active &&
+                          !_isComposing &&
+                          !_sending &&
+                          _text.text.isEmpty &&
+                          _attachments.isEmpty &&
+                          _composition == null &&
+                          widget.controller.canActOnMessages) {
+                        unawaited(_editLast());
+                        return KeyEventResult.handled;
+                      }
                       if (event is KeyDownEvent &&
                           desktopShortcut(
                             LogicalKeyboardKey.keyV,
@@ -937,21 +1007,30 @@ class _MessageComposerState extends State<MessageComposer> {
                             ),
                           ),
                       },
-                      child: BloatTextField(
-                        key: const ValueKey('message-input'),
-                        controller: _text,
-                        enabled: !blocked,
-                        focusNode: _focus,
-                        minLines: 1,
-                        maxLines: 7,
-                        keyboardType: TextInputType.multiline,
-                        textCapitalization: TextCapitalization.sentences,
-                        placeholder: widget.threadRootId == null
-                            ? 'Message ${widget.room.name}'
-                            : 'Reply in thread',
-                        padding: const EdgeInsets.symmetric(vertical: 7),
-                        chrome: false,
-                        style: const TextStyle(fontSize: 13, height: 1.5),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => BloatTextField(
+                          key: const ValueKey('message-input'),
+                          leading: _hasFiles
+                              ? _fileChips(constraints.maxWidth / 2)
+                              : null,
+                          controller: _text,
+                          enabled: !blocked,
+                          focusNode: _focus,
+                          minLines: 1,
+                          maxLines: 7,
+                          keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
+                          placeholder: _hasFiles
+                              ? (_attachments.length == 1
+                                    ? 'Add a caption…'
+                                    : 'Caption for ${_attachments.last.name}…')
+                              : widget.threadRootId == null
+                              ? 'Message ${widget.room.name}'
+                              : 'Reply in thread',
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          chrome: false,
+                          style: const TextStyle(fontSize: 13, height: 1.5),
+                        ),
                       ),
                     ),
                   ),
@@ -962,14 +1041,13 @@ class _MessageComposerState extends State<MessageComposer> {
                     key: const ValueKey('send-message'),
                     tooltip: _composition?.kind == CompositionKind.edit
                         ? 'Save edit'
+                        : _hasFiles
+                        ? 'Send attachments and caption'
                         : theme.preferences.sendKey == SendKey.enter
                         ? 'Send message (Enter)'
                         : 'Send message (${desktopShortcutLabel('Enter')})',
                     onPressed:
-                        blocked ||
-                            _sending ||
-                            _invalidTarget ||
-                            _text.text.trim().isEmpty
+                        blocked || _sending || _invalidTarget || !_hasContent
                         ? null
                         : _send,
 
@@ -1028,9 +1106,8 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
         if (error.code != 'unsupported') rethrow;
         files = const [];
       }
-      if (!alive()) return;
       if (files.isEmpty) {
-        fallback?.invoke(intent);
+        if (alive()) fallback?.invoke(intent);
       } else {
         stage(files);
       }

@@ -6,6 +6,7 @@ import 'package:html/parser.dart' as html;
 import '../../app/native_widgets.dart';
 import '../../app/glass_widgets.dart';
 import '../../core/conversation_tools_backend.dart';
+import '../../core/matrix_links.dart';
 import '../../platform/external_links.dart';
 import 'message_code_block.dart';
 
@@ -34,11 +35,6 @@ class MessageText extends StatefulWidget {
 }
 
 class _MessageTextState extends State<MessageText> {
-  static final _links = RegExp(
-    r'(?<![\p{L}\p{M}\p{N}_+.-])(?:https?://[^\s<>]+|matrix:[^\s<>]+)',
-    unicode: true,
-    caseSensitive: false,
-  );
   // Some clients send a slash-only line above the forwarded text. Limit the
   // display cleanup to that first line so paths, comments and code survive.
   static final _forwardSeparator = RegExp(
@@ -91,6 +87,8 @@ class _MessageTextState extends State<MessageText> {
   bool _truncated = false;
   Uri? _previewTarget;
   final _selection = _MessageSelectionDelegate();
+  BloatColors? _spanColors;
+  BloatColors get _colors => _spanColors ??= BloatTheme.of(context).colors;
 
   void _clear() {
     for (final recognizer in _recognizers) {
@@ -104,7 +102,13 @@ class _MessageTextState extends State<MessageText> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _clear();
+    if (_spanColors == null) return;
+    final colors = BloatTheme.of(context).colors;
+    if (_spanColors!.accent != colors.accent ||
+        _spanColors!.secondaryText != colors.secondaryText) {
+      _clear();
+    }
+    _spanColors = colors;
   }
 
   @override
@@ -129,23 +133,23 @@ class _MessageTextState extends State<MessageText> {
     return recognizer;
   }
 
-  bool _matrixLink(String value) {
-    final uri = Uri.tryParse(value);
-    return uri != null &&
-        (uri.scheme == 'matrix' ||
-            (uri.scheme == 'https' &&
-                uri.host == 'matrix.to' &&
-                uri.userInfo.isEmpty &&
-                uri.path == '/'));
-  }
-
   InlineSpan _link(String label, String target, {TextStyle? style}) {
     if (label.trim().isEmpty) return TextSpan(text: label, style: style);
-    final matrix = _matrixLink(target);
-    final web = externalWebUri(target);
+    final permalink = matrixPermalink(target);
+    final matrix = permalink != null;
+    final mention = matrix ? matrixMentionUser(permalink) : null;
+    final textStyle = style ?? const TextStyle();
+    final mentionStyle = mention == null
+        ? null
+        : textStyle.copyWith(
+            color: _colors.accent,
+            backgroundColor: _colors.accent.withValues(alpha: .15),
+            fontWeight: FontWeight.w600,
+          );
+    final web = matrix ? null : externalWebUri(target);
     if (_linkCount >= 32 ||
         (matrix ? widget.onMessageLink == null : web == null)) {
-      return TextSpan(text: label, style: style);
+      return TextSpan(text: label, style: mentionStyle ?? style);
     }
     _linkCount++;
     // A fragment belongs to the reader's browser. Only the document URL
@@ -156,14 +160,14 @@ class _MessageTextState extends State<MessageText> {
         ? '$label (${web.host})'
         : label;
     return TextSpan(
-      text: shown,
-      style: (style ?? const TextStyle()).copyWith(
-        decoration: TextDecoration.underline,
-      ),
+      text: mention != null && label == target ? mention : shown,
+      style:
+          mentionStyle ??
+          textStyle.copyWith(decoration: TextDecoration.underline),
       mouseCursor: SystemMouseCursors.click,
       recognizer: _tap(() {
         if (matrix) {
-          widget.onMessageLink!(target);
+          widget.onMessageLink!(permalink);
         } else if (widget.onWebLink != null) {
           widget.onWebLink!(target);
         } else {
@@ -177,7 +181,7 @@ class _MessageTextState extends State<MessageText> {
     if (!links) return [TextSpan(text: value, style: style)];
     final result = <InlineSpan>[];
     var offset = 0;
-    for (final match in _links.allMatches(value).take(32)) {
+    for (final match in matrixTextLink.allMatches(value).take(32)) {
       var link = match.group(0)!.replaceFirst(RegExp(r'[,.;!?:]+$'), '');
       for (final pair in const [('(', ')'), ('[', ']'), ('{', '}')]) {
         var excess =
@@ -317,8 +321,7 @@ class _MessageTextState extends State<MessageText> {
     if (isCode) {
       next = next.copyWith(
         fontFamily: 'monospace',
-        backgroundColor: BloatTheme.of(context).colors.secondaryText
-            .withValues(alpha: .10),
+        backgroundColor: _colors.secondaryText.withValues(alpha: .10),
       );
     }
     final result = <InlineSpan>[];

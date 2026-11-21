@@ -134,6 +134,38 @@ Future<void> main() async {
     if (summary!.fullyReadEventId != fullyRead) {
       throw StateError('Browsing media advanced the read marker.');
     }
+    // Fetch through multiple SDK batches on a fresh device. The original
+    // encrypted messages are outside its live timeline and span key rotations.
+    var batches = 0;
+    HistoryProgress last;
+    do {
+      last = await session.loadHistory(room, pageLimit: 2).last;
+      if (!last.finished || ++batches > 40) {
+        throw StateError('Room history backfill did not finish.');
+      }
+    } while (!last.reachedStart);
+    for (final oldestFirst in [true, false]) {
+      final page = await session
+          .searchCachedMessages(
+            'Navigation fixture ',
+            roomId: room,
+            oldestFirst: oldestFirst,
+          )
+          .firstWhere((page) => page.complete && !page.invalidated);
+      final expected = oldestFirst
+          ? 'Navigation fixture 0'
+          : 'Navigation fixture 619';
+      if (page.results.firstOrNull?.body != expected || !page.limited) {
+        throw StateError(
+          'Room history did not return the global date boundary: $expected.',
+        );
+      }
+    }
+    if (summary!.fullyReadEventId != fullyRead) {
+      throw StateError(
+        'Searching older room history advanced the read marker.',
+      );
+    }
     marker('paged_media_and_live_search');
     final match = results!.results.singleWhere(
       (m) => m.body == 'Live historyneedle while browsing media',

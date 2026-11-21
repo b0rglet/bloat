@@ -130,9 +130,10 @@ Future<void> main(List<String> args) async {
         'nomatch-uniquetext',
         'year$year-unique',
       ]) {
+        final oldestFirst = query == 'commonneedle' && round.isOdd;
         final timer = Stopwatch()..start();
         final page = await session
-            .searchCachedMessages(query, roomId: room)
+            .searchCachedMessages(query, roomId: room, oldestFirst: oldestFirst)
             .firstWhere((p) => p.complete)
             .timeout(const Duration(seconds: 30));
         final ms = timer.elapsedMilliseconds;
@@ -146,8 +147,20 @@ Future<void> main(List<String> args) async {
         if (page.invalidated || page.results.length != expected) {
           throw StateError('Unexpected search results ($query).');
         }
+        if (oldestFirst && page.results.first.eventId != r'$scale000000000') {
+          throw StateError(
+            'The oldest page did not begin at the start of the corpus.',
+          );
+        }
         samples
-            .putIfAbsent(query.startsWith('year') ? 'unique' : query, () => [])
+            .putIfAbsent(
+              query.startsWith('year')
+                  ? 'unique'
+                  : oldestFirst
+                  ? 'oldestCommon'
+                  : query,
+              () => [],
+            )
             .add(ms);
         if (query.startsWith('year') && round < 5) {
           final hit = page.results.single;
@@ -235,7 +248,9 @@ Future<void> _profileArchive(String path, String secret) async {
         throw StateError('Missing archive target or neighboring messages.');
       }
     }
-    final pages = StreamIterator(archive.search('commonneedle'));
+    final pages = StreamIterator(
+      archive.search('commonneedle', oldestFirst: true),
+    );
     try {
       final seen = <String>{};
       for (var pageNumber = 0; pageNumber < 3; pageNumber++) {
@@ -252,6 +267,13 @@ Future<void> _profileArchive(String path, String secret) async {
             page.results.length != 100 ||
             !page.results.every((match) => seen.add(match.eventId))) {
           throw StateError('Missing or duplicate archive page results.');
+        }
+        for (var i = 0; i < page.results.length; i++) {
+          final event =
+              '\$scale${(100 * pageNumber + i).toString().padLeft(9, '0')}';
+          if (page.results[i].eventId != event) {
+            throw StateError('Oldest-first cursor skipped an event.');
+          }
         }
         if (pageNumber < 2) await archive.nextPage(page.searchId);
       }

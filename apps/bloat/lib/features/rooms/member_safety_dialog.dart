@@ -10,10 +10,15 @@ Future<void> showMemberSafety(
   required RoomAdministrationBackend backend,
   required String roomId,
   required String userId,
+  VoidCallback? onIgnoreChanged,
 }) => showBloatDialog<void>(
   context: context,
-  builder: (_) =>
-      MemberSafetyDialog(backend: backend, roomId: roomId, userId: userId),
+  builder: (_) => MemberSafetyDialog(
+    backend: backend,
+    roomId: roomId,
+    userId: userId,
+    onIgnoreChanged: onIgnoreChanged,
+  ),
 );
 
 Future<void> showReportMessage(
@@ -61,7 +66,9 @@ class MemberSafetyDialog extends StatefulWidget {
     required this.backend,
     required this.roomId,
     required this.userId,
+    this.onIgnoreChanged,
   });
+  final VoidCallback? onIgnoreChanged;
   final RoomAdministrationBackend backend;
   final String roomId, userId;
   @override
@@ -206,10 +213,14 @@ class _MemberSafetyDialogState extends State<MemberSafetyDialog> {
                   onPressed: _busy || _loading
                       ? null
                       : () => _run(
-                          () => widget.backend.setUserIgnored(
-                            widget.userId,
-                            !value.ignored,
-                          ),
+                          () async {
+                            final invalidate = widget.onIgnoreChanged;
+                            await widget.backend.setUserIgnored(
+                              widget.userId,
+                              !value.ignored,
+                            );
+                            invalidate?.call();
+                          },
                           value.ignored
                               ? 'User is no longer ignored.'
                               : 'User ignored.',

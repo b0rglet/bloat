@@ -287,12 +287,10 @@ pub(super) fn map_window_for_user<'a>(
                         .collect()
                 })
                 .unwrap_or_default();
-            let text = event.content().as_message().is_some_and(|message| {
-                matches!(
-                    message.msgtype(),
-                    MessageType::Text(_) | MessageType::Emote(_)
-                )
-            });
+            let editable = event
+                .content()
+                .as_message()
+                .is_some_and(|message| super::message_actions::editable_body(message.msgtype()));
             TimelineMessage {
                 poll: super::polls::presentation(event, user),
                 authenticity: timeline_authenticity(event),
@@ -312,6 +310,10 @@ pub(super) fn map_window_for_user<'a>(
                     let formatted = match message.msgtype() {
                         MessageType::Text(value) => value.formatted.as_ref(),
                         MessageType::Notice(value) => value.formatted.as_ref(),
+                        MessageType::Image(value) => value.formatted.as_ref(),
+                        MessageType::File(value) => value.formatted.as_ref(),
+                        MessageType::Video(value) => value.formatted.as_ref(),
+                        MessageType::Audio(value) => value.formatted.as_ref(),
                         MessageType::Emote(value) => value.formatted.as_ref(),
                         _ => None,
                     }?;
@@ -348,7 +350,7 @@ pub(super) fn map_window_for_user<'a>(
                 reply,
                 reactions,
                 can_reply: event.content().as_message().is_some() && event.can_be_replied_to(),
-                can_edit: text && event.is_editable(),
+                can_edit: editable && event.is_editable(),
                 can_redact: (event.content().as_message().is_some() || event.content().is_poll())
                     && event.is_own()
                     && event.is_remote_event(),

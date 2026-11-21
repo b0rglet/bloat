@@ -10,6 +10,9 @@ import '../../core/read_state.dart';
 import '../../core/thread_backend.dart';
 import '../../core/thread_overview.dart';
 import '../timeline/conversation_view.dart';
+import '../rooms/message_link_dialog.dart';
+import '../timeline/message_text.dart';
+import '../timeline/cached_conversation_view.dart';
 import '../account/user_verification.dart';
 import '../timeline/timeline_layout.dart';
 import 'conversation_sidebar.dart';
@@ -231,7 +234,10 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
                                 key: ValueKey(root.eventId),
                                 message: root,
                                 controller: pane,
-                                visible: widget.visible && !isOverview,
+                                visible:
+                                    widget.visible &&
+                                    !isOverview &&
+                                    !state.awaitingThreadHistory,
                                 onShow: () {
                                   if (state.room != null &&
                                       root.eventId != null) {
@@ -264,6 +270,17 @@ class _ThreadSidebarState extends State<ThreadSidebar> {
                       },
                     ),
                   ),
+                )
+              else if (!isOverview &&
+                  roomId != null &&
+                  rootId != null &&
+                  controller.threadWarning.value == null)
+                CachedConversationView(
+                  controller: controller,
+                  layout: widget.layout,
+                  room: roomId,
+                  thread: rootId,
+                  focus: controller.requestedThreadFocus,
                 )
               else
                 TickerMode(
@@ -846,9 +863,14 @@ class _ThreadOriginState extends State<_ThreadOrigin> {
                   style: TextStyle(fontSize: 11, color: colors.secondaryText),
                 ),
               BloatSelectionArea(
-                child: Text(
-                  widget.message.body,
+                child: MessageText(
+                  body: widget.message.body,
+                  formattedBody: widget.message.formattedBody,
+                  edited: widget.message.edited,
                   key: _body,
+                  onMessageLink: (link) => unawaited(
+                    followTimelineLink(context, widget.controller, link),
+                  ),
                   style: const TextStyle(fontSize: 13, height: 1.4),
                 ),
               ),

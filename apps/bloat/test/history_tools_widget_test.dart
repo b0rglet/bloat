@@ -18,12 +18,7 @@ class _History extends ControlledBackend
   int loads = 0, loadCancels = 0, exportCancels = 0;
   Completer<void>? historyCancelGate, exportCancelGate;
   CachedSearchSnapshot? searchResult;
-  late final progress = StreamController<HistoryProgress>(
-    onCancel: () async {
-      loadCancels++;
-      await historyCancelGate?.future;
-    },
-  );
+  late StreamController<HistoryProgress> progress;
   late final exports = StreamController<HistoryExportBatch>(
     onCancel: () async {
       exportCancels++;
@@ -35,6 +30,12 @@ class _History extends ControlledBackend
     expect(roomId, firstRoom.id);
     expect(pageLimit, 10);
     loads++;
+    progress = StreamController<HistoryProgress>(
+      onCancel: () async {
+        loadCancels++;
+        await historyCancelGate?.future;
+      },
+    );
     return progress.stream;
   }
 
@@ -45,8 +46,17 @@ class _History extends ControlledBackend
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
-  }) =>
-      searchResult == null ? const Stream.empty() : Stream.value(searchResult!);
+    bool oldestFirst = false,
+  }) => Stream.value(
+    searchResult ??
+        const CachedSearchSnapshot(
+          results: [],
+          scannedEvents: 0,
+          scannedRooms: 1,
+          complete: true,
+          limited: false,
+        ),
+  );
 }
 
 class _Save implements DesktopFileSave {
@@ -110,6 +120,15 @@ Future<void> show(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+Future<void> searchRoom(WidgetTester tester) async {
+  await tester.enterText(
+    find.byKey(const ValueKey('cached-search-query')),
+    'apricot',
+  );
+  await tester.pump(const Duration(milliseconds: 150));
+  await tester.pump();
 }
 
 void main() {
@@ -204,7 +223,7 @@ void main() {
       addTearDown(() => backend.historyCancelGate!.complete());
       await show(tester, CachedSearchDialog(backend: backend, room: firstRoom));
       expect(backend.loads, 0);
-      await tester.tap(find.text('Load older history'));
+      await searchRoom(tester);
       await tester.pump();
       expect(backend.loads, 1);
       backend.progress.add(
@@ -215,7 +234,7 @@ void main() {
           finished: false,
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.textContaining('100 events checked'), findsOneWidget);
       await tester.tap(find.text('Cancel history loading'));
       await tester.pumpAndSettle();
@@ -235,7 +254,7 @@ void main() {
   ) async {
     final backend = _History();
     await show(tester, CachedSearchDialog(backend: backend, room: firstRoom));
-    await tester.tap(find.text('Load older history'));
+    await searchRoom(tester);
     await tester.pump();
     await tester.tap(find.text('All rooms'));
     await tester.pumpAndSettle();
@@ -264,10 +283,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('Load older history to search further back'),
+        find.text('No matches yet in the indexed history'),
         findsOneWidget,
       );
-      await tester.tap(find.text('Load older history'));
+      expect(backend.loads, 1);
       backend.searchResult = CachedSearchSnapshot(
         results: [
           CachedMessageMatch(
@@ -288,7 +307,7 @@ void main() {
         HistoryProgress(
           pages: 1,
           events: 100,
-          reachedStart: false,
+          reachedStart: ending == 'complete',
           finished: ending == 'complete',
         ),
       );
@@ -310,36 +329,103 @@ void main() {
     });
   }
 
-  testWidgets('completed history pages disclose remaining coverage limits', (
-    tester,
-  ) async {
-    final backend = _History();
-    await show(tester, CachedSearchDialog(backend: backend, room: firstRoom));
-    await tester.tap(find.text('Load older history'));
-    await tester.pump();
-    backend.progress.add(
-      const HistoryProgress(
-        pages: 10,
-        events: 1000,
-        reachedStart: false,
-        finished: true,
-      ),
-    );
-    await backend.progress.close();
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Load again to continue further back'),
-      findsOneWidget,
-    );
-    expect(find.text('Cancel history loading'), findsNothing);
-  });
+  testWidgets(
+    'room search continues beyond a batch without a click or corpus cap',
+    (tester) async {
+      final backend = _History();
+      await show(tester, CachedSearchDialog(backend: backend, room: firstRoom));
+      await searchRoom(tester);
+      await tester.pump();
+      backend.progress.add(
+        const HistoryProgress(
+          pages: 10,
+          events: 1000,
+          reachedStart: false,
+          finished: true,
+        ),
+      );
+      await backend.progress.close();
+      await tester.pumpAndSettle();
+      expect(backend.loads, 2);
+      for (var batch = 1; batch < 101; batch++) {
+        backend.progress.add(
+          const HistoryProgress(
+            pages: 10,
+            events: 1000,
+            reachedStart: false,
+            finished: true,
+          ),
+        );
+        await backend.progress.close();
+        await tester.pumpAndSettle();
+      }
+      backend.progress.add(
+        const HistoryProgress(
+          pages: 1,
+          events: 2,
+          reachedStart: false,
+          finished: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('101002 events checked'), findsOneWidget);
+      expect(backend.loads, 102);
+    },
+  );
 
-  testWidgets('reaching the beginning disables another history load', (
+  testWidgets(
+    'empty history pages continue and a later match appears automatically',
+    (tester) async {
+      final backend = _History();
+      await show(tester, CachedSearchDialog(backend: backend, room: firstRoom));
+      await searchRoom(tester);
+      backend.progress.add(
+        const HistoryProgress(
+          pages: 10,
+          events: 0,
+          reachedStart: false,
+          finished: true,
+        ),
+      );
+      await backend.progress.close();
+      await tester.pump(const Duration(seconds: 1));
+      expect(backend.loads, 2);
+      backend.searchResult = CachedSearchSnapshot(
+        results: [
+          CachedMessageMatch(
+            roomId: firstRoom.id,
+            roomName: firstRoom.name,
+            eventId: r'$old',
+            senderId: '@b:test',
+            body: 'First apricot in the room',
+            timestamp: DateTime(2022),
+          ),
+        ],
+        scannedEvents: 4,
+        scannedRooms: 1,
+        complete: true,
+        limited: false,
+      );
+      backend.progress.add(
+        const HistoryProgress(
+          pages: 1,
+          events: 4,
+          reachedStart: true,
+          finished: true,
+        ),
+      );
+      await backend.progress.close();
+      await tester.pumpAndSettle();
+      expect(find.text('First apricot in the room'), findsOneWidget);
+    },
+  );
+
+  testWidgets('reaching the beginning stops room history loading', (
     tester,
   ) async {
     final backend = _History();
     await show(tester, CachedSearchDialog(backend: backend, room: firstRoom));
-    await tester.tap(find.text('Load older history'));
+    await searchRoom(tester);
     await tester.pump();
     backend.progress.add(
       const HistoryProgress(
@@ -355,14 +441,8 @@ void main() {
       find.textContaining('Beginning of available history reached'),
       findsOneWidget,
     );
-    expect(
-      tester
-          .widget<BloatSecondaryButton>(
-            find.widgetWithText(BloatSecondaryButton, 'Load older history'),
-          )
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('Resume history search'), findsNothing);
+    expect(find.text('Cancel history loading'), findsNothing);
     expect(backend.loads, 1);
   });
 

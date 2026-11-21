@@ -48,8 +48,9 @@ class _Images extends ControlledBackend
     String room,
     String name,
     String mime,
-    Uint8List bytes,
-  ) => throw UnimplementedError();
+    Uint8List bytes, {
+    String? caption,
+  }) => throw UnimplementedError();
 }
 
 void main() {

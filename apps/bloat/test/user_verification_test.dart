@@ -128,7 +128,12 @@ class UserVerificationFixture extends DirectoryFake
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
-  }) => search.searchCachedMessages(query, roomId: roomId);
+    bool oldestFirst = false,
+  }) => search.searchCachedMessages(
+    query,
+    roomId: roomId,
+    oldestFirst: oldestFirst,
+  );
 }
 
 class RestrictedVerificationView extends UserVerificationFixture {

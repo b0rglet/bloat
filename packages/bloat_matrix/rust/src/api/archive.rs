@@ -132,6 +132,7 @@ impl HistoryArchive {
         &self,
         query: String,
         scope: Option<String>,
+        oldest_first: bool,
         sink: StreamSink<CachedSearchBatch>,
     ) -> Result<(), CoreError> {
         let query = query.trim();
@@ -174,7 +175,15 @@ impl HistoryArchive {
             }
         }
         let mut snapshot = index
-            .snapshot_newest(rooms, query.to_lowercase())
+            .snapshot(
+                rooms,
+                Some(query.to_lowercase()),
+                if oldest_first {
+                    matrix_sdk::local_search::SearchOrder::Oldest
+                } else {
+                    matrix_sdk::local_search::SearchOrder::Newest
+                },
+            )
             .await
             .map_err(|_| unavailable())?;
         loop {

@@ -18,15 +18,19 @@ class HistoryArchive extends NativeHandle {
       ..string(deviceId),
     (r) => HistoryArchive._(r.u64()),
   );
-  Stream<CachedSearchBatch> search(String query, {String? roomId}) =>
-      isReleased(this)
+  Stream<CachedSearchBatch> search(
+    String query, {
+    String? roomId,
+    bool oldestFirst = false,
+  }) => isReleased(this)
       ? Stream.error(released)
       : NativeTransport.instance.watch(
           209,
           handleId(this),
           WireWriter()
             ..string(query)
-            ..optionalString(roomId),
+            ..optionalString(roomId)
+            ..boolean(oldestFirst),
           readCachedSearchBatch,
           owner: this,
         );

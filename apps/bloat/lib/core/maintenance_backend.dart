@@ -120,6 +120,7 @@ abstract interface class CachedSearchBackend {
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   });
 }
 

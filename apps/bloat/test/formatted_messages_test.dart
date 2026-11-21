@@ -135,6 +135,61 @@ void main() {
   });
 
   testWidgets(
+    'Matrix mentions stand out and target the linked identity in plain and rich messages',
+    (tester) async {
+      final opened = <String>[];
+      await showMessage(
+        tester,
+        html:
+            '<p>Hi @ada:remote.test and '
+            '<a href="matrix:u/alice%3Aremote.test">Alice</a>. '
+            '<code>@sample:remote.test</code> email@example.org</p>',
+        matrix: opened.add,
+      );
+      final links = spans(paragraph(tester).text)
+          .where((s) => s.recognizer != null)
+          .toList();
+      expect(links.map((s) => s.text), ['@ada:remote.test', 'Alice']);
+      for (final span in links) {
+        expect(span.style?.backgroundColor, isNotNull);
+        expect(span.style?.fontWeight, FontWeight.w600);
+        expect(span.mouseCursor, SystemMouseCursors.click);
+        (span.recognizer! as TapGestureRecognizer).onTap!();
+      }
+      expect(opened, [
+        'https://matrix.to/#/%40ada%3Aremote.test',
+        'matrix:u/alice%3Aremote.test',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'room aliases and Element links retain the event and federation routes',
+    (tester) async {
+      final opened = <String>[], web = <String>[];
+      await showMessage(
+        tester,
+        body:
+            r'In #support:other.test see https://app.element.io/#/room/!r:other.test/$e?via=a.test&thread_root_id=x&via=b.test. '
+            'Also https://chat.example:8443/element/#/room/%23help%3Aremote.test and https://example.org/#/room/conference.',
+        matrix: opened.add,
+        web: web.add,
+      );
+      final links = spans(paragraph(tester).text)
+          .where((s) => s.recognizer != null);
+      for (final span in links) {
+        (span.recognizer! as TapGestureRecognizer).onTap!();
+      }
+      expect(opened, [
+        'https://matrix.to/#/%23support%3Aother.test',
+        r'https://matrix.to/#/!r:other.test/$e?via=a.test&via=b.test',
+        'https://matrix.to/#/%23help%3Aremote.test',
+      ]);
+      expect(web, ['https://example.org/#/room/conference']);
+    },
+  );
+
+  testWidgets(
     'allowed formatting preserves text without loading active content',
     (tester) async {
       await showMessage(

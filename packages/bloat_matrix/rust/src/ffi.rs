@@ -67,7 +67,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 30;
+const ABI_VERSION: u32 = 32;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -898,7 +898,10 @@ async fn dispatch(
             let bytes = r.take(length)?.to_vec();
             reply!(attachment_transfer(handle)?.write(offset, bytes).await?);
         }
-        182 => reply!(attachment_transfer(handle)?.enqueue().await?),
+        182 => {
+            let caption = r.optional()?;
+            reply!(attachment_transfer(handle)?.enqueue(caption).await?);
+        }
         185 => {
             let offset = r.u64()?;
             let length = r.u32()?;
@@ -957,6 +960,12 @@ async fn dispatch(
         44 => {
             let link = r.string()?;
             reply!(session(handle)?.resolve_message_link(link).await?);
+        }
+        45 => {
+            let room = r.string()?;
+            let root = r.optional()?;
+            let from = r.optional()?;
+            reply!(session(handle)?.latest_edit_page(room, root, from).await?);
         }
         75 => reply!(session(handle)?.media_storage_usage().await?),
         76 => reply!(session(handle)?.clear_downloaded_media().await?),
@@ -1151,9 +1160,10 @@ async fn dispatch_stream(
         80 => {
             let query = r.string()?;
             let room = r.optional()?;
+            let oldest_first = r.boolean()?;
             r.end()?;
             session(handle)?
-                .search_cached_messages(query, room, flow.sink())
+                .search_cached_messages(query, room, oldest_first, flow.sink())
                 .await?;
         }
         160 => {
@@ -1174,11 +1184,12 @@ async fn dispatch_stream(
         209 => {
             let query = r.string()?;
             let room = r.optional()?;
+            let oldest_first = r.boolean()?;
             r.end()?;
             let owner = archive(handle)?;
             tokio::select! {
                 _=owner.stop.cancelled()=>{},
-                result=owner.search(query, room, flow.sink())=>result?,
+                result=owner.search(query, room, oldest_first, flow.sink())=>result?,
             }
         }
         207 => {
@@ -1460,7 +1471,7 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 30);
+        assert_eq!(bloat_abi_version(), 32);
         assert!(
             include_str!("../include/bloat_matrix.h")
                 .contains(&format!("Desktop ABI v{};", bloat_abi_version()))

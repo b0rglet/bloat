@@ -137,6 +137,7 @@ class NativeHistoryArchive implements ArchivedHistoryBackend {
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) {
     late StreamController<CachedSearchSnapshot> output;
     StreamSubscription<CachedSearchSnapshot>? active;
@@ -147,7 +148,7 @@ class NativeHistoryArchive implements ArchivedHistoryBackend {
           final reader = await _acquire();
           if (cancelled) return;
           active = mapCachedSearchSnapshots(
-            reader.search(query, roomId: roomId),
+            reader.search(query, roomId: roomId, oldestFirst: oldestFirst),
           ).listen(output.add, onError: output.addError, onDone: output.close);
           if (output.isPaused) active!.pause();
         } catch (error, stack) {

@@ -112,11 +112,13 @@ SDK-owned encrypted index of all stored room and thread text. Initial indexing
 and catch-up use resumable batches. Results use immutable snapshots with keyset
 pages; page size is a memory/transport bound, not a total result or history cap.
 
-The [search dialog](../apps/bloat/lib/features/search/cached_search_dialog.dart)
-reports preparation progress and offers more results without replacing earlier
-pages. New arrivals do not move existing results. Content, redaction, decryption
-or ignore-policy changes invalidate stale results and offer an explicit refresh.
-Cancelling the query releases its native snapshot and stream.
+The search dialog shows indexed matches immediately. In a signed-in room it
+also requests older history in batches until the SDK reaches the beginning.
+The index orders each query by the selected date direction and scrolling
+requests subsequent pages. A reader on a deeper results page keeps their
+place during intermediate batches. Edits, redactions, decryption and
+ignore-policy changes invalidate stale snapshots. Closing search releases
+its query and cancels further history requests.
 
 Scale checks use a real encrypted SQLite cache with 365,250 synthetic stored
 events (five years at 200 messages/day). This is local-store/index validation;

@@ -693,6 +693,7 @@ Future<void> main() async {
       roomId: room,
       threadRoot: root,
       name: 'durable-thread.bin',
+      caption: 'Offline **thread caption**',
       mime: 'application/octet-stream',
       size: attachmentBytes.length,
       chunks: Stream.value(attachmentBytes),
@@ -739,8 +740,30 @@ Future<void> main() async {
       () => thread.any(
         (m) =>
             m.attachment?.name == 'durable-thread.bin' &&
+            m.body == 'Offline **thread caption**' &&
+            m.threadRootId == root &&
             m.status == MessageStatus.sent &&
             m.eventId != null,
+      ),
+      () => error,
+    );
+    final captioned = thread.singleWhere(
+      (m) => m.attachment?.name == 'durable-thread.bin',
+    );
+    check(captioned.canEdit);
+    final lastCaption = await view.latestEditPage(room, threadRoot: root);
+    check(lastCaption.eventId == captioned.eventId);
+    await view.editMessage(
+      roomId: room,
+      messageId: captioned.id,
+      body: 'Corrected caption',
+    );
+    await until(
+      () => thread.any(
+        (m) =>
+            m.eventId == captioned.eventId &&
+            m.body == 'Corrected caption' &&
+            m.attachment?.name == 'durable-thread.bin',
       ),
       () => error,
     );
@@ -761,6 +784,13 @@ Future<void> main() async {
             m.eventId != null,
       ),
       () => error,
+    );
+    final lastMain = await parent.latestEditPage(room);
+    check(
+      lastMain.eventId ==
+          main
+              .singleWhere((m) => m.body == 'Room send queue remains active')
+              .eventId,
     );
     marker('queue_survived');
     view = await parent.createTimelineView();

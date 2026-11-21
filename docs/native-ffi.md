@@ -337,6 +337,14 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 32 adds operation 45 for sender-filtered, backwards room or thread edit lookup.
+Operation 182 accepts an optional UTF-8 caption when queuing staged media.
+
+ABI 31 adds a boolean date-order argument to live and archive searches. The SDK
+applies it to the indexed query and its continuation cursor. The room-link
+resolver returns the room ID and an optional event ID. Alias resolution can
+succeed before joining, so the UI can ask before following a federated link.
+
 ABI 30 appends unread threads to each room summary. Each entry carries the
 thread root event ID and the SDK's unread message, notification and mention
 counts. These counts are separate from the main-room counts and are available

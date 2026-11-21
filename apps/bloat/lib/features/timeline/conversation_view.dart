@@ -22,7 +22,9 @@ import '../../core/models.dart';
 import '../../core/read_state.dart';
 import '../composer/message_composer.dart';
 import '../rooms/room_dialogs.dart';
+import '../rooms/message_link_dialog.dart';
 import 'irc_message_row.dart';
+import 'cached_conversation_view.dart';
 import 'poll_card.dart';
 import 'timeline_layout.dart';
 import 'timeline_position.dart';
@@ -218,7 +220,11 @@ class _ConversationViewState extends State<ConversationView> {
         widget.controller.viewAtLiveEnd.value = false;
         return;
       }
-      if (widget.state.room == null || widget.state.loading) return;
+      if (widget.state.room == null ||
+          widget.state.loading ||
+          widget.state.awaitingThreadHistory) {
+        return;
+      }
       final controller = widget.controller;
       final wasRestoring = _restoring;
       final visibleRows = _position.afterLayout();
@@ -369,8 +375,19 @@ class _ConversationViewState extends State<ConversationView> {
         ? (source as MemberDirectoryBackend).members
         : null;
     final colors = BloatTheme.of(context).colors;
-    if (state.loading) {
-      return const Center(child: BloatActivityIndicator());
+    if (state.loading || state.awaitingThreadHistory) {
+      return CachedConversationView(
+        controller: widget.controller,
+        layout: widget.layout,
+        room: room.id,
+        thread: state.threadRootId,
+        focus: state.focusEventId,
+        showOriginal:
+            !widget.controller.isThreadPane ||
+            !widget.controller.timeline.value.messages.any(
+              (m) => m.eventId == state.threadRootId,
+            ),
+      );
     }
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -582,9 +599,10 @@ class _ConversationViewState extends State<ConversationView> {
                                             )
                                           : null,
                                       onMessageLink: (link) => unawaited(
-                                        _act(
-                                          () => widget.controller
-                                              .openMessageLink(link),
+                                        followTimelineLink(
+                                          context,
+                                          widget.controller,
+                                          link,
                                         ),
                                       ),
                                       firstUnread:

@@ -611,7 +611,7 @@ material restoration, auxiliary-window lifecycle, focus, and quit acceptance.
 
 ## Cached search and account maintenance
 
-Use the conversation's Search control or Cmd/Ctrl F for cached-message search.
+Use the conversation’s Search control or Cmd/Ctrl F to search messages.
 The initial scope is the current room, with All rooms and multi-account options.
 Search covers all locally stored, decrypted text, including thread history;
 there is no message-count, age or total-result cap. Unloaded history and messages
@@ -619,7 +619,8 @@ without keys cannot be searched. The SDK maintains an authenticated encrypted
 index derived from its protected event store. First-use preparation reports
 progress, resumes after interruption, and rebuilds missing derived data.
 
-Results arrive in pages. **Refresh results** includes new messages. Edits,
+Choose **Newest first** or **Oldest first** to order the entire index query.
+Scrolling near the end fetches the next page of matches. **Refresh results** includes new messages. Edits,
 redactions, late decryption and ignore-policy changes invalidate the affected
 account's results. In an all-account search, other accounts keep their rows
 and continue paging. **Retry search** refreshes the affected accounts.
@@ -631,11 +632,13 @@ result, or leave the conversation. Returning to the latest messages also
 clears it.
 See [search validation](performance.md) for the measured large-history costs.
 
-Current-room search also offers **Load older history**. This is explicit,
-cancellable SDK pagination into the existing protected event cache; opening a
-room or adding an account does not start background history downloads. Search
-includes newly loaded history after refreshing the query. Loading history does
-not advance receipts. **Export text…** chooses a native Save destination and
+For a signed-in room, entering a query automatically fetches older history.
+The first local matches appear immediately. The SDK pages back to the beginning
+of accessible history, and search includes each completed batch. Closing search,
+switching scope, or cancelling stops the fetch. The encrypted store retains
+completed work for future queries. Read receipts keep their current position.
+All-room, all-account and archived queries use locally indexed history.
+**Export cached text…** chooses a native Save destination and
 streams all locally stored, decrypted room and thread text as text or JSON.
 Bounded batches keep memory independent of the export size. The destination is
 replaced atomically only after the complete stream succeeds; cancellation or
@@ -867,7 +870,9 @@ and drafts exist only in memory.
   retaining Flutter's macOS velocity tracking and direct input deltas. Short
   lists can rubber-band. Two-finger panning scrolls through the divider; resizing
   requires a pointer drag, so horizontal trackpad gestures cannot resize it.
-- Enter sends by default; Appearance can require ⌘/Ctrl Enter instead.
+- Enter sends text and staged files by default. Appearance can require ⌘/Ctrl Enter instead.
+  Up Arrow in an empty composer edits your last editable message in that room
+  or your last reply in that thread. Escape cancels the edit.
   Shift+Enter inserts a newline. Input-method composition is left
   to the text field. Real-account drafts, selected rooms, and sidebar/username
   widths survive restart. Preview state remains in memory.
@@ -1427,6 +1432,19 @@ when reopening a thread. The thread directory’s **Sort threads** menu offers
 sort choice. Creation-date ordering includes older server pages and uses the
 original message’s timestamp.
 
+While the SDK opens a room or thread timeline, the chat can display its last
+message window from RAM. The cached view uses the saved reading position and
+does not issue receipts or message actions. Live SDK snapshots replace it.
+Reopening a warm thread refills up to 30 messages before leaving further history
+to scroll-driven pagination.
+
+Settings → Appearance → Memory sets the shared conversation cache budget. The
+default is 1 GiB of estimated retained message data across accounts. The cache
+grows on demand, evicts the least recently viewed windows first, and releases
+snapshots on memory pressure. Setting the limit to Off clears it immediately.
+Each signed-in session has its own keys, and room removal and account teardown
+discard their entries. Decoded media and the SDK’s disk store are separate.
+
 Threads opens the overview; All threads returns there; Close closes the
 inspector. Selecting the same thread preserves its context, position and draft.
 Message links reveal the appropriate room/thread; narrow layouts uncover the
@@ -1486,6 +1504,11 @@ Typing `@name` at a token boundary offers up to five joined members (excluding
  and existing complete IDs do not trigger completion. Stale async query results
  are ignored. Selecting inserts the full Matrix ID; it persists as ordinary
  encrypted draft text and remains meaningful in restored replies/edits/threads.
+ Full Matrix user IDs and rich mention links open the linked user’s profile.
+ Room and event links open in the current account. For an unjoined room, Bloat
+ offers to open it under another signed-in account that belongs to it, or to
+ join using the routing servers carried by the link.
+
  Sending uses explicit SDK `m.mentions`. Bloat includes a room mention only when
  the sender has the room's notification power level.
 

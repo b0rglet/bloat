@@ -47,8 +47,9 @@ class RevisionBackend extends WorkspaceTestBackend
     String room,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async {}
+    Uint8List bytes, {
+    String? caption,
+  }) async {}
 }
 
 class SaveDesktop extends DesktopServices {

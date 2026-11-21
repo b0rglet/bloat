@@ -1,3 +1,5 @@
+import 'account_navigation_scope.dart';
+import '../core/conversation_cache.dart';
 import '../core/appearance.dart';
 import '../core/experimental_preferences.dart';
 import 'glass_widgets.dart';
@@ -74,7 +76,11 @@ class BloatApp extends StatefulWidget {
   State<BloatApp> createState() => _BloatAppState();
 }
 
-class _BloatAppState extends State<BloatApp> {
+class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
+  final _conversationCache = ConversationCache();
+
+  @override
+  void didHaveMemoryPressure() => _conversationCache.clear();
   final _accounts = <String, ConnectedAccount>{};
   final _savedAccounts = <String, AccountRestoreRequest>{};
   final _accountErrors = <String, String>{};
@@ -555,6 +561,7 @@ class _BloatAppState extends State<BloatApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _navigation.retryArchives = _refreshArchives;
     unawaited(_refreshArchives());
     _preferenceWriter.addListener(_preferencesChanged);
@@ -619,7 +626,7 @@ class _BloatAppState extends State<BloatApp> {
       }
       return;
     }
-    final controller = ChatController(backend);
+    final controller = ChatController(backend, cache: _conversationCache);
     final account = ConnectedAccount(id, controller, widget.desktopServices);
     _accounts[id] = account;
     if (backend is NotificationBackend) _notificationRouterAccountIds.add(id);
@@ -628,6 +635,7 @@ class _BloatAppState extends State<BloatApp> {
     final migratingPreferences = _preferences == null;
     _preferences ??= AppPreferences.fromWorkspace(controller.workspace);
     _appearance = _preferences!.appearance;
+    _conversationCache.maxBytes = _appearance.conversationCacheLimit.bytes;
     _settingsAppearance.value = _appearance;
     _settingsExperimental.value = _preferences!.experimental;
     controller.threadNames.setEnabled(_preferences!.experimental.threadNames);
@@ -875,6 +883,8 @@ class _BloatAppState extends State<BloatApp> {
         _preferredRestoreAccount = _preferences?.selectedAccountId;
         if (_preferences case final preferences?) {
           _appearance = preferences.appearance;
+          _conversationCache.maxBytes =
+              _appearance.conversationCacheLimit.bytes;
           _settingsAppearance.value = _appearance;
           _settingsExperimental.value = preferences.experimental;
           _updatingAccounts = true;
@@ -1157,6 +1167,8 @@ class _BloatAppState extends State<BloatApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _conversationCache.clear();
     _notificationRetry?.cancel();
     _windowAppearanceGeneration++;
     unawaited(_displayEvents?.cancel());
@@ -1212,6 +1224,7 @@ class _BloatAppState extends State<BloatApp> {
 
   void _setAppearance(AppearancePreferences value) {
     if (_exitPending || _appearanceUnavailable != null) return;
+    _conversationCache.maxBytes = value.conversationCacheLimit.bytes;
     setState(() => _appearance = value);
     _settingsAppearance.value = value;
     _preferences = (_preferences ?? const AppPreferences()).copyWith(
@@ -1561,7 +1574,7 @@ class _BloatAppState extends State<BloatApp> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              child!,
+              AccountNavigationScope(navigation: _navigation, child: child!),
               if (_preferenceWarning != null && !_exitPending)
                 _preferenceNotice(),
               if (_reopening)

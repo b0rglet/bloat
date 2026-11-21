@@ -34,8 +34,9 @@ class _ContentBackend extends InspectorBackend implements MediaBackend {
     String roomId,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async {}
+    Uint8List bytes, {
+    String? caption,
+  }) async {}
 }
 
 void main() {

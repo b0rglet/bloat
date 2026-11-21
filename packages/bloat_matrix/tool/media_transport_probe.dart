@@ -177,6 +177,7 @@ Future<void> main() async {
     await activeSession.sendAttachmentStream(
       roomId: room,
       name: 'tls-upload.bin',
+      caption: 'TLS **file caption**',
       mime: 'application/octet-stream',
       size: size,
       chunks: payload(),
@@ -206,6 +207,11 @@ Future<void> main() async {
       (message) =>
           message.isOwn && message.attachment?.name == 'tls-upload.bin',
     );
+    if (uploaded.body != 'TLS **file caption**' ||
+        uploaded.formattedBody?.contains('<strong>file caption</strong>') !=
+            true) {
+      throw StateError('Uploaded caption did not survive encryption.');
+    }
     writeProbeRecord('media_transport', {
       'passed': true,
       'uploaded_event': uploaded.eventId,

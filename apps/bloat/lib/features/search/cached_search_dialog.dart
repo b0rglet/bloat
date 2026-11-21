@@ -136,24 +136,30 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   Timer? _debounce;
   StreamSubscription<CachedSearchSnapshot>? _subscription;
   CachedSearchSnapshot? _snapshot;
+  // During a refresh, keep the visible rows until their replacement has
+  // caught up to the same depth so the scroll position stays valid.
+  CachedSearchSnapshot? _singlePage;
   List<CachedMessageMatch>? _singlePageRows;
   String? _error;
   bool _allRooms = false, _searching = false;
   int _generation = 0;
   bool _allAccounts = false;
-  bool _loadingMore = false;
+  bool _loadingMore = false, _pageCheckScheduled = false;
   int _visibleResults = 100;
   final _requestedAccountPages = <String>{};
   final _accountSubscriptions =
       <String, StreamSubscription<CachedSearchSnapshot>>{};
-  final _combined = CombinedSearchResults();
+  var _combined = CombinedSearchResults();
   final _accountRuns = <String, Object>{};
   final _accountErrors = <String, String>{};
   final _pendingAccounts = <String>{};
   List<String> _resultAccounts = const [];
   StreamSubscription<HistoryProgress>? _historySubscription;
+  Timer? _emptyHistoryDelay;
   HistoryProgress? _historyProgress;
-  bool _loadingHistory = false;
+  bool _loadingHistory = false, _historyPaused = false;
+  int _checkedEvents = 0;
+  int _restoreResultCount = 0;
   String? _historyMessage;
   int _historyGeneration = 0;
   late String? _accountId = widget.accountId;
@@ -177,9 +183,13 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
       return 'No matches in the available results';
     }
     if (_canLoadRoomHistory && _historyProgress?.reachedStart != true) {
-      return 'No matches in cached messages. Load older history to search further back.';
+      return _loadingHistory
+          ? 'No matches yet in the indexed history'
+          : 'No matches in the indexed portion of this room';
     }
-    return 'No matches in cached messages';
+    return _canLoadRoomHistory
+        ? 'No matches in the available room history'
+        : 'No matches in cached messages';
   }
 
   String _label(String? id) {
@@ -207,6 +217,23 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     _allAccounts = widget.initialAllAccounts;
     _allRooms = _room == null;
     _observeAccounts();
+    _scroll.addListener(_checkNextPage);
+  }
+
+  void _checkNextPage() {
+    if (_pageCheckScheduled || _snapshot?.limited != true) return;
+    _pageCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pageCheckScheduled = false;
+      if (mounted &&
+          _scroll.hasClients &&
+          _scroll.position.extentAfter < 240 &&
+          _snapshot?.limited == true &&
+          (_allAccounts || _error == null) &&
+          (_allAccounts || _snapshot!.searchId != 0)) {
+        unawaited(_loadMore());
+      }
+    });
   }
 
   void _observeAccounts() {
@@ -298,6 +325,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
 
   Future<void> _cancelHistory() async {
     _historyGeneration++;
+    _emptyHistoryDelay?.cancel();
     final subscription = _historySubscription;
     _historySubscription = null;
     try {
@@ -310,6 +338,8 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   void _clearHistory() {
     unawaited(_cancelHistory());
     _loadingHistory = false;
+    _historyPaused = false;
+    _checkedEvents = 0;
     _historyProgress = null;
     _historyMessage = null;
   }
@@ -320,40 +350,55 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     unawaited(_cancelHistory());
     setState(() {
       _loadingHistory = false;
+      _historyPaused = true;
       _historyMessage =
           'Loading stopped. Already loaded messages remain searchable.';
     });
     _searchLoadedHistory(_historyProgress);
   }
 
-  void _searchLoadedHistory(HistoryProgress? progress) {
-    if ((progress?.events ?? 0) > 0 && _query.runes.length >= 2) {
-      _changed(_input.text, immediate: true);
+  bool _searchLoadedHistory(
+    HistoryProgress? progress, {
+    bool finalBatch = true,
+  }) {
+    if (_query.runes.length < 2 ||
+        (_checkedEvents == 0 && (progress?.events ?? 0) == 0)) {
+      return false;
     }
+    // Leave a reader browsing deeper pages in place during intermediate batches.
+    if (finalBatch || (_snapshot?.page ?? 0) == 0) {
+      _changed(_input.text, immediate: true, preserve: true);
+      return true;
+    }
+    return false;
   }
 
   void _loadHistory() {
-    final backend = _backend;
-    final room = _room;
-    if (_loadingHistory ||
+    final backend = _backend, room = _room;
+    if (!_canLoadRoomHistory ||
+        _historySubscription != null ||
+        _emptyHistoryDelay?.isActive == true ||
         _historyProgress?.reachedStart == true ||
         backend is! HistoryBackend ||
-        room == null ||
-        _allRooms ||
-        _allAccounts) {
+        room == null) {
       return;
     }
     final generation = ++_historyGeneration;
+    _checkedEvents += _historyProgress?.events ?? 0;
     setState(() {
       _loadingHistory = true;
+      _historyPaused = false;
       _historyProgress = null;
       _historyMessage = null;
     });
+    bool current() => mounted && generation == _historyGeneration;
     void failed(Object error) {
-      if (!mounted || generation != _historyGeneration) return;
+      if (!current()) return;
       _historyGeneration++;
+      _historySubscription = null;
       setState(() {
         _loadingHistory = false;
+        _historyPaused = true;
         _historyMessage = error is ChatFailure
             ? error.message
             : 'Could not load older history. Try again.';
@@ -366,29 +411,45 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
           .loadHistory(room.id)
           .listen(
             (progress) {
-              if (!mounted || generation != _historyGeneration) return;
+              if (!current()) return;
               setState(() {
                 _historyProgress = progress;
-                if (progress.finished) {
+                if (progress.reachedStart && progress.finished) {
                   _loadingHistory = false;
-                  _historyMessage = progress.reachedStart
-                      ? 'Beginning of available history reached. Messages without keys may still be missing.'
-                      : '${progress.events} history events checked. Load again to continue further back.';
+                  _historyMessage = 'Beginning of available history reached. Messages without decryption keys may still be missing.';
                 }
               });
-              if (progress.finished) _searchLoadedHistory(progress);
+              if (progress.finished && progress.reachedStart) {
+                _searchLoadedHistory(progress);
+              }
             },
             onError: failed,
             cancelOnError: true,
             onDone: () {
-              if (mounted &&
-                  generation == _historyGeneration &&
-                  _historyProgress?.finished != true) {
+              if (!current()) return;
+              _historySubscription = null;
+              final last = _historyProgress;
+              if (last == null || !last.finished) {
                 failed(
                   const ChatFailure(
                     'History loading ended early. Already loaded messages have been kept.',
                   ),
                 );
+                return;
+              }
+              if (last.reachedStart) return;
+              if (last.events == 0) {
+                // A filtered server page can be empty and still advance. Pace
+                // consecutive empty batches without declaring history complete.
+                _emptyHistoryDelay = Timer(const Duration(seconds: 1), () {
+                  if (current()) _loadHistory();
+                });
+                return;
+              }
+              // Let the index publish this batch before scheduling more network
+              // work. Otherwise a fast backfill can starve the foreground query.
+              if (!_searchLoadedHistory(last, finalBatch: false)) {
+                _loadHistory();
               }
             },
           );
@@ -399,7 +460,9 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
 
   void _exportHistory() {
     final backend = _backend, room = _room;
-    if (backend is! HistoryBackend || room == null) return;
+    if (backend is! HistoryBackend || room == null) {
+      return;
+    }
     showBloatDialog<void>(
       context: context,
       builder: (_) =>
@@ -447,7 +510,9 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     unawaited(_subscription?.cancel());
     _subscription = null;
     _clearAccountSearch();
+    _restoreResultCount = preserve ? (_snapshot?.results.length ?? 0) : 0;
     _visibleResults = 100;
+    _singlePage = null;
     _singlePageRows = null;
     _loadingMore = false;
     final generation = ++_generation;
@@ -456,7 +521,10 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
       _error = null;
       _searching = query.runes.length >= 2;
     });
-    if (!_searching) return;
+    if (!_searching) {
+      if (_loadingHistory || _historyPaused) _clearHistory();
+      return;
+    }
     if (_allAccounts) {
       _debounce = Timer(
         immediate ? Duration.zero : const Duration(milliseconds: 100),
@@ -479,6 +547,11 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
           if (!mounted || generation != _generation) return;
           setState(() {
             _searching = false;
+            if (_historySubscription == null && _loadingHistory) {
+              _loadingHistory = false;
+              _historyMessage =
+                  'Older history will continue when the search is retried.';
+            }
             if (_snapshot?.complete != true) _snapshot = null;
             _loadingMore = false;
             _error = error is ChatFailure
@@ -489,24 +562,53 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
 
         try {
           _subscription = backend
-              .searchCachedMessages(query, roomId: _allRooms ? null : _room?.id)
+              .searchCachedMessages(
+                query,
+                roomId: _allRooms ? null : _room?.id,
+                oldestFirst: _combined.oldestFirst,
+              )
               .listen(
                 (snapshot) {
                   if (mounted && generation == _generation) {
                     if (snapshot.invalidated) {
-                      _invalidateResults();
+                      if (_canLoadRoomHistory) {
+                        _changed(_input.text);
+                      } else {
+                        _invalidateResults();
+                      }
                       return;
                     }
+                    final page = _singlePage = _mergeSinglePage(snapshot);
+                    final restoring =
+                        page.complete &&
+                        page.limited &&
+                        page.searchId != 0 &&
+                        page.results.length < _restoreResultCount &&
+                        backend is PagedCachedSearchBackend;
                     setState(() {
-                      if (!preserve ||
-                          snapshot.complete ||
-                          _snapshot?.complete != true) {
-                        _snapshot = _mergeSinglePage(snapshot);
+                      if (!restoring &&
+                          (!preserve ||
+                              page.complete ||
+                              _snapshot?.complete != true)) {
+                        _snapshot = page;
                       }
                       _searching = !snapshot.complete;
                       _loadingMore = false;
                       _error = null;
                     });
+                    if (snapshot.complete &&
+                        _canLoadRoomHistory &&
+                        !_historyPaused) {
+                      _loadHistory();
+                    }
+                    if (snapshot.complete &&
+                        snapshot.limited &&
+                        snapshot.searchId != 0 &&
+                        (restoring || page.results.isEmpty)) {
+                      unawaited(_loadMore());
+                    } else {
+                      _checkNextPage();
+                    }
                   }
                 },
                 onError: failed,
@@ -562,7 +664,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
 
       try {
         _accountSubscriptions[id] = backend
-            .searchCachedMessages(query)
+            .searchCachedMessages(query, oldestFirst: _combined.oldestFirst)
             .listen(
               (snapshot) {
                 if (!current()) return;
@@ -634,7 +736,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
       final tail = entry.value.tail;
       if (cutoff != null &&
           tail != null &&
-          CombinedSearchResults.compare((entry.key, tail), cutoff) >= 0) {
+          _combined.compare((entry.key, tail), cutoff) >= 0) {
         continue;
       }
       final backend = _owners[entry.key];
@@ -693,12 +795,14 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
         limited: !_searching && more,
       );
     });
+    _checkNextPage();
   }
 
   void _invalidateResults() {
     _generation++;
     unawaited(_subscription?.cancel());
     _subscription = null;
+    _singlePage = null;
     _singlePageRows = null;
     setState(() {
       _snapshot = null;
@@ -710,7 +814,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   }
 
   CachedSearchSnapshot _mergeSinglePage(CachedSearchSnapshot incoming) {
-    final previous = _snapshot;
+    final previous = _singlePage;
     if (previous == null ||
         incoming.searchId == 0 ||
         incoming.page == 0 ||
@@ -742,7 +846,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
       return;
     }
     final backend = _backend;
-    final snapshot = _snapshot;
+    final snapshot = _singlePage;
     if (backend is! PagedCachedSearchBackend || snapshot == null) return;
     final generation = _generation;
     setState(() {
@@ -754,6 +858,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
       if (mounted && generation == _generation) {
         setState(() {
           _loadingMore = false;
+          _snapshot = _singlePage;
           _error = error is ChatFailure
               ? error.message
               : 'Could not load more matches.';
@@ -777,7 +882,9 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
             autofocus: true,
             maxLength: 256,
             padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            placeholder: 'Search cached messages…',
+            placeholder: _canLoadRoomHistory
+                ? 'Search this room…'
+                : 'Search cached messages…',
             leading: BloatSymbolIcon(BloatSymbol.search, size: 16),
             onChanged: (input) {
               if (input.trim() != _query) _changed(input);
@@ -850,24 +957,50 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                           },
                         ),
                       const SizedBox(height: 10),
-                      const Text(
-                        'Search stays on this device and covers cached text. Older history and messages without keys may be missing.',
-                        style: TextStyle(fontSize: 12),
+                      BloatMenuButton<bool>(
+                        key: const ValueKey('search-order'),
+                        tooltip: 'Sort results',
+                        icon: Text(
+                          _combined.oldestFirst
+                              ? 'Oldest first'
+                              : 'Newest first',
+                        ),
+                        itemBuilder: (_) => const [
+                          BloatMenuItem(
+                            value: false,
+                            child: Text('Newest first'),
+                          ),
+                          BloatMenuItem(
+                            value: true,
+                            child: Text('Oldest first'),
+                          ),
+                        ],
+                        onSelected: (oldest) {
+                          if (oldest == _combined.oldestFirst) return;
+                          _combined = CombinedSearchResults(
+                            oldestFirst: oldest,
+                          );
+                          _changed(_input.text, immediate: true);
+                        },
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 6),
+                      Text(
+                        _canLoadRoomHistory
+                            ? 'Search stays on this device. Older messages are fetched automatically from this room.'
+                            : 'Search stays on this device and covers cached text. Older history and messages without keys may be missing.',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      const SizedBox(height: 8),
                       if (_canLoadRoomHistory) ...[
                         Wrap(
                           spacing: 10,
                           runSpacing: 6,
                           children: [
-                            BloatSecondaryButton(
-                              onPressed:
-                                  _loadingHistory ||
-                                      _historyProgress?.reachedStart == true
-                                  ? null
-                                  : _loadHistory,
-                              child: const Text('Load older history'),
-                            ),
+                            if (_historyPaused)
+                              BloatSecondaryButton(
+                                onPressed: _loadHistory,
+                                child: const Text('Resume history search'),
+                              ),
                             if (_loadingHistory)
                               BloatTextButton(
                                 onPressed: _stopHistory,
@@ -882,13 +1015,15 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _loadingHistory
-                              ? 'Loading older history… ${_historyProgress?.events ?? 0} events checked'
-                              : _historyMessage ?? 'Load earlier messages to include them in search. Your read position will not change.',
-                          style: BloatTheme.of(context).text.small,
-                        ),
+                        if (_loadingHistory || _historyMessage != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            _loadingHistory
+                                ? 'Loading older history… ${_checkedEvents + (_historyProgress?.events ?? 0)} events checked'
+                                : _historyMessage!,
+                            style: BloatTheme.of(context).text.small,
+                          ),
+                        ],
                         const SizedBox(height: 10),
                       ],
                       if (widget.navigation?.archiveError
@@ -928,7 +1063,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Text(
                             snapshot.complete
-                                ? '${snapshot.results.length} matches loaded · ${snapshot.scannedEvents} indexed messages · ${snapshot.scannedRooms} rooms'
+                                ? '${snapshot.results.length} ${snapshot.results.length == 1 ? 'match' : 'matches'} loaded · ${snapshot.scannedRooms} ${snapshot.scannedRooms == 1 ? 'room' : 'rooms'} searched · ${snapshot.scannedEvents} indexed messages on device'
                                 : _allAccounts && snapshot.results.isNotEmpty
                                 ? '${snapshot.results.length} matches so far · searching ${_pendingAccounts.length} more ${_pendingAccounts.length == 1 ? "account" : "accounts"}'
                                 : 'Preparing local search: ${snapshot.scannedEvents} indexed · ${snapshot.pendingEvents} stored changes remaining',
@@ -1068,7 +1203,12 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     actions: [
       if (_snapshot?.complete == true)
         BloatTextButton(
-          onPressed: () => _changed(_input.text),
+          onPressed: () {
+            if (_canLoadRoomHistory && _historyProgress?.reachedStart == true) {
+              _clearHistory();
+            }
+            _changed(_input.text);
+          },
           child: const Text('Refresh results'),
         ),
       BloatTextButton(

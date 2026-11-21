@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v30; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v32; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Replies end with optional image attachment metadata. 216 takes room, target event,
  * and image revision and returns optional thumbnail bytes.
  * Room summaries end with optional activity timestamp (u64 ms) and Space avatar key.

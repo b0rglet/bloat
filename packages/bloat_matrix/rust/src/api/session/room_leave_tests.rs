@@ -333,7 +333,7 @@ async fn staged_file_waits_for_leave_and_rechecks_membership_before_enqueue() {
         server.state.leaves.load(Ordering::SeqCst) == 1
     })
     .await;
-    let enqueue = transfer.enqueue();
+    let enqueue = transfer.enqueue(None);
     tokio::pin!(enqueue);
     assert!(
         tokio::time::timeout(Duration::from_millis(100), &mut enqueue)

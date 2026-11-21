@@ -10,6 +10,7 @@ extension ChunkedMediaOperations on ChatSession {
     required int size,
     required Stream<Uint8List> chunks,
     String? threadRoot,
+    String? caption,
   }) async {
     if (size <= 0) {
       throw ArgumentError.value(size, 'size', 'Attachment is empty');
@@ -44,7 +45,7 @@ extension ChunkedMediaOperations on ChatSession {
         }
       }
       if (offset != size) throw StateError('The selected file changed size.');
-      await transfer.call(182, null, (r) {});
+      await transfer.call(182, WireWriter()..optionalString(caption), (r) {});
     } finally {
       transfer.dispose();
     }

@@ -51,6 +51,7 @@ class _Archive implements ArchivedHistoryBackend {
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) async* {
     requests.add(query);
     await searchGate?.future;

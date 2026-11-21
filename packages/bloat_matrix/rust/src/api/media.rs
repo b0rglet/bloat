@@ -348,7 +348,7 @@ impl MediaResolutionError {
     }
 }
 
-fn original_message(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
+pub(super) fn original_message(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
     let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
         SyncRoomMessageEvent::Original(message),
     )) = event.raw().deserialize().ok()?

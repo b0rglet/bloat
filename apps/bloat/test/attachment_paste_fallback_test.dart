@@ -19,8 +19,9 @@ class _MediaBackend extends ControlledBackend implements MediaBackend {
     String room,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async => sent.add(name);
+    Uint8List bytes, {
+    String? caption,
+  }) async => sent.add(name);
 
   @override
   Future<Uint8List> downloadAttachment(String room, String id) async =>
@@ -144,7 +145,7 @@ void main() {
         expect(clipboardReads, greaterThan(0));
         expect(text(tester), clipboardText);
         expect(find.text('Could not paste the attachment.'), findsNothing);
-        expect(find.text('Send attachments'), findsNothing);
+        expect(find.byKey(const ValueKey('staged-files')), findsNothing);
         expect(backend.sent, isEmpty);
       },
       variant: TargetPlatformVariant.only(platform),
@@ -190,7 +191,7 @@ void main() {
         expect(clipboardReads, 0);
         expect(text(tester), 'Keep this draft');
         expect(find.text('Could not paste the attachment.'), findsOneWidget);
-        expect(find.text('Send attachments'), findsNothing);
+        expect(find.byKey(const ValueKey('staged-files')), findsNothing);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );
@@ -224,7 +225,7 @@ void main() {
       expect(clipboardReads, 0);
       expect(text(tester), isEmpty);
       expect(find.text('Clipboard.txt'), findsOneWidget);
-      expect(find.text('Send attachments'), findsOneWidget);
+      expect(find.byKey(const ValueKey('staged-files')), findsOneWidget);
       expect(find.text('Could not paste the attachment.'), findsNothing);
       expect(backend.sent, isEmpty);
     },

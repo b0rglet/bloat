@@ -230,8 +230,14 @@ impl ChatSession {
         if value.len() > 4096 {
             return Err(CoreError::invalid("This Matrix link is too long."));
         }
-        let Some((MatrixId::Event(room, event), via)) = linked_id(value.trim()) else {
-            return Err(CoreError::invalid("Enter a Matrix message link."));
+        let Some((id, via)) = linked_id(value.trim()) else {
+            return Err(CoreError::invalid("Enter a Matrix room or message link."));
+        };
+        let (room, event_id) = match id {
+            MatrixId::Room(room) => (room.into(), None),
+            MatrixId::RoomAlias(alias) => (alias.into(), None),
+            MatrixId::Event(room, event) => (room, Some(event.to_string())),
+            _ => return Err(CoreError::invalid("Enter a Matrix room or message link.")),
         };
         if via.len() > 10 {
             return Err(CoreError::invalid("Too many routing servers."));
@@ -247,10 +253,9 @@ impl ChatSession {
                 .map_err(|error| action_error("resolve this room", &error.into()))?
                 .room_id
         };
-        self.room(room_id.as_str())?;
         Ok(MessageLocation {
             room_id: room_id.to_string(),
-            event_id: event.to_string(),
+            event_id,
         })
     }
 

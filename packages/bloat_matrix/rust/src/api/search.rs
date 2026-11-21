@@ -170,6 +170,7 @@ impl ChatSession {
         &self,
         query: String,
         room_id: Option<String>,
+        oldest_first: bool,
         sink: StreamSink<CachedSearchBatch>,
     ) -> Result<(), CoreError> {
         self.ensure_open()?;
@@ -238,7 +239,15 @@ impl ChatSession {
             tokio::task::yield_now().await;
         };
         let mut snapshot = index
-            .snapshot_newest(rooms.clone(), query)
+            .snapshot(
+                rooms.clone(),
+                Some(query),
+                if oldest_first {
+                    matrix_sdk::local_search::SearchOrder::Oldest
+                } else {
+                    matrix_sdk::local_search::SearchOrder::Newest
+                },
+            )
             .await
             .map_err(|_| failed())?;
         let mut page = 0;

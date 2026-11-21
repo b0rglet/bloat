@@ -12,12 +12,15 @@ class SearchFake implements CachedSearchBackend {
   final calls = <({String query, String? room})>[];
   final streams = <StreamController<CachedSearchSnapshot>>[];
   int cancelled = 0;
+  final orders = <bool>[];
   Object? failure;
   @override
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) {
+    orders.add(oldestFirst);
     calls.add((query: query, room: roomId));
     if (failure case final error?) throw error;
     final stream = StreamController<CachedSearchSnapshot>(
@@ -60,6 +63,34 @@ void main() {
     return backend;
   }
 
+  testWidgets('changing date order restarts the query at the index', (
+    tester,
+  ) async {
+    final backend = await open(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('cached-search-query')),
+      'apricot',
+    );
+    await tester.pump(const Duration(milliseconds: 150));
+    backend.streams.single.add(
+      const CachedSearchSnapshot(
+        results: [],
+        scannedEvents: 20,
+        scannedRooms: 1,
+        complete: true,
+        limited: false,
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('search-order')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Oldest first').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(backend.orders, [false, true]);
+    expect(backend.calls.last.room, '!room:test');
+    expect(backend.cancelled, 1);
+  });
   testWidgets(
     'query debounces, scopes to room, cancels stale search and clears its results',
     (tester) async {

@@ -56,6 +56,7 @@ class NativeBackend
         ReactionDetailsBackend,
         ReadStateBackend,
         MessageActionsBackend,
+        LatestEditBackend,
         PollBackend,
         MediaBackend,
         MediaTransferBackend,
@@ -370,6 +371,7 @@ class NativeBackend
     int size,
     Stream<Uint8List> chunks, {
     String? threadRoot,
+    String? caption,
   }) => coreCall(
     () => _session.sendAttachmentStream(
       roomId: roomId,
@@ -378,6 +380,7 @@ class NativeBackend
       size: size,
       chunks: chunks,
       threadRoot: threadRoot,
+      caption: caption,
     ),
   );
 
@@ -399,15 +402,25 @@ class NativeBackend
     String roomId,
     String name,
     String mime,
-    Uint8List bytes,
-  ) => coreCall(
-    () => _session.sendAttachment(
-      roomId: roomId,
-      name: name,
-      mime: mime,
-      bytes: bytes,
-    ),
-  );
+    Uint8List bytes, {
+    String? caption,
+  }) => caption == null
+      ? coreCall(
+          () => _session.sendAttachment(
+            roomId: roomId,
+            name: name,
+            mime: mime,
+            bytes: bytes,
+          ),
+        )
+      : sendAttachmentStream(
+          roomId,
+          name,
+          mime,
+          bytes.length,
+          Stream.value(bytes),
+          caption: caption,
+        );
   @override
   Future<Uint8List> downloadAttachment(String roomId, String messageId) =>
       coreCall(
@@ -488,8 +501,13 @@ class NativeBackend
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) => mapCachedSearchSnapshots(
-    _session.searchCachedMessages(query, roomId: roomId),
+    _session.searchCachedMessages(
+      query,
+      roomId: roomId,
+      oldestFirst: oldestFirst,
+    ),
   );
 
   @override
@@ -655,16 +673,27 @@ class NativeBackend
     String rootEventId,
     String name,
     String mime,
-    Uint8List bytes,
-  ) => coreCall(
-    () => _session.sendThreadAttachment(
-      roomId: roomId,
-      rootEventId: rootEventId,
-      name: name,
-      mime: mime,
-      bytes: bytes,
-    ),
-  );
+    Uint8List bytes, {
+    String? caption,
+  }) => caption == null
+      ? coreCall(
+          () => _session.sendThreadAttachment(
+            roomId: roomId,
+            rootEventId: rootEventId,
+            name: name,
+            mime: mime,
+            bytes: bytes,
+          ),
+        )
+      : sendAttachmentStream(
+          roomId,
+          name,
+          mime,
+          bytes.length,
+          Stream.value(bytes),
+          threadRoot: rootEventId,
+          caption: caption,
+        );
 
   @override
   Future<void> sendThreadText(String roomId, String rootEventId, String body) =>
@@ -724,6 +753,15 @@ class NativeBackend
   @override
   Future<bool> loadNewer(int subscriptionId) =>
       coreCall(() => _session.loadNewer(subscriptionId: subscriptionId));
+
+  @override
+  Future<({String? eventId, String? next})> latestEditPage(
+    String room, {
+    String? threadRoot,
+    String? from,
+  }) => coreCall(
+    () => _session.latestEditPage(room, threadRoot: threadRoot, from: from),
+  );
 
   @override
   Future<MessageLocation> resolveMessageLink(String link) => coreCall(

@@ -264,7 +264,11 @@ class AccountNavigation extends ChangeNotifier {
       account(previousAccount)?.controller?.clearSearchHighlight();
     }
     _activeAccountId = ref.accountId;
-    _revealRoom(ref.accountId, ref.roomId);
+    if (room.isSpace && eventId == null) {
+      _selectedSpace = (accountId: ref.accountId, spaceId: ref.roomId);
+    } else {
+      _revealRoom(ref.accountId, ref.roomId);
+    }
     if (_activeAccountId != previousAccount ||
         _selectedSpace != previousSpace) {
       notifyListeners();

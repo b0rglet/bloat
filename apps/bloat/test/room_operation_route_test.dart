@@ -5,6 +5,8 @@ import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/event_navigation_backend.dart';
+import 'package:bloat/core/chat_controller.dart';
+import 'package:bloat/features/rooms/message_link_dialog.dart';
 import 'package:bloat/core/room_directory_backend.dart';
 import 'package:bloat/core/room_management_backend.dart';
 import 'package:bloat/features/about/licenses_panel.dart';
@@ -58,6 +60,97 @@ DesktopShell _shell(WidgetTester tester) =>
     tester.widget<DesktopShell>(find.byType(DesktopShell, skipOffstage: false));
 
 void main() {
+  test('an unjoined federated event opens after confirmation with both via servers intact', () async {
+    final backend = _Backend('@a:test');
+    final controller = ChatController(backend)..start();
+    addTearDown(controller.dispose);
+    await Future<void>.delayed(Duration.zero);
+    await controller.selectRoom(sharedRoom);
+    backend.linkGate = Completer()
+      ..complete(
+        MessageLocation(roomId: directRoom.id, eventId: r'$destination'),
+      );
+    const link =
+        r'https://matrix.to/#/!direct:test/$destination?via=remote.one&via=remote.two';
+    await controller.openMessageLink(link, confirmJoin: (_, _) async => false);
+    expect(backend.actions, isEmpty);
+    expect(controller.selection.value?.id, sharedRoom.id);
+    await controller.openMessageLink(
+      link,
+      confirmJoin: (target, _) async => target.roomId == directRoom.id,
+    );
+    expect(backend.actions, ['join:$link']);
+    expect(backend.focused, [(directRoom.id, r'$destination')]);
+    backend.linkGate = Completer()
+      ..complete(MessageLocation(roomId: sharedRoom.id));
+    await controller.openMessageLink('matrix:r/alias:elsewhere.test');
+    expect(controller.selection.value?.id, sharedRoom.id);
+    expect(controller.timeline.value.focusEventId, isNull);
+    expect(backend.actions, hasLength(1));
+  });
+
+  testWidgets(
+    'a link can open another signed-in account’s room without joining twice',
+    (tester) async {
+      final source = _Backend('@here:one.test');
+      final other = _Backend('@there:two.test')..joined = [directRoom];
+      source.linkGate = Completer()
+        ..complete(
+          MessageLocation(roomId: directRoom.id, eventId: r'$destination'),
+        );
+      await tester.pumpWidget(BloatApp(initialBackends: [source, other]));
+      await tester.pumpAndSettle();
+      final original = _shell(tester).controller;
+      final context = tester.element(find.byType(DesktopShell));
+      final opening = openChatLink(
+        context,
+        original,
+        r'https://matrix.to/#/!direct:test/$destination?via=two.test',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open as @there:two.test'));
+      await tester.pumpAndSettle();
+      expect(await opening, isTrue);
+      expect(_shell(tester).controller.backend, same(other));
+      expect(other.focused, [(directRoom.id, r'$destination')]);
+      expect(source.actions, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'opening a mention displays the full user identity and offers a direct chat',
+    (tester) async {
+      final backend = _Backend('@a:test');
+      final controller = ChatController(backend)..start();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Builder(
+            builder: (context) => BloatButton(
+              onPressed: () => openChatLink(
+                context,
+                controller,
+                'https://matrix.to/#/%40alice%3Aother.test',
+              ),
+              child: const Text('Mention'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Mention'));
+      await tester.pumpAndSettle();
+      expect(find.text('User profile'), findsOneWidget);
+      expect(find.text('@alice:other.test'), findsOneWidget);
+      expect(backend.actions, isEmpty);
+      await tester.tap(find.text('Message'));
+      await tester.pumpAndSettle();
+      expect(backend.actions, ['dm:@alice:other.test']);
+      expect(backend.links, isEmpty);
+    },
+  );
+
   for (final action in ['create', 'join', 'dm']) {
     testWidgets('$action completion closes its own route beneath About', (
       tester,
@@ -205,14 +298,14 @@ void main() {
     final selection = _shell(tester).controller.selection.value;
     await tester.tap(find.byKey(const ValueKey('new-conversation')));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Open message link…'));
+    await tester.tap(find.textContaining('Open Matrix link…'));
     await tester.pumpAndSettle();
-    final input = find.widgetWithText(BloatTextField, 'Message link');
+    final input = find.widgetWithText(BloatTextField, 'Matrix link');
     await tester.enterText(
       input,
       'https://matrix.to/#/!shared:test/\$destination',
     );
-    await tester.tap(find.text('Open message'));
+    await tester.tap(find.text('Open link'));
     await tester.pump();
     expect(backend.links, hasLength(1));
     _shell(tester).onAbout!();
@@ -229,11 +322,11 @@ void main() {
     Navigator.of(tester.element(find.byType(LicensesPanel))).pop();
     await tester.pumpAndSettle();
     expect(tester.widget<BloatTextField>(input).enabled, isTrue);
-    await tester.tap(find.text('Open message'));
+    await tester.tap(find.text('Open link'));
     await tester.pumpAndSettle();
     expect(backend.links, hasLength(2));
     expect(backend.focused, [(sharedRoom.id, r'$destination')]);
-    expect(find.text('Open a Matrix message link'), findsNothing);
+    expect(find.text('Open a Matrix link'), findsNothing);
     expect(_shell(tester).controller.conversationObscured.value, isFalse);
     expect(tester.takeException(), isNull);
   });

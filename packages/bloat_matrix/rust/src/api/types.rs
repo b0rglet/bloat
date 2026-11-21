@@ -350,11 +350,17 @@ pub struct RoomMediaPage {
     pub skipped_items: u32,
 }
 
-/// A validated message link into a room already joined by this account.
+/// A resolved room or event permalink. Resolution never joins the room.
+#[derive(Clone, Debug)]
+pub struct LatestEditPage {
+    pub event_id: Option<String>,
+    pub next: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct MessageLocation {
     pub room_id: String,
-    pub event_id: String,
+    pub event_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]

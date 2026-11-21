@@ -15,8 +15,10 @@ typedef VisibleSearchMatches = ({
 /// Combines independently paged device searches in timeline order. Progress
 /// updates change coverage without rebuilding the visible rows.
 class CombinedSearchResults {
+  CombinedSearchResults({this.oldestFirst = false});
+  final bool oldestFirst;
   final _sources = <String, AccountSearchSource>{};
-  final _hits = SplayTreeSet<AccountSearchHit>(compare);
+  late final _hits = SplayTreeSet<AccountSearchHit>(compare);
   int? _visibleLimit;
   VisibleSearchMatches _visible = (owners: const [], matches: const []);
 
@@ -25,13 +27,13 @@ class CombinedSearchResults {
   CachedSearchSnapshot? pageFor(String owner) => _sources[owner]?.snapshot;
   int get length => _hits.length;
 
-  static int compare(AccountSearchHit a, AccountSearchHit b) {
+  int compare(AccountSearchHit a, AccountSearchHit b) {
     final byTime = b.$2.chronologicalOrder.compareTo(a.$2.chronologicalOrder);
-    if (byTime != 0) return byTime;
+    if (byTime != 0) return oldestFirst ? -byTime : byTime;
     final byOwner = a.$1.compareTo(b.$1);
     if (byOwner != 0) return byOwner;
     final byOrder = b.$2.orderKey.compareTo(a.$2.orderKey);
-    if (byOrder != 0) return byOrder;
+    if (byOrder != 0) return oldestFirst ? -byOrder : byOrder;
     final byEvent = a.$2.eventId.compareTo(b.$2.eventId);
     return byEvent != 0 ? byEvent : a.$2.roomId.compareTo(b.$2.roomId);
   }

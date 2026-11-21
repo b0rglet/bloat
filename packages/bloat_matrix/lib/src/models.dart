@@ -448,8 +448,9 @@ class Attachment {
 }
 
 class MessageLocation {
-  const MessageLocation({required this.roomId, required this.eventId});
-  final String roomId, eventId;
+  const MessageLocation({required this.roomId, this.eventId});
+  final String roomId;
+  final String? eventId;
 }
 
 class VerificationOffer {

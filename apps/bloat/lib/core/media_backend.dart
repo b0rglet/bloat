@@ -24,8 +24,9 @@ abstract interface class MediaBackend {
     String roomId,
     String name,
     String mime,
-    Uint8List bytes,
-  );
+    Uint8List bytes, {
+    String? caption,
+  });
   Future<Uint8List> downloadAttachment(String roomId, String messageId);
 }
 
@@ -38,6 +39,7 @@ abstract interface class MediaTransferBackend {
     int size,
     Stream<Uint8List> chunks, {
     String? threadRoot,
+    String? caption,
   });
   Stream<Uint8List> downloadAttachmentStream(
     String roomId,
@@ -85,6 +87,7 @@ abstract interface class ThreadMediaBackend {
     String rootEventId,
     String name,
     String mime,
-    Uint8List bytes,
-  );
+    Uint8List bytes, {
+    String? caption,
+  });
 }

@@ -22,8 +22,9 @@ class _Backend extends ControlledBackend implements MediaBackend {
     String room,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async {}
+    Uint8List bytes, {
+    String? caption,
+  }) async {}
 }
 
 const _image = Attachment(
@@ -103,7 +104,7 @@ void main() {
         'Plain Linux paste',
       );
       expect(calls, isEmpty);
-      expect(find.text('Send attachments'), findsNothing);
+      expect(find.byKey(const ValueKey('staged-files')), findsNothing);
       expect(find.textContaining('16 MiB'), findsNothing);
       expect(tester.takeException(), isNull);
     },

@@ -220,6 +220,7 @@ class _MessageActionsState extends State<MessageActions> {
       } else if (action == 'member-safety') {
         await showMemberSafety(
           context,
+          onIgnoreChanged: controller.invalidateConversationCache,
           backend: controller.accountBackend as RoomAdministrationBackend,
           roomId: room,
           userId: message.senderId,

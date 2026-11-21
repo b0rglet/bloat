@@ -1,4 +1,5 @@
 import 'composer_state.dart';
+import 'conversation_cache.dart';
 import 'chat_account_state.dart';
 import 'attachment_drop_state.dart';
 
@@ -25,8 +26,10 @@ import 'message_actions_backend.dart';
 import 'poll_backend.dart';
 
 class ChatController {
-  ChatController(this.backend)
-    : _parent = null,
+  ChatController(this.backend, {ConversationCache? cache})
+    : conversationCache = cache ?? ConversationCache(),
+      _cacheOwner = Object(),
+      _parent = null,
       _account = ChatAccountState(
         persistence: backend is WorkspaceBackend
             ? backend as WorkspaceBackend
@@ -34,11 +37,45 @@ class ChatController {
       ) {
     _initialize();
   }
-  ChatController._view(this.backend, this._parent, this._account) {
+  ChatController._view(this.backend, ChatController parent, this._account)
+    : _parent = parent,
+      _cacheOwner = parent._cacheOwner,
+      conversationCache = parent.conversationCache {
     _initialize();
   }
   final ChatController? _parent;
   final ChatAccountState _account;
+  final ConversationCache conversationCache;
+  final Object _cacheOwner;
+
+  List<ChatMessage>? cachedMessages(
+    String room,
+    String? thread, {
+    String? focus,
+  }) => conversationCache.lookup(_cacheOwner, room, thread, focus: focus);
+
+  String? get requestedThreadFocus => _requestedThreadFocus;
+
+  bool _snapshotCacheable = false;
+  Set<String> _cacheMembership = const {};
+
+  void invalidateConversationCache() {
+    final owner = _parent ?? this;
+    owner._snapshotCacheable = false;
+    owner.threadPanel.value?._snapshotCacheable = false;
+    conversationCache.forgetAccount(_cacheOwner);
+  }
+
+  void _rememberMessages() {
+    final state = timeline.value;
+    if (_snapshotCacheable &&
+        connection.value != ConnectionStatus.expired &&
+        _lastSequence >= 0 &&
+        (_parent ?? this)._rawRooms.any((r) => r.id == state.room?.id)) {
+      conversationCache.store(_cacheOwner, state);
+    }
+  }
+
   bool get isThreadPane => _parent != null;
 
   void _initialize() {
@@ -307,6 +344,86 @@ class ChatController {
     }
   }
 
+  Future<void> editLastSentMessage(
+    String key, {
+    required bool Function() isCurrent,
+    required ValueChanged<String> onUnavailable,
+  }) async {
+    final state = timeline.value, room = state.room;
+    if (room == null || state.draftKey != key || !canActOnMessages) return;
+    final root = state.threadRootId;
+    bool eligible(ChatMessage m) =>
+        m.isOwn &&
+        m.canEdit &&
+        (root == null
+            ? m.threadRootId == null || m.threadRootId == m.eventId
+            : m.threadRootId == root && m.eventId != root);
+    bool ready() =>
+        acceptingSends &&
+        isCurrent() &&
+        timeline.value.draftKey == key &&
+        _composer.textFor(key).isEmpty &&
+        compositionFor(key) == null &&
+        roomActions.value[room.id]?.blocksSending != true;
+
+    if (!ready()) return;
+    if (!state.isHistorical && !state.loading) {
+      final last = state.messages.reversed.where(eligible).firstOrNull;
+      if (last != null) {
+        beginEdit(key, last);
+        return;
+      }
+    }
+    final lookup = backend;
+    if (lookup is! LatestEditBackend) return;
+    final generation = _generation;
+    String? from;
+    do {
+      final page = await (lookup as LatestEditBackend).latestEditPage(
+        room.id,
+        threadRoot: root,
+        from: from,
+      );
+      if (!ready() || generation != _generation) return;
+      final id = page.eventId;
+      if (id != null) {
+        ChatMessage? target(List<ChatMessage> rows) =>
+            rows.where((m) => m.eventId == id && eligible(m)).firstOrNull;
+        final loaded = target(timeline.value.messages);
+        if (loaded != null) {
+          beginEdit(key, loaded);
+        } else {
+          await _openTimeline(
+            room,
+            eventId: id,
+            threadRootId: root,
+            onFirstMessages: (rows) {
+              final message = target(rows);
+              if (!ready()) return;
+              if (message == null) {
+                onUnavailable('That message is no longer editable.');
+                return;
+              }
+              try {
+                beginEdit(key, message);
+              } on ChatFailure catch (error) {
+                onUnavailable(error.message);
+              }
+            },
+          );
+        }
+        return;
+      }
+      if (page.next == from) break;
+      from = page.next;
+    } while (from != null);
+    onUnavailable(
+      root == null
+          ? 'No editable messages of yours in this room.'
+          : 'No editable replies of yours in this thread.',
+    );
+  }
+
   void cancelComposition(String room) {
     if (_disposed || _account.workspaceFrozen) return;
     if (_composer.cancel(room)) {
@@ -344,6 +461,29 @@ class ChatController {
       threadRootId: threadRootId,
     ),
   );
+
+  /// A caption belongs to the last file in this submission. A partial batch
+  /// or a newly typed draft must remain available to the composer.
+  Future<void> submitAttachments(
+    String room,
+    String key,
+    String body,
+    Future<bool> Function() queueFiles, {
+    String? threadRoot,
+  }) => _withSubmission(key, () async {
+    if (compositionFor(key) != null ||
+        roomActions.value[room]?.blocksSending == true) {
+      return;
+    }
+    final intent = _composer.draftIntentFor(key), generation = _generation;
+    if (!await queueFiles()) return;
+    await _acknowledgeDraft(key, intent, body);
+    await revealQueuedMessages(
+      room,
+      generation: generation,
+      followReply: threadRoot != null,
+    );
+  });
 
   Future<void> _withSubmission(
     String key,
@@ -618,11 +758,10 @@ class ChatController {
         () => _actionsFor(message).toggleReaction(room, message.id, key),
       );
   Future<void> redactMessage(String room, ChatMessage message) =>
-      runMessageAction(
-        room,
-        message.id,
-        () => _actionsFor(message).redactMessage(room, message.id),
-      );
+      runMessageAction(room, message.id, () async {
+        await _actionsFor(message).redactMessage(room, message.id);
+        invalidateConversationCache();
+      });
   Future<void> cancelMessage(String room, String transactionId) =>
       runMessageAction(
         room,
@@ -722,6 +861,9 @@ class ChatController {
         }
         if (update.sequence != null) _lastRoomSequence = update.sequence!;
         connection.value = update.status;
+        if (update.status == ConnectionStatus.expired) {
+          invalidateConversationCache();
+        }
         // A snapshot emitted before a completed membership command cannot undo
         // that command while its newer cached snapshot is crossing the bridge.
         if (update.actionRevision < _minimumRoomRevision) return;
@@ -733,6 +875,10 @@ class ChatController {
             _saveWorkspace();
           }
           final joined = _rawRooms.map((room) => room.id).toSet();
+          if (!setEquals(_cacheMembership, joined)) {
+            conversationCache.retainRooms(_cacheOwner, joined);
+            _cacheMembership = joined;
+          }
           _roomThreadViews.removeWhere((id, _) => !joined.contains(id));
           _threadOverviewPages.removeWhere((id, _) => !joined.contains(id));
           for (final id
@@ -780,6 +926,9 @@ class ChatController {
             ConnectionStatus.reconnecting,
           _ => ConnectionStatus.stopped,
         };
+        if (connection.value == ConnectionStatus.expired) {
+          invalidateConversationCache();
+        }
         readWarning.value = error is ChatFailure
             ? error.message
             : 'The Matrix connection stopped. Reopen the account to reconnect.';
@@ -1389,6 +1538,7 @@ class ChatController {
       clearSearchHighlight();
     }
     if (pane != null) {
+      pane._rememberMessages();
       pane.visibility.value = const ConversationVisibility();
       pane.reportSupplementalVisibility(const ConversationVisibility());
       pane.viewAtLiveEnd.value = false;
@@ -1424,18 +1574,20 @@ class ChatController {
     }
   }
 
-  Future<void> openMessageLink(String link, {bool Function()? isCurrent}) =>
-      _whileOpen(() => _openMessageLink(link, isCurrent: isCurrent));
-
-  Future<void> _openMessageLink(
+  Future<bool> openMessageLink(
     String link, {
     bool Function()? isCurrent,
+    Future<void> Function(ChatRoom room, String? event)? openTarget,
+    Future<bool> Function(MessageLocation target, bool Function() stillCurrent)?
+    confirmJoin,
   }) async {
-    if (_disposed) return;
+    if (_disposed || !_account.acceptingChanges) return false;
     if (_parent != null) {
       final generation = _generation;
       return _parent.openMessageLink(
         link,
+        confirmJoin: confirmJoin,
+        openTarget: openTarget,
         isCurrent: () =>
             !_disposed &&
             generation == _generation &&
@@ -1450,18 +1602,43 @@ class ChatController {
     final target = await (backend as EventNavigationBackend).resolveMessageLink(
       link,
     );
-    if (_disposed ||
-        intent != _navigationIntent ||
-        isCurrent?.call() == false) {
-      return;
-    }
-    final room = rooms.value
-        .where((room) => room.id == target.roomId)
-        .firstOrNull;
+    bool current() =>
+        !_disposed &&
+        _account.acceptingChanges &&
+        intent == _navigationIntent &&
+        isCurrent?.call() != false;
+    if (!current()) return false;
+    ChatRoom? joined() =>
+        rooms.value.where((room) => room.id == target.roomId).firstOrNull;
+    var room = joined();
     if (room == null) {
-      throw const ChatFailure('Join this room before opening its messages.');
+      if (confirmJoin == null || backend is! RoomManagementBackend) {
+        throw const ChatFailure('Join this room before opening its messages.');
+      }
+      if (!await confirmJoin(target, current) || !current()) return false;
+      await _runRoomAction(target.roomId, 'Joining room', () async {
+        if (!current() || joined() != null) return;
+        // The original permalink carries the federation routing servers.
+        final change = await _roomBackend.joinRoom(link);
+        if (!_disposed) _joined(change);
+      });
+      if (!current()) return false;
+      room = joined();
+      if (room == null) {
+        throw const ChatFailure(
+          'The linked room is unavailable. Its address may have changed.',
+        );
+      }
     }
-    await showMessageInConversation(room, target.eventId);
+    final event = target.eventId;
+    if (openTarget != null) {
+      await openTarget(room, event);
+    } else if (event == null) {
+      await selectRoom(room);
+    } else {
+      await showMessageInConversation(room, event);
+    }
+    return true;
   }
 
   final _threadTargets = <(String, String), String>{};
@@ -1486,12 +1663,14 @@ class ChatController {
     String? eventId,
     String? threadRootId,
     bool preservePosition = false,
+    ValueChanged<List<ChatMessage>>? onFirstMessages,
   }) => _whileOpen(
     () => _openTimelineWork(
       room,
       eventId: eventId,
       threadRootId: threadRootId,
       preservePosition: preservePosition,
+      onFirstMessages: onFirstMessages,
     ),
   );
 
@@ -1500,6 +1679,7 @@ class ChatController {
     String? eventId,
     String? threadRootId,
     bool preservePosition = false,
+    ValueChanged<List<ChatMessage>>? onFirstMessages,
   }) async {
     if (_parent == null && selectedSearchResult.value?.roomId != room.id) {
       clearSearchHighlight();
@@ -1538,6 +1718,7 @@ class ChatController {
         !visibleRooms.any((r) => r.id == room.id)) {
       selectSpace(null, userInitiated: false);
     }
+    _rememberMessages();
     final previousId = _generation;
     final generation = ++_generation;
     if (timeline.value.draftKey != draftKey) _dismissedUnread = null;
@@ -1593,6 +1774,16 @@ class ChatController {
       return;
     }
     if (_disposed || generation != _generation) return;
+    final cachedThread = threadRootId == null || eventId != null
+        ? null
+        : cachedMessages(room.id, threadRootId);
+    // On a warm return, refill roughly one screen. Remaining pages are
+    // available through the existing scroll-driven history loader.
+    final warmTarget =
+        cachedThread != null &&
+            cachedThread.any((m) => m.eventId != threadRootId)
+        ? cachedThread.length.clamp(1, 30)
+        : 0;
     final updates = threadRootId != null && backend is ThreadBackend
         ? (backend as ThreadBackend).watchThread(
             room.id,
@@ -1616,6 +1807,7 @@ class ChatController {
           return;
         }
         _lastSequence = batch.sequence;
+        _snapshotCacheable = true;
         _timelineWindowFull = batch.messages.length >= 500;
         _rememberThreadTargets(room.id, batch.messages);
         if (_parent == null &&
@@ -1648,6 +1840,10 @@ class ChatController {
                   )
                 : messages,
           ),
+          awaitingThreadHistory:
+              warmTarget > 0 &&
+              (previous.loading || previous.awaitingThreadHistory) &&
+              !messages.any((m) => m.eventId != threadRootId),
           readEventId: batch.readEventId,
           fullyReadEventId: batch.fullyReadEventId,
           readStartKnown: batch.readStartKnown,
@@ -1666,6 +1862,13 @@ class ChatController {
               (batch.messages.length < 500 ||
                   backend is EventNavigationBackend),
         );
+        final opened = onFirstMessages;
+        onFirstMessages = null;
+        opened?.call(timeline.value.messages);
+        if (!timeline.value.awaitingThreadHistory &&
+            (previous.loading || previous.awaitingThreadHistory)) {
+          conversationCache.forgetWindow(_cacheOwner, room.id, threadRootId);
+        }
         reads.timelineUpdate(timeline.value);
         _captureUnreadDivider(
           entering:
@@ -1685,7 +1888,7 @@ class ChatController {
         }
         if (eventId == null && batch.sequence == 0) {
           if (threadRootId != null) {
-            unawaited(_loadThreadHistory(generation));
+            unawaited(_loadThreadHistory(generation, warmTarget: warmTarget));
           } else if (batch.messages.isEmpty) {
             unawaited(loadEarlier());
           }
@@ -1693,8 +1896,10 @@ class ChatController {
       },
       onError: (Object error) {
         if (_disposed || generation != _generation) return;
+        conversationCache.forgetWindow(_cacheOwner, room.id, threadRootId);
         timeline.value = timeline.value.copyWith(
           loading: false,
+          awaitingThreadHistory: false,
           loadingEarlier: false,
           loadingNewer: false,
           canLoadEarlier: false,
@@ -1825,10 +2030,36 @@ class ChatController {
   Future<void> loadEarlier() => _paginate(newer: false);
   Future<void> loadNewer() => _paginate(newer: true);
 
-  Future<void> _loadThreadHistory(int generation) =>
-      _whileOpen(() => _loadThreadHistoryWork(generation));
+  Future<void> _loadThreadHistory(
+    int generation, {
+    required int warmTarget,
+  }) async {
+    try {
+      await _whileOpen(
+        () => _loadThreadHistoryWork(generation, warmTarget: warmTarget),
+      );
+    } finally {
+      final state = timeline.value;
+      if (!_disposed &&
+          generation == _generation &&
+          state.awaitingThreadHistory) {
+        conversationCache.forgetWindow(
+          _cacheOwner,
+          state.room!.id,
+          state.threadRootId,
+        );
+        timeline.value = state.copyWith(
+          awaitingThreadHistory: false,
+          error: state.error,
+        );
+      }
+    }
+  }
 
-  Future<void> _loadThreadHistoryWork(int generation) async {
+  Future<void> _loadThreadHistoryWork(
+    int generation, {
+    required int warmTarget,
+  }) async {
     // A thread initially contains only cached replies. Fill its existing
     // bounded window without making the reader click once per SDK page.
     // Event-link contexts keep their requested position. Bound attempts too,
@@ -1847,7 +2078,14 @@ class ChatController {
           state.error != null) {
         return;
       }
-      if (state.messages.length >= 500) return;
+      // A reopened thread can page on scroll as soon as the current reply
+      // window is present. Avoid replaying the entire eager backfill on return.
+      if (state.messages.length >= 500 ||
+          warmTarget > 0 &&
+              !state.awaitingThreadHistory &&
+              state.messages.length >= warmTarget) {
+        return;
+      }
       await loadEarlier();
       // Allow native stream snapshots to catch up with the pagination reply.
       await Future<void>.delayed(Duration.zero);
@@ -1980,6 +2218,7 @@ class ChatController {
   Future<void> _clearTimelineWork() async {
     if (_disposed) return;
     _navigationIntent++;
+    _rememberMessages();
     _invalidateTimelineTargets();
     if (_parent == null) {
       if (rooms.value.any((room) => room.id == selection.value?.id)) {
@@ -2123,6 +2362,7 @@ class ChatController {
   }
 
   Future<void> startDirectMessage(String user) =>
+      _parent?.startDirectMessage(user) ??
       _runRoomAction('new-dm', 'Starting conversation', () async {
         final change = await _roomBackend.startDirectMessage(user.trim());
         if (!_disposed) await selectRoom(_joined(change));
@@ -2208,6 +2448,10 @@ class ChatController {
         _rawRooms = List.unmodifiable(
           _rawRooms.where((item) => item.id != room.id),
         );
+        conversationCache.retainRooms(
+          _cacheOwner,
+          _rawRooms.map((r) => r.id).toSet(),
+        );
         reads.forget(room.id);
         _roomThreadViews.remove(room.id);
         _threadOverviewPages.remove(room.id);
@@ -2273,6 +2517,7 @@ class ChatController {
     if (_parent != null) _invalidateTimelineTargets();
     _disposed = true;
     if (_parent == null) {
+      conversationCache.forgetAccount(_cacheOwner);
       _account.invalidate();
       selection.removeListener(_refreshInspectorBusy);
     }

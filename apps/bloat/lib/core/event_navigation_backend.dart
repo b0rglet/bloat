@@ -1,8 +1,9 @@
 import 'models.dart';
 
 class MessageLocation {
-  const MessageLocation({required this.roomId, required this.eventId});
-  final String roomId, eventId;
+  const MessageLocation({required this.roomId, this.eventId});
+  final String roomId;
+  final String? eventId;
 }
 
 /// SDK event-context operations. Opening a context never joins a room.

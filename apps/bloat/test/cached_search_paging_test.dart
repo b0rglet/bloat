@@ -29,6 +29,7 @@ class _PagedSearch implements PagedCachedSearchBackend {
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) => stream.stream;
   @override
   Future<void> nextCachedSearchPage(int searchId) async {
@@ -112,6 +113,20 @@ void main() {
     results.update('device-b', _page(0, 'Replacement'));
     expect(results.visible(100).matches.single.body, 'Replacement');
   });
+  test(
+    'oldest-first combined results use ascending dates across device pages',
+    () {
+      final combined = CombinedSearchResults(oldestFirst: true);
+      combined.update('b', _page(0, 'Newer'));
+      combined.update('a', _page(1, 'Older'));
+      combined.update('c', _page(2, 'Oldest'));
+      expect(combined.visible(2).matches.map((v) => v.body), [
+        'Oldest',
+        'Older',
+      ]);
+      expect(combined.visible(2).owners, ['c', 'a']);
+    },
+  );
   test('long excerpts contain late matches without breaking Unicode', () {
     final body = '${'😀 ' * 500}the important needle${' tail' * 100}';
     final snippet = searchMatchExcerpt(body, 'needle');
@@ -248,6 +263,54 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'scrolling to the end automatically requests the next result page',
+    (tester) async {
+      final backend = _PagedSearch();
+      await tester.pumpWidget(
+        BloatApplication(home: CachedSearchDialog(backend: backend)),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('cached-search-query')),
+        'needle',
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      backend.stream.add(
+        CachedSearchSnapshot(
+          results: List.generate(
+            100,
+            (i) => CachedMessageMatch(
+              roomId: '!r:test',
+              roomName: 'Room',
+              eventId: 'hit$i',
+              senderId: '@a:test',
+              body: 'needle $i',
+              timestamp: DateTime(2026),
+            ),
+          ),
+          scannedEvents: 100001,
+          scannedRooms: 1,
+          complete: true,
+          limited: true,
+          searchId: 9,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(backend.requests, isEmpty);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump();
+      expect(backend.requests, [9]);
+      backend.stream.add(_page(1, 'Last needle', more: false));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      unawaited(backend.stream.close());
+      await tester.pump();
+    },
+  );
   for (final ending in [
     'invalidation',
     'error',
@@ -375,9 +438,6 @@ void main() {
               of: find.byType(CustomScrollView),
               matching: find.byType(Scrollable),
             ),
-          );
-          await tester.tap(
-            find.byKey(const ValueKey('cached-search-load-more')),
           );
           await tester.pump();
           expect(a.requests, [9]);

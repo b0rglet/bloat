@@ -238,6 +238,7 @@ record!(
 );
 
 record!(MessageLocation, room_id, event_id);
+record!(LatestEditPage, event_id, next);
 
 record!(MediaStorageUsage, bytes, known);
 record!(

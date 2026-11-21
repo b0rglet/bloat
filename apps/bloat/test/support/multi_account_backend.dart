@@ -32,7 +32,12 @@ class MultiAccountBackend extends RoomNotificationTestBackend
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
-  }) => search.searchCachedMessages(query, roomId: roomId);
+    bool oldestFirst = false,
+  }) => search.searchCachedMessages(
+    query,
+    roomId: roomId,
+    oldestFirst: oldestFirst,
+  );
   @override
   Stream<TimelineBatch> watchEvent(
     String roomId,

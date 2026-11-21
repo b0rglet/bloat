@@ -35,8 +35,9 @@ class GalleryFake extends InspectorBackend
     String room,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async {}
+    Uint8List bytes, {
+    String? caption,
+  }) async {}
 }
 
 void main() {

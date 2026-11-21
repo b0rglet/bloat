@@ -219,6 +219,16 @@ Future<Map<String, Object>> matrixFederation({String? executable}) async {
             ) as Map)['room']
             as String;
     final recipient = '@bob:${names[1]}';
+    final via = Uri.encodeComponent(names[0]);
+    final permalink = 'https://matrix.to/#/${Uri.encodeComponent(room)}';
+    final destination = await bob.call(
+      'resolve_link',
+      args: {'link': '$permalink?via=$via'},
+    ) as Map;
+    checkFederation(
+      destination['room'] == room && destination['event'] == null,
+      'The remote room link did not resolve before joining.',
+    );
     await eventually(() async {
       try {
         await alice.call(
@@ -238,8 +248,8 @@ Future<Map<String, Object>> matrixFederation({String? executable}) async {
       timeout: const Duration(seconds: 90),
     );
     await bob.call(
-      'accept_invite',
-      args: {'room': room},
+      'join_room',
+      args: {'target': '$permalink?via=$via'},
       timeout: const Duration(seconds: 90),
     );
     for (final worker in workers) {
@@ -265,6 +275,27 @@ Future<Map<String, Object>> matrixFederation({String? executable}) async {
               args: {'room': room, 'event': received!['event']},
             ) as Map)['user_ids']
             as List;
+    final eventLink =
+        '$permalink/${Uri.encodeComponent(received['event'] as String)}?via=$via';
+    final target =
+        await bob.call('resolve_link', args: {'link': eventLink}) as Map;
+    checkFederation(
+      target['room'] == room && target['event'] == received['event'],
+      'The federated event link lost its room or event.',
+    );
+    await bob.call(
+      'open',
+      args: {'room': target['room'], 'event': target['event']},
+    );
+    await eventually(
+      () async => (await bob.call('messages', args: {'room': room}) as List)
+          .cast<Map>()
+          .any(
+            (value) =>
+                value['event'] == received['event'] && value['body'] == body,
+          ),
+    );
+    await bob.call('open', args: {'room': room});
     checkFederation(
       mentions.length == 1 && mentions.single == recipient,
       'Federated encrypted message lost its exact recipient mention.',
@@ -330,6 +361,7 @@ Future<Map<String, Object>> matrixFederation({String? executable}) async {
       'real_tls_federation': true,
       'encrypted_bidirectional_messages': true,
       'exact_mentions': true,
+      'routed_room_join_and_event_link': true,
       'encrypted_media_bytes_equal': true,
       'message_exactly_once': true,
     };

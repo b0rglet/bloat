@@ -366,6 +366,9 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
                                           : () async {
                                               await showMemberSafety(
                                                 context,
+                                                onIgnoreChanged: widget
+                                                    .controller
+                                                    ?.invalidateConversationCache,
                                                 backend: safety,
                                                 roomId: widget.room.id,
                                                 userId: person.id,

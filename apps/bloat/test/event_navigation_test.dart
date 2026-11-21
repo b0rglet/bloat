@@ -623,7 +623,7 @@ void main() {
       find.byType(BloatTextField),
       'https://matrix.to/#/message',
     );
-    await tester.tap(find.text('Open message'));
+    await tester.tap(find.text('Open link'));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump(const Duration(milliseconds: 16));

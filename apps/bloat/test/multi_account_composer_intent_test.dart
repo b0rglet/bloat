@@ -58,8 +58,9 @@ class _Backend extends PollTestBackend
     String roomId,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async {
+    Uint8List bytes, {
+    String? caption,
+  }) async {
     attachments.add((roomId, name, mime, bytes.toList()));
   }
 
@@ -151,7 +152,7 @@ void main() {
 
   Future<void> sendAttachment(WidgetTester tester, _Backend owner) async {
     expect(find.text('notes.txt'), findsOneWidget);
-    await tester.tap(find.text('Send attachments'));
+    await tester.tap(find.byKey(const ValueKey('send-message')));
     await tester.pumpAndSettle();
     expect(owner.attachments, hasLength(1));
     final (room, name, mime, bytes) = owner.attachments.single;

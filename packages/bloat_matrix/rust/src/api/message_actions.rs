@@ -18,7 +18,55 @@ use super::{session::ChatSession, types::*};
 fn storage(message: &str) -> CoreError {
     CoreError::new(CoreErrorKind::Storage, message, true)
 }
+pub(super) fn editable_body(kind: &MessageType) -> bool {
+    match kind {
+        MessageType::Text(_) | MessageType::Emote(_) => true,
+        MessageType::Image(m) => m.caption().is_some(),
+        MessageType::File(m) => m.caption().is_some(),
+        MessageType::Audio(m) => m.caption().is_some(),
+        MessageType::Video(m) => m.caption().is_some(),
+        _ => false,
+    }
+}
+
 impl ChatSession {
+    /// The live composer handles local echoes directly. Fall back to the
+    /// homeserver's sender filter when its latest window lacks an editable row.
+    pub async fn latest_edit_page(
+        &self,
+        room_id: String,
+        thread_root: Option<String>,
+        from: Option<String>,
+    ) -> Result<LatestEditPage, CoreError> {
+        let room = self.room(&room_id)?;
+        let mut options = matrix_sdk::room::MessagesOptions::backward().from(from.as_deref());
+        options.limit = 100u32.into();
+        options.filter.senders = Some(vec![room.own_user_id().to_owned()]);
+        options.filter.types = Some(vec!["m.room.message".into(), "m.room.encrypted".into()]);
+        let page = room
+            .messages(options)
+            .await
+            .map_err(|error| super::rooms::action_error("find your last message", &error))?;
+        let event_id = page
+            .chunk
+            .iter()
+            .filter_map(super::media::original_message)
+            .find(|event| {
+                let root = match &event.content.relates_to {
+                    Some(Relation::Thread(thread)) => Some(thread.event_id.as_str()),
+                    _ => None,
+                };
+                event.sender == room.own_user_id()
+                    && root == thread_root.as_deref()
+                    && editable_body(&event.content.msgtype)
+            })
+            .map(|event| event.event_id.to_string());
+        let next = page
+            .end
+            .filter(|token| Some(token) != from.as_ref() && event_id.is_none());
+        Ok(LatestEditPage { event_id, next })
+    }
+
     pub(super) async fn message_target(
         &self,
         room_id: &str,
@@ -94,33 +142,52 @@ impl ChatSession {
         row_id: String,
         body: String,
     ) -> Result<(), CoreError> {
-        let mut content: RoomMessageEventContentWithoutRelation =
-            super::room_directory::composed_content(&self.room(&room_id)?, body, false)
-                .await?
-                .into();
+        let room = self.room(&room_id)?;
+        let content = if body.trim().is_empty() {
+            None
+        } else {
+            Some(RoomMessageEventContentWithoutRelation::from(
+                super::room_directory::composed_content(&room, body, false).await?,
+            ))
+        };
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
         let message = item
             .content()
             .as_message()
-            .ok_or_else(|| CoreError::invalid("This message cannot be edited."))?;
-        if !item.is_editable()
-            || !matches!(
-                message.msgtype(),
-                MessageType::Text(_) | MessageType::Emote(_)
-            )
-        {
-            return Err(CoreError::invalid(
-                "Only your own text messages can be edited.",
-            ));
-        }
-        if matches!(message.msgtype(), MessageType::Emote(_)) {
-            let mentions = content.mentions.take();
-            content = RoomMessageEventContentWithoutRelation::emote_plain(content.msgtype.body());
-            content.mentions = mentions;
-        }
+            .filter(|message| item.is_editable() && editable_body(message.msgtype()))
+            .ok_or_else(|| CoreError::invalid("This message is no longer editable."))?;
+        let edited = match message.msgtype() {
+            MessageType::Text(_) | MessageType::Emote(_) => {
+                let mut content =
+                    content.ok_or_else(|| CoreError::invalid("Enter some text for the edit."))?;
+                if matches!(message.msgtype(), MessageType::Emote(_)) {
+                    let mentions = content.mentions.take();
+                    content =
+                        RoomMessageEventContentWithoutRelation::emote_plain(content.msgtype.body());
+                    content.mentions = mentions;
+                }
+                EditedContent::RoomMessage(content)
+            }
+            _ => {
+                let (caption, formatted_caption, mentions) = match content {
+                    Some(content) => {
+                        let MessageType::Text(text) = content.msgtype else {
+                            return Err(CoreError::invalid("Invalid caption."));
+                        };
+                        (Some(text.body), text.formatted, content.mentions)
+                    }
+                    None => (None, None, None),
+                };
+                EditedContent::MediaCaption {
+                    caption,
+                    formatted_caption,
+                    mentions,
+                }
+            }
+        };
         timeline
-            .edit(&item.identifier(), EditedContent::RoomMessage(content))
+            .edit(&item.identifier(), edited)
             .await
             .map_err(|_| storage("Could not queue the edit. Your changes have been kept."))
     }

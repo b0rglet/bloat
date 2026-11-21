@@ -27,6 +27,7 @@ import 'chat_controller_test.dart' show ControlledBackend, firstRoom;
 
 class _MediaBackend extends ControlledBackend implements MediaBackend {
   final sent = <String>[];
+  final captions = <String?>[];
   bool fail = false;
   String? failName;
   Completer<void>? uploadGate;
@@ -35,13 +36,15 @@ class _MediaBackend extends ControlledBackend implements MediaBackend {
     String roomId,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async {
+    Uint8List bytes, {
+    String? caption,
+  }) async {
     await uploadGate?.future;
     if (fail || name == failName) {
       throw const ChatFailure('Could not save upload.');
     }
     sent.add(name);
+    captions.add(caption);
   }
 
   @override
@@ -84,6 +87,7 @@ class _Desktop extends DesktopServices {
 class ThreadMediaFixture extends PaneBackend
     implements MediaBackend, ThreadMediaBackend {
   final uploads = <(String?, String)>[];
+  final captions = <String?>[];
   bool failUpload = false;
   late final ThreadMediaFixture view = ThreadMediaFixture();
   @override
@@ -93,8 +97,9 @@ class ThreadMediaFixture extends PaneBackend
     String room,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async {
+    Uint8List bytes, {
+    String? caption,
+  }) async {
     uploads.add((null, name));
   }
 
@@ -104,10 +109,12 @@ class ThreadMediaFixture extends PaneBackend
     String root,
     String name,
     String mime,
-    Uint8List bytes,
-  ) async {
+    Uint8List bytes, {
+    String? caption,
+  }) async {
     if (failUpload) throw const ChatFailure('Thread upload unavailable');
     uploads.add((root, name));
+    captions.add(caption);
   }
 
   @override
@@ -289,7 +296,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(findGlassTooltip('Attach files'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Send attachments'));
+      await tester.tap(find.byKey(const ValueKey('send-message')));
       await tester.pump();
       await tester.runAsync(
         () => controller
@@ -302,7 +309,7 @@ void main() {
       expect(backend.sent, ['first.txt']);
       expect(find.text('second.txt'), findsOneWidget);
       controller.cancelWorkspaceShutdown();
-      await tester.tap(find.text('Send attachments'));
+      await tester.tap(find.byKey(const ValueKey('send-message')));
       await tester.pumpAndSettle();
       expect(backend.sent, ['first.txt', 'second.txt']);
       await tester.pumpWidget(const SizedBox());
@@ -392,16 +399,24 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('thread.txt'), findsOneWidget);
-      expect(find.text('Send attachments'), findsOneWidget);
+      expect(find.byKey(const ValueKey('staged-files')), findsOneWidget);
+      final threadInput = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is MessageComposer && w.threadRootId != null,
+        ),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(threadInput, 'Thread caption');
       backend.view.failUpload = true;
-      await tester.tap(find.text('Send attachments'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('thread.txt'), findsOneWidget);
       expect(backend.uploads, isEmpty);
       backend.view.failUpload = false;
-      await tester.tap(find.text('Send attachments'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(backend.view.uploads, [(r'$root', 'thread.txt')]);
+      expect(backend.view.captions, ['Thread caption']);
       expect(backend.uploads, isEmpty);
       expect(find.text('thread.txt'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -438,12 +453,12 @@ void main() {
       expect(find.text('Fixture.txt'), findsOneWidget);
       expect(backend.sent, isEmpty);
       backend.fail = true;
-      await tester.tap(find.text('Send attachments'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.text('Fixture.txt'), findsOneWidget);
       expect(find.text('Could not save upload.'), findsOneWidget);
       backend.fail = false;
-      await tester.tap(find.text('Send attachments'));
+      await tester.tap(find.byKey(const ValueKey('send-message')));
       await tester.pumpAndSettle();
       expect(backend.sent, ['Fixture.txt']);
       expect(find.text('Fixture.txt'), findsNothing);
@@ -452,6 +467,52 @@ void main() {
       await tester.runAsync(desktop.changes.close);
     },
   );
+  testWidgets(
+    'an in-flight file keeps its submitted caption and leaves later typing in the composer',
+    (tester) async {
+      final backend = _MediaBackend()..uploadGate = Completer();
+      final desktop = _Desktop()
+        ..selection = [
+          DesktopFile(
+            name: 'picture.png',
+            mime: 'image/png',
+            bytes: Uint8List(2),
+          ),
+        ];
+      final controller = ChatController(backend)..start();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(controller.dispose);
+        await tester.runAsync(desktop.changes.close);
+      });
+      await tester.pumpWidget(
+        BloatApplication(
+          home: MessageComposer(
+            controller: controller,
+            room: firstRoom,
+            desktop: desktop,
+          ),
+        ),
+      );
+      await tester.tap(findGlassTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('message-input'));
+      await tester.enterText(field, 'Original caption');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.enterText(field, 'My next message');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      backend.uploadGate!.complete();
+      await tester.pumpAndSettle();
+      expect(backend.sent, ['picture.png']);
+      expect(backend.captions, ['Original caption']);
+      expect(
+        tester.widget<BloatTextField>(field).controller!.text,
+        'My next message',
+      );
+    },
+  );
+
   testWidgets('partial queue failure retries only the files still staged', (
     tester,
   ) async {
@@ -475,15 +536,24 @@ void main() {
     );
     await tester.tap(findGlassTooltip('Attach files'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Send attachments'));
+    final field = find.byKey(const ValueKey('message-input'));
+    expect(
+      find.descendant(of: field, matching: find.text('Two.txt')),
+      findsOneWidget,
+    );
+    await tester.enterText(field, 'Both files for review');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(backend.sent, ['One.txt']);
     expect(find.text('One.txt'), findsNothing);
     expect(find.text('Two.txt'), findsOneWidget);
+    expect(controller.draftFor(firstRoom.id), 'Both files for review');
     backend.failName = null;
-    await tester.tap(find.text('Send attachments'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(backend.sent, ['One.txt', 'Two.txt']);
+    expect(backend.captions, [null, 'Both files for review']);
+    expect(controller.draftFor(firstRoom.id), isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(controller.dispose);
     await tester.runAsync(desktop.changes.close);

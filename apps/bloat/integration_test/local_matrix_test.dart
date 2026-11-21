@@ -526,15 +526,37 @@ Future<void> main() async {
         reason: 'Incoming history retains the draft.',
       );
       await firstController.flushLocalState();
-      Future<List<String>> storedHistory(NativeBackend account) async {
+      Future<List<String>> storedHistory(
+        NativeBackend account, {
+        bool oldestFirst = false,
+      }) async {
         final page = await account
-            .searchCachedMessages(historyPrefix, roomId: roomId)
+            .searchCachedMessages(
+              historyPrefix,
+              roomId: roomId,
+              oldestFirst: oldestFirst,
+            )
             .firstWhere((v) => v.complete);
         return page.results.map((result) => result.eventId).toList();
       }
 
       final indexedBeforeRestore = await storedHistory(alice);
       expect(indexedBeforeRestore, isNotEmpty);
+      expect(
+        await storedHistory(alice, oldestFirst: true),
+        indexedBeforeRestore.reversed.toList(),
+      );
+      final linkedRoom = await alice.resolveMessageLink(
+        'https://matrix.to/#/${Uri.encodeComponent(roomId)}',
+      );
+      expect(linkedRoom.roomId, roomId);
+      expect(linkedRoom.eventId, isNull);
+      final historicalEvent = indexedBeforeRestore.last;
+      final linkedEvent = await alice.resolveMessageLink(
+        'matrix:roomid/${Uri.encodeComponent(roomId.substring(1))}/e/${Uri.encodeComponent(historicalEvent.substring(1))}?via=remote.test',
+      );
+      expect(linkedEvent.roomId, roomId);
+      expect(linkedEvent.eventId, historicalEvent);
       final storeId = alice.notificationAccountId,
           saved = await aliceVault.read();
       expect(
@@ -1422,10 +1444,23 @@ Future<void> main() async {
         () => threadInput.hitTestable().evaluate().isNotEmpty,
         'thread composer ready',
       );
+      await until(
+        () => controller.threadPanel.value!.timeline.value.messages.any(
+          (m) => m.eventId == replyEvent,
+        ),
+        'reply present in the encrypted thread window before departure',
+      );
       const roomSwitchDraft = 'Keep this draft while visiting another room';
       await tester.enterText(threadInput, roomSwitchDraft);
       await controller.selectRoom(historySelection);
       expect(controller.threadSidebarOpen.value, isFalse);
+      expect(
+        controller
+            .cachedMessages(oldRoom.id, originalEvent, focus: replyEvent)
+            ?.any((m) => m.eventId == replyEvent),
+        isTrue,
+      );
+      expect(controller.conversationCache.estimatedBytes, greaterThan(0));
       await controller.selectRoom(oldRoom);
       await until(
         () =>

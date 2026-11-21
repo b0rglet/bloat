@@ -197,11 +197,13 @@ class ChatSession extends NativeHandle {
   Stream<CachedSearchBatch> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) => _watch(
     80,
     WireWriter()
       ..string(query)
-      ..optionalString(roomId),
+      ..optionalString(roomId)
+      ..boolean(oldestFirst),
     readCachedSearchBatch,
   );
 
@@ -319,12 +321,25 @@ class ChatSession extends NativeHandle {
     return _call(43, w, (r) => r.boolean());
   }
 
+  Future<({String? eventId, String? next})> latestEditPage(
+    String roomId, {
+    String? threadRoot,
+    String? from,
+  }) => _call(
+    45,
+    WireWriter()
+      ..string(roomId)
+      ..optionalString(threadRoot)
+      ..optionalString(from),
+    (r) => (eventId: r.optional(r.string), next: r.optional(r.string)),
+  );
+
   Future<MessageLocation> resolveMessageLink(String link) {
     final w = WireWriter()..string(link);
     return _call(
       44,
       w,
-      (r) => MessageLocation(roomId: r.string(), eventId: r.string()),
+      (r) => MessageLocation(roomId: r.string(), eventId: r.optional(r.string)),
     );
   }
 

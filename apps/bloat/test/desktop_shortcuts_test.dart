@@ -14,6 +14,7 @@ class _KeyboardBackend extends PreviewBackend implements CachedSearchBackend {
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) => const Stream.empty();
 }
 
@@ -61,7 +62,7 @@ void main() {
   for (final (key, title) in [
     (LogicalKeyboardKey.keyF, 'Search messages'),
     (LogicalKeyboardKey.comma, 'Settings'),
-    (LogicalKeyboardKey.keyL, 'Open a Matrix message link'),
+    (LogicalKeyboardKey.keyL, 'Open a Matrix link'),
   ]) {
     testWidgets('primary ${key.keyLabel} opens $title from the composer', (
       tester,

@@ -10,6 +10,7 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/app/settings_panel.dart';
 import 'package:bloat/core/account_backend.dart';
 import 'package:bloat/core/appearance.dart';
+import 'package:bloat/core/conversation_cache.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/features/account/account_panel.dart';
@@ -250,6 +251,46 @@ Future<FakeAppWindows> _show(
 }
 
 void main() {
+  testWidgets(
+    'memory pressure releases cached chats and Settings can disable caching',
+    (tester) async {
+      final preferences = _Preferences();
+      await _show(tester, [_Account('@alex:test')], preferences: preferences);
+      final chat = _shell(tester).controller;
+      final first = chat.selection.value!;
+      final next = chat.rooms.value.firstWhere(
+        (r) => !r.isSpace && r.id != first.id,
+      );
+      await chat.selectRoom(next);
+      await tester.pumpAndSettle();
+      expect(chat.conversationCache.estimatedBytes, greaterThan(0));
+      tester.binding.handleMemoryPressure();
+      expect(chat.conversationCache.estimatedBytes, 0);
+      await chat.selectRoom(first);
+      await tester.pumpAndSettle();
+      expect(chat.conversationCache.estimatedBytes, greaterThan(0));
+
+      expect(await _nativeSettings(tester), isTrue);
+      await tester.tap(_insideSettings(find.text('Appearance')));
+      await tester.pumpAndSettle();
+      final limit = _insideSettings(find.text('1 GiB'));
+      await tester.ensureVisible(limit);
+      await tester.tap(limit);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Off').last);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        preferences.saved!.appearance.conversationCacheLimit,
+        ConversationCacheLimit.off,
+      );
+      expect(chat.conversationCache.estimatedBytes, 0);
+      await chat.selectRoom(next);
+      await tester.pumpAndSettle();
+      expect(chat.conversationCache.estimatedBytes, 0);
+    },
+  );
+
   for (final native in [false, true]) {
     testWidgets(
       'retained ${native ? 'window' : 'dialog'} Settings cannot edit after failed reopen',

@@ -1,9 +1,11 @@
 # Encrypted attachments
 
 Bloat can attach images, audio, video and files through the paperclip, a file
-drop, or image/file paste. Up to four selections can be reviewed together. Text
-paste keeps Flutter's text-editing behavior. **Send attachments** hands each
-selection to the SDK's durable send queue; retry/cancel use the message menu.
+drop, or image/file paste. Up to four selections can be reviewed together. The selected filenames appear inside the composer. Type an optional caption
+after them and use the usual Send shortcut or arrow button. A single file and
+its caption share one Matrix event. When sending several files, the last file
+carries the caption. If an upload fails, retry sends the remaining files.
+Text paste keeps Flutter's text-editing behavior.
 
 Ordinary macOS and Windows files use opaque native read handles. The platform
 plugin retains the selected file's grant/descriptor and reads bounded chunks;

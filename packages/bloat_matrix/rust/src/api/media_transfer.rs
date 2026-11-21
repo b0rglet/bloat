@@ -134,7 +134,7 @@ impl AttachmentTransfer {
             .await
             .map_err(transfer_error)
     }
-    pub async fn enqueue(&self) -> Result<(), CoreError> {
+    pub async fn enqueue(&self, caption: Option<String>) -> Result<(), CoreError> {
         self.ensure_open()?;
         let mut upload = self.upload.lock().await;
         let value = upload
@@ -180,16 +180,20 @@ impl AttachmentTransfer {
         let _room_guard = session.lock_room(&value.room_id).await?;
         self.ensure_open()?;
         let room = session.room(&value.room_id)?;
+        let mut config = AttachmentConfig::new().info(info).reply(reply);
+        if let Some(caption) = caption {
+            let content = super::room_directory::composed_content(&room, caption, false).await?;
+            if let matrix_sdk::ruma::events::room::message::MessageType::Text(text) =
+                content.msgtype
+            {
+                config = config.caption(Some(text)).mentions(content.mentions);
+            }
+        }
         // From this point the SDK owns both enqueue completion and ambiguity
         // after a store error. Cancellation must never delete durable queue data.
         self.retained.store(true, Ordering::Release);
         room.send_queue()
-            .send_attachment_from_cache(
-                value.name,
-                value.mime,
-                self.request.clone(),
-                AttachmentConfig::new().info(info).reply(reply),
-            )
+            .send_attachment_from_cache(value.name, value.mime, self.request.clone(), config)
             .await
             .map_err(|_| {
                 CoreError::new(

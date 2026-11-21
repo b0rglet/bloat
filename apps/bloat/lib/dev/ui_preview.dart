@@ -30,6 +30,7 @@ class _DesktopPreview extends PreviewBackend
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) => Stream.value(
     const CachedSearchSnapshot(
       results: [],

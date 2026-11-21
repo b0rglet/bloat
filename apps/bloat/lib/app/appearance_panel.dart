@@ -1,3 +1,4 @@
+import '../core/conversation_cache.dart';
 import 'native_widgets.dart';
 
 import 'package:glass/glass.dart';
@@ -260,6 +261,35 @@ class _AppearanceContentState extends State<AppearanceContent> {
               value: _preferences.reduceMotion,
               onChanged: (value) =>
                   _change(_preferences.copyWith(reduceMotion: value)),
+            ),
+          ],
+        ),
+        BloatSettingsGroup(
+          title: 'Memory',
+          footer: const Text(
+            'Recently viewed chats and threads share this memory across accounts. Older windows are released as the cache fills.',
+          ),
+          children: [
+            BloatSettingsRow(
+              label: 'Conversation cache limit',
+              control: BloatMenuButton<ConversationCacheLimit>(
+                tooltip: 'Conversation cache limit',
+                onSelected: (limit) => _change(
+                  _preferences.copyWith(conversationCacheLimit: limit),
+                ),
+                itemBuilder: (_) => [
+                  for (final limit in ConversationCacheLimit.values)
+                    BloatMenuItem(value: limit, child: Text(limit.label)),
+                ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_preferences.conversationCacheLimit.label),
+                    const SizedBox(width: 8),
+                    const Icon(CupertinoIcons.chevron_down, size: 12),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

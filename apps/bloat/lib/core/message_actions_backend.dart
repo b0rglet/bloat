@@ -11,6 +11,14 @@ abstract interface class MessageActionsBackend {
   Future<void> fetchReplyDetails(String roomId, String messageId);
 }
 
+abstract interface class LatestEditBackend {
+  Future<({String? eventId, String? next})> latestEditPage(
+    String room, {
+    String? threadRoot,
+    String? from,
+  });
+}
+
 enum CompositionKind { reply, edit }
 
 class MessageComposition {

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'conversation_cache.dart';
+
 enum BloatPalette {
   light('Light'),
   dark('Dark'),
@@ -34,6 +36,7 @@ class AppearancePreferences {
     this.reduceMotion = false,
     this.messageTextSize = 14,
     this.density = MessageDensity.compact,
+    this.conversationCacheLimit = ConversationCacheLimit.gib1,
     this.sendKey = SendKey.enter,
     this.showInlineImages = true,
     this.showMessageDates = true,
@@ -45,6 +48,7 @@ class AppearancePreferences {
   final bool reduceTransparency, reduceMotion;
   final double messageTextSize;
   final MessageDensity density;
+  final ConversationCacheLimit conversationCacheLimit;
   final SendKey sendKey;
   final bool showInlineImages, showMessageDates, showMessageSeconds;
   final ClockFormat clockFormat;
@@ -56,6 +60,7 @@ class AppearancePreferences {
     bool? reduceMotion,
     double? messageTextSize,
     MessageDensity? density,
+    ConversationCacheLimit? conversationCacheLimit,
     SendKey? sendKey,
     bool? showInlineImages,
     bool? showMessageDates,
@@ -67,6 +72,8 @@ class AppearancePreferences {
     reduceMotion: reduceMotion ?? this.reduceMotion,
     messageTextSize: messageTextSize ?? this.messageTextSize,
     density: density ?? this.density,
+    conversationCacheLimit:
+        conversationCacheLimit ?? this.conversationCacheLimit,
     sendKey: sendKey ?? this.sendKey,
     showInlineImages: showInlineImages ?? this.showInlineImages,
     showMessageDates: showMessageDates ?? this.showMessageDates,
@@ -80,6 +87,7 @@ class AppearancePreferences {
     'reduceMotion': reduceMotion,
     'messageTextSize': messageTextSize,
     'density': density.name,
+    'conversationCacheMiB': conversationCacheLimit.mebibytes,
     'sendKey': sendKey.name,
     'showInlineImages': showInlineImages,
     'showMessageDates': showMessageDates,
@@ -97,6 +105,13 @@ class AppearancePreferences {
       reduceTransparency: value['reduceTransparency'] as bool? ?? false,
       reduceMotion: value['reduceMotion'] as bool? ?? false,
       messageTextSize: size.toDouble(),
+      conversationCacheLimit:
+          ConversationCacheLimit.values
+              .where(
+                (limit) => limit.mebibytes == value['conversationCacheMiB'],
+              )
+              .firstOrNull ??
+          ConversationCacheLimit.gib1,
       density:
           MessageDensity.values
               .where((d) => d.name == value['density'])

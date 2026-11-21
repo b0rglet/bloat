@@ -25,6 +25,7 @@ class SearchNavigationBackend extends NavigationBackend
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) => Stream.value(
     CachedSearchSnapshot(
       results: [
@@ -106,6 +107,7 @@ class ThreadResultBackend extends PaneBackend implements CachedSearchBackend {
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
     String? roomId,
+    bool oldestFirst = false,
   }) => Stream.value(
     CachedSearchSnapshot(
       results: [
