@@ -96,7 +96,16 @@ class SecurityProbe {
         }
         process.stdin.writeln(jsonEncode({...args, 'op': operation}));
         await process.stdin.flush();
-        if (!await _iterator.moveNext() ||
+        final hasValue = await _iterator.moveNext();
+        // Another call's deadline killed the child while this request was in
+        // flight. macOS fails the blocked flush with a pipe error; Linux lets
+        // the flush complete and only ends the reply stream.
+        if (!hasValue && _unusable) {
+          throw ToolFailure(
+            'Public API security fixture pipe failed: $operation.',
+          );
+        }
+        if (!hasValue ||
             _iterator.current.containsKey('error') != expectError) {
           throw ToolFailure('Public API security fixture failed: $operation.');
         }

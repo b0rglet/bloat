@@ -70,7 +70,14 @@ class JavaScriptClient {
         process.stdin.writeln(jsonEncode({...args, 'id': id, 'op': op}));
         await process.stdin.flush();
         if (!await _iterator.moveNext()) {
-          throw ToolFailure('Independent client exited: $op.');
+          // Another call's deadline killed the child while this request was in
+          // flight. macOS fails the blocked flush with a pipe error; Linux lets
+          // the flush complete and only ends the reply stream.
+          throw ToolFailure(
+            _unusable
+                ? 'Independent client pipe failed: $op.'
+                : 'Independent client exited: $op.',
+          );
         }
         final response = _iterator.current;
         if (response['id'] != id || response['error'] != null) {

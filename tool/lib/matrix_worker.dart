@@ -141,6 +141,12 @@ class Worker {
         await process.stdin.flush();
         final hasValue = await _iterator.moveNext();
         if (!hasValue) {
+          // Another call's deadline killed the child while this request was in
+          // flight. macOS fails the blocked flush with a pipe error; Linux lets
+          // the flush complete and only ends the reply stream.
+          if (_unusable) {
+            throw WorkerFailure('Local client pipe failed during: $op.');
+          }
           final diagnostic = _errors.join();
           final category = diagnostic.contains('stack overflow')
               ? 'stack overflow'
