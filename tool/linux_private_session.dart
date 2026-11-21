@@ -53,25 +53,45 @@ Future<void> main(List<String> arguments) => toolMain(() async {
   if (!Platform.isLinux) {
     throw const ToolFailure('Private Secret Service sessions require Linux.');
   }
+  await withPrivateLinuxSession(
+    (environment) async {
+      final child = await ManagedProcess.start(
+        command,
+        directory: Directory.current.path,
+        groupWrapper: '${repoRoot.path}/tool/lib/process_group.dart',
+        environment: environment,
+        mode: ProcessStartMode.inheritStdio,
+      );
+      try {
+        exitCode = await child.wait(child.exitCode);
+      } finally {
+        await child.stop();
+      }
+    },
+    keyring: keyring,
+    locked: locked,
+    prompter: prompter,
+  );
+});
+
+Future<void> withPrivateLinuxSession(
+  Future<void> Function(Map<String, String>) run, {
+  bool keyring = true,
+  bool locked = false,
+  bool prompter = false,
+}) async {
   final session = await _PrivateSession.start(
     keyring: keyring,
     locked: locked,
     prompter: prompter,
   );
   registerToolCleanup(session.close);
-  final child = await ManagedProcess.start(
-    command,
-    directory: Directory.current.path,
-    groupWrapper: '${repoRoot.path}/tool/lib/process_group.dart',
-    environment: session.environment,
-    mode: ProcessStartMode.inheritStdio,
-  );
   try {
-    exitCode = await child.wait(child.exitCode);
+    await run(session.environment);
   } finally {
-    await child.stop();
+    await session.close();
   }
-});
+}
 
 final class _PrivateSession {
   _PrivateSession._(this.root, this.environment, this._bus, this._keyring);

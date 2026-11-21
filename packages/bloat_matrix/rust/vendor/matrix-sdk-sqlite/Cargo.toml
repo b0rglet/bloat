@@ -136,7 +136,7 @@ features = [
 ]
 
 [dependencies.rusqlite]
-version = "0.40.2"
+version = "0.41.0"
 features = [
     "limits",
     "fallible_uint",

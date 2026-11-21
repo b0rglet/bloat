@@ -237,6 +237,12 @@ void main() {
       await Link('${bundle.path}/lib/link.so').create('libapp.so');
       await expectLater(audit(), fails('links are not permitted'));
       await Link('${bundle.path}/lib/link.so').delete();
+      if (!Platform.isWindows) {
+        final pipe = File('${bundle.path}/lib/pipe');
+        expect((await Process.run('mkfifo', [pipe.path])).exitCode, 0);
+        await expectLater(audit(), fails('Only regular files'));
+        await pipe.delete();
+      }
       await write('lib/plugin.so', utf8.encode('not an image'));
       await expectLater(audit(), fails('lib/plugin.so is not an ELF image'));
     });
@@ -356,8 +362,15 @@ void main() {
         );
         final entry = File('${share()}/applications/dev.slopbot.bloat.desktop')
             .readAsStringSync();
-        expect(entry, contains('Exec="${app()}/bloat" %u\n'));
-        expect(entry, contains('TryExec=${app()}/bloat\n'));
+        expect(entry, contains('DBusActivatable=true\n'));
+        expect(
+          entry.split('\n').where((line) => line.startsWith('Exec=')),
+          isEmpty,
+        );
+        final service = File(
+          '${share()}/dbus-1/services/dev.slopbot.bloat.service',
+        );
+        expect(service.readAsStringSync(), contains('Exec=${app()}/bloat\n'));
         expect(
           entry,
           contains('MimeType=x-scheme-handler/dev.slopbot.bloat;\n'),
@@ -400,10 +413,19 @@ void main() {
           Directory('${home.path}/.local/lib').listSync().map((e) => e.path),
           [app()],
         );
+        if (mimeapps.existsSync()) {
+          await mimeapps.writeAsString(
+            '[Default Applications]\n'
+            'x-scheme-handler/dev.slopbot.bloat=other.desktop;dev.slopbot.bloat.desktop;\n'
+            '[Added Associations]\n'
+            'x-scheme-handler/dev.slopbot.bloat=dev.slopbot.bloat.desktop;\n',
+          );
+        }
 
         final removed = await script('uninstall.sh');
         expect(removed.exitCode, 0, reason: '${removed.stderr}');
         expect(Directory(app()).existsSync(), isFalse);
+        expect(service.existsSync(), isFalse);
         expect(Link('${home.path}/.local/bin/bloat').existsSync(), isFalse);
         expect(
           File('${share()}/applications/dev.slopbot.bloat.desktop')
@@ -421,9 +443,10 @@ void main() {
           isFalse,
         );
         if (mimeapps.existsSync()) {
+          expect(mimeapps.readAsStringSync(), contains('=other.desktop;'));
           expect(
             mimeapps.readAsStringSync(),
-            isNot(contains('dev.slopbot.bloat')),
+            isNot(contains('dev.slopbot.bloat.desktop')),
           );
         }
         expect(account.existsSync(), isTrue);
@@ -438,23 +461,83 @@ void main() {
         expect(installed.exitCode, 0, reason: '${installed.stderr}');
         final lease = File('${share()}/dev.slopbot.bloat/instance.lock')
           ..createSync(recursive: true);
-        final holder = await Process.start('flock', [
+        final holder = await Process.start('sh', [
+          '-ec',
+          r'exec 9<"$1"; flock -xn 9; echo locked; read -r release',
+          'lease-holder',
           lease.path,
-          'sleep',
-          '30',
         ]);
         try {
-          await Future<void>.delayed(const Duration(milliseconds: 300));
+          expect(
+            await holder.stdout
+                .transform(utf8.decoder)
+                .transform(const LineSplitter())
+                .first,
+            'locked',
+          );
           for (final name in ['install.sh', 'uninstall.sh']) {
             final refused = await script(name);
             expect(refused.exitCode, isNot(0));
             expect('${refused.stderr}', contains('Bloat is running'));
           }
         } finally {
-          holder.kill();
+          holder.stdin.writeln('release');
+          await holder.stdin.close();
           await holder.exitCode;
         }
         expect(Directory(app()).existsSync(), isTrue);
+        final extra = File('${package.path}/bundle/unlisted.txt')
+          ..writeAsStringSync('fixture');
+        expect((await script('install.sh')).exitCode, isNot(0));
+        expect(File('${app()}/unlisted.txt').existsSync(), isFalse);
+        extra.deleteSync();
+        final empty = await Directory('${package.path}/bundle/unlisted-dir')
+            .create();
+        expect((await script('install.sh')).exitCode, isNot(0));
+        await empty.delete();
+        final link = Link('${package.path}/bundle/unlisted-link');
+        await link.create('bloat');
+        expect((await script('install.sh')).exitCode, isNot(0));
+        await link.delete();
+
+        // Inject an ordinary promotion failure and verify the old tree survives.
+        final sentinel = File('${app()}/previous-install')
+          ..writeAsStringSync('old');
+        final shim = await Directory('${root.path}/shim').create();
+        final move = File('${shim.path}/mv')
+          ..writeAsStringSync(
+            '#!/bin/sh\n'
+            r'case "$2" in */.bloat-install.*/bundle) exit 1 ;; esac'
+            '\n'
+            r'exec /bin/mv "$@"'
+            '\n',
+          );
+        await Process.run('chmod', ['755', move.path]);
+        final path = environment['PATH']!;
+        environment['PATH'] = '${shim.path}:$path';
+        expect((await script('install.sh')).exitCode, isNot(0));
+        environment['PATH'] = path;
+        expect(sentinel.readAsStringSync(), 'old');
+        final desktop = File(
+          '${share()}/applications/dev.slopbot.bloat.desktop',
+        )..writeAsStringSync('previous desktop entry');
+        final service = File(
+          '${share()}/dbus-1/services/dev.slopbot.bloat.service',
+        );
+        final oldService = service.readAsStringSync();
+        await move.writeAsString(
+          '#!/bin/sh\n'
+          r'case "$2:$3" in */next:*/metainfo/*) exit 1 ;; esac'
+          '\n'
+          r'exec /bin/mv "$@"'
+          '\n',
+        );
+        environment['PATH'] = '${shim.path}:$path';
+        expect((await script('install.sh')).exitCode, isNot(0));
+        environment['PATH'] = path;
+        expect(sentinel.readAsStringSync(), 'old');
+        expect(desktop.readAsStringSync(), 'previous desktop entry');
+        expect(service.readAsStringSync(), oldService);
         await File('${package.path}/bundle/lib/libbloat_core.so')
             .writeAsBytes([1, 2, 3]);
         final tampered = await script('install.sh');

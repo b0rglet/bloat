@@ -8,7 +8,7 @@
     "x86_64-unknown-linux-gnu"
   ],
   "scope": "target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
-  "cargo_lock_sha256": "beda6e7ef39a7d46dc7186cc8df86eded4dfc0e3f6bab6180f955c3eedd8213c",
+  "cargo_lock_sha256": "96008d92fc509340d11749dd70b0e93a65e4cd33fc70d123c07c2485aa9416a1",
   "checkout_inputs_sha256": {
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
     "apps/bloat/assets/emoji/emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
@@ -4944,7 +4944,7 @@
     },
     {
       "name": "libsqlite3-sys",
-      "version": "0.38.2",
+      "version": "0.39.1",
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
@@ -4956,18 +4956,13 @@
       "repository": "https://github.com/rusqlite/rusqlite",
       "source": {
         "kind": "crates.io",
-        "archive_sha256": "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8",
-        "url": "https://static.crates.io/crates/libsqlite3-sys/libsqlite3-sys-0.38.2.crate"
+        "archive_sha256": "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3",
+        "url": "https://static.crates.io/crates/libsqlite3-sys/libsqlite3-sys-0.39.1.crate"
       },
       "notices": [
         {
           "path": "LICENSE",
           "sha256": "c10c1f27337546471e5f7e4e97fdd398b35b9d4e126115dcd22de8d8e65abf6f",
-          "origin": "package"
-        },
-        {
-          "path": "sqlcipher/LICENSE",
-          "sha256": "ea4fcb309f14a22065e1ea45362d494d320012249ed865fe9c7c0946db754131",
           "origin": "package"
         }
       ]
@@ -5352,7 +5347,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-search",
         "upstream_archive_sha256": "2c19e7636e14fd01ce07856e3ed1bd116a00fa05661ea4b9b88f8970bb4b291d",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-search/matrix-sdk-search-0.19.1.crate",
-        "source_tree_sha256": "b49273b74c58b81be8bbcb420173f93207c25033fa20ae3d554cb740be993c8a"
+        "source_tree_sha256": "33288b3e62e4e5a8058af6f81f65f06a34196b2e8105093bd169bbb8d918dc11"
       },
       "notices": [
         {
@@ -5379,7 +5374,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite",
         "upstream_archive_sha256": "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-sqlite/matrix-sdk-sqlite-0.19.1.crate",
-        "source_tree_sha256": "18c782f7d5ba83a83b8f9960d4894013a7190d40f4b7ee46dd79a172a6a8758b"
+        "source_tree_sha256": "a2321cbbce3d715be4006c0202d8333631c245b789121285f16dc592c7c56027"
       },
       "notices": [
         {
@@ -5432,7 +5427,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-ui",
         "upstream_archive_sha256": "e43a190b56df060b5a901d0e783e04002612981d1fef9562a44bf69330bb5257",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-ui/matrix-sdk-ui-0.19.1.crate",
-        "source_tree_sha256": "7e5eee8d46c02eff4ddbcf65d5df917c7fcb9aaddd6a6402f0bb9680bbee8ff5"
+        "source_tree_sha256": "b82989643ac73b5e5666b53db24015ce22610e041fe31669140c97d3e0360052"
       },
       "notices": [
         {
@@ -5459,7 +5454,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "6c1edd69c51df283d2ce054d0e5eebcbaa79b9a1ef1f8b609f8d267122b0f1b0"
+        "source_tree_sha256": "971b7317f3d56b732c588fc9ce0ac9bc7e825c2eeb8aa15d4357acd9ece3f275"
       },
       "notices": [
         {
@@ -7482,7 +7477,7 @@
     },
     {
       "name": "rusqlite",
-      "version": "0.40.2",
+      "version": "0.41.1",
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
@@ -7494,8 +7489,8 @@
       "repository": "https://github.com/rusqlite/rusqlite",
       "source": {
         "kind": "crates.io",
-        "archive_sha256": "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3",
-        "url": "https://static.crates.io/crates/rusqlite/rusqlite-0.40.2.crate"
+        "archive_sha256": "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594",
+        "url": "https://static.crates.io/crates/rusqlite/rusqlite-0.41.1.crate"
       },
       "notices": [
         {
@@ -10412,7 +10407,7 @@
     },
     {
       "name": "vodozemac",
-      "version": "0.11.1",
+      "version": "0.11.2",
       "targets": [
         "aarch64-apple-darwin",
         "aarch64-pc-windows-msvc",
@@ -10424,8 +10419,8 @@
       "repository": "https://github.com/matrix-org/vodozemac",
       "source": {
         "kind": "crates.io",
-        "archive_sha256": "9e322119358132f5fa8e529de9ed9af4cd67ae71ffc6f12c133f75d5c4ec9637",
-        "url": "https://static.crates.io/crates/vodozemac/vodozemac-0.11.1.crate"
+        "archive_sha256": "cafdb6875115a436251b280d741286a9cec7fc4daab0588ea26481dd8e2bab2f",
+        "url": "https://static.crates.io/crates/vodozemac/vodozemac-0.11.2.crate"
       },
       "notices": [
         {

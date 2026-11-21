@@ -134,7 +134,51 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = 4
  
  [[package]]
-@@ -1237,8 +1240,6 @@
+@@ -39,6 +42,7 @@
+  "cipher",
+  "cpubits",
+  "cpufeatures 0.3.0",
++ "zeroize",
+ ]
+ 
+ [[package]]
+@@ -583,6 +587,7 @@
+  "cipher",
+  "cpufeatures 0.3.0",
+  "rand_core 0.10.1",
++ "zeroize",
+ ]
+ 
+ [[package]]
+@@ -595,6 +600,7 @@
+  "chacha20",
+  "cipher",
+  "poly1305",
++ "zeroize",
+ ]
+ 
+ [[package]]
+@@ -620,6 +626,7 @@
+  "block-buffer 0.12.1",
+  "crypto-common 0.2.2",
+  "inout",
++ "zeroize",
+ ]
+ 
+ [[package]]
+@@ -1009,9 +1016,9 @@
+ 
+ [[package]]
+ name = "der"
+-version = "0.8.1"
++version = "0.8.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a69dedd701da44b0536442edf09c81a64b0ab97a7a4a5e3d1971f00027cbc63d"
++checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
+ dependencies = [
+  "const-oid 0.10.2",
+  "zeroize",
+@@ -1237,8 +1244,6 @@
  [[package]]
  name = "eyeball"
  version = "0.8.8"
@@ -143,7 +187,43 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "futures-core",
   "readlock",
-@@ -2543,8 +2544,6 @@
+@@ -1763,6 +1768,7 @@
+ checksum = "818356c5132c1fede50f837ca96afbe78ff42413047f4abb886217845e1b6c8c"
+ dependencies = [
+  "typenum",
++ "zeroize",
+ ]
+ 
+ [[package]]
+@@ -2086,15 +2092,6 @@
+ 
+ [[package]]
+ name = "itertools"
+-version = "0.10.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b0fd2260e829bddf4cb6ea802289de2f86d6a7a690192fbe91b3f46e0f2c8473"
+-dependencies = [
+- "either",
+-]
+-
+-[[package]]
+-name = "itertools"
+ version = "0.14.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
+@@ -2257,9 +2254,9 @@
+ 
+ [[package]]
+ name = "libsqlite3-sys"
+-version = "0.38.2"
++version = "0.39.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
++checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
+ dependencies = [
+  "cc",
+  "pkg-config",
+@@ -2543,8 +2540,6 @@
  [[package]]
  name = "matrix-sdk-common"
  version = "0.19.1"
@@ -152,7 +232,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "eyeball-im",
   "futures-core",
-@@ -2672,8 +2671,6 @@
+@@ -2672,8 +2667,6 @@
  [[package]]
  name = "matrix-sdk-search"
  version = "0.19.1"
@@ -161,7 +241,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aes",
   "byteorder",
-@@ -2694,8 +2691,6 @@
+@@ -2694,8 +2687,6 @@
  [[package]]
  name = "matrix-sdk-sqlite"
  version = "0.19.1"
@@ -170,7 +250,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "as_variant",
   "async-trait",
-@@ -2705,6 +2700,7 @@
+@@ -2705,6 +2696,7 @@
   "itertools 0.15.0",
   "matrix-sdk-base",
   "matrix-sdk-crypto",
@@ -178,7 +258,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "matrix-sdk-store-encryption",
   "num_cpus",
   "rmp-serde",
-@@ -2713,6 +2709,8 @@
+@@ -2713,6 +2705,8 @@
   "serde",
   "serde_json",
   "serde_path_to_error",
@@ -187,6 +267,75 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "thiserror 2.0.20",
   "tokio",
   "tracing",
+@@ -3189,8 +3183,8 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
+ dependencies = [
+- "der 0.8.1",
+- "spki 0.8.0",
++ "der 0.8.3",
++ "spki 0.8.1",
+ ]
+ 
+ [[package]]
+@@ -3296,7 +3290,7 @@
+ checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
+ dependencies = [
+  "anyhow",
+- "itertools 0.10.5",
++ "itertools 0.14.0",
+  "proc-macro2",
+  "quote",
+  "syn 2.0.119",
+@@ -3839,9 +3833,9 @@
+ 
+ [[package]]
+ name = "rusqlite"
+-version = "0.40.2"
++version = "0.41.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3"
++checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
+ dependencies = [
+  "bitflags",
+  "fallible-iterator",
+@@ -4343,12 +4337,12 @@
+ 
+ [[package]]
+ name = "spki"
+-version = "0.8.0"
++version = "0.8.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1d9efca8738c78ee9484207732f728b1ef517bbb1833d6fc0879ca898a522f6f"
++checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
+ dependencies = [
+  "base64ct",
+- "der 0.8.1",
++ "der 0.8.3",
+ ]
+ 
+ [[package]]
+@@ -4616,7 +4610,7 @@
+ checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+ dependencies = [
+  "fastrand",
+- "getrandom 0.4.3",
++ "getrandom 0.3.4",
+  "once_cell",
+  "rustix",
+  "windows-sys 0.52.0",
+@@ -5281,9 +5275,9 @@
+ 
+ [[package]]
+ name = "vodozemac"
+-version = "0.11.0"
++version = "0.11.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ba935af014ca0ae5fb468daa51da81a8a0df7daad23c052c878b7c690cdf2574"
++checksum = "cafdb6875115a436251b280d741286a9cec7fc4daab0588ea26481dd8e2bab2f"
+ dependencies = [
+  "aes",
+  "arrayvec",
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml
 +++ b/Cargo.toml
@@ -1329,12 +1478,10 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          let mut request = set_presence_status::v3::Request::new(user_id, presence);
          request.status_msg = status_msg;
  
-@@ -901,6 +937,36 @@
-     /// Get a reference to the event cache store.
-     pub fn event_cache_store(&self) -> &EventCacheStoreLock {
+@@ -903,6 +939,36 @@
          self.base_client().event_cache_store()
-+    }
-+
+     }
+ 
 +    /// Local SDK event store for reading the account's persisted thread receipts.
 +    #[cfg(feature = "sqlite")]
 +    pub fn local_thread_store(&self) -> Option<&matrix_sdk_sqlite::SqliteEventCacheStore> {
@@ -1363,9 +1510,11 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 +        if let Some(store) = &self.inner.local_search_store {
 +            store.close_local_search().await;
 +        }
-     }
- 
++    }
++
      /// Get a reference to the media store.
+     pub fn media_store(&self) -> &MediaStoreLock {
+         self.base_client().media_store()
 @@ -1239,7 +1305,10 @@
      ) -> Result<impl Stream<Item = BeaconInfoUpdate> + use<>> {
          let observer = self.observe_events::<OriginalSyncBeaconInfoEvent, Room>();

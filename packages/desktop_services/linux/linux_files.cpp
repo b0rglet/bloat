@@ -2,6 +2,9 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
 #include <unistd.h>
 
 #include <algorithm>
@@ -75,6 +78,7 @@ class MemorySource final : public Source {
 struct Export {
   std::string path, directory, staging;
   int fd = -1;
+  std::optional<struct stat> original;
   bool published = false;
   ~Export() {
     if (fd >= 0) close(fd);
@@ -158,8 +162,10 @@ std::vector<std::string> LocalPaths(const std::vector<std::string>& uris) {
   for (const auto& uri : uris) {
     if (uri.empty() || uri[0] == '#') continue;
     if (paths.size() == LinuxFiles::kMaxCount) throw FileFailure{"Choose at most four files."};
-    g_autofree char* path = g_filename_from_uri(uri.c_str(), nullptr, nullptr);
-    if (path == nullptr) throw FileFailure{"Only files on this computer can be attached."};
+    g_autofree char* host = nullptr;
+    g_autofree char* path = g_filename_from_uri(uri.c_str(), &host, nullptr);
+    if (path == nullptr || (host != nullptr && g_ascii_strcasecmp(host, "localhost") != 0))
+      throw FileFailure{"Only files on this computer can be attached."};
     paths.emplace_back(path);
   }
   return paths;
@@ -180,6 +186,42 @@ void WriteAll(int fd, const std::uint8_t* data, std::size_t size) {
   }
 }
 
+bool SameDestination(const struct stat& a, const struct stat& b) {
+  if (a.st_dev != b.st_dev || a.st_ino != b.st_ino || a.st_nlink != b.st_nlink ||
+      a.st_uid != b.st_uid || a.st_gid != b.st_gid || a.st_mode != b.st_mode)
+    return false;
+#ifdef __APPLE__
+  return a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec && a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec;
+#else
+  return a.st_ctim.tv_sec == b.st_ctim.tv_sec && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+#endif
+}
+
+#ifdef __linux__
+// Copy the kernel's POSIX access ACL unchanged. Removing an inherited ACL is
+// equally important when the original file had only its basic mode bits.
+void CopyAccessAcl(const std::string& path, const struct stat& original, int destination) {
+  constexpr char attribute[] = "system.posix_acl_access";
+  const FileFailure failure{"The destination's access controls could not be preserved. Choose another filename."};
+  const int source = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW | O_NOCTTY);
+  if (source < 0) throw failure;
+  struct stat current {};
+  bool copied = false;
+  if (fstat(source, &current) == 0 && SameDestination(current, original)) {
+    // Linux limits a single extended attribute to 64 KiB.
+    std::uint8_t acl[65536];
+    const auto size = fgetxattr(source, attribute, acl, sizeof(acl));
+    if (size >= 0) {
+      copied = fsetxattr(destination, attribute, acl, static_cast<std::size_t>(size), 0) == 0;
+    } else if (errno == ENODATA || errno == ENOTSUP) {
+      copied = fremovexattr(destination, attribute) == 0 || errno == ENODATA || errno == ENOTSUP;
+    }
+  }
+  close(source);
+  if (!copied) throw failure;
+}
+#endif
+
 std::shared_ptr<Export> OpenExport(const std::string& path) {
   const auto slash = path.rfind('/');
   if (path.empty() || path[0] != '/' || slash + 1 == path.size())
@@ -195,6 +237,7 @@ std::shared_ptr<Export> OpenExport(const std::string& path) {
     if (S_ISLNK(previous.st_mode))
       throw FileFailure{"This destination is a link. Choose another filename."};
     if (!S_ISREG(previous.st_mode)) throw FileFailure{"Choose a regular file as the destination."};
+    writer->original = previous;
     // Renaming over a file with other links would silently separate them.
     if (previous.st_nlink > 1)
       throw FileFailure{"This destination has other hard links. Choose another filename."};
@@ -219,6 +262,9 @@ std::shared_ptr<Export> OpenExport(const std::string& path) {
     if (!owner || fchown(writer->fd, static_cast<uid_t>(-1), previous.st_gid) != 0 ||
         fchmod(writer->fd, previous.st_mode & 0777) != 0)
       throw FileFailure{"The destination's permissions could not be preserved. Choose another filename."};
+#ifdef __linux__
+    CopyAccessAcl(path, previous, writer->fd);
+#endif
   }
   return writer;
 }
@@ -228,9 +274,25 @@ void CommitExport(Export& writer) {
   const auto closed = close(writer.fd);
   writer.fd = -1;
   if (closed != 0) throw FileFailure{"The selected destination could not be fully saved."};
-  if (rename(writer.staging.c_str(), writer.path.c_str()) != 0)
-    throw FileFailure{"The completed file could not replace the selected destination."};
-  writer.published = true;
+  if (writer.original) {
+    struct stat current {};
+    if (lstat(writer.path.c_str(), &current) != 0 || !SameDestination(*writer.original, current))
+      throw FileFailure{"The destination changed during export. Choose it again."};
+    if (rename(writer.staging.c_str(), writer.path.c_str()) != 0)
+      throw FileFailure{"The completed file could not replace the selected destination."};
+    writer.published = true;
+  } else {
+    // An entry created since the save dialog must never be overwritten.
+#ifdef __linux__
+    if (renameat2(AT_FDCWD, writer.staging.c_str(), AT_FDCWD, writer.path.c_str(), RENAME_NOREPLACE) == 0)
+      writer.published = true;
+    else if (errno != ENOSYS && errno != EINVAL && errno != ENOTSUP)
+      throw FileFailure{"The completed file could not be saved at the selected destination."};
+#endif
+    if (!writer.published && link(writer.staging.c_str(), writer.path.c_str()) != 0)
+      throw FileFailure{"The completed file could not be saved at the selected destination."};
+    // Destruction removes the staging name, leaving the published link.
+  }
   // Persist the new directory entry; the data is already durable.
   const int directory = open(writer.directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (directory >= 0) {

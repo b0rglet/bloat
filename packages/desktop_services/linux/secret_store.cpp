@@ -111,9 +111,9 @@ class SecretServiceStore final : public LinuxRecordStore,
   }
 
   void Search(const SecretSchema* schema, GHashTable* attributes,
-              bool load_secrets, ItemList& result) {
+              bool load_secrets, ItemList& result, bool unlock = true) {
     auto flags = static_cast<SecretSearchFlags>(
-        SECRET_SEARCH_ALL | SECRET_SEARCH_UNLOCK |
+        SECRET_SEARCH_ALL | (unlock ? SECRET_SEARCH_UNLOCK : SECRET_SEARCH_NONE) |
         (load_secrets ? SECRET_SEARCH_LOAD_SECRETS : SECRET_SEARCH_NONE));
     g_autoptr(GError) error = nullptr;
     GList* found = secret_service_search_sync(Service(), schema, attributes,
@@ -205,10 +205,31 @@ class SecretServiceStore final : public LinuxRecordStore,
     g_autoptr(GHashTable) attributes = NewAttributes();
     g_hash_table_insert(attributes, const_cast<char*>("account"),
                         const_cast<char*>(legacy_account_.c_str()));
+    if (receipt) {
+      // The committed record set is authoritative. A missing or different
+      // leftover can be from an interrupted cleanup or a later legacy client.
+      // Only delete an exact match. Never reimport it or block the new store.
+      if (*receipt == "absent") return;
+      try {
+        ItemList leftovers;
+        Search(nullptr, attributes, true, leftovers, false);
+        for (auto* item : leftovers.items) {
+          Bytes secret;
+          Secret(item, secret);
+          g_autofree gchar* hash = g_compute_checksum_for_data(
+              G_CHECKSUM_SHA256, secret.bytes.data(), secret.bytes.size());
+          if (*receipt == hash)
+            secret_item_delete_sync(item, cancellable_, nullptr);
+        }
+      } catch (const StoreFailure&) {
+        // Locked legacy records may be cleaned up on a later open.
+      }
+      return;
+    }
     ItemList legacy;
     Search(nullptr, attributes, true, legacy);
     if (legacy.items.empty()) {
-      if (!receipt) store_.Import({}, kLegacyReceipt, "absent");
+      store_.Import({}, kLegacyReceipt, "absent");
       return;
     }
     // Older builds could leave more than one item; the plugin rewrote its
@@ -230,20 +251,16 @@ class SecretServiceStore final : public LinuxRecordStore,
     const auto& source = secrets[newest].bytes;
     g_autofree gchar* hash = g_compute_checksum_for_data(
         G_CHECKSUM_SHA256, source.data(), source.size());
-    if (receipt && *receipt != hash) throw StoreFailure(StoreError::kCorrupt);
-    if (!receipt) {
-      // The plugin treated an empty secret as an empty object.
-      std::map<std::string, std::string> records;
-      RecordsGuard guard{records};
-      if (!source.empty()) records = DecodeLegacyRecords(source);
-      store_.Import(records, kLegacyReceipt, hash);
-      if (store_.Get(kLegacyReceipt) != std::string(hash)) Unavailable();
-    }
-    // A crash or failure before every item is removed retries this cleanup
-    // using the committed receipt.
+    std::map<std::string, std::string> records;
+    RecordsGuard guard{records};
+    if (!source.empty()) records = DecodeLegacyRecords(source);
+    store_.Import(records, kLegacyReceipt, hash);
+    if (store_.Get(kLegacyReceipt) != std::string(hash)) Unavailable();
+
+    // Keep the item named by the receipt until the older duplicates are gone.
+    std::swap(legacy.items[newest], legacy.items.back());
     for (auto* item : legacy.items) {
-      g_autoptr(GError) error = nullptr;
-      if (!secret_item_delete_sync(item, cancellable_, &error)) Unavailable();
+      if (!secret_item_delete_sync(item, cancellable_, nullptr)) break;
     }
   }
 

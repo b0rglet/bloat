@@ -1,5 +1,7 @@
 #include "linux_browser.h"
 
+#include <gio/gdesktopappinfo.h>
+
 #include <memory>
 #include <utility>
 
@@ -64,10 +66,15 @@ bool LinuxBrowserSignIn::Routes(const std::string& scheme) const {
   if (object == nullptr || scheme.empty()) return false;
   auto* application = G_APPLICATION(object);
   const char* identifier = g_application_get_application_id(application);
-  if (identifier == nullptr || !(g_application_get_flags(application) & G_APPLICATION_HANDLES_OPEN))
+  if (identifier == nullptr || !g_application_get_is_registered(application) ||
+      g_application_get_dbus_connection(application) == nullptr ||
+      !(g_application_get_flags(application) & G_APPLICATION_HANDLES_OPEN))
     return false;
   g_autoptr(GAppInfo) handler = g_app_info_get_default_for_uri_scheme(scheme.c_str());
-  return handler != nullptr && g_app_info_get_id(handler) != nullptr &&
+  return handler != nullptr && G_IS_DESKTOP_APP_INFO(handler) &&
+         g_desktop_app_info_get_boolean(G_DESKTOP_APP_INFO(handler), "DBusActivatable") &&
+         !g_desktop_app_info_has_key(G_DESKTOP_APP_INFO(handler), "Exec") &&
+         g_app_info_get_id(handler) != nullptr &&
          std::string(g_app_info_get_id(handler)) == std::string(identifier) + ".desktop";
 }
 

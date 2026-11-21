@@ -21,15 +21,12 @@ target_compile_features(linux_secret_store_test PRIVATE cxx_std_20)
 target_compile_options(linux_secret_store_test PRIVATE -Wall -Wextra -Werror -pedantic)
 target_include_directories(linux_secret_store_test PRIVATE ../../windows)
 target_link_libraries(linux_secret_store_test PRIVATE PkgConfig::GIO PkgConfig::LIBSECRET)
-add_test(NAME linux_secret_store_test COMMAND linux_secret_store_test)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_test(NAME linux_secret_store_test COMMAND linux_secret_store_test)
+else()
+  add_test(NAME linux_secret_store_test COMMAND linux_secret_store_test --worker-only)
+endif()
 set_tests_properties(linux_secret_store_test PROPERTIES TIMEOUT 90)
-# Launcher badges on a private bus; settings entries from private directories.
-add_executable(linux_desktop_shell_test desktop_shell_test.cpp ../desktop_shell.cpp)
-target_compile_features(linux_desktop_shell_test PRIVATE cxx_std_20)
-target_compile_options(linux_desktop_shell_test PRIVATE -Wall -Wextra -Werror -pedantic)
-target_link_libraries(linux_desktop_shell_test PRIVATE PkgConfig::GIO PkgConfig::GIO_UNIX)
-add_test(NAME linux_desktop_shell_test COMMAND linux_desktop_shell_test)
-set_tests_properties(linux_desktop_shell_test PROPERTIES TIMEOUT 45)
 # Headless file service checks. `linux_files_test --desktop` adds the real
 # clipboard and drag and drop on a disposable X11 display.
 add_executable(linux_files_test linux_files_test.cpp ../linux_files.cpp)
@@ -39,16 +36,26 @@ target_include_directories(linux_files_test PRIVATE ../../windows)
 target_link_libraries(linux_files_test PRIVATE PkgConfig::GTK)
 add_test(NAME linux_files_test COMMAND linux_files_test)
 set_tests_properties(linux_files_test PROPERTIES TIMEOUT 60)
-# Browser sign-in against private desktop entries and a fake browser.
-add_executable(linux_browser_test linux_browser_test.cpp ../linux_browser.cpp
-  ../../windows/startup_router.cpp ../../windows/protected_store.cpp ../../windows/desktop_codec.cpp
-  ../../common/notification_gate.cpp)
-target_compile_features(linux_browser_test PRIVATE cxx_std_20)
-target_compile_options(linux_browser_test PRIVATE -Wall -Wextra -Werror -pedantic)
-target_include_directories(linux_browser_test PRIVATE ../../windows)
-target_link_libraries(linux_browser_test PRIVATE PkgConfig::GIO)
-add_test(NAME linux_browser_test COMMAND linux_browser_test)
-set_tests_properties(linux_browser_test PROPERTIES TIMEOUT 45)
+# GLib only provides the freedesktop application database on Linux.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Launcher badges on a private bus; settings entries from private directories.
+  add_executable(linux_desktop_shell_test desktop_shell_test.cpp ../desktop_shell.cpp)
+  target_compile_features(linux_desktop_shell_test PRIVATE cxx_std_20)
+  target_compile_options(linux_desktop_shell_test PRIVATE -Wall -Wextra -Werror -pedantic)
+  target_link_libraries(linux_desktop_shell_test PRIVATE PkgConfig::GIO PkgConfig::GIO_UNIX)
+  add_test(NAME linux_desktop_shell_test COMMAND linux_desktop_shell_test)
+  set_tests_properties(linux_desktop_shell_test PROPERTIES TIMEOUT 45)
+  # Browser sign-in against private desktop entries and a fake browser.
+  add_executable(linux_browser_test linux_browser_test.cpp ../linux_browser.cpp
+    ../../windows/startup_router.cpp ../../windows/protected_store.cpp ../../windows/desktop_codec.cpp
+    ../../common/notification_gate.cpp)
+  target_compile_features(linux_browser_test PRIVATE cxx_std_20)
+  target_compile_options(linux_browser_test PRIVATE -Wall -Wextra -Werror -pedantic)
+  target_include_directories(linux_browser_test PRIVATE ../../windows)
+  target_link_libraries(linux_browser_test PRIVATE PkgConfig::GIO_UNIX)
+  add_test(NAME linux_browser_test COMMAND linux_browser_test)
+  set_tests_properties(linux_browser_test PROPERTIES TIMEOUT 45)
+endif()
 add_executable(notification_gate_test ../../windows/test/notification_gate_test.cpp ../../common/notification_gate.cpp)
 target_compile_features(notification_gate_test PRIVATE cxx_std_20)
 target_compile_options(notification_gate_test PRIVATE -Wall -Wextra -Werror -pedantic)
@@ -57,7 +64,7 @@ add_test(NAME notification_gate_test COMMAND notification_gate_test)
 # Compile real Flutter channel/codec implementations without the engine. Supply
 # the pinned Flutter source root (the directory containing engine/src/flutter).
 set(BLOAT_FLUTTER_SOURCE "" CACHE PATH "Pinned Flutter source checkout")
-if(BLOAT_FLUTTER_SOURCE)
+if(BLOAT_FLUTTER_SOURCE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(FLUTTER_ENGINE "${BLOAT_FLUTTER_SOURCE}/engine/src")
   set(FLUTTER_LINUX "${FLUTTER_ENGINE}/flutter/shell/platform/linux")
   # The engine is built with Clang upstream. Compile its test support without

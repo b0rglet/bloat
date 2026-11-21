@@ -404,12 +404,15 @@ void TestLegacyImport(TestKeyring& keyring) {
     CHECK(!store->Get("other"));
     CHECK(keyring.Count("account", account) == 0);
   }
-  // A different legacy item after the import is not guessed at: it fails
-  // closed and is preserved.
+  // An interrupted older build can leave a different duplicate behind.
+  // The committed store remains usable; the unrecognized item is preserved.
   keyring.StoreLegacy(application, R"({"other":"changed"})");
   {
     auto store = NewSecretServiceStore(application, "Legacy test");
-    CHECK(Failure([&] { store->Get("other"); }) == StoreError::kCorrupt);
+    CHECK(!store->Get("other"));
+    CHECK(store->Get("bloat.account.v1") == std::optional<std::string>(R"({"storeId":"0123"})"));
+    store->Put("still-usable", "yes");
+    CHECK(store->Get("still-usable") == std::optional<std::string>("yes"));
     CHECK(keyring.Count("account", account) == 1);
   }
 }
@@ -472,7 +475,7 @@ void TestLockedKeyring(TestKeyring& keyring) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0);
   std::puts("Storage thread ordering and reply context");
   TestWorkerOrderAndContext();
@@ -480,6 +483,7 @@ int main() {
   TestBlockedStoreKeepsMainLoopRunning();
   std::puts("Storage thread cancellation");
   TestDestructionCancelsBlockedRequest();
+  if (argc == 2 && std::string(argv[1]) == "--worker-only") return 0;
   TestKeyring keyring;
   std::puts("Secret Service records");
   TestRecords(keyring);

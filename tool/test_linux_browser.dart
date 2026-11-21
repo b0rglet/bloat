@@ -6,7 +6,6 @@
 // tool/linux_test_browser.dart and Bloat's callback scheme to the test build's
 // desktop entry, so neither the user's browser nor their desktop entries are
 // involved. Run on any display; the app window is shown.
-import 'dart:ffi';
 import 'dart:io';
 
 import 'lib/desktop_acceptance.dart';
@@ -29,13 +28,12 @@ Future<void> main() => cli(() async {
       final applications = Directory('$directory/share/applications');
       await applications.create(recursive: true);
       final config = await privateDirectory(Directory('$directory/config'));
-      final arch = Abi.current() == Abi.linuxArm64 ? 'arm64' : 'x64';
-      final bundle = atRoot('apps/bloat/build/linux/$arch/debug/bundle/bloat');
-      await File('${applications.path}/dev.slopbot.bloat.desktop')
-          .writeAsString(
-            '[Desktop Entry]\nType=Application\nName=Bloat\nExec=$bundle %u\n'
-            'MimeType=x-scheme-handler/dev.slopbot.bloat;\n',
-          );
+      await File(
+        '${applications.path}/dev.slopbot.bloat.desktop',
+      ).writeAsString(
+        '[Desktop Entry]\nType=Application\nName=Bloat\nDBusActivatable=true\n'
+        'MimeType=x-scheme-handler/dev.slopbot.bloat;\n',
+      );
       // Record at spawn time whether the UI was ready; Dart starts slowly.
       final launcher = File('${state.path}/browser.sh');
       await launcher.writeAsString(

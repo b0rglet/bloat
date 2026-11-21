@@ -85,7 +85,7 @@ void TestUrls() {
 
 void TestSignIn() {
   g_autoptr(GApplication) application = g_application_new("dev.slopbot.BrowserTest",
-      static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_OPEN | G_APPLICATION_NON_UNIQUE));
+      G_APPLICATION_HANDLES_OPEN);
   assert(g_application_register(application, nullptr, nullptr));
   LinuxBrowserSignIn browser(application);
   assert(browser.Available());
@@ -112,8 +112,12 @@ void TestSignIn() {
   Open(application, "other.scheme:/auth/callback?code=x");
   Open(application, "file:///tmp/document.txt");
   assert(!signed_in.done);
-  Open(application, "dev.slopbot.browsertest:/auth/callback?code=abc&state=s");
-  assert(signed_in.done && signed_in.code.empty());
+  // Exercise the same desktop URI dispatch as the browser. This entry has
+  // no executable. Only the running application's private bus can deliver it.
+  assert(g_app_info_launch_default_for_uri(
+      "dev.slopbot.browsertest:/auth/callback?code=abc&state=s", nullptr, nullptr));
+  Until([&] { return signed_in.done; });
+  assert(signed_in.code.empty());
   assert(signed_in.callback == "dev.slopbot.browsertest:/auth/callback?code=abc&state=s");
   // Without a pending request a callback is ignored.
   assert(!browser.Deliver("dev.slopbot.browsertest:/auth/callback?code=late"));
@@ -148,6 +152,10 @@ void TestSignIn() {
       static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_OPEN | G_APPLICATION_NON_UNIQUE));
   assert(!LinuxBrowserSignIn(unknown).Available());
   assert(!LinuxBrowserSignIn(nullptr).Available());
+  g_autoptr(GApplication) legacy = g_application_new("dev.slopbot.LegacyTest",
+                                                     G_APPLICATION_HANDLES_OPEN);
+  assert(g_application_register(legacy, nullptr, nullptr));
+  assert(!LinuxBrowserSignIn(legacy).Available());
 }
 
 }  // namespace
@@ -167,24 +175,30 @@ int main() {
         "/browser %u\nMimeType=x-scheme-handler/https;\n");
   // Application IDs map to desktop file names; the callback scheme is lower case.
   Write(applications + "dev.slopbot.BrowserTest.desktop",
-        "[Desktop Entry]\nType=Application\nName=Browser test\nExec=" + root +
-        "/app %u\nMimeType=x-scheme-handler/dev.slopbot.browsertest;\n");
+        "[Desktop Entry]\nType=Application\nName=Browser test\nDBusActivatable=true\n"
+        "MimeType=x-scheme-handler/dev.slopbot.browsertest;\n");
+  Write(applications + "dev.slopbot.LegacyTest.desktop",
+        "[Desktop Entry]\nType=Application\nName=Legacy test\nDBusActivatable=true\nExec=" +
+        root + "/app %u\nMimeType=x-scheme-handler/dev.slopbot.legacytest;\n");
   // As installed: GIO resolves a private scheme from mimeapps.list or an
   // indexed desktop database, not from an unindexed entry alone.
   Write(root + "/config/mimeapps.list",
         "[Default Applications]\nx-scheme-handler/https=fake-browser.desktop\n"
-        "x-scheme-handler/dev.slopbot.browsertest=dev.slopbot.BrowserTest.desktop\n");
+        "x-scheme-handler/dev.slopbot.browsertest=dev.slopbot.BrowserTest.desktop\n"
+        "x-scheme-handler/dev.slopbot.legacytest=dev.slopbot.LegacyTest.desktop\n");
   // Set before GIO builds its desktop file index.
   g_setenv("XDG_DATA_HOME", (root + "/data").c_str(), TRUE);
   g_setenv("XDG_CONFIG_HOME", (root + "/config").c_str(), TRUE);
   g_setenv("XDG_DATA_DIRS", (root + "/system").c_str(), TRUE);
   g_setenv("XDG_CONFIG_DIRS", (root + "/system").c_str(), TRUE);
-  g_setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bloat-test-bus", TRUE);
+  g_autoptr(GTestDBus) bus = g_test_dbus_new(G_TEST_DBUS_NONE);
+  g_test_dbus_up(bus);
   g_setenv("GIO_USE_VFS", "local", TRUE);
   std::puts("Browser URLs");
   TestUrls();
   std::puts("Browser sign-in");
   TestSignIn();
+  g_test_dbus_down(bus);
   // GIO may add its own files (such as caches) under the private directories.
   RemoveTree(root);
   std::puts("Linux browser sign-in tests passed");

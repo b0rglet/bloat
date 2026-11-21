@@ -24,8 +24,7 @@ case $prefix in
   /*) ;;
   *) fail "the prefix must be an absolute path." ;;
 esac
-# The desktop entry quotes the path; keep it to characters that need no
-# further escaping there.
+# The D-Bus service uses the executable path directly.
 case $prefix in
   *[!A-Za-z0-9._/+@-]*) fail "the prefix may contain only letters, digits and . _ / + @ -" ;;
 esac
@@ -33,49 +32,114 @@ prefix=${prefix%/}
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required."
-(cd "$here" && sha256sum --quiet --strict -c SHA256SUMS) ||
-  fail "the package is incomplete or was modified."
-
-# The running application holds this lease; never replace it underneath.
-lease=${XDG_DATA_HOME:-$HOME/.local/share}/dev.slopbot.bloat/instance.lock
-if [ -e "$lease" ]; then
-  if command -v flock >/dev/null 2>&1; then
-    flock -n "$lease" true || fail "Bloat is running. Quit it, then run the installer again."
-  else
-    warn "flock is unavailable, so a running Bloat could not be detected."
-  fi
-fi
+# Keep the application lease throughout the operation, including on a first install.
+command -v flock >/dev/null 2>&1 || fail "flock is required."
+lease_dir=${XDG_DATA_HOME:-$HOME/.local/share}/dev.slopbot.bloat
+(umask 077; mkdir -p "$lease_dir")
+[ ! -L "$lease_dir" ] && [ "$(stat -c '%u:%a' "$lease_dir")" = "$(id -u):700" ] ||
+  fail "the application data directory must be private."
+lease=$lease_dir/instance.lock
+[ ! -L "$lease" ] && { [ ! -e "$lease" ] || [ -f "$lease" ]; } || fail "invalid application lease."
+(umask 077; : >> "$lease")
+exec 9<>"$lease"
+case $(stat -Lc '%u:%h:%a' /proc/self/fd/9) in
+  "$(id -u):1:"[0-7]00) ;;
+  *) fail "invalid application lease." ;;
+esac
+flock -xn 9 || fail "Bloat is running. Quit it, then try again."
 
 app=$prefix/lib/dev.slopbot.bloat
 share=$prefix/share
-mkdir -p "$prefix/lib" "$prefix/bin" "$share/applications" "$share/metainfo"
-staging=$app.new.$$
-previous=$app.old.$$
-trap 'rm -rf "$staging" "$previous"' EXIT
-cp -R "$here/bundle" "$staging"
-(cd "$staging" && sed -n 's#^\([0-9a-f]\{64\}\)  bundle/#\1  #p' "$here/SHA256SUMS" |
-  sha256sum --quiet --strict -c -) || fail "the copied files could not be verified."
-if [ -d "$app" ]; then mv "$app" "$previous"; fi
-mv "$staging" "$app"
-rm -rf "$previous"
+previous=$app.previous
+mkdir -p "$prefix/lib" "$prefix/bin" "$share/applications" "$share/metainfo" "$share/dbus-1/services"
+work=$(mktemp -d "$prefix/lib/.bloat-install.XXXXXXXX") || fail "cannot create staging directory."
+promoting=false
+first_install=false
+cleanup() {
+  result=$?
+  trap - EXIT HUP INT TERM
+  if [ "$result" -ne 0 ] && [ "$promoting" = true ]; then
+    if [ -d "$previous" ]; then
+      if [ -e "$app" ]; then mv -T "$app" "$work/failed" || exit "$result"; fi
+      mv -T "$previous" "$app" || exit "$result"
+    elif [ "$first_install" = true ] && [ -d "$app" ]; then
+      mv -T "$app" "$work/failed" || exit "$result"
+    fi
+    while IFS= read -r relative; do
+      saved=$work/original/$relative
+      if [ -e "$saved" ] || [ -L "$saved" ]; then
+        mv -T "$saved" "$prefix/$relative" || exit "$result"
+      else
+        rm -f -- "$prefix/$relative" || exit "$result"
+      fi
+    done < "$work/published"
+  fi
+  rm -rf -- "$work"
+  exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+# Compare the complete tree, using only paths enumerated inside it.
+verify_bundle() {
+  [ -d "$1/bundle" ] && [ ! -L "$1/bundle" ] || return 1
+  (cd "$1" && find bundle \( ! -type d ! -type f -o -type d -empty \) -print -quit) > "$work/special" || return 1
+  [ ! -s "$work/special" ] || return 1
+  (cd "$1" && find bundle -type f -exec sha256sum -- {} +) > "$work/hashes" || return 1
+  LC_ALL=C sort "$work/hashes" > "$work/actual" || return 1
+  [ -s "$work/actual" ] && cmp -s "$work/actual" "$work/expected"
+}
+LC_ALL=C sort "$here/SHA256SUMS" > "$work/expected"
+verify_bundle "$here" || fail "the package is incomplete or was modified."
+cp -R -P -- "$here/bundle" "$work/bundle"
+verify_bundle "$work" || fail "the copied files could not be verified."
+[ -x "$work/bundle/bloat" ] || fail "the application is not executable."
+chmod -R a-s,go-w "$work/bundle"
+
+# Each desktop file or link is published by rename. Keep its original for
+# rollback if a later part of the upgrade fails.
+publish() {
+  relative=$1
+  dest=$prefix/$relative
+  saved=$work/original/$relative
+  mkdir -p "$(dirname "$dest")" "$(dirname "$saved")"
+  if [ -L "$dest" ] || [ -f "$dest" ]; then
+    cp -Pp -- "$dest" "$saved"
+  elif [ -e "$dest" ]; then
+    fail "the destination is not a file: $dest"
+  fi
+  printf '%s\n' "$relative" >> "$work/published"
+  mv -T "$work/next" "$dest"
+}
+: > "$work/published"
+# Resume an interrupted replacement before starting another.
+if [ -d "$previous" ]; then
+  if [ -d "$app" ]; then rm -rf -- "$previous"; else mv -T "$previous" "$app"; fi
+fi
+[ -d "$app" ] || first_install=true
+promoting=true
+if [ -d "$app" ]; then mv -T "$app" "$previous"; fi
+mv -T "$work/bundle" "$app"
 
 launcher=$prefix/bin/bloat
 if [ -L "$launcher" ] || [ ! -e "$launcher" ]; then
-  ln -sfn "$app/bloat" "$launcher"
+  ln -s "$app/bloat" "$work/next"
+  publish bin/bloat
 else
   warn "$launcher is not a link created by Bloat; it was left unchanged."
 fi
 
-entry=$share/applications/dev.slopbot.bloat.desktop
-sed -e "s#^Exec=bloat #Exec=\"$app/bloat\" #" \
-    -e "/^Exec=/a TryExec=$app/bloat" \
-    "$app/share/applications/dev.slopbot.bloat.desktop" > "$entry.new.$$"
-mv "$entry.new.$$" "$entry"
-cp "$app/share/metainfo/dev.slopbot.bloat.metainfo.xml" "$share/metainfo/"
+cp "$app/share/applications/dev.slopbot.bloat.desktop" "$work/next"
+publish share/applications/dev.slopbot.bloat.desktop
+# The D-Bus daemon starts the app with no callback in its argument vector.
+printf '[D-BUS Service]\nName=dev.slopbot.bloat\nExec=%s\n' "$app/bloat" > "$work/next"
+publish share/dbus-1/services/dev.slopbot.bloat.service
+cp "$app/share/metainfo/dev.slopbot.bloat.metainfo.xml" "$work/next"
+publish share/metainfo/dev.slopbot.bloat.metainfo.xml
 for icon in "$app"/share/icons/hicolor/*/apps/dev.slopbot.bloat.png; do
   size=$(basename "$(dirname "$(dirname "$icon")")")
-  mkdir -p "$share/icons/hicolor/$size/apps"
-  cp "$icon" "$share/icons/hicolor/$size/apps/"
+  cp "$icon" "$work/next"
+  publish "share/icons/hicolor/$size/apps/dev.slopbot.bloat.png"
 done
 touch "$share/icons/hicolor"
 
@@ -103,5 +167,7 @@ case ":$data_home:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:" in
   *) warn "$share is not in XDG_DATA_HOME or XDG_DATA_DIRS, so the desktop will not find Bloat until it is." ;;
 esac
 
+promoting=false
+rm -rf -- "$previous"
 printf 'Installed Bloat in %s. Start it from your applications or with %s.\n' "$app" "$launcher"
 printf 'Saved accounts and encrypted data were kept.\n'

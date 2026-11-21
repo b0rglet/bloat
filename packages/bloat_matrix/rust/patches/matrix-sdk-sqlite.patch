@@ -106,16 +106,17 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "inout",
  ]
  
-@@ -20,7 +23,7 @@
+@@ -20,7 +23,8 @@
  dependencies = [
   "cipher",
   "cpubits",
 - "cpufeatures",
 + "cpufeatures 0.3.0",
++ "zeroize",
  ]
  
  [[package]]
-@@ -33,12 +36,27 @@
+@@ -33,12 +37,27 @@
  ]
  
  [[package]]
@@ -143,7 +144,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "archery"
  version = "1.2.2"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -61,9 +79,9 @@
+@@ -61,9 +80,9 @@
  
  [[package]]
  name = "askama"
@@ -155,7 +156,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "askama_macros",
   "itoa",
-@@ -74,9 +92,9 @@
+@@ -74,9 +93,9 @@
  
  [[package]]
  name = "askama_derive"
@@ -167,7 +168,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "askama_parser",
   "basic-toml",
-@@ -87,23 +105,23 @@
+@@ -87,23 +106,23 @@
   "rustc-hash",
   "serde",
   "serde_derive",
@@ -196,7 +197,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "rustc-hash",
   "serde",
-@@ -189,9 +207,9 @@
+@@ -189,9 +208,9 @@
  
  [[package]]
  name = "basic-toml"
@@ -208,7 +209,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "serde",
  ]
-@@ -206,6 +224,15 @@
+@@ -206,6 +225,15 @@
  ]
  
  [[package]]
@@ -224,7 +225,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "blake3"
  version = "1.8.7"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -215,16 +242,26 @@
+@@ -215,16 +243,26 @@
   "cc",
   "cfg-if",
   "constant_time_eq",
@@ -252,7 +253,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -237,6 +274,31 @@
+@@ -237,6 +275,31 @@
  ]
  
  [[package]]
@@ -284,7 +285,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "bs58"
  version = "0.5.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -281,18 +343,18 @@
+@@ -281,18 +344,18 @@
  
  [[package]]
  name = "camino"
@@ -307,7 +308,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "serde",
   "serde_core",
-@@ -334,10 +396,18 @@
+@@ -334,10 +397,18 @@
  checksum = "005ec2760ca554fae18df7a11195552ec576cd665632a881bc011d5bb2fd4d80"
  dependencies = [
   "find-msvc-tools",
@@ -326,16 +327,26 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "cfg-if"
  version = "1.0.4"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -351,7 +421,7 @@
+@@ -351,8 +422,9 @@
  dependencies = [
   "cfg-if",
   "cipher",
 - "cpufeatures",
 + "cpufeatures 0.3.0",
   "rand_core 0.10.1",
++ "zeroize",
  ]
  
-@@ -373,8 +443,8 @@
+ [[package]]
+@@ -365,6 +437,7 @@
+  "chacha20",
+  "cipher",
+  "poly1305",
++ "zeroize",
+ ]
+ 
+ [[package]]
+@@ -373,9 +446,10 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
  dependencies = [
@@ -344,9 +355,11 @@ diff -ruN a/Cargo.lock b/Cargo.lock
 + "block-buffer 0.12.1",
 + "crypto-common 0.2.2",
   "inout",
++ "zeroize",
  ]
  
-@@ -424,6 +494,15 @@
+ [[package]]
+@@ -424,6 +498,15 @@
  
  [[package]]
  name = "cpufeatures"
@@ -362,7 +375,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = "0.3.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "8b2a41393f66f16b0823bb79094d54ac5fbd34ab292ddafb9a0456ac9f87d201"
-@@ -432,7 +511,66 @@
+@@ -432,7 +515,66 @@
  ]
  
  [[package]]
@@ -429,7 +442,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = "0.2.2"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
-@@ -477,9 +615,9 @@
+@@ -477,9 +619,9 @@
  checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
  dependencies = [
   "cfg-if",
@@ -441,7 +454,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "fiat-crypto",
   "rand_core 0.10.1",
   "rustc_version",
-@@ -500,6 +638,47 @@
+@@ -500,6 +642,47 @@
  ]
  
  [[package]]
@@ -489,7 +502,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "date_header"
  version = "1.0.5"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -563,17 +742,31 @@
+@@ -563,17 +746,31 @@
  version = "0.5.8"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c"
@@ -523,7 +536,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -588,6 +781,12 @@
+@@ -588,6 +785,12 @@
  ]
  
  [[package]]
@@ -536,7 +549,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "ed25519"
  version = "3.0.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -607,7 +806,7 @@
+@@ -607,7 +810,7 @@
   "ed25519",
   "rand_core 0.10.1",
   "serde",
@@ -545,7 +558,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "signature",
   "subtle",
   "zeroize",
-@@ -632,20 +831,29 @@
+@@ -632,20 +835,29 @@
  checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
  
  [[package]]
@@ -578,7 +591,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "futures-core",
   "readlock",
-@@ -680,6 +888,12 @@
+@@ -680,6 +892,12 @@
  checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
  
  [[package]]
@@ -591,7 +604,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "fastrand"
  version = "2.5.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -728,6 +942,16 @@
+@@ -728,6 +946,16 @@
  ]
  
  [[package]]
@@ -608,7 +621,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "futures"
  version = "0.3.34"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -816,6 +1040,16 @@
+@@ -816,6 +1044,16 @@
  ]
  
  [[package]]
@@ -625,7 +638,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "getrandom"
  version = "0.4.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -891,6 +1125,17 @@
+@@ -891,6 +1129,17 @@
  
  [[package]]
  name = "hashbrown"
@@ -643,7 +656,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = "0.17.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
-@@ -904,7 +1149,7 @@
+@@ -904,7 +1153,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "32069d97bb81e38fa67eab65e3393bf804bb85969f2bc06bf13f64aef5aba248"
  dependencies = [
@@ -652,7 +665,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -934,7 +1179,7 @@
+@@ -934,7 +1183,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
  dependencies = [
@@ -661,7 +674,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -949,7 +1194,7 @@
+@@ -949,7 +1198,7 @@
   "hkdf",
   "hybrid-array",
   "rand_core 0.10.1",
@@ -670,7 +683,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "subtle",
   "x25519-dalek",
   "zeroize",
-@@ -966,6 +1211,12 @@
+@@ -966,6 +1215,12 @@
  ]
  
  [[package]]
@@ -683,7 +696,15 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "http"
  version = "1.5.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1174,6 +1425,12 @@
+@@ -1017,6 +1272,7 @@
+ checksum = "818356c5132c1fede50f837ca96afbe78ff42413047f4abb886217845e1b6c8c"
+ dependencies = [
+  "typenum",
++ "zeroize",
+ ]
+ 
+ [[package]]
+@@ -1174,6 +1430,12 @@
  ]
  
  [[package]]
@@ -696,7 +717,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "idna"
  version = "1.1.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1222,7 +1479,7 @@
+@@ -1222,7 +1484,7 @@
  checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
  dependencies = [
   "equivalent",
@@ -705,7 +726,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "serde",
   "serde_core",
  ]
-@@ -1253,6 +1510,15 @@
+@@ -1253,10 +1515,19 @@
  ]
  
  [[package]]
@@ -719,25 +740,15 @@ diff -ruN a/Cargo.lock b/Cargo.lock
 +
 +[[package]]
  name = "itertools"
- version = "0.10.5"
- source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1263,6 +1529,15 @@
- 
- [[package]]
- name = "itertools"
+-version = "0.10.5"
 +version = "0.14.0"
-+source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
-+dependencies = [
-+ "either",
-+]
-+
-+[[package]]
-+name = "itertools"
- version = "0.15.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
- checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
-@@ -1277,10 +1552,20 @@
+-checksum = "b0fd2260e829bddf4cb6ea802289de2f86d6a7a690192fbe91b3f46e0f2c8473"
++checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
+ dependencies = [
+  "either",
+ ]
+@@ -1277,10 +1548,20 @@
  checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
  
  [[package]]
@@ -760,7 +771,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "cfg-if",
   "futures-util",
-@@ -1322,6 +1607,12 @@
+@@ -1322,6 +1603,12 @@
  checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
  
  [[package]]
@@ -773,7 +784,19 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "libc"
  version = "0.2.189"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1384,6 +1675,21 @@
+@@ -1335,9 +1622,9 @@
+ 
+ [[package]]
+ name = "libsqlite3-sys"
+-version = "0.38.2"
++version = "0.39.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
++checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
+ dependencies = [
+  "cc",
+  "pkg-config",
+@@ -1384,6 +1671,21 @@
  checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
  
  [[package]]
@@ -795,7 +818,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "maplit"
  version = "1.0.2"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1466,8 +1772,6 @@
+@@ -1466,8 +1768,6 @@
  [[package]]
  name = "matrix-sdk-common"
  version = "0.19.1"
@@ -804,7 +827,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "eyeball-im",
   "futures-core",
-@@ -1514,7 +1818,7 @@
+@@ -1514,7 +1814,7 @@
   "ruma",
   "serde",
   "serde_json",
@@ -813,7 +836,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "subtle",
   "thiserror",
   "time",
-@@ -1528,6 +1832,26 @@
+@@ -1528,6 +1828,26 @@
  ]
  
  [[package]]
@@ -840,7 +863,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "matrix-sdk-sqlite"
  version = "0.19.1"
  dependencies = [
-@@ -1542,6 +1866,7 @@
+@@ -1542,6 +1862,7 @@
   "matrix-sdk-base",
   "matrix-sdk-common",
   "matrix-sdk-crypto",
@@ -848,7 +871,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "matrix-sdk-store-encryption",
   "matrix-sdk-test",
   "matrix-sdk-test-utils",
-@@ -1552,7 +1877,9 @@
+@@ -1552,7 +1873,9 @@
   "serde",
   "serde_json",
   "serde_path_to_error",
@@ -858,7 +881,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "tempfile",
   "thiserror",
   "tokio",
-@@ -1579,7 +1906,7 @@
+@@ -1579,7 +1902,7 @@
   "serde",
   "serde_bytes",
   "serde_json",
@@ -867,7 +890,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "thiserror",
   "zeroize",
  ]
-@@ -1600,7 +1927,7 @@
+@@ -1600,7 +1923,7 @@
   "ruma",
   "serde",
   "serde_json",
@@ -876,7 +899,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "tokio",
   "tracing-subscriber",
   "vodozemac",
-@@ -1629,12 +1956,30 @@
+@@ -1629,12 +1952,30 @@
  ]
  
  [[package]]
@@ -907,7 +930,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "minicov"
  version = "0.3.8"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1662,6 +2007,12 @@
+@@ -1662,6 +2003,12 @@
  ]
  
  [[package]]
@@ -920,7 +943,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "new_debug_unreachable"
  version = "1.0.6"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1683,7 +2034,7 @@
+@@ -1683,7 +2030,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
  dependencies = [
@@ -929,7 +952,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -1719,12 +2070,36 @@
+@@ -1719,12 +2066,36 @@
  checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
  
  [[package]]
@@ -966,7 +989,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "parking_lot"
  version = "0.12.5"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1753,7 +2128,7 @@
+@@ -1753,7 +2124,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
  dependencies = [
@@ -975,7 +998,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -1867,7 +2242,7 @@
+@@ -1867,7 +2238,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c"
  dependencies = [
@@ -984,7 +1007,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "universal-hash",
  ]
  
-@@ -1884,6 +2259,16 @@
+@@ -1884,6 +2255,16 @@
  checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
  
  [[package]]
@@ -1001,7 +1024,16 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "proc-macro-crate"
  version = "3.5.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1972,6 +2357,26 @@
+@@ -1918,7 +2299,7 @@
+ checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
+ dependencies = [
+  "anyhow",
+- "itertools 0.10.5",
++ "itertools 0.14.0",
+  "proc-macro2",
+  "quote",
+  "syn 2.0.119",
+@@ -1972,6 +2353,26 @@
  ]
  
  [[package]]
@@ -1028,7 +1060,19 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "readlock"
  version = "0.1.8"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2191,6 +2596,16 @@
+@@ -2178,9 +2579,9 @@
+ 
+ [[package]]
+ name = "rusqlite"
+-version = "0.40.2"
++version = "0.41.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3"
++checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
+ dependencies = [
+  "bitflags",
+  "fallible-iterator",
+@@ -2191,6 +2592,16 @@
  ]
  
  [[package]]
@@ -1045,7 +1089,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "rustc-hash"
  version = "2.1.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2215,7 +2630,7 @@
+@@ -2215,7 +2626,7 @@
   "errno",
   "libc",
   "linux-raw-sys",
@@ -1054,7 +1098,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -2259,9 +2674,9 @@
+@@ -2259,9 +2670,9 @@
  
  [[package]]
  name = "scroll_derive"
@@ -1066,7 +1110,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "proc-macro2",
   "quote",
-@@ -2376,13 +2791,24 @@
+@@ -2376,13 +2787,24 @@
  
  [[package]]
  name = "sha2"
@@ -1093,7 +1137,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -2441,6 +2867,15 @@
+@@ -2441,6 +2863,15 @@
  checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
  
  [[package]]
@@ -1109,7 +1153,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "slab"
  version = "0.4.12"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2505,6 +2940,12 @@
+@@ -2505,6 +2936,12 @@
  ]
  
  [[package]]
@@ -1122,7 +1166,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "subtle"
  version = "2.6.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2544,6 +2985,154 @@
+@@ -2544,6 +2981,154 @@
  ]
  
  [[package]]
@@ -1277,7 +1321,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "tempfile"
  version = "3.27.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2553,7 +3142,7 @@
+@@ -2553,7 +3138,7 @@
   "getrandom",
   "once_cell",
   "rustix",
@@ -1286,7 +1330,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -2819,12 +3408,42 @@
+@@ -2819,12 +3404,42 @@
  checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
  
  [[package]]
@@ -1329,7 +1373,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "typewit"
  version = "1.14.2"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2869,9 +3488,9 @@
+@@ -2869,9 +3484,9 @@
  
  [[package]]
  name = "uniffi"
@@ -1341,7 +1385,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "cargo_metadata",
-@@ -2883,9 +3502,9 @@
+@@ -2883,9 +3498,9 @@
  
  [[package]]
  name = "uniffi_bindgen"
@@ -1353,7 +1397,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "askama",
-@@ -2909,9 +3528,9 @@
+@@ -2909,9 +3524,9 @@
  
  [[package]]
  name = "uniffi_core"
@@ -1365,7 +1409,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "bytes",
-@@ -2921,9 +3540,9 @@
+@@ -2921,9 +3536,9 @@
  
  [[package]]
  name = "uniffi_internal_macros"
@@ -1377,7 +1421,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "indexmap",
-@@ -2934,9 +3553,9 @@
+@@ -2934,9 +3549,9 @@
  
  [[package]]
  name = "uniffi_macros"
@@ -1389,7 +1433,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "camino",
   "fs-err",
-@@ -2951,9 +3570,9 @@
+@@ -2951,9 +3566,9 @@
  
  [[package]]
  name = "uniffi_meta"
@@ -1401,7 +1445,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "siphasher",
-@@ -2963,9 +3582,9 @@
+@@ -2963,9 +3578,9 @@
  
  [[package]]
  name = "uniffi_pipeline"
@@ -1413,7 +1457,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "heck",
-@@ -2976,9 +3595,9 @@
+@@ -2976,9 +3591,9 @@
  
  [[package]]
  name = "uniffi_udl"
@@ -1425,7 +1469,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "textwrap",
-@@ -2992,7 +3611,7 @@
+@@ -2992,7 +3607,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
  dependencies = [
@@ -1434,7 +1478,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "ctutils",
  ]
  
-@@ -3022,6 +3641,12 @@
+@@ -3022,6 +3637,12 @@
  checksum = "c8232dd3cdaed5356e0f716d285e4b40b932ac434100fe9b7e0e8e935b9e6246"
  
  [[package]]
@@ -1447,7 +1491,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "utf8_iter"
  version = "1.0.4"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -3035,6 +3660,7 @@
+@@ -3035,6 +3656,7 @@
  dependencies = [
   "getrandom",
   "js-sys",
@@ -1455,7 +1499,19 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "wasm-bindgen",
  ]
  
-@@ -3075,7 +3701,7 @@
+@@ -3052,9 +3674,9 @@
+ 
+ [[package]]
+ name = "vodozemac"
+-version = "0.11.0"
++version = "0.11.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ba935af014ca0ae5fb468daa51da81a8a0df7daad23c052c878b7c690cdf2574"
++checksum = "cafdb6875115a436251b280d741286a9cec7fc4daab0588ea26481dd8e2bab2f"
+ dependencies = [
+  "aes",
+  "arrayvec",
+@@ -3075,7 +3697,7 @@
   "serde",
   "serde_bytes",
   "serde_json",
@@ -1464,7 +1520,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "subtle",
   "thiserror",
   "x25519-dalek",
-@@ -3109,9 +3735,9 @@
+@@ -3109,9 +3731,9 @@
  
  [[package]]
  name = "wasm-bindgen"
@@ -1476,7 +1532,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "cfg-if",
   "once_cell",
-@@ -3122,19 +3748,20 @@
+@@ -3122,19 +3744,20 @@
  
  [[package]]
  name = "wasm-bindgen-futures"
@@ -1501,7 +1557,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "quote",
   "wasm-bindgen-macro-support",
-@@ -3142,9 +3769,9 @@
+@@ -3142,9 +3765,9 @@
  
  [[package]]
  name = "wasm-bindgen-macro-support"
@@ -1513,7 +1569,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "bumpalo",
   "proc-macro2",
-@@ -3155,18 +3782,18 @@
+@@ -3155,18 +3778,18 @@
  
  [[package]]
  name = "wasm-bindgen-shared"
@@ -1536,7 +1592,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "async-trait",
   "cast",
-@@ -3186,9 +3813,9 @@
+@@ -3186,9 +3809,9 @@
  
  [[package]]
  name = "wasm-bindgen-test-macro"
@@ -1548,7 +1604,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "proc-macro2",
   "quote",
-@@ -3197,15 +3824,15 @@
+@@ -3197,15 +3820,15 @@
  
  [[package]]
  name = "wasm-bindgen-test-shared"
@@ -1568,7 +1624,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "js-sys",
   "wasm-bindgen",
-@@ -3259,15 +3886,37 @@
+@@ -3259,15 +3882,37 @@
  checksum = "29333c3ea1ba8b17211763463ff24ee84e41c78224c16b001cd907e663a38c68"
  
  [[package]]
@@ -1607,7 +1663,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "windows-link"
  version = "0.2.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -3275,15 +3924,6 @@
+@@ -3275,15 +3920,6 @@
  
  [[package]]
  name = "windows-sys"
@@ -1623,7 +1679,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = "0.59.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
-@@ -3518,3 +4158,31 @@
+@@ -3518,3 +4154,31 @@
  version = "1.0.23"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
@@ -1674,6 +1730,15 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
  [lib]
  name = "matrix_sdk_sqlite"
+@@ -131,7 +136,7 @@
+ ]
+ 
+ [dependencies.rusqlite]
+-version = "0.40.2"
++version = "0.41.0"
+ features = [
+     "limits",
+     "fallible_uint",
 @@ -190,6 +195,17 @@
  [dependencies.zeroize]
  version = "1.9.0"
@@ -1702,6 +1767,18 @@ diff -ruN a/Cargo.toml b/Cargo.toml
 +matrix-sdk-search = { path = "../matrix-sdk-search" }
 +matrix-sdk-common = { path = "../matrix-sdk-common" }
 +eyeball = { path = "../eyeball" }
+diff -ruN a/Cargo.toml.orig b/Cargo.toml.orig
+--- a/Cargo.toml.orig
++++ b/Cargo.toml.orig
+@@ -41,7 +41,7 @@
+ num_cpus = { version = "1.17.0", default-features = false }
+ rmp-serde.workspace = true
+ ruma.workspace = true
+-rusqlite = { version = "0.40.2", default-features = false, features = ["limits", "fallible_uint", "cache"] }
++rusqlite = { version = "0.41.0", default-features = false, features = ["limits", "fallible_uint", "cache"] }
+ serde.workspace = true
+ serde_json.workspace = true
+ serde_path_to_error = { version = "0.1.20", default-features = false }
 diff -ruN a/LICENSE b/LICENSE
 --- a/LICENSE
 +++ b/LICENSE
@@ -4103,12 +4180,10 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          Ok(connection)
      }
-@@ -331,9 +428,66 @@
-             conns.pool.clone()
-         };
+@@ -333,7 +430,64 @@
          Ok(Some(pool.get().await?.get_db_size().await?))
-+    }
-+
+     }
+ 
 +    /// Read thread receipts from the encrypted store once per account open.
 +    /// Further snapshots reflect writes to the SDK's thread info in memory.
 +    pub async fn unread_threads(
@@ -4146,8 +4221,8 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
 +            .flatten()
 +            .map(|(root, counts)| (root.clone(), *counts))
 +            .collect())
-     }
- 
++    }
++
 +    /// Wake the account's single room sync publisher after a receipt change.
 +    pub fn unread_thread_changes(&self) -> Arc<tokio::sync::Notify> {
 +        self.thread_changes.clone()

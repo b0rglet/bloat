@@ -4,12 +4,48 @@
 // passes whether the driver had marked the UI ready when the browser was
 // spawned. Before that (the attempt the test cancels), it behaves like a user
 // who closes the browser. Afterwards it completes the provider's real login
-// form over loopback HTTP and opens the returned callback with `gio open`,
-// which launches Bloat's own desktop entry exactly as a browser redirect would.
-// It never prints the callback, which carries an authorization code.
+// form over loopback HTTP and opens the returned callback through the desktop
+// handler. The authorization code stays out of process arguments and logs.
+import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
+
 import 'oauth_browser.dart';
+
+bool _openCallback(String callback) => using((arena) {
+  final gio = DynamicLibrary.open('libgio-2.0.so.0');
+  final busGet = gio
+      .lookupFunction<
+        Pointer<Void> Function(Int32, Pointer<Void>, Pointer<Void>),
+        Pointer<Void> Function(int, Pointer<Void>, Pointer<Void>)
+      >('g_bus_get_sync');
+  final launch = gio
+      .lookupFunction<
+        Int32 Function(Pointer<Utf8>, Pointer<Void>, Pointer<Void>),
+        int Function(Pointer<Utf8>, Pointer<Void>, Pointer<Void>)
+      >('g_app_info_launch_default_for_uri');
+  final flush = gio
+      .lookupFunction<
+        Int32 Function(Pointer<Void>, Pointer<Void>, Pointer<Void>),
+        int Function(Pointer<Void>, Pointer<Void>, Pointer<Void>)
+      >('g_dbus_connection_flush_sync');
+  final unref = gio
+      .lookupFunction<
+        Void Function(Pointer<Void>),
+        void Function(Pointer<Void>)
+      >('g_object_unref');
+  const sessionBus = 2; // G_BUS_TYPE_SESSION
+  final bus = busGet(sessionBus, nullptr, nullptr);
+  if (bus == nullptr) return false;
+  try {
+    return launch(callback.toNativeUtf8(allocator: arena), nullptr, nullptr) !=
+            0 &&
+        flush(bus, nullptr, nullptr) != 0;
+  } finally {
+    unref(bus);
+  }
+});
 
 Future<void> main(List<String> arguments) async {
   final state = Platform.environment['BLOAT_TEST_BROWSER_STATE'];
@@ -33,10 +69,10 @@ Future<void> main(List<String> arguments) async {
   try {
     final password = File('$state/password').readAsStringSync().trim();
     final callback = await browserLogin(arguments.last, password);
-    final opened = await Process.run('gio', ['open', callback]);
+    final opened = _openCallback(callback);
     record(
-      opened.exitCode == 0 ? 'completed' : 'failed',
-      'gio ${opened.exitCode}',
+      opened ? 'completed' : 'failed',
+      opened ? 'callback dispatched' : 'desktop dispatch failed',
     );
   } on OAuthBrowserFailure catch (error) {
     // Fixed messages without URLs, codes or credentials.

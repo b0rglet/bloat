@@ -76,7 +76,13 @@ Future<Map<String, Object>> auditLinuxBundle(
   final files = <String, Map<String, Object>>{};
   await for (final entity in bundle.list(recursive: true, followLinks: false)) {
     if (entity is Link) _fail('Bundle links are not permitted.');
-    if (entity is! File) continue;
+    if (entity is Directory) continue;
+    final stat = await entity.stat();
+    if (entity is! File ||
+        stat.type != FileSystemEntityType.file ||
+        (!Platform.isWindows && (stat.mode & 0xf000) != 0x8000)) {
+      _fail('Only regular files can be packaged.');
+    }
     final relative = p
         .split(p.relative(entity.path, from: bundle.path))
         .join('/');
@@ -88,7 +94,7 @@ Future<Map<String, Object>> auditLinuxBundle(
     }
     final bytes = await entity.readAsBytes();
     final digest = sha256.convert(bytes).toString();
-    final mode = (await entity.stat()).mode & 0x1ff;
+    final mode = stat.mode & 0x1ff;
     files[relative] = {'size': bytes.length, 'sha256': digest, 'mode': mode};
     if (relative == 'lib/libapp.so') {
       try {
@@ -137,7 +143,8 @@ Future<Map<String, Object>> auditLinuxBundle(
   }
   final entry = await File(p.join(bundle.path, linuxDesktopEntry))
       .readAsString();
-  if (!entry.split('\n').contains('Exec=bloat %u') ||
+  if (!entry.split('\n').contains('DBusActivatable=true') ||
+      entry.split('\n').any((line) => line.startsWith('Exec=')) ||
       !entry
           .split('\n')
           .contains('MimeType=x-scheme-handler/dev.slopbot.bloat;')) {

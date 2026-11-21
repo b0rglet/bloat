@@ -19,7 +19,7 @@ hash is a build failure, never permission to use an unverified library.
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
 | Settings/About windows | `apps/bloat/lib/platform/linux_app_windows.dart` with Flutter's experimental windowing; the runner adopts them into its `GtkApplication`. See [Settings and About windows](#settings-and-about-windows). |
 | Browser sign-in | `desktop_services/linux/linux_browser.*`: default browser, callback through the installed desktop entry's `dev.slopbot.bloat:` scheme and GApplication `open`; see [Browser sign-in](#browser-sign-in). |
-| Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt, then removes its item; undecodable legacy records fail closed and are preserved. There is no plaintext fallback. |
+| Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt, then cleans up duplicates. On restart the committed store stays usable even if an older legacy item remains. Unrecognized leftovers are preserved. An unreadable first import preserves the original records. There is no plaintext fallback. |
 
 The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
 `~/.local/share/dev.slopbot.bloat`). `instance.lock` is held for the process
@@ -82,16 +82,18 @@ threads and replies on the GTK thread.
 - **Paste** takes files from `text/uri-list` or `x-special/gnome-copied-files`,
   then images: `image/png` as is, any other GdkPixbuf format converted to PNG
   (`clipboard.png`). With neither, the composer pastes text as usual. Only local
-  files can be attached.
+  files can be attached. File URIs with an authority must name `localhost`.
 - **Drops** accept `text/uri-list` on the Flutter view only while Bloat has set
   a drop destination; a drop whose destination changed while its files were
   opened is discarded.
 - **Save** and streamed exports use a native save dialog with overwrite
   confirmation, write to a staging file created with `O_EXCL` beside the
   destination, `fsync` it and rename it over the destination only on commit.
-  A replaced file keeps its owner, group and permission bits (or the export is
-  refused); links and hard-linked destinations are refused. Cancelling, failure
-  and engine disposal remove the staging file.
+  Overwriting preserves the destination’s owner, group, permission bits and
+  POSIX access ACL. If these cannot be preserved, the save fails. A file created
+  after the dialog is protected from replacement. Links and hard-linked
+  destinations are refused. Cancelling, failure and engine disposal remove the
+  staging file.
 
 Inline images use the same native save as other attachments.
 
@@ -123,10 +125,9 @@ styles these windows. Hosts without the window channel (such as the window
 fixture) keep the in-window presentation.
 
 [`test_linux_app_windows.dart`](../tool/test_linux_app_windows.dart) checks the
-real release app on a disposable X11 display with a window manager: Ctrl+,
-opens Settings in its own window, a second request reuses it, the window
-manager's close and the in-window Done button close it, it reopens as the same
-window, and Ctrl+Q inside it quits Bloat.
+real release app on an isolated Xvfb display with Openbox. Ctrl+, opens Settings
+in its own window. The test checks reuse, both close actions, reopening, and
+Ctrl+Q, with window lookups scoped to the process it started.
 
 ## Browser sign-in
 
@@ -134,15 +135,15 @@ window, and Ctrl+Q inside it quits Bloat.
 desktop's default browser (`g_app_info_launch_default_for_uri_async`, through
 the portal when sandboxed). Only `https`, or `http` to a loopback host, is
 opened. The provider redirects to `dev.slopbot.bloat:/auth/callback`; the
-installed desktop entry (`Exec=… %u`,
-`MimeType=x-scheme-handler/dev.slopbot.bloat;`) launches Bloat with that URI,
-and the runner forwards it to the running instance as GApplication `open`
-(`G_APPLICATION_HANDLES_OPEN`) and exits. Only a URI whose scheme, host and
-path exactly match the pending callback completes the request, with the same
-strict route parser as Windows; the SDK still validates state and PKCE. A
-callback cannot start a sign-in: without a pending request it is ignored, and a
-callback launch with no running Bloat simply starts Bloat. Cancel, quit and
-engine disposal settle the request as cancelled.
+installed desktop entry uses D-Bus activation. The session bus delivers the
+URL to the running application's `org.freedesktop.Application.Open` method.
+For a cold launch the installed D-Bus service starts Bloat with an empty
+argument list. Browser sign-in requires a D-Bus desktop entry without an
+`Exec` fallback. Reinstall the package to update an older desktop entry.
+The URI’s scheme, host and path must match a pending sign-in. The SDK checks
+state and PKCE. A callback arriving after a cold launch has no pending
+request and is ignored. Cancel, quit and engine disposal settle the request
+as cancelled.
 
 Browser sign-in needs that desktop entry to be the handler for the scheme, so
 the login screen offers it only when the plugin reports the capability.
@@ -183,10 +184,12 @@ dart tool/package_linux.dart --bundle apps/bloat/build/linux/x64/release/bundle 
 The archive's [`install.sh`](../tool/linux/install.sh) installs for the current
 user, by default under `~/.local` (`--prefix DIR` chooses another): the
 application in `lib/dev.slopbot.bloat`, a `bin/bloat` link, and the desktop
-entry, icons and metadata under `share`. It verifies every file against
-`SHA256SUMS` before and after copying, refuses while Bloat holds its instance
-lease, replaces an earlier installation by renaming, writes an absolute `Exec`
-path, refreshes the desktop database and makes Bloat the handler of
+entry, icons and metadata under `share`. It compares the complete source and
+staged payloads against `SHA256SUMS`, rejects links and special files, and
+holds the application lease through installation. A failed upgrade restores
+the previous application and desktop files.
+The installer writes the absolute executable path into the D-Bus service file,
+refreshes the desktop database and makes Bloat the handler of
 `x-scheme-handler/dev.slopbot.bloat` (with `gio mime` or `xdg-mime`) so browser
 sign-in returns to it. [`uninstall.sh`](../tool/linux/uninstall.sh) removes
 exactly those files and that one association. Neither touches saved accounts,
@@ -206,8 +209,10 @@ shared delivery gate, the Secret Service record store and the runner's
 storage/lease/deadline code. Storage tests run a disposable
 `gnome-keyring-daemon` on a private bus without service activation, including
 the legacy import and a locked keyring. It never posts to the user's
-notification daemon or reaches the user's keyring. On macOS, the same GIO tests run as
-native macOS processes; that is protocol testing, not a Linux desktop run.
+notification daemon or reaches the user's keyring. On macOS the notification
+protocol, file operations, storage worker and runner policy tests run as native
+processes. The freedesktop launcher, browser, plugin channel integration,
+POSIX ACL and real keyring cases run on Linux.
 
 When the installed Flutter checkout contains engine sources, the wrapper also
 compiles the production plugin with Flutter's real channel/codec sources and a
@@ -281,7 +286,7 @@ display. It does not cover the user's own keyring, locked-keyring recovery,
 notifications or several accounts in one application.
 
 Without `--nix`, install a C++20 compiler, CMake, Ninja, pkg-config, GLib/GIO,
-GTK3 and libsecret development headers, `dbus-daemon` and
+GTK3 and libsecret development headers, `setfacl`, `dbus-daemon` and
 `gnome-keyring-daemon`. The test command fails if its required
 dependencies are unavailable. `bash tool/check.sh --headless` includes these
 suites on macOS/Linux as well as the existing Dart, Rust and other native checks.
@@ -387,8 +392,24 @@ acceptance, and emulated execution times are not hardware quit measurements.
 
 ## Recorded validation
 
+On 2026-11-21 the security fixes were exercised on Ubuntu 24.04 ARM64 in a
+local QEMU VM. All seven native desktop-service tests, the runner policy test
+and all nine package tests passed. These covered Secret Service migration with
+leftover records, exact POSIX ACL preservation, refusing remote file URIs and
+restoring the app and desktop entries after a failed upgrade. Xvfb checks
+exercised the GTK clipboard, drag and drop, and notification window activation.
+A cold D-Bus activation check delivered a synthetic sign-in callback to a
+receiver started without URI arguments. The ARM64 release runner and plugins
+were compiled in the guest and exercised with the release Flutter AOT snapshot
+and locked Matrix library. The app passed the Settings close, reuse, reopen
+and quit checks on an isolated Xvfb display. Installing that audited bundle
+and dispatching a synthetic redirect started the real Bloat process with only
+the executable name in its argument vector. With an unlocked disposable
+keyring, the installed app quit normally and the uninstaller removed its
+executable and D-Bus service.
+
 The [2026-11-21 x86_64 record](benchmarks/linux-desktop-x86_64-20261121.json)
-covers this Linux implementation on an Ubuntu 24.04 VM: the headless check,
+covers the earlier Linux implementation on an Ubuntu 24.04 VM: the headless check,
 the real application's file dialogs, browser sign-in against a real OAuth
 issuer, Settings windows, the first-frame and stalled-quit fixtures, competing
 session buses, crash recovery and an installed package. Runtime checks used
@@ -396,19 +417,15 @@ Xvfb/Openbox with private session buses and disposable keyrings; its limits
 list what a person or another desktop must still check.
 
 The [2026-11-10 Darwin protocol record](benchmarks/linux-services-darwin-arm64-20261110.json)
-records current native channel, notification, lease and quit-policy checks on
-this Mac and their source fingerprints. The current Matrix hashes reuse the
-independent source builds completed for the unchanged Rust sources. These checks
-do not constitute a fresh Linux desktop run.
+records the native channel, notification, lease and quit-policy checks and
+source fingerprints from that Mac run.
 
 The [2026-11-08 ARM64 record](benchmarks/linux-desktop-arm64-20261108.json)
 covers real GTK windows, notification clicks, Secret Service and two disposable
 Matrix accounts exchanging encrypted messages before and after restoring their
 devices and stores. It records source hashes, sanitizer coverage, emulation
 limits and the distinction between a runner fixture and release packaging.
-This is historical evidence for the recorded sources, not acceptance of the
-current checkout. Its disposable guest has been removed; current local protocol
-checks do not repeat that Linux desktop or Secret Service validation.
+Its disposable guest has been removed.
 
 ## Remaining desktop acceptance
 

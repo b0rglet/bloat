@@ -15,10 +15,9 @@ in pkgs.mkShell {
     pkgs.gtk3
     pkgs.libsecret
     # Secret Service tests start a disposable daemon on a private bus.
-    pkgs.gnome-keyring
     pkgs.dbus
     pkgs.pkg-config
     pkgs.cmake
     pkgs.ninja
-  ];
+  ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.gnome-keyring pkgs.acl ];
 }

@@ -6,9 +6,13 @@
 #include <fcntl.h>
 #include <glib/gstdio.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
 #include <unistd.h>
 
 #include <cassert>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -284,6 +288,49 @@ void TestSave() {
   for (const auto* name : {"report.txt", "link.txt", "hard.txt"}) assert(g_remove(Path(name).c_str()) == 0);
 }
 
+#ifdef __linux__
+void SetAcl(const std::string& path, const char* entry) {
+  const gchar* command[] = {"setfacl", "-m", entry, path.c_str(), nullptr};
+  gint status = -1;
+  assert(g_spawn_sync(nullptr, const_cast<gchar**>(command), nullptr, G_SPAWN_SEARCH_PATH,
+                      nullptr, nullptr, nullptr, nullptr, &status, nullptr) && status == 0);
+}
+
+void TestExportAcl() {
+  ScriptedChooser chooser;
+  LinuxFiles files(nullptr, nullptr, nullptr, chooser.Get());
+  const auto path = Path("acl.txt");
+  WriteFile(path, "old");
+  SetAcl(path, "u:65534:---");
+  auto acl = [&]() {
+    std::uint8_t value[1024];
+    const auto size = getxattr(path.c_str(), "system.posix_acl_access", value, sizeof(value));
+    assert(size > 0);
+    return Bytes(value, value + size);
+  };
+  const auto original = acl();
+  Outcome saved;
+  assert(files.Save("acl.txt", Of("updated"), saved.Done()));
+  chooser.Answer(std::vector<std::string>{path});
+  assert(saved.Wait().status == Status::kSucceeded);
+  assert(acl() == original && ReadFile(path) == "updated");
+  assert(g_remove(path.c_str()) == 0);
+
+  const auto folder = Path("default-acl");
+  assert(g_mkdir(folder.c_str(), 0700) == 0);
+  const auto plain = folder + "/plain.txt";
+  WriteFile(plain, "old", 0640);
+  SetAcl(folder, "d:u:65534:r--");
+  Outcome plain_saved;
+  assert(files.Save("plain.txt", Of("updated"), plain_saved.Done()));
+  chooser.Answer(std::vector<std::string>{plain});
+  assert(plain_saved.Wait().status == Status::kSucceeded);
+  assert(getxattr(plain.c_str(), "system.posix_acl_access", nullptr, 0) < 0 && errno == ENODATA);
+  assert(Mode(plain) == 0640 && ReadFile(plain) == "updated");
+  assert(g_remove(plain.c_str()) == 0 && g_rmdir(folder.c_str()) == 0);
+}
+#endif
+
 void TestStreamedSave() {
   ScriptedChooser chooser;
   LinuxFiles files(nullptr, nullptr, nullptr, chooser.Get());
@@ -319,6 +366,25 @@ void TestStreamedSave() {
   assert(files.UpdateSave(LinuxSaveOperation::kCancel, abandoned, {}, cancelled.Done()));
   assert(cancelled.Wait().status == Status::kSucceeded);
   assert(ReadFile(Path("export.bin")) == "first,second" && StagingFiles() == 0);
+
+  for (bool existed : {false, true}) {
+    const auto path = Path("changed.bin");
+    if (existed) WriteFile(path, "keep", 0640);
+    Outcome starting;
+    assert(files.BeginSave("changed.bin", starting.Done()));
+    chooser.Answer(std::vector<std::string>{path});
+    const auto handle = starting.Wait().transfer;
+    if (existed) {
+      assert(chmod(path.c_str(), 0600) == 0);
+    } else {
+      WriteFile(path, "keep", 0600);
+    }
+    Outcome finished;
+    assert(files.UpdateSave(LinuxSaveOperation::kCommit, handle, {}, finished.Done()));
+    assert(finished.Wait().status == Status::kFailed);
+    assert(ReadFile(path) == "keep" && Mode(path) == 0600 && StagingFiles() == 0);
+    assert(g_remove(path.c_str()) == 0);
+  }
 
   Outcome begin_cancel;
   assert(files.BeginSave("export.bin", begin_cancel.Done()));
@@ -403,6 +469,13 @@ void TestDrops() {
   files.DropUris({uri, uri, uri, uri, uri});
   Until([&] { return drops.size() == 3; });
   assert(drops[2].first.error == "Choose at most four files.");
+  const auto remote = std::string("file://other.invalid") + Path("dropped.txt");
+  files.DropUris({remote});
+  Until([&] { return drops.size() == 4; });
+  assert(drops[3].first.status == Status::kFailed && drops[3].first.files.empty());
+  files.DropUris({std::string("file://localhost") + Path("dropped.txt")});
+  Until([&] { return drops.size() == 5; });
+  assert(ReadAll(files, drops[4].first.files[0]) == "dropped");
   assert(g_remove(Path("dropped.txt").c_str()) == 0);
 }
 
@@ -477,6 +550,9 @@ void TestClipboard() {
   assert(result.status == Status::kSucceeded && result.files.empty());
   Offer({{"text/uri-list", Of("https://example.invalid/page\r\n")}});
   assert(Paste(files).error == "Only files on this computer can be attached.");
+  Offer({{"x-special/gnome-copied-files", Of("copy\nfile://other.invalid" + Path("copied.txt"))}});
+  result = Paste(files);
+  assert(result.status == Status::kFailed && result.files.empty());
   assert(g_remove(Path("copied.txt").c_str()) == 0);
 }
 
@@ -576,6 +652,9 @@ int main(int argc, char** argv) {
     TestOpenSourceLimit();
     std::puts("Atomic saves");
     TestSave();
+#ifdef __linux__
+    TestExportAcl();
+#endif
     std::puts("Streamed saves");
     TestStreamedSave();
     std::puts("Ordering and disposal");
