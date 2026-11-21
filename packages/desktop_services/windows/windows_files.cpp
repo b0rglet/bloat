@@ -792,6 +792,7 @@ struct ExportWriter {
   Handle destination{INVALID_HANDLE_VALUE};
   ExportStage stage;
   std::wstring path, staging;
+  FILE_BASIC_INFO metadata{};
   bool replacing = false;
   bool failed = false;
 };
@@ -804,7 +805,7 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
       throw FileFailure{"Choose a regular file as the destination."};
 
     // Open without truncating and exclude other data writers on this file.
-    // Sharing delete access permits our final same-directory replacement.
+    // Allow the final rename while keeping this handle open to exclude writers.
     writer->destination.value = CreateFileW(
         path.c_str(), GENERIC_WRITE | READ_CONTROL,
         FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -813,17 +814,20 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
     const auto open_error = GetLastError();
     const bool replacing = destination.value != INVALID_HANDLE_VALUE;
     ExportSecurity security;
-    BY_HANDLE_FILE_INFORMATION previous{};
+    SECURITY_DESCRIPTOR_CONTROL expected_control = 0;
+    DWORD revision = 0;
+    FILE_BASIC_INFO previous{};
     if (!replacing && open_error != ERROR_FILE_NOT_FOUND &&
         open_error != ERROR_PATH_NOT_FOUND)
       throw FileFailure{"The selected destination could not be opened."};
     if (replacing) {
       if (GetFileType(destination.value) != FILE_TYPE_DISK ||
-          !GetFileInformationByHandle(destination.value, &previous))
+          !GetFileInformationByHandleEx(destination.value, FileBasicInfo,
+                                        &previous, sizeof(previous)))
         throw FileFailure{"The selected destination could not be inspected."};
       constexpr DWORD supported = FILE_ATTRIBUTE_NORMAL | FILE_ATTRIBUTE_ARCHIVE |
           FILE_ATTRIBUTE_NOT_CONTENT_INDEXED | FILE_ATTRIBUTE_TEMPORARY;
-      if (previous.dwFileAttributes & ~supported)
+      if (previous.FileAttributes & ~supported)
         throw FileFailure{
             "This destination has special file attributes. Choose another filename."};
       struct Streams {
@@ -848,7 +852,8 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
       }
       if (GetSecurityInfo(destination.value, SE_FILE_OBJECT,
                           DACL_SECURITY_INFORMATION, nullptr, nullptr,
-                          nullptr, nullptr, &security.value) != ERROR_SUCCESS)
+                          nullptr, nullptr, &security.value) != ERROR_SUCCESS ||
+          !GetSecurityDescriptorControl(security.value, &expected_control, &revision))
         throw FileFailure{"The destination's permissions could not be preserved."};
     }
 
@@ -861,17 +866,17 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
     static std::atomic_uint64_t next{0};
     auto& stage = writer->stage;
     auto& staging = writer->staging;
-    const auto file_attributes = replacing ? previous.dwFileAttributes
-                                           : FILE_ATTRIBUTE_NORMAL;
+    const bool preserve_inheritance = (expected_control & SE_DACL_AUTO_INHERITED) != 0;
+    const DWORD stage_access = GENERIC_WRITE | DELETE | (preserve_inheritance ? WRITE_DAC : 0);
     for (int attempt = 0; attempt < 32; ++attempt) {
       staging = path.substr(0, slash + 1) + L".bloat-export-" +
                 std::to_wstring(GetCurrentProcessId()) + L"-" +
                 std::to_wstring(GetTickCount64()) + L"-" +
                 std::to_wstring(next++) + L".tmp";
       stage.value = CreateFileW(
-          staging.c_str(), GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE,
+          staging.c_str(), stage_access, FILE_SHARE_READ | FILE_SHARE_DELETE,
           security.value ? &attributes : nullptr, CREATE_NEW,
-          file_attributes, nullptr);
+          FILE_ATTRIBUTE_NORMAL, nullptr);
       if (stage.value != INVALID_HANDLE_VALUE) break;
       if (GetLastError() != ERROR_FILE_EXISTS) break;
     }
@@ -884,30 +889,54 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
       ExportSecurity actual;
       PACL expected_acl = nullptr, actual_acl = nullptr;
       BOOL expected_present = FALSE, actual_present = FALSE, defaulted = FALSE;
-      SECURITY_DESCRIPTOR_CONTROL expected_control = 0, actual_control = 0;
-      DWORD revision = 0;
-      if (GetSecurityInfo(stage.value, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+      SECURITY_DESCRIPTOR_CONTROL actual_control = 0;
+      // CreateFile can copy the ACEs and clear the auto-inherited marker.
+      // Reapply the DACL by handle before checking it or writing any data.
+      if (!GetSecurityDescriptorDacl(security.value, &expected_present, &expected_acl, &defaulted) ||
+          (preserve_inheritance &&
+           SetSecurityInfo(stage.value, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                           nullptr, nullptr, expected_acl, nullptr) != ERROR_SUCCESS) ||
+          GetSecurityInfo(stage.value, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
                           nullptr, nullptr, nullptr, nullptr, &actual.value) != ERROR_SUCCESS ||
-          !GetSecurityDescriptorDacl(security.value, &expected_present, &expected_acl, &defaulted) ||
           !GetSecurityDescriptorDacl(actual.value, &actual_present, &actual_acl, &defaulted) ||
-          !GetSecurityDescriptorControl(security.value, &expected_control, &revision) ||
           !GetSecurityDescriptorControl(actual.value, &actual_control, &revision) ||
           expected_present != actual_present ||
-          ((expected_control ^ actual_control) & SE_DACL_PROTECTED) ||
+          ((expected_control ^ actual_control) & (SE_DACL_PROTECTED | SE_DACL_AUTO_INHERITED)) ||
           !SameExportAcl(expected_acl, actual_acl))
         throw FileFailure{"The destination's permissions could not be preserved. Choose another filename."};
     }
-    if (replacing && !SetFileTime(stage.value, &previous.ftCreationTime,
-                                  nullptr, nullptr))
-      throw FileFailure{"The destination's creation time could not be preserved."};
+    writer->metadata.CreationTime = previous.CreationTime;
+    writer->metadata.FileAttributes = previous.FileAttributes;
   writer->replacing = replacing;
   return writer;
 }
 void CommitExport(ExportWriter& writer) {
-  if (writer.failed || !FlushFileBuffers(writer.stage.value))
+  if (writer.failed)
     throw FileFailure{"The selected destination could not be fully saved."};
-  if (!MoveFileExW(writer.staging.c_str(), writer.path.c_str(), MOVEFILE_WRITE_THROUGH |
-                       (writer.replacing ? MOVEFILE_REPLACE_EXISTING : 0)))
+  if (writer.replacing &&
+      !SetFileInformationByHandle(writer.stage.value, FileBasicInfo,
+                                  &writer.metadata, sizeof(writer.metadata)))
+    throw FileFailure{"The destination's file attributes could not be preserved."};
+  if (!FlushFileBuffers(writer.stage.value))
+    throw FileFailure{"The selected destination could not be fully saved."};
+  bool published;
+  if (writer.replacing) {
+    // Replace by handle while the destination is still open. MoveFileExW
+    // rejects an open destination even when it shares delete access.
+    FILE_RENAME_INFO rename{};
+    rename.Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+    rename.FileNameLength = static_cast<DWORD>(writer.path.size() * sizeof(wchar_t));
+    std::vector<unsigned char> buffer(sizeof(rename) + rename.FileNameLength);
+    constexpr auto name_offset = offsetof(FILE_RENAME_INFO, FileName);
+    std::memcpy(buffer.data(), &rename, name_offset);
+    std::memcpy(buffer.data() + name_offset, writer.path.c_str(),
+                rename.FileNameLength + sizeof(wchar_t));
+    published = SetFileInformationByHandle(writer.stage.value, FileRenameInfoEx,
+                                           buffer.data(), static_cast<DWORD>(buffer.size())) != FALSE;
+  } else {
+    published = MoveFileExW(writer.staging.c_str(), writer.path.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+  }
+  if (!published)
     throw FileFailure{"The completed file could not replace the selected destination."};
   writer.stage.published = true;
 }

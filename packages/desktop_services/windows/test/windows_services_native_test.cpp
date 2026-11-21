@@ -131,10 +131,26 @@ void Exports() {
   };
   success(WindowsFilesTestAccess::Save(target, original, alive));
   Require(SavedBytes(target) == original, "new export bytes differ");
+  const SYSTEMTIME creation_date{2000, 1, 0, 1, 0, 0, 0, 0};
+  FILETIME creation_time{};
+  Require(SystemTimeToFileTime(&creation_date, &creation_time),
+          "export fixture creation date conversion failed");
+  {
+    FixtureHandle file{CreateFileW(target.c_str(), FILE_WRITE_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, 0, nullptr)};
+    Require(file.value != INVALID_HANDLE_VALUE &&
+                SetFileTime(file.value, &creation_time, nullptr, nullptr),
+            "export fixture creation time setup failed");
+  }
   const auto original_acl = FileDacl(target);
   success(WindowsFilesTestAccess::Save(target, replacement, alive));
   Require(SavedBytes(target) == replacement && FileDacl(target) == original_acl,
           "overwrite changed permissions or saved the wrong bytes");
+  WIN32_FILE_ATTRIBUTE_DATA overwritten{};
+  Require(GetFileAttributesExW(target.c_str(), GetFileExInfoStandard, &overwritten) &&
+              CompareFileTime(&creation_time, &overwritten.ftCreationTime) == 0,
+          "overwrite changed the creation time");
   SavedBytes(target, original);
 
   auto failed = [&](const FileResult& result) {
