@@ -162,9 +162,11 @@ EOF
 ```
 
 On Linux, supply the matching CPU's **debug engine from the same pinned Flutter
-revision**, its `flutter_linux` headers and `icudtl.dat`, plus the Linux native
-source of the `flutter_secure_storage_linux` version in `pubspec.lock`. That
-plugin is registered by the real runner but the probe never calls storage.
+revision**, its `flutter_linux` headers and `icudtl.dat`. Run `flutter pub get`
+in `apps/bloat` first: the fixture builds every plugin named in the generated
+`generated_plugins.cmake` from the links that command creates under
+`apps/bloat/linux/flutter/ephemeral/.plugin_symlinks`, at the locked versions.
+The real runner registers those plugins; the probe calls none of them.
 Use `linux-x64` instead of `linux-arm64` when appropriate. The
 [CMake fixture](../apps/bloat/linux/runner/test/window_fixture/CMakeLists.txt)
 builds the current runner, generated registrant and native plugins directly:
@@ -173,14 +175,15 @@ builds the current runner, generated registrant and native plugins directly:
 cmake -S "$bloat_source/apps/bloat/linux/runner/test/window_fixture" \
   -B "$window_fixture/native" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DFLUTTER_ENGINE=/path/to/matching/linux-debug-engine \
-  -DFLUTTER_ASSETS="$window_fixture/assets" \
-  -DSECURE_STORAGE_SOURCE=/path/to/locked/flutter_secure_storage_linux/linux
+  -DFLUTTER_ASSETS="$window_fixture/assets"
 cmake --build "$window_fixture/native" --parallel 1
 ```
 
 For a separate build host, copy the assets and preserve the source layout for
-`apps/bloat/linux/runner`, the two generated plugin-registrant files under
-`apps/bloat/linux/flutter`, and `packages/desktop_services/{linux,common}`.
+`apps/bloat/linux/runner`, the generated files under `apps/bloat/linux/flutter`
+with the plugin sources its links name, and
+`packages/desktop_services/{linux,common,windows}` (the Linux plugin compiles
+the shared protected-store sources from `windows`).
 Set the paths above on the Linux machine. The fixture downloads nothing and
 needs the usual GTK3/GIO/libsecret development packages and a C++20 compiler.
 
