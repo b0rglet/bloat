@@ -41,10 +41,28 @@ class _Bundle extends CachingAssetBundle {
   }
 }
 
+// The font that renders Bloat's `.AppleSystemUIFont` text on this host. Linux
+// has no such family, so fontconfig substitutes the desktop's sans-serif font.
+Future<File?> _systemUiFont() async {
+  final macos = File('/System/Library/Fonts/SFNS.ttf');
+  if (macos.existsSync()) return macos;
+  if (!Platform.isLinux) return null;
+  try {
+    final match = await Process.run('fc-match', [
+      '--format=%{file}',
+      'sans-serif',
+    ]);
+    final path = match.exitCode == 0 ? (match.stdout as String).trim() : '';
+    return path.isNotEmpty && File(path).existsSync() ? File(path) : null;
+  } on ProcessException {
+    return null;
+  }
+}
+
 Future<void> _fonts(WidgetTester tester) async {
   await tester.runAsync(() async {
-    final file = File('/System/Library/Fonts/SFNS.ttf');
-    if (file.existsSync()) {
+    final file = await _systemUiFont();
+    if (file != null) {
       for (final family in [
         '.AppleSystemUIFont',
         '.SF UI Text',
