@@ -1180,7 +1180,11 @@ original scope and do not validate this replacement server automatically.
 The default suite runs the encrypted-crypto/action probe and eight separate-process
 failure/room tests. The `desktop` suite provisions its own server/trusted clients,
 drives the real macOS application against them, runs native bridge probes, and
-rebuilds the normal application after the test harness, including test failures. The `all` suite also
+rebuilds the normal application after the test harness, including test failures.
+On Linux it drives the real Linux application the same way, inside
+`tool/linux_private_session.dart`, so sign-in credentials reach only a disposable
+keyring on a private bus; it records the two thread capture points without
+taking screenshots and needs no rebuild afterwards. The `all` suite also
 runs Flutter analysis/unit tests and ordinary Rust tests. Do not run native
 Flutter builds concurrently in the same checkout; the desktop runner takes a
 local lock and selects Xcode for all its Flutter commands. Swift Package Manager

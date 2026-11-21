@@ -123,6 +123,14 @@ The second command leaves a real unlock prompt unanswered and requires other
 desktop calls to complete meanwhile. With the earlier synchronous storage
 plugin, the GTK main loop waited for the prompt and the test never finished.
 
+`bash tool/test_matrix.sh desktop` runs the real application against a
+disposable Tuwunel server and trusted peer clients in the same kind of private
+session: encrypted chat, threads, restoring the session from the Secret
+Service vault, the restored workspace, reconnect and room workflows (signing out
+during cleanup), then the bridge smoke test. It shows Bloat on the current
+display. It does not cover the user's own keyring, locked-keyring recovery,
+notifications or several accounts in one application.
+
 Without `--nix`, install a C++20 compiler, CMake, Ninja, pkg-config, GLib/GIO,
 GTK3 and libsecret development headers, `dbus-daemon` and
 `gnome-keyring-daemon`. The test command fails if its required

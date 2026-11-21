@@ -1008,6 +1008,14 @@ Future<void> main() async {
         tester.widget<BloatTextField>(threadInput).controller!.text,
         'Keep this independent thread draft',
       );
+      // A reopened thread can publish its cached root before the SDK delivers
+      // the replies; on slower hosts the first batch has only the root.
+      await until(
+        () => controller.threadPanel.value!.timeline.value.messages.any(
+          (m) => m.body == 'A thread reply through the macOS composer',
+        ),
+        'own reply in the reopened thread',
+      );
       final replyEvent = controller.threadPanel.value!.timeline.value.messages
           .firstWhere(
             (m) => m.body == 'A thread reply through the macOS composer',

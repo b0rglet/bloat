@@ -160,22 +160,34 @@ Future<void> _cleanAbandonedDesktopScopes() async {
   }
 }
 
+// Linux runs the application under linux_private_session.dart: its real
+// sign-in credentials go to a disposable keyring on a private bus, never the
+// user's keyring, and there is nothing to clean up afterwards.
+List<String> _linuxPrivateSession(List<String> command) => [
+  Platform.resolvedExecutable,
+  '${repoRoot.path}/tool/linux_private_session.dart',
+  '--',
+  ...command,
+];
+
 Future<void> desktopTests() async {
-  if (!Platform.isMacOS) {
+  if (!Platform.isMacOS && !Platform.isLinux) {
     throw const ToolFailure(
-      'Native desktop acceptance currently targets macOS.',
+      'Native desktop acceptance currently targets macOS and Linux.',
     );
   }
-  await _cleanAbandonedDesktopScopes();
   final helper = '${repoRoot.path}/.tools/capture-ui-preview';
-  await Directory('${repoRoot.path}/.tools').create(recursive: true);
-  await run([
-    'xcrun',
-    'swiftc',
-    '${repoRoot.path}/tool/capture_ui_preview.swift',
-    '-o',
-    helper,
-  ]);
+  if (Platform.isMacOS) {
+    await _cleanAbandonedDesktopScopes();
+    await Directory('${repoRoot.path}/.tools').create(recursive: true);
+    await run([
+      'xcrun',
+      'swiftc',
+      '${repoRoot.path}/tool/capture_ui_preview.swift',
+      '-o',
+      helper,
+    ]);
+  }
   final root = await Directory.systemTemp.createTemp('bloat-desktop-test-');
   LocalMatrixServer? server;
   LocalClients? clients;
@@ -263,14 +275,12 @@ Future<void> desktopTests() async {
       },
     );
     final captured = <String>[];
+    const test = ['flutter', 'test', 'integration_test/local_matrix_test.dart'];
     await run(
-      [
-        'flutter',
-        'test',
-        'integration_test/local_matrix_test.dart',
-        '-d',
-        'macos',
-      ],
+      Platform.isMacOS
+          ? [...test, '-d', 'macos']
+          : _linuxPrivateSession([...test, '-d', 'linux']),
+      directory: Directory('${repoRoot.path}/apps/bloat'),
       environment: {
         ...Platform.environment,
         'FLUTTER_XCODE_PRODUCT_BUNDLE_IDENTIFIER': _fixtureBundle,
@@ -289,6 +299,12 @@ Future<void> desktopTests() async {
         final marker = RegExp(r'BLOAT_THREAD_(OVERVIEW_)?CAPTURE_READY (\d+)')
             .firstMatch(line);
         if (marker == null) return;
+        if (!Platform.isMacOS) {
+          // Linux has no owned-window capture helper; record that both thread
+          // views reached their capture points.
+          captured.add(marker[2]!);
+          return;
+        }
         final result = await Process.run(helper, [
           marker[2]!,
         ]).timeout(const Duration(seconds: 10));
@@ -361,15 +377,17 @@ Future<void> main(List<String> arguments) => toolMain(() async {
     if (suite != 'core') {
       try {
         if (suite != 'smoke') await desktopTests();
+        const smoke = [
+          'flutter',
+          'test',
+          'integration_test/bridge_smoke_test.dart',
+          '--timeout=90s',
+        ];
         await run(
-          [
-            'flutter',
-            'test',
-            'integration_test/bridge_smoke_test.dart',
-            '-d',
-            'macos',
-            '--timeout=90s',
-          ],
+          Platform.isMacOS
+              ? [...smoke, '-d', 'macos']
+              : _linuxPrivateSession([...smoke, '-d', 'linux']),
+          directory: Directory('${repoRoot.path}/apps/bloat'),
           environment: {
             ...Platform.environment,
             'DESKTOP_SERVICES_ACCEPTANCE': '1',
@@ -377,15 +395,17 @@ Future<void> main(List<String> arguments) => toolMain(() async {
           timeout: const Duration(seconds: 180),
         );
       } finally {
-        await restoreNormalBuilds(
-          {
-            ...Platform.environment,
-            if (Platform.isMacOS)
+        // macOS rebuilds the normal application after the fixture identity.
+        if (Platform.isMacOS) {
+          await restoreNormalBuilds(
+            {
+              ...Platform.environment,
               'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer',
-          },
-          'debug',
-          debug: false,
-        );
+            },
+            'debug',
+            debug: false,
+          );
+        }
       }
     }
   }
