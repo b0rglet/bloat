@@ -246,11 +246,20 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
+// These cases run the real macOS profile wrapper, whose finalize stages edit
+// Info.plist with the host's /usr/bin/plutil.
+const _macosHostOnly =
+    'Runs the macOS profile wrapper, which needs /usr/bin/plutil.';
+
 void main() {
   for (final custom in [false, true]) {
     test(
       'real profile wrapper preserves ${custom ? 'custom' : 'default'} configuration and live output',
       () async {
+        if (!Platform.isMacOS) {
+          markTestSkipped(_macosHostOnly);
+          return;
+        }
         final fixture = await _ProfileFixture.create();
         final owner = await fixture.start(
           environment: custom
@@ -357,6 +366,10 @@ void main() {
         ({'profile-audit': 33, 'debug-audit': 43}, 43, _stages),
       ]) {
     test('real profile failure precedence: $failures', () async {
+      if (!Platform.isMacOS) {
+        markTestSkipped(_macosHostOnly);
+        return;
+      }
       final fixture = await _ProfileFixture.create();
       final result = await (await fixture.start(failures: failures)).finish();
       expect(result.exitCode, expected, reason: '${result.stderr}');
@@ -395,6 +408,10 @@ void main() {
     test(
       '$signal stops drive and its descendant before restoring under the lock',
       () async {
+        if (!Platform.isMacOS) {
+          markTestSkipped(_macosHostOnly);
+          return;
+        }
         final fixture = await _ProfileFixture.create();
         final owner = await fixture.start(hold: 'drive');
         await _waitFor(

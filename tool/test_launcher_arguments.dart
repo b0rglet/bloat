@@ -7,6 +7,11 @@ import 'lib/launcher_arguments.dart';
 import 'lib/tool_runtime.dart';
 import 'test_run_launcher.dart' show LauncherTools, runLauncher;
 
+// These cases drive the macOS launcher path, which edits Info.plist with the
+// host's /usr/bin/plutil. Linux launcher routing is covered separately.
+const _macosHostOnly =
+    'Drives the macOS launcher, which needs /usr/bin/plutil.';
+
 void main() {
   test(
     'other hosts retain source-built guard and Flutter pass-through',
@@ -216,6 +221,10 @@ void main() {
   });
 
   test('shell launcher builds and verifies every target spelling', () async {
+    if (!Platform.isMacOS) {
+      markTestSkipped(_macosHostOnly);
+      return;
+    }
     for (final arguments in targetForms) {
       final (result, calls) = await runLauncher(
         arguments: ['--release', ...arguments],
@@ -232,6 +241,10 @@ void main() {
   });
 
   test('shell routing cannot consume device-like option values', () async {
+    if (!Platform.isMacOS) {
+      markTestSkipped(_macosHostOnly);
+      return;
+    }
     for (final arguments in [
       ['--route', '-dlinux'],
       ['--dart-entrypoint-args', '-dlinux'],
@@ -252,6 +265,10 @@ void main() {
   test(
     'shell forwards short defines and rejects unsupported input before build',
     () async {
+      if (!Platform.isMacOS) {
+        markTestSkipped(_macosHostOnly);
+        return;
+      }
       final (result, calls) = await runLauncher(
         arguments: ['--release', '-DBLOAT_PREVIEW=true'],
       );

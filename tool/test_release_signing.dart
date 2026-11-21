@@ -122,6 +122,9 @@ class TestPackager extends AlphaPackager {
   }
 }
 
+// Binary plist conversion uses the host's /usr/bin/plutil.
+const _macosHostOnly = 'Converts binary plists with /usr/bin/plutil.';
+
 void main() {
   test(
     'local exception is accurately recorded and distribution cannot retain it',
@@ -197,6 +200,10 @@ void main() {
     },
   );
   test('binary plist read retains typed data and dates', () async {
+    if (!Platform.isMacOS) {
+      markTestSkipped(_macosHostOnly);
+      return;
+    }
     final root = await Directory.systemTemp.createTemp('bloat-plist-test-');
     addTearDown(() => root.delete(recursive: true));
     final value = <String, dynamic>{

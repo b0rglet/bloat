@@ -62,6 +62,10 @@ class _ArtifactTools extends BuildTools {
   }) => record(command, cwd, environment, log);
 }
 
+// Building the macOS artifact edits Info.plist with the host's /usr/bin/plutil.
+const _macosHostOnly =
+    'Builds the macOS artifact, which needs /usr/bin/plutil.';
+
 void main() {
   late Directory root;
   setUp(() async {
@@ -285,6 +289,10 @@ void main() {
   );
 
   test('acceptance build, finalizer and verifier receive credentials only through private pipes', () async {
+    if (!Platform.isMacOS) {
+      markTestSkipped(_macosHostOnly);
+      return;
+    }
     final bin = await Directory('${root.path}/bin').create();
     final source = await Directory('${root.path}/source/apps/bloat')
         .create(recursive: true);

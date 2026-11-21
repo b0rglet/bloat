@@ -126,6 +126,11 @@ Future<(ProcessResult, List<String>)> runLauncher({
   }
 }
 
+// These cases drive the macOS launcher path, which edits Info.plist with the
+// host's /usr/bin/plutil. Linux launcher routing is covered separately.
+const _macosHostOnly =
+    'Drives the macOS launcher, which needs /usr/bin/plutil.';
+
 void main() {
   test('direct Dart CLI help bootstraps without build hooks or legacy interpreters', () async {
     final root = await Directory.systemTemp.createTemp('bloat-cli-bootstrap-');
@@ -171,6 +176,10 @@ void main() {
     expect(await calls.exists(), isFalse);
   });
   test('build, finalization and audit failures each prevent launch', () async {
+    if (!Platform.isMacOS) {
+      markTestSkipped(_macosHostOnly);
+      return;
+    }
     for (final stage in ['build', 'finalize', 'audit']) {
       final result = await runLauncher(failure: stage);
       expect(result.$1.exitCode, isNot(0));
@@ -179,6 +188,10 @@ void main() {
     }
   });
   test('build flags and verified prebuilt release reach Flutter', () async {
+    if (!Platform.isMacOS) {
+      markTestSkipped(_macosHostOnly);
+      return;
+    }
     final result = await runLauncher(
       arguments: [
         '--release',
@@ -223,6 +236,10 @@ void main() {
     },
   );
   test('case-insensitive macOS selector still builds and audits', () async {
+    if (!Platform.isMacOS) {
+      markTestSkipped(_macosHostOnly);
+      return;
+    }
     final result = await runLauncher(arguments: ['-d', 'macOS']);
     expect(result.$1.exitCode, 0, reason: '${result.$1.stderr}');
     expect(result.$2.sublist(1, 3), ['finalize', 'audit']);
