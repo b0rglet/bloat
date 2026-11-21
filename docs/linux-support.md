@@ -17,6 +17,7 @@ hash is a build failure, never permission to use an unverified library.
 | Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit. Flutter 3.47 runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself; the desktop's not-responding prompt then offers to force quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
+| Settings/About windows | `apps/bloat/lib/platform/linux_app_windows.dart` with Flutter's experimental windowing; the runner adopts them into its `GtkApplication`. See [Settings and About windows](#settings-and-about-windows). |
 | Browser sign-in | `desktop_services/linux/linux_browser.*`: default browser, callback through the installed desktop entry's `dev.slopbot.bloat:` scheme and GApplication `open`; see [Browser sign-in](#browser-sign-in). |
 | Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt, then removes its item; undecodable legacy records fail closed and are preserved. There is no plaintext fallback. |
 
@@ -93,7 +94,39 @@ threads and replies on the GTK thread.
   and engine disposal remove the staging file.
 
 Inline images use the same native save as other attachments.
-Settings currently uses Bloat's existing in-window presentation on Linux.
+
+## Settings and About windows
+
+As on macOS, Settings and About open in their own windows, through Flutter
+3.47's experimental windowing
+([`linux_app_windows.dart`](../apps/bloat/lib/platform/linux_app_windows.dart)).
+The runner's GTK window stays the main window (the implicit view), so quit,
+the instance lease, notifications and window focus keep their owner. The
+runner adopts each auxiliary window into its `GtkApplication` over
+`dev.slopbot.bloat/windows`: Ctrl+Q works in it, and a quit hides it with the
+main window (a cancelled quit shows it again). Only a live toplevel that is not
+the main window can be adopted, hidden or presented.
+
+Three Flutter 3.47 limitations are handled in the adapter:
+
+- Destroying a secondary view aborts the process on X11 (a GLX `BadAccess`
+  error, which GTK treats as fatal). A closed window is therefore hidden with
+  its content unmounted, and reopening presents the same window.
+- The Linux embedder sends no view focus events, so Flutter's keyboard focus
+  does not follow window activation. Each window's content has its own focus
+  scope, moved into focus when GTK activates that window.
+- Creating the window connects to its GDK window before realizing it, which
+  logs a harmless `g_signal_connect_object` critical.
+
+GTK's dark preference is per process, so the main window's appearance also
+styles these windows. Hosts without the window channel (such as the window
+fixture) keep the in-window presentation.
+
+[`test_linux_app_windows.dart`](../tool/test_linux_app_windows.dart) checks the
+real release app on a disposable X11 display with a window manager: Ctrl+,
+opens Settings in its own window, a second request reuses it, the window
+manager's close and the in-window Done button close it, it reopens as the same
+window, and Ctrl+Q inside it quits Bloat.
 
 ## Browser sign-in
 
