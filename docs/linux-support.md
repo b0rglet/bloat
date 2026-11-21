@@ -49,10 +49,20 @@ quit, and native disposal also attempts withdrawal. A forced exit can beat the
 daemon, and the protocol cannot withdraw a card whose server never returns its
 ID. Neither cleanup nor an unavailable daemon may extend the user-quit deadline.
 
-Application badges and a portable system-notification-settings launcher are not
-implemented. The package returns `unsupported`; Bloat hides those controls on
-Linux and treats absent badges as an optional decoration. A missing notification
-daemon is described as unavailable, not as a denied permission.
+Unread counts use the Unity launcher-entry signal (`com.canonical.Unity.LauncherEntry`)
+for the installed `dev.slopbot.bloat.desktop` entry. Ubuntu Dock (Dash to Dock),
+KDE Plasma and Plank show it; docks drop it when Bloat's bus connection closes,
+and desktops without such a dock ignore it. The count stays hidden while the
+badge preference is off and resets when the account binding changes. Bloat
+treats the badge as an optional decoration.
+
+**Open notification settings** launches the current desktop's own settings
+entry, chosen from `XDG_CURRENT_DESKTOP` (GNOME/Unity, Budgie, KDE, Xfce,
+Cinnamon, MATE or LXQt) and only if it is installed; other desktops get
+`unsupported` rather than a guess. Bloat offers it while notifications are on,
+because the desktop owns banners, the lock screen and Do Not Disturb. A missing
+notification daemon is described as unavailable, not as a denied permission, and
+desktop settings are not offered for it.
 
 General attachment dialogs, pasting attachments, file drops, browser OAuth/SSO callbacks and
 separate Settings windows still need Linux implementations. Unsupported service

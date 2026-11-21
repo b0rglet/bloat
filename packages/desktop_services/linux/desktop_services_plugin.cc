@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "desktop_shell.h"
 #include "notifications.h"
 #include "secret_store.h"
 
@@ -252,10 +253,8 @@ class Services : public std::enable_shared_from_this<Services> {
       Finish(id, value);
     } else if (method.rfind("window.", 0) == 0) {
       Window(id, method, args);
-    } else if (method == "notifications.badge") {
-      Fail(id, "unsupported", "This desktop service does not provide application badges on Linux.");
     } else if (method == "notifications.openSettings") {
-      Fail(id, "unsupported", "Open notification settings in your desktop's settings application.");
+      OpenSettings(id);
     } else if (method.rfind("notifications.", 0) == 0) {
       if (!notification_owner_) {
         Fail(id, "notReady", "Another engine owns desktop notifications.");
@@ -276,10 +275,13 @@ class Services : public std::enable_shared_from_this<Services> {
   GCancellable* connection_cancel_ = nullptr;
   guint connection_timeout_ = 0;
   bool connecting_ = false, disposed_ = false, listening_ = false, notification_owner_ = false;
+  // The user's badge preference; the count is hidden while it is off.
+  bool badge_enabled_ = false;
   std::uint64_t next_request_ = 0;
   std::map<std::uint64_t, FlMethodCall*> pending_;
   std::deque<std::uint64_t> waiting_;
   std::unique_ptr<LinuxNotifications> notifications_;
+  std::unique_ptr<LinuxLauncherBadge> badge_;
 
   static void FocusChanged(GObject*, GParamSpec*, gpointer data) {
     auto* self = static_cast<Services*>(data);
@@ -371,6 +373,7 @@ class Services : public std::enable_shared_from_this<Services> {
     if (connection_timeout_ != 0) { g_source_remove(connection_timeout_); connection_timeout_ = 0; }
     if (connection_cancel_) g_cancellable_cancel(connection_cancel_);
     if (notifications_) notifications_->Dispose();
+    badge_.reset();
     while (!pending_.empty()) Fail(pending_.begin()->first, "notReady", "Desktop services have closed.");
     waiting_.clear();
     if (listening_) {
@@ -423,6 +426,7 @@ class Services : public std::enable_shared_from_this<Services> {
           self->notifications_ = std::make_unique<LinuxNotifications>(connection, name, identifier,
               [owner = self->weak_from_this()] { auto live = owner.lock(); return live && live->Focused(); },
               [owner = self->weak_from_this()](bool fresh) { if (auto live = owner.lock()) live->PublishActions(fresh); });
+          self->badge_ = std::make_unique<LinuxLauncherBadge>(connection, std::string(identifier) + ".desktop");
         } catch (const std::exception&) {
           for (auto id : waiting) self->Fail(id, "notReady", "The host notification service could not be initialized.");
           return;
@@ -491,6 +495,23 @@ class Services : public std::enable_shared_from_this<Services> {
         });
   }
 
+  // Notification presentation (banners, lock screen, sound) belongs to the
+  // desktop. Open its notification settings for the current desktop only.
+  void OpenSettings(std::uint64_t id) {
+    auto* display = gdk_display_get_default();
+    g_autoptr(GdkAppLaunchContext) context =
+        display == nullptr ? nullptr : gdk_display_get_app_launch_context(display);
+    switch (OpenNotificationSettings(context == nullptr ? nullptr : G_APP_LAUNCH_CONTEXT(context))) {
+      case SettingsLaunch::kOpened: Finish(id); break;
+      case SettingsLaunch::kUnavailable:
+        Fail(id, "unsupported", "Open notification settings in your desktop's settings application.");
+        break;
+      case SettingsLaunch::kFailed:
+        Fail(id, "failed", "The desktop's notification settings could not be opened.");
+        break;
+    }
+  }
+
   void Window(std::uint64_t id, const std::string& method, FlValue* args) {
     g_autoptr(GObject) object = G_OBJECT(g_weak_ref_get(&window_));
     if (object == nullptr) { Fail(id, "notReady", "The desktop window is unavailable."); return; }
@@ -531,7 +552,9 @@ class Services : public std::enable_shared_from_this<Services> {
           Set(value, "permission", fl_value_new_string(settings.available ? "authorized" : "unsupported"));
           Set(value, "alerts", fl_value_new_bool(settings.available));
           Set(value, "sound", fl_value_new_bool(settings.sound));
-          Set(value, "badge", fl_value_new_bool(false));
+          // Docks that implement launcher entries show the count; others
+          // ignore it, so a badge is never a delivery guarantee.
+          Set(value, "badge", fl_value_new_bool(true));
           self->Finish(id, value, ErrorCode(error), "Desktop notification settings are unavailable.");
         }
       });
@@ -541,7 +564,11 @@ class Services : public std::enable_shared_from_this<Services> {
           !Boolean(Field(args, "badge"), badge) || !Boolean(Field(args, "clearDelivered"), clear)) {
         Invalid(id); return;
       }
-      if (method == "notifications.configure") notifications_->Configure(enabled, sound, clear, Revision(id));
+      if (method == "notifications.configure") {
+        badge_enabled_ = enabled && badge;
+        if (!badge_enabled_) badge_->Set(0);
+        notifications_->Configure(enabled, sound, clear, Revision(id));
+      }
       else {
         std::string scope;
         if (!Text(Field(args, "scope"), scope)) { Invalid(id); return; }
@@ -550,6 +577,8 @@ class Services : public std::enable_shared_from_this<Services> {
     } else if (method == "notifications.scope") {
       std::optional<std::string> scope;
       if (!OptionalScope(args, scope)) { Invalid(id); return; }
+      // The new owner publishes its own count, as on Windows.
+      badge_->Set(0);
       notifications_->Bind(std::move(scope), Done(id));
     } else if (method == "notifications.scopes") {
       std::vector<std::string> scopes;
@@ -597,6 +626,15 @@ class Services : public std::enable_shared_from_this<Services> {
       if (!Text(Field(args, "scope"), scope)) { Invalid(id); return; }
       notifications_->ClearScope(std::move(scope), Done(id));
     } else if (method == "notifications.clearAll") notifications_->ClearAll(Done(id));
+    else if (method == "notifications.badge") {
+      auto* count = Field(args, "count");
+      if (count == nullptr || fl_value_get_type(count) != FL_VALUE_TYPE_INT ||
+          fl_value_get_int(count) < 0 || fl_value_get_int(count) > 2147483647) {
+        Invalid(id); return;
+      }
+      if (badge_->Set(badge_enabled_ ? fl_value_get_int(count) : 0)) Finish(id);
+      else Fail(id, "failed", "The application badge could not be updated.");
+    }
     else if (method == "notifications.takeActions") {
       g_autoptr(FlValue) value = fl_value_new_list();
       for (const auto& action : notifications_->TakeActions()) {

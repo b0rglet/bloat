@@ -4,11 +4,13 @@ project(desktop_services LANGUAGES CXX)
 set(PLUGIN_NAME "desktop_services_plugin")
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0>=2.66)
+pkg_check_modules(GIO_UNIX REQUIRED IMPORTED_TARGET gio-unix-2.0>=2.66)
 pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1>=0.18.6)
 
 # The protected record format and legacy JSON import are shared with Windows.
 add_library(${PLUGIN_NAME} SHARED
   desktop_services_plugin.cc
+  desktop_shell.cpp
   notifications.cpp
   secret_store.cpp
   ../common/notification_gate.cpp
@@ -29,5 +31,5 @@ target_include_directories(${PLUGIN_NAME} INTERFACE
 target_include_directories(${PLUGIN_NAME} PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../windows")
 target_link_libraries(${PLUGIN_NAME} PRIVATE flutter PkgConfig::GTK PkgConfig::GIO
-  PkgConfig::LIBSECRET)
+  PkgConfig::GIO_UNIX PkgConfig::LIBSECRET)
 set(desktop_services_bundled_libraries "" PARENT_SCOPE)

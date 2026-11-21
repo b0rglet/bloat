@@ -721,6 +721,17 @@ class _AccountContentState extends State<AccountContent> {
             builder: (context, status, _) {
               final prefs = status.preferences;
               final linux = defaultTargetPlatform == TargetPlatform.linux;
+              final openSettings = BloatTextButton(
+                onPressed: _busy
+                    ? null
+                    : () => _run(
+                        () => notifications.desktop.invoke<void>(
+                          'notificationSettings',
+                        ),
+                        failureMessage: 'Could not open notification settings. Open your system notification settings manually.',
+                      ),
+                child: const Text('Open notification settings'),
+              );
               final needsPermission = status.permission == 'notDetermined';
               final alertsOff =
                   defaultTargetPlatform == TargetPlatform.macOS &&
@@ -778,18 +789,14 @@ class _AccountContentState extends State<AccountContent> {
                           ? 'Desktop notifications are unavailable in this session.'
                           : 'Notifications are blocked by your system. Allow Bloat in notification settings.',
                     ),
-                    if (!linux)
-                      BloatTextButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _run(
-                                () => notifications.desktop.invoke<void>(
-                                  'notificationSettings',
-                                ),
-                                failureMessage: 'Could not open notification settings. Open your system notification settings manually.',
-                              ),
-                        child: const Text('Open notification settings'),
-                      ),
+                    // Linux reports only a missing notification service here;
+                    // desktop settings cannot provide one.
+                    if (!linux) openSettings,
+                  ] else if (linux && prefs.enabled) ...[
+                    const Text(
+                      'Your desktop controls banners, the lock screen and Do Not Disturb.',
+                    ),
+                    openSettings,
                   ],
                   BloatSwitchTile(
                     dense: true,
@@ -820,20 +827,24 @@ class _AccountContentState extends State<AccountContent> {
                             ),
                           ),
                   ),
-                  if (!linux)
-                    BloatSwitchTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Unread count on app icon'),
-                      value: prefs.badge,
-                      onChanged: _busy
-                          ? null
-                          : (value) => _run(
-                              () => notifications.preferences(
-                                prefs.copyWith(badge: value),
-                              ),
+                  BloatSwitchTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Unread count on app icon'),
+                    subtitle: linux
+                        ? const Text(
+                            'Shown by docks and task bars that support unread counts',
+                          )
+                        : null,
+                    value: prefs.badge,
+                    onChanged: _busy
+                        ? null
+                        : (value) => _run(
+                            () => notifications.preferences(
+                              prefs.copyWith(badge: value),
                             ),
-                    ),
+                          ),
+                  ),
                   BloatSwitchTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,

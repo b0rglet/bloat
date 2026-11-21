@@ -150,7 +150,7 @@ void main() {
   );
 
   testWidgets(
-    'Linux omits unsupported badge/settings controls and explains a missing service',
+    'Linux explains a missing service without offering desktop settings',
     (tester) async {
       await _showPanel(tester, permission: 'unsupported');
       expect(
@@ -158,8 +158,42 @@ void main() {
         findsOneWidget,
       );
       expect(find.text(_buttonLabel), findsNothing);
-      expect(find.text('Unread count on app icon'), findsNothing);
+      expect(find.text('Unread count on app icon'), findsOneWidget);
+      expect(
+        find.text('Shown by docks and task bars that support unread counts'),
+        findsOneWidget,
+      );
       expect(find.text('Enable notifications'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'Linux offers the desktop notification settings while delivering',
+    (tester) async {
+      final desktop = await _showPanel(tester, permission: 'authorized');
+      expect(
+        find.text(
+          'Your desktop controls banners, the lock screen and Do Not Disturb.',
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text(_buttonLabel));
+      await tester.tap(find.text(_buttonLabel));
+      await tester.pumpAndSettle();
+      expect(desktop.requests, 1);
+      expect(find.text(_failureMessage), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'Linux hides desktop notification settings while notifications are off',
+    (tester) async {
+      await _showPanel(tester, permission: 'authorized', enabled: false);
+      expect(find.text(_buttonLabel), findsNothing);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant({TargetPlatform.linux}),

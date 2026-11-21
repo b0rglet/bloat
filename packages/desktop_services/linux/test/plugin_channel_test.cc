@@ -230,6 +230,8 @@ void TestWireValidation() {
     engine.Error(engine.Call(method), "notReady");
   engine.Error(engine.Call("files.copyImage"), "invalidInput");
   engine.Error(engine.Call("unknown.operation"), "unsupported");
+  // main() names a desktop without a known notification settings entry.
+  engine.Error(engine.Call("notifications.openSettings"), "unsupported");
   g_autoptr(FlValue) explicit_window = fl_value_new_map();
   fl_value_set_string_take(explicit_window, "viewId", fl_value_new_int(12));
   engine.Error(engine.Call("capabilities", explicit_window), "unsupported");
@@ -389,6 +391,72 @@ void TestMessengerTeardownWithPendingCallback() {
   assert(fl_value_get_bool(fl_value_lookup_string(capabilities, "notifications")));
 }
 
+FlValue* Configuration(bool badge) {
+  auto* args = fl_value_new_map();
+  fl_value_set_string_take(args, "enabled", fl_value_new_bool(true));
+  fl_value_set_string_take(args, "sound", fl_value_new_bool(false));
+  fl_value_set_string_take(args, "badge", fl_value_new_bool(badge));
+  fl_value_set_string_take(args, "clearDelivered", fl_value_new_bool(false));
+  return args;
+}
+
+FlValue* BadgeCount(std::int64_t count) {
+  auto* args = fl_value_new_map();
+  fl_value_set_string_take(args, "count", fl_value_new_int(count));
+  return args;
+}
+
+// Launcher entry counts follow the user's badge preference. A separate
+// connection stands in for the dock.
+void TestLauncherBadge(Engine& engine, GTestDBus* bus) {
+  g_autoptr(GError) error = nullptr;
+  g_autoptr(GDBusConnection) dock = g_dbus_connection_new_for_address_sync(
+      g_test_dbus_get_bus_address(bus),
+      static_cast<GDBusConnectionFlags>(G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+                                        G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION),
+      nullptr, nullptr, &error);
+  assert(dock && !error);
+  using Update = std::pair<std::int64_t, bool>;
+  std::vector<Update> updates;
+  const auto subscription = g_dbus_connection_signal_subscribe(dock, nullptr,
+      "com.canonical.Unity.LauncherEntry", "Update", nullptr, nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+      [](GDBusConnection*, const char*, const char*, const char*, const char*,
+         GVariant* parameters, gpointer data) {
+        const char* uri = nullptr;
+        g_autoptr(GVariant) properties = nullptr;
+        g_variant_get(parameters, "(&s@a{sv})", &uri, &properties);
+        assert(std::string(uri) == "application://dev.slopbot.desktop_services.Test.desktop");
+        gint64 count = -1;
+        gboolean visible = FALSE;
+        assert(g_variant_lookup(properties, "count", "x", &count));
+        assert(g_variant_lookup(properties, "count-visible", "b", &visible));
+        static_cast<std::vector<Update>*>(data)->emplace_back(count, visible);
+      },
+      &updates, nullptr);
+  g_autoptr(FlValue) four = BadgeCount(4);
+  g_autoptr(FlValue) five = BadgeCount(5);
+  g_autoptr(FlValue) nine = BadgeCount(9);
+  g_autoptr(FlValue) negative = BadgeCount(-1);
+  g_autoptr(FlValue) shown = Configuration(true);
+  g_autoptr(FlValue) hidden = Configuration(false);
+  engine.Success(engine.Call("notifications.badge", four));  // Preference not yet on.
+  engine.Success(engine.Call("notifications.configure", shown));
+  engine.Success(engine.Call("notifications.badge", four));
+  Until([&] { return updates.size() == 1; });
+  assert(updates.back() == Update(4, true));
+  engine.Error(engine.Call("notifications.badge", negative), "invalidInput");
+  engine.Success(engine.Call("notifications.configure", hidden));
+  Until([&] { return updates.size() == 2; });
+  assert(updates.back() == Update(0, false));
+  engine.Success(engine.Call("notifications.badge", nine));  // Off: stays hidden.
+  engine.Success(engine.Call("notifications.configure", shown));
+  engine.Success(engine.Call("notifications.badge", five));
+  // Signals from one sender stay ordered, so a count of 9 was never shown.
+  Until([&] { return updates.size() == 3; });
+  assert(updates.back() == Update(5, true));
+  g_dbus_connection_signal_unsubscribe(dock, subscription);
+}
+
 void TestHeadlessHostWithoutNotificationDaemon() {
   g_autoptr(GTestDBus) bus = g_test_dbus_new(G_TEST_DBUS_NONE);
   g_test_dbus_up(bus);
@@ -406,6 +474,7 @@ void TestHeadlessHostWithoutNotificationDaemon() {
     auto* settings = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(response));
     assert(std::string(fl_value_get_string(fl_value_lookup_string(settings, "permission"))) == "unsupported");
     engine.Error(engine.Call("notifications.configure"), "invalidInput");
+    TestLauncherBadge(engine, bus);
     g_autoptr(FlValue) bad_scope = fl_value_new_map();
     fl_value_set_string_take(bad_scope, "scope", fl_value_new_int(42));
     engine.Error(engine.Call("notifications.scope", bad_scope), "invalidInput");
@@ -591,6 +660,8 @@ int main(int argc, char** argv) {
   }
   // Never connect these failure-path tests to the user's real desktop bus.
   g_setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bloat-test-bus", TRUE);
+  // Nor launch the user's settings application.
+  g_setenv("XDG_CURRENT_DESKTOP", "BloatChannelTest", TRUE);
   std::puts("Plugin channel validation");
   TestWireValidation();
   std::puts("Plugin unsupported services and typed file exports");
