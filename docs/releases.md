@@ -15,8 +15,9 @@ version and build number come from [`apps/bloat/pubspec.yaml`](../apps/bloat/pub
 update its `version: name+number` value when preparing a new version.
 
 ```sh
-flutter pub get --enforce-lockfile
-dart tool/native_licenses.dart
+fvm install
+fvm flutter pub get --enforce-lockfile
+fvm dart tool/native_licenses.dart
 ```
 
 Keep the license notices and covered-source assets with the app; see
@@ -43,7 +44,7 @@ certificate is required.
 For a stable local signing identity across rebuilds, configure it once:
 
 ```sh
-dart tool/setup_macos_signing.dart
+fvm dart tool/setup_macos_signing.dart
 ```
 
 The private key stays in Keychain. A first signed build may prompt for
@@ -53,7 +54,7 @@ This is a local development certificate, not a notarized distribution identity.
 Build the normal application and create the local package:
 
 ```sh
-dart tool/package_alpha.dart
+fvm dart tool/package_alpha.dart
 ```
 
 The packager selects Release mode, ARM64, `lib/main.dart`, and the production
@@ -78,7 +79,7 @@ retrying a lock failure. Do not run bare Flutter builds concurrently with them.
 To re-audit an existing package, or launch it after the audit:
 
 ```sh
-dart tool/package_alpha.dart --audit-app .tools/alpha/current/Bloat.app &&
+fvm dart tool/package_alpha.dart --audit-app .tools/alpha/current/Bloat.app &&
 open .tools/alpha/current/Bloat.app
 ```
 
@@ -94,7 +95,7 @@ Use native Windows Flutter/Dart on the matching x64 or ARM64 host. Install Visua
 Studio's Desktop development with C++ workload, the matching compiler/runtime
 and ATL component, a Windows 11 SDK, and WSL2 with Nix. Follow the
 [Windows prerequisites](windows-support.md#build-and-install-on-each-windows-architecture)
-and run `flutter doctor -v`. WSL is a build dependency; the packaged app does not
+and run `fvm flutter doctor -v`. WSL is a build dependency; the packaged app does not
 need it at runtime.
 
 The installed Flutter SDK selects the native host architecture. Build from the
@@ -102,14 +103,14 @@ app directory, then return to the repository root:
 
 ```powershell
 cd apps/bloat
-flutter build windows --release --target=lib/main.dart
+fvm flutter build windows --release --target=lib/main.dart
 cd ../..
 ```
 
 For x64, audit and package the resulting bundle:
 
 ```powershell
-dart tool/package_windows.dart --bundle apps/bloat/build/windows/x64/runner/Release --arch x86_64 --output .tools/windows-candidate-x64
+fvm dart tool/package_windows.dart --bundle apps/bloat/build/windows/x64/runner/Release --arch x86_64 --output .tools/windows-candidate-x64
 ```
 
 For ARM64, use `apps/bloat/build/windows/arm64/runner/Release`, `--arch arm64`,
@@ -130,7 +131,7 @@ runtime acceptance remain separate work on both architectures.
 For the complete native Windows validation, build, and packaging sequence:
 
 ```powershell
-dart tool/validate_windows.dart
+fvm dart tool/validate_windows.dart
 ```
 
 Run it separately on each native CPU. It writes reports, logs, and a candidate
@@ -150,7 +151,7 @@ On Linux x64:
 ```sh
 (
   cd apps/bloat
-  flutter build linux --release --target=lib/main.dart --target-platform=linux-x64
+  fvm flutter build linux --release --target=lib/main.dart --target-platform=linux-x64
 )
 ```
 

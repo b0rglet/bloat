@@ -16,8 +16,9 @@ On macOS, install the [pinned toolchains](docs/development.md#toolchains-and-run
 including Nix and the required Xcode build, then run:
 
 ```sh
-flutter pub get --enforce-lockfile
-dart tool/setup_macos_signing.dart
+fvm install
+fvm flutter pub get --enforce-lockfile
+fvm dart tool/setup_macos_signing.dart
 bash tool/run.sh -d macos
 ```
 

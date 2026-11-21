@@ -20,7 +20,6 @@ final class AppWindowHost {
   private var windows: [Int64: WindowReference] = [:]
   private var primaryViewId: Int64?
   private var closeObserver: NSObjectProtocol?
-  private var creationObserver: NSObjectProtocol?
   #if DEBUG
   private var acceptanceCloseStarts: [Int64: TimeInterval] = [:]
   private var acceptanceCloseHideMs: [String: Double] = [:]
@@ -48,26 +47,6 @@ final class AppWindowHost {
       }
       self.handle(call, reply: reply)
     }
-    // Flutter 3.47 orders a new regular window front inside its constructor,
-    // before Dart can bind, position or populate it. Its explicit content size
-    // sends this notification synchronously before that first order-front.
-    // Conceal only new secondary windows owned by this engine, keeping them
-    // ordered so Flutter can render before the app explicitly reveals them.
-    creationObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
-      object: nil, queue: nil) { [weak self] notification in
-        guard let self = self, self.primaryViewId != nil,
-              let window = notification.object as? NSWindow,
-              let controller = Self.flutterController(in: window.contentViewController),
-              controller.attached(), controller.engine === self.engine,
-              self.windows[controller.viewIdentifier] == nil else { return }
-        #if DEBUG
-        if Bundle.main.object(forInfoDictionaryKey: "DesktopServicesTesting") as? Bool == true,
-           self.acceptanceCreationVisible[controller.viewIdentifier] == nil {
-          self.acceptanceCreationVisible[controller.viewIdentifier] = window.isVisible
-        }
-        #endif
-        window.alphaValue = 0
-      }
     closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
       object: nil, queue: .main) { [weak self] notification in
         guard let self = self, let window = notification.object as? NSWindow else { return }
@@ -124,6 +103,17 @@ final class AppWindowHost {
         reply(FlutterError(code: "notReady", message: "Bloat is quitting.", details: nil))
         return
       }
+      let firstBinding = windows[id] == nil
+      if firstBinding && !primary {
+        // Flutter 3.50 orders the window on its first rendered frame. Keep it
+        // transparent while Bloat positions it and mounts the Dart content.
+        #if DEBUG
+        if Bundle.main.object(forInfoDictionaryKey: "DesktopServicesTesting") as? Bool == true {
+          acceptanceCreationVisible[id] = window.isVisible
+        }
+        #endif
+        window.alphaValue = 0
+      }
       #if DEBUG
       if Bundle.main.object(forInfoDictionaryKey: "DesktopServicesTesting") as? Bool == true,
          acceptanceBindAlpha[id] == nil {
@@ -134,7 +124,6 @@ final class AppWindowHost {
         reply(FlutterError(code: "notReady", message: "The desktop window could not be attached.", details: nil))
         return
       }
-      let firstBinding = windows[id] == nil
       windows[id] = WindowReference(window)
       if primary {
         primaryViewId = id
@@ -180,10 +169,6 @@ final class AppWindowHost {
       return
     }
     if window.alphaValue == 0 {
-      guard window.isVisible else {
-        reply(FlutterError(code: "notReady", message: "The window has been hidden.", details: nil))
-        return
-      }
       guard ProcessInfo.processInfo.systemUptime < deadline else {
         reply(FlutterError(code: "notReady", message: "The window did not finish drawing. Try again.", details: nil))
         return
@@ -192,7 +177,7 @@ final class AppWindowHost {
       // first surface. Keep the initial window concealed until that surface is
       // attached through AppKit's public view/layer tree. Existing windows do
       // not wait here; quit can withdraw them while this callback is pending.
-      var ready = Self.hasViewContents(Self.flutterController(in: window.contentViewController)?.view)
+      var ready = window.isVisible && Self.hasViewContents(Self.flutterController(in: window.contentViewController)?.view)
       #if DEBUG
       if acceptancePresentationBlocked { ready = false }
       #endif
@@ -236,14 +221,12 @@ final class AppWindowHost {
 
   deinit {
     if let observer = closeObserver { NotificationCenter.default.removeObserver(observer) }
-    if let observer = creationObserver { NotificationCenter.default.removeObserver(observer) }
     channel.setMethodCallHandler(nil)
   }
 
   private static func hasViewContents(_ controllerView: NSView?) -> Bool {
-    // Flutter 3.47 puts its rendering view first inside the controller's
-    // wrapper. Keep this assumption beside the creation workaround above and
-    // verify it when updating Flutter; do not search hosted native controls.
+    // Flutter's controller wraps the rendering view as its first subview.
+    // Check this hierarchy when updating the engine.
     guard let view = controllerView?.subviews.first else { return false }
     // Flutter's macOS renderer publishes its base surface as an IOSurface on
     // a direct child layer. A native text field's CGImage or a hosted child

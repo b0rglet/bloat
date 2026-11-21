@@ -219,7 +219,12 @@ Future<void> main(List<String> arguments) => cli(() async {
         output
             .toString()
             .split('\n')
-            .where((line) => line.contains('CRITICAL') || line.contains('rror'))
+            .where(
+              (line) =>
+                  line.contains('FATAL') ||
+                  line.contains('CRITICAL') ||
+                  line.contains('rror'),
+            )
             .take(10)
             .join('\n'),
       );

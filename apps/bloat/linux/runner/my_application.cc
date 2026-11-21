@@ -311,6 +311,11 @@ static void my_application_activate(GApplication* application) {
   set_window_icon(window);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+  if (g_strcmp0(g_getenv("FLUTTER_LINUX_RENDERER"), "software") == 0) {
+    // The software surface draws with Skia. Select matching text rendering
+    // before starting the engine, including in release builds.
+    fl_dart_project_set_enable_impeller(project, FALSE);
+  }
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 

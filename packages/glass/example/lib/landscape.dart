@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 /// Offline artwork keeps the material study self-contained and deterministic.
 class Landscape extends StatelessWidget {

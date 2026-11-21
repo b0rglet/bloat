@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-
 import '../../app/loading_overlay.dart';
 import '../../app/native_widgets.dart';
 import '../../app/glass_widgets.dart';

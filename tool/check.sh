@@ -6,6 +6,7 @@ if [[ "$#" -gt 1 || ( "$#" -eq 1 && "${1:-}" != --headless ) ]]; then
 fi
 bloat_headless="${1:-}"
 cd "$(dirname "$0")/.."
+export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
 if [[ "$(uname -s)" == Darwin && -d /Applications/Xcode.app/Contents/Developer ]]; then
   export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 fi

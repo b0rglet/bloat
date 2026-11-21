@@ -1,4 +1,4 @@
-export 'package:flutter/cupertino.dart';
+export 'package:cupertino_ui/cupertino_ui.dart';
 export 'package:glass/glass.dart' show GlassTooltip;
 
 export 'theme.dart';

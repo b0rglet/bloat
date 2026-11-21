@@ -135,3 +135,6 @@ packages/**/pubspec.lock
 .tools/macos-signing-identity
 apps/bloat/macos/Runner/Configs/LocalSigning.xcconfig
 apps/bloat/macos/Runner/Configs/LocalSigning.xcconfig.tmp
+
+# FVM Version Cache
+.fvm/

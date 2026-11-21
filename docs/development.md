@@ -18,7 +18,8 @@ The default branch is `master`. The sole remote is `origin`, using SSH on port
 ```sh
 git clone ssh://git@git.cypherstack.com:222/slop9000/bloat.git bloat
 cd bloat
-flutter pub get --enforce-lockfile
+fvm install
+fvm flutter pub get --enforce-lockfile
 bash tool/check.sh --headless
 ```
 
@@ -120,8 +121,8 @@ changes update all windows. Removing an account also dismisses its outstanding
 Settings dialogs, so they cannot outlive their account owner.
 
 Flutter's experimental windowing imports and feature activation are isolated in
-`apps/bloat/lib/platform/macos_app_windows.dart`, tested against Flutter 3.47.2
-(framework `d3b14c8769`). The adapter also avoids that version's factory bugs in
+`apps/bloat/lib/platform/macos_app_windows.dart`. With the pinned Flutter 3.50
+SDK, the adapter uses the macOS controller constructor to avoid factory bugs in
 minimum-size forwarding and controller registration. Production uses a retained
 headless engine and `runWidget`/`ViewCollection`; legacy test entrypoints retain
 their implicit view. This changes neither the installed SDK nor the native build
@@ -149,11 +150,10 @@ The [idle native-close regression](benchmarks/settings-idle-close-macos-arm64-20
 requests close from a delayed native callback while Dart is idle, repeating
 Settings close/reopen and main-window hiding without polling or forcing frames
 during the measured interval.
-Settings and About stay transparent during native construction, positioning and
-its first Flutter layout. Flutter 3.47's constructor shows windows immediately;
-the native host conceals new secondary windows before that happens, then the
-adapter requests presentation after layout. The native host reveals the window
-once Flutter's rendered surface is attached, checking at the display's refresh
+Flutter 3.50 creates Settings and About offscreen and orders them on their
+first rendered frame. Bloat binds and positions each window before mounting
+its Flutter content. It keeps the window transparent until AppKit has ordered
+it and Flutter's rendered surface is attached, checking at the display's refresh
 cadence during this first show only. A two-second rendering failure closes the
 unpresented window and leaves opening it retryable. User quit remains
 independent of presentation. Once presented, both use the fast native-close
@@ -751,6 +751,10 @@ Bloat does not add a separate vote store or a server polling service.
 
 Use the Flutter release in [`.fvmrc`](../.fvmrc), including its bundled Dart SDK,
 and the Rust toolchain in [`rust-toolchain.toml`](../rust-toolchain.toml).
+On macOS, install Flutter Version Management with `brew install btwld/fvm/fvm`.
+From the repository root, `fvm install` sets up the pinned SDK. Use
+`fvm flutter` and `fvm dart` for individual commands, or `fvm exec` to run
+a script with both tools on its PATH.
 Standalone crate checks also have a
 [crate toolchain](../packages/bloat_matrix/rust/rust-toolchain.toml).
 Source-built artifacts use the toolchains selected by
@@ -762,7 +766,7 @@ when installing or updating tools instead of copying version numbers into guides
 Keep Pub, Cargo, flake and native hash lockfiles with the source.
 
 ```sh
-flutter pub get
+fvm flutter pub get --enforce-lockfile
 bash tool/run.sh -d macos
 ```
 
@@ -775,6 +779,11 @@ platform guides for the remaining runtime acceptance. Intel macOS still needs
 native hash generation and platform testing.
 See [source-only build instructions](native-ffi.md) before changing Rust or its
 toolchain; missing hashes and mismatches fail the build.
+
+After a Flutter upgrade, Xcode may report that a `FlutterMacOS` header changed
+after its Swift module was compiled. Run `fvm flutter clean` from `apps/bloat`
+to clear the old build products, then run the usual build again.
+
 For profile/release macOS commands, set `FLUTTER_MACOS_ARM64_ONLY=true` in the
 command's environment while ARM64 is the sole verified macOS target. Flutter
 otherwise requests a universal binary and the Intel native hash check correctly fails.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
 
 if [[ "$(uname -s)" == Darwin ]]; then
   if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then

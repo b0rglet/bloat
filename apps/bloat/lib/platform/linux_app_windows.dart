@@ -1,4 +1,4 @@
-// Flutter 3.47's windowing API is experimental. Keep the SDK-specific imports
+// Flutter's windowing API is experimental. Keep the SDK-specific imports
 // and feature activation here so the rest of Bloat uses an app-owned contract.
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 import 'dart:async';
@@ -34,13 +34,13 @@ Future<AppWindows?> openLinuxAppWindows() async {
   return _LinuxAppWindows(main);
 }
 
-class _CloseDelegate with RegularWindowControllerDelegate {
+class _CloseDelegate with WindowControllerDelegate {
   _CloseDelegate(this.close);
   final Future<void> Function() close;
   bool _destroyed = false;
 
   @override
-  void onWindowCloseRequested(RegularWindowController controller) {
+  void onWindowCloseRequested(WindowController controller) {
     // GTK delivers this through FFI without draining Dart microtasks; wake the
     // isolate with an event before running the app's close policy.
     Timer.run(() {
@@ -95,7 +95,7 @@ class _LinuxAppWindows extends AppWindows {
   StreamSubscription<os.DesktopEvent>? _mainFocus;
   // Created on first use and kept: Flutter 3.47 aborts on X11 when a secondary
   // view is destroyed, so a closed window is hidden with its content unmounted.
-  final _windows = <_AuxiliaryWindow, RegularWindowController>{};
+  final _windows = <_AuxiliaryWindow, WindowController>{};
   final _open = <_AuxiliaryWindow>{};
   Future<void> _operations = Future.value();
   bool _disposed = false;
@@ -153,7 +153,7 @@ class _LinuxAppWindows extends AppWindows {
     }
   }
 
-  Map<String, Object> _handle(RegularWindowController controller) => {
+  Map<String, Object> _handle(WindowController controller) => {
     'windowHandle': (controller as WindowControllerLinux).windowHandle.address,
   };
 
@@ -168,7 +168,7 @@ class _LinuxAppWindows extends AppWindows {
     }
     final owner = WidgetsBinding.instance.windowingOwner as WindowingOwnerLinux;
     // GTK presents a new window on its first frame.
-    final controller = owner.createRegularWindowController(
+    final controller = owner.createWindowController(
       title: kind.title,
       size: kind.size,
       constraints: const BoxConstraints(minWidth: 480, minHeight: 420),
@@ -231,7 +231,7 @@ class _LinuxAppWindows extends AppWindows {
         child: FocusScope(node: _mainScope, child: main),
       ),
       for (final entry in _windows.entries)
-        RegularWindow(
+        Window(
           key: ValueKey(entry.value.rootView.viewId),
           controller: entry.value,
           child: FocusScope(

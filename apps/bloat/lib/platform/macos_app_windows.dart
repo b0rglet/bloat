@@ -1,4 +1,4 @@
-// Flutter 3.47's windowing API is experimental. Keep the SDK-specific imports
+// Flutter's windowing API is experimental. Keep the SDK-specific imports
 // and feature activation here so the rest of Bloat uses an app-owned contract.
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 import 'dart:async';
@@ -36,13 +36,13 @@ Future<AppWindows?> openAppWindows() async {
   }
 }
 
-class _CloseDelegate with RegularWindowControllerDelegate {
+class _CloseDelegate with WindowControllerDelegate {
   _CloseDelegate(this.close);
   final Future<void> Function() close;
   bool _destroyed = false;
 
   @override
-  void onWindowCloseRequested(RegularWindowController controller) {
+  void onWindowCloseRequested(WindowController controller) {
     // Flutter 3.47 enters this callback directly from AppKit via FFI, without
     // draining Dart microtasks. Wake the isolate with an event: Future.then or
     // scheduleMicrotask alone can leave an idle window waiting to close.
@@ -77,25 +77,26 @@ enum _AuxiliaryWindow {
 }
 
 class _MacosAppWindows extends AppWindows {
-  RegularWindowController? _main;
-  final _auxiliary = <_AuxiliaryWindow, RegularWindowController>{};
-  final _live = <RegularWindowController>{};
+  WindowController? _main;
+  final _auxiliary = <_AuxiliaryWindow, WindowController>{};
+  final _live = <WindowController>{};
   Future<void> _operations = Future.value();
   bool _disposed = false;
   bool _dark = true;
   bool _glass = false;
   int _backgroundArgb = 0xff1e2024;
 
-  // Flutter 3.47's generic factory drops constraints and registers controllers
+  // Flutter 3.50's generic factory drops constraints and registers controllers
   // twice, retaining a closed controller. Its macOS constructor does both once.
   // Keep this workaround beside the experimental imports for SDK upgrades.
-  RegularWindowController _create({
+  WindowController _create({
     required String title,
     required Size size,
     required BoxConstraints constraints,
     required Future<void> Function() close,
-  }) => RegularWindowControllerMacOS(
+  }) => WindowControllerMacOS(
     owner: WidgetsBinding.instance.windowingOwner as WindowingOwnerMacOS,
+    resizable: true,
     delegate: _CloseDelegate(close),
     title: title,
     size: size,
@@ -123,23 +124,22 @@ class _MacosAppWindows extends AppWindows {
     await _bind(main, primary: true);
   }
 
-  Future<void> _bind(
-    RegularWindowController controller, {
-    required bool primary,
-  }) => _channel.invokeMethod<void>('bind', {
-    'viewId': controller.rootView.viewId,
-    'windowHandle': (controller as WindowControllerMacOS).windowHandle.address,
-    'primary': primary,
-  });
+  Future<void> _bind(WindowController controller, {required bool primary}) =>
+      _channel.invokeMethod<void>('bind', {
+        'viewId': controller.rootView.viewId,
+        'windowHandle':
+            (controller as WindowControllerMacOS).windowHandle.address,
+        'primary': primary,
+      });
 
-  Future<void> _appearance(RegularWindowController controller) async {
+  Future<void> _appearance(WindowController controller) async {
     final window = os.DesktopServices(viewId: controller.rootView.viewId)
         .window;
     await window.setAppearance(dark: _dark, backgroundArgb: _backgroundArgb);
     await window.setGlass(_glass);
   }
 
-  Future<void> _show(RegularWindowController controller) => _channel
+  Future<void> _show(WindowController controller) => _channel
       .invokeMethod<void>('show', {'viewId': controller.rootView.viewId});
 
   @override
@@ -252,7 +252,7 @@ class _MacosAppWindows extends AppWindows {
   }
 
   Future<void> _release(
-    RegularWindowController controller, {
+    WindowController controller, {
     bool bound = true,
   }) async {
     if (!_live.contains(controller)) return;
@@ -276,7 +276,7 @@ class _MacosAppWindows extends AppWindows {
     }
   }
 
-  void _destroy(RegularWindowController controller) {
+  void _destroy(WindowController controller) {
     // Disposal can overlap a pending native bind/unbind reply.
     if (!_live.remove(controller)) return;
     controller.destroy();
@@ -309,13 +309,13 @@ class _MacosAppWindows extends AppWindows {
   }) => ViewCollection(
     views: [
       if (_main case final controller?)
-        RegularWindow(
+        Window(
           key: const ValueKey('main-window'),
           controller: controller,
           child: main,
         ),
       for (final entry in _auxiliary.entries)
-        RegularWindow(
+        Window(
           key: ValueKey(entry.value.rootView.viewId),
           controller: entry.value,
           child: switch (entry.key) {

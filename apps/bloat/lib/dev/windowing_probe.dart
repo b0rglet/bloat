@@ -5,7 +5,7 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse, ViewFocusEvent;
 
 import 'package:desktop_services/desktop_services.dart' as os;
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_windows.dart';
@@ -57,12 +57,12 @@ Future<void> main() async {
   windows.onCloseAbout = windows.closeAbout;
   final menu = SettingsMenu()
     ..attach(() {
-      unawaited(windows.showSettings());
+      unawaited(windows.showSettings().catchError(_reportWindowError));
       return true;
     });
   final aboutMenu = AboutMenu()
     ..attach(() {
-      unawaited(windows.showAbout());
+      unawaited(windows.showAbout().catchError(_reportWindowError));
       return true;
     });
   runWidget(
@@ -101,6 +101,31 @@ Future<void> main() async {
 void _check(String name, bool condition) {
   results[name] = condition;
   if (!condition) throw StateError('Window acceptance failed: $name');
+}
+
+void _reportWindowError(Object error, StackTrace stack) {
+  FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack));
+}
+
+Future<void> _openFromMenu(
+  AppWindows windows,
+  String action,
+  bool Function() isOpen,
+) async {
+  final opened = Completer<void>();
+  void observe() {
+    if (isOpen() && !opened.isCompleted) opened.complete();
+  }
+
+  windows.addListener(observe);
+  try {
+    final sent = await bridge.invokeMethod<bool>('testing.$action');
+    _check('${action}_menu_action_dispatched', sent == true);
+    await opened.future.timeout(const Duration(seconds: 2));
+    _check('${action}_opened_from_native_menu', isOpen());
+  } finally {
+    windows.removeListener(observe);
+  }
 }
 
 Future<void> _settle() async {
@@ -170,9 +195,7 @@ Future<void> _probe(AppWindows windows) async {
   await bridge.invokeMethod<void>('testing.blockPresentation', {
     'blocked': true,
   });
-  await bridge.invokeMethod<bool>('testing.settings');
-  await _settle();
-  _check('settings_opened_from_native_menu', windows.settingsOpen);
+  await _openFromMenu(windows, 'settings', () => windows.settingsOpen);
   final settingsId = windows.settingsViewId!;
   _check(
     'settings_waits_concealed_for_rendered_content',
@@ -446,9 +469,7 @@ Future<void> _probeAbout(AppWindows windows, int mainId, int settingsId) async {
   await bridge.invokeMethod<void>('testing.blockPresentation', {
     'blocked': true,
   });
-  await bridge.invokeMethod<bool>('testing.about');
-  await _settle();
-  _check('about_opened_from_native_menu', windows.aboutOpen);
+  await _openFromMenu(windows, 'about', () => windows.aboutOpen);
   final firstId = windows.aboutViewId!;
   _check(
     'about_waits_concealed_for_rendered_content',

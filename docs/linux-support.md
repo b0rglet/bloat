@@ -99,8 +99,8 @@ Inline images use the same native save as other attachments.
 
 ## Settings and About windows
 
-As on macOS, Settings and About open in their own windows, through Flutter
-3.47's experimental windowing
+As on macOS, Settings and About open in their own windows through Flutter's
+experimental windowing API
 ([`linux_app_windows.dart`](../apps/bloat/lib/platform/linux_app_windows.dart)).
 The runner's GTK window stays the main window (the implicit view), so quit,
 the instance lease, notifications and window focus keep their owner. The
@@ -109,16 +109,10 @@ runner adopts each auxiliary window into its `GtkApplication` over
 main window (a cancelled quit shows it again). Only a live toplevel that is not
 the main window can be adopted, hidden or presented.
 
-Three Flutter 3.47 limitations are handled in the adapter:
-
-- Destroying a secondary view aborts the process on X11 (a GLX `BadAccess`
-  error, which GTK treats as fatal). A closed window is therefore hidden with
-  its content unmounted, and reopening presents the same window.
-- The Linux embedder sends no view focus events, so Flutter's keyboard focus
-  does not follow window activation. Each window's content has its own focus
-  scope, moved into focus when GTK activates that window.
-- Creating the window connects to its GDK window before realizing it, which
-  logs a harmless `g_signal_connect_object` critical.
+A close hides the secondary window and unmounts its content. Reopening presents
+the same window. This preserves the workaround for a fatal GLX `BadAccess`
+seen when destroying secondary views on X11 with Flutter 3.47. Each window
+also has its own keyboard focus scope, which follows GTK window activation.
 
 GTK's dark preference is per process, so the main window's appearance also
 styles these windows. Hosts without the window channel (such as the window
@@ -128,6 +122,8 @@ fixture) keep the in-window presentation.
 real release app on an isolated Xvfb display with Openbox. Ctrl+, opens Settings
 in its own window. The test checks reuse, both close actions, reopening, and
 Ctrl+Q, with window lookups scoped to the process it started.
+For a software-only display, set `FLUTTER_LINUX_RENDERER=software`. The runner
+selects Skia text rendering to match that surface, including in release builds.
 
 ## Browser sign-in
 
@@ -321,7 +317,7 @@ cat > "$window_fixture/pubspec.yaml" <<'EOF'
 name: bloat_linux_window_fixture
 publish_to: none
 environment:
-  sdk: ^3.13.2
+  sdk: ^3.14.0
 dependencies:
   flutter:
     sdk: flutter

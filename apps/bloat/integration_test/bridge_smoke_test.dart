@@ -12,7 +12,7 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/features/auth/login_screen.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:desktop_services/testing.dart' as os_test;
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 
 @pragma('vm:entry-point')
 Future<void> desktopCredentialsProbe() async {

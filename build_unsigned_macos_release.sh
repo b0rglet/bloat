@@ -30,4 +30,7 @@ export DEVELOPER_DIR="$selected" FLUTTER_MACOS_ARM64_ONLY=true
 export BLOAT_CODE_SIGN_IDENTITY=- FLUTTER_XCODE_BLOAT_LOCAL_SIGNING_IDENTITY=- FLUTTER_XCODE_CODE_SIGN_IDENTITY=-
 export PATH="$PATH:/nix/var/nix/profiles/default/bin"
 cd apps/bloat
+if command -v fvm >/dev/null 2>&1; then
+  exec fvm flutter build macos --release
+fi
 exec flutter build macos --release
