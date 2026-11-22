@@ -5,11 +5,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'worker_reply_iterator.dart';
 import 'tool_runtime.dart';
 
 class SecurityProbe {
   SecurityProbe._(this.process) {
-    _iterator = StreamIterator(_responses.stream);
+    _iterator = WorkerReplyIterator(_responses.stream);
     _reader = process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
@@ -73,7 +74,7 @@ class SecurityProbe {
 
   final Process process;
   final _responses = StreamController<Map<String, dynamic>>();
-  late final StreamIterator<Map<String, dynamic>> _iterator;
+  late final WorkerReplyIterator<Map<String, dynamic>> _iterator;
   late final StreamSubscription<String> _reader, _errorReader;
   final _errors = <String>[];
   List<String> get errors => List.unmodifiable(_errors);

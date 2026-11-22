@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'worker_reply_iterator.dart';
 import 'tool_runtime.dart';
 
 class JavaScriptClient {
@@ -26,7 +27,7 @@ class JavaScriptClient {
           onDone: _responses.close,
           onError: _responses.addError,
         );
-    _iterator = StreamIterator(_responses.stream);
+    _iterator = WorkerReplyIterator(_responses.stream);
     _errors = process.stderr.drain<void>();
   }
   static Future<JavaScriptClient> start() async {
@@ -50,7 +51,7 @@ class JavaScriptClient {
 
   final Process process;
   final _responses = StreamController<Map<String, dynamic>>();
-  late final StreamIterator<Map<String, dynamic>> _iterator;
+  late final WorkerReplyIterator<Map<String, dynamic>> _iterator;
   late final StreamSubscription<String> _reader;
   late final Future<void> _errors;
   var _sequence = 0;

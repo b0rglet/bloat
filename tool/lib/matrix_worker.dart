@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'worker_reply_iterator.dart';
 import 'tool_runtime.dart' show repoRoot;
 
 Future<String>? _workerBuild;
@@ -79,7 +80,7 @@ class Worker {
           _errors.add(line.length > 2048 ? line.substring(0, 2048) : line);
           if (_errors.length > 16) _errors.removeAt(0);
         });
-    _iterator = StreamIterator(_responses.stream);
+    _iterator = WorkerReplyIterator(_responses.stream);
     unawaited(
       process.exitCode.then((code) {
         _exitCode = code;
@@ -120,7 +121,7 @@ class Worker {
 
   final Process process;
   final _responses = StreamController<dynamic>();
-  late final StreamIterator<dynamic> _iterator;
+  late final WorkerReplyIterator<dynamic> _iterator;
   late final StreamSubscription<String> _reader, _errorReader;
   final _errors = <String>[];
   int? _exitCode;

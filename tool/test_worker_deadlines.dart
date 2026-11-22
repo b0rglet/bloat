@@ -7,28 +7,26 @@ import 'lib/security_probe.dart';
 import 'lib/tool_runtime.dart';
 import 'lib/matrix_worker.dart';
 import 'lib/javascript_client.dart' show JavaScriptClient;
+import 'lib/worker_reply_iterator.dart';
 
 void main() {
+  test('cancellation releases a reply stream before the first read', () async {
+    final replies = StreamController<int>();
+    final reader = WorkerReplyIterator(replies.stream);
+    replies.add(1);
+    await reader.cancel();
+    await replies.close().timeout(const Duration(seconds: 1));
+  });
+
   for (final kind in ['Matrix worker', 'security child', 'JavaScript peer']) {
     group(kind, () {
       late Directory root;
-      final clients = <dynamic>[];
       setUp(
         () async => root = await Directory.systemTemp.createTemp(
           'bloat-pipe-deadline-',
         ),
       );
-      tearDown(() async {
-        for (final dynamic client in clients) {
-          client.process.kill(ProcessSignal.sigkill);
-          await client.close(
-            timeout: const Duration(milliseconds: 100),
-            terminationTimeout: const Duration(seconds: 2),
-          );
-        }
-        clients.clear();
-        await root.delete(recursive: true);
-      });
+      tearDown(() => root.delete(recursive: true));
       Future<dynamic> start(String source) async {
         final file = await File('${root.path}/child.dart')
             .writeAsString(source);
@@ -38,7 +36,13 @@ void main() {
           'JavaScript peer' => await JavaScriptClient.startCommand(command),
           _ => await Worker.startCommand(command),
         };
-        clients.add(client);
+        addTearDown(() async {
+          client.process.kill(ProcessSignal.sigkill);
+          await client.close(
+            timeout: const Duration(milliseconds: 100),
+            terminationTimeout: const Duration(seconds: 2),
+          );
+        });
         return client;
       }
 
@@ -120,6 +124,15 @@ void main() {
         await first.timeout(const Duration(seconds: 2));
         await client.close();
         expect(await client.process.exitCode, isNot(0));
+      });
+
+      test('close completes before the first reply is requested', () async {
+        final dynamic client = await start('void main() {}');
+        await (client.process.exitCode as Future<int>).timeout(
+          const Duration(seconds: 3),
+        );
+        await (client.close() as Future).timeout(const Duration(seconds: 3));
+        await client.close();
       });
 
       test('healthy large requests keep ordering and graceful close', () async {
