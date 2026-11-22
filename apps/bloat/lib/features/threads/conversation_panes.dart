@@ -16,10 +16,12 @@ class ConversationPanes extends StatefulWidget {
     required this.controller,
     required this.layout,
     this.onSearch,
+    this.showRoomHeader = true,
   });
   final ChatController controller;
   final TimelineLayout layout;
   final VoidCallback? onSearch;
+  final bool showRoomHeader;
   @override
   State<ConversationPanes> createState() => _ConversationPanesState();
 }
@@ -94,6 +96,7 @@ class _ConversationPanesState extends State<ConversationPanes> {
                                 state: state,
                                 layout: widget.layout,
                                 visible: !open || !compact,
+                                showHeader: widget.showRoomHeader,
                                 onSearch: widget.onSearch,
                               );
                       },

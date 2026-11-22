@@ -10,6 +10,9 @@ and the Matrix Rust SDK.
 Bloat is a private development prototype. macOS on Apple Silicon is the initial
 release target; Linux and Windows support is still being validated.
 
+The first iOS client shares Bloat’s Matrix engine and has a touch interface for
+iPhone, iPad and iPhone Duo. [Running Bloat on iOS](docs/ios.md)
+
 ## Run locally
 
 On macOS, install the [pinned toolchains](docs/development.md#toolchains-and-running),

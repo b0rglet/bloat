@@ -19,7 +19,13 @@ typedef NativeSourceBuilder = Future<File> Function(
   Object? wslDistributionName,
 });
 
-String nativeTarget(String os, String arch) => switch ((os, arch)) {
+String nativeTarget(String os, String arch, {String? iosSdk}) => switch ((
+  os,
+  arch,
+)) {
+  ('ios', 'arm64') when iosSdk == 'iphoneos' => 'aarch64-apple-ios',
+  ('ios', 'arm64') when iosSdk == 'iphonesimulator' => 'aarch64-apple-ios-sim',
+  ('ios', 'x64') when iosSdk == 'iphonesimulator' => 'x86_64-apple-ios',
   ('macos', 'arm64') => 'aarch64-apple-darwin',
   ('macos', 'x64') => 'x86_64-apple-darwin',
   ('linux', 'x64') => 'x86_64-unknown-linux-gnu',

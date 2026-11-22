@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
+import 'package:duo_ui/duo_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:glass/glass.dart' show GlassThemeData;
@@ -44,6 +45,8 @@ import '../platform/session_vault.dart';
 import '../platform/desktop_services.dart';
 import '../platform/quit_presentation.dart';
 import 'desktop_shell.dart';
+import 'mobile_shell.dart';
+import 'mobile_layout.dart';
 
 class BloatApp extends StatefulWidget {
   const BloatApp({
@@ -629,7 +632,10 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     final controller = ChatController(backend, cache: _conversationCache);
     final account = ConnectedAccount(id, controller, widget.desktopServices);
     _accounts[id] = account;
-    if (backend is NotificationBackend) _notificationRouterAccountIds.add(id);
+    if (backend is NotificationBackend &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      _notificationRouterAccountIds.add(id);
+    }
     _openingAccounts.remove(id);
     _accountErrors.remove(id);
     final migratingPreferences = _preferences == null;
@@ -675,6 +681,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   }
 
   Future<void> _startNotifications(ConnectedAccount account) {
+    if (defaultTargetPlatform == TargetPlatform.iOS) return Future.value();
     if (account.notifications != null) return Future.value();
     // Cancellation can retry a startup that yielded while quit owned the app.
     // Reuse any surviving attempt so only one coordinator attaches per owner.
@@ -1574,7 +1581,14 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              AccountNavigationScope(navigation: _navigation, child: child!),
+              AccountNavigationScope(
+                navigation: _navigation,
+                child: defaultTargetPlatform == TargetPlatform.iOS
+                    ? DuoLayoutScope(
+                        child: MobileDisplayFeatures(child: child!),
+                      )
+                    : child!,
+              ),
               if (_preferenceWarning != null && !_exitPending)
                 _preferenceNotice(),
               if (_reopening)
@@ -1628,33 +1642,43 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                   ),
                 )
               : _controller != null
-              ? DesktopShell(
-                  controller: _controller!,
-                  navigation: _navigation,
-                  onAddAccount: _addAccount,
-                  onLogoutAccount: _logoutAccount,
-                  onRemoveAccount: _removeAccount,
-                  onRetryAccount: _retryAccount,
-                  notificationsForAccount: (id) => _accounts[id]?.notifications,
-                  sidebarWidth: _preferences?.sidebarWidth,
-                  usernameWidth: _preferences?.usernameWidth,
-                  onLayoutChanged: _setLayout,
-                  onAbout: _requestAbout,
-                  onSettings: (section, accountId) =>
-                      _requestSettings(section: section, accountId: accountId),
-                  notifications: _notifications,
-                  reads: _active?.reads,
-                  onLogout: _logout,
-                  appearance: _appearance,
-                  onAppearanceChanged: _setAppearance,
-                  onToggleTheme: () => _setAppearance(
-                    _appearance.copyWith(
-                      palette: glass.isDark
-                          ? BloatPalette.light
-                          : BloatPalette.dark,
-                    ),
-                  ),
-                )
+              ? defaultTargetPlatform == TargetPlatform.iOS
+                    ? MobileShell(
+                        controller: _controller!,
+                        navigation: _navigation,
+                        onAddAccount: _addAccount,
+                        onLogout: _logout,
+                      )
+                    : DesktopShell(
+                        controller: _controller!,
+                        navigation: _navigation,
+                        onAddAccount: _addAccount,
+                        onLogoutAccount: _logoutAccount,
+                        onRemoveAccount: _removeAccount,
+                        onRetryAccount: _retryAccount,
+                        notificationsForAccount: (id) =>
+                            _accounts[id]?.notifications,
+                        sidebarWidth: _preferences?.sidebarWidth,
+                        usernameWidth: _preferences?.usernameWidth,
+                        onLayoutChanged: _setLayout,
+                        onAbout: _requestAbout,
+                        onSettings: (section, accountId) => _requestSettings(
+                          section: section,
+                          accountId: accountId,
+                        ),
+                        notifications: _notifications,
+                        reads: _active?.reads,
+                        onLogout: _logout,
+                        appearance: _appearance,
+                        onAppearanceChanged: _setAppearance,
+                        onToggleTheme: () => _setAppearance(
+                          _appearance.copyWith(
+                            palette: glass.isDark
+                                ? BloatPalette.light
+                                : BloatPalette.dark,
+                          ),
+                        ),
+                      )
               : _savedAccounts.isNotEmpty
               ? _unavailableAccounts()
               : LoginScreen(

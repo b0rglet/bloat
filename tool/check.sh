@@ -14,6 +14,7 @@ dart analyze
 (cd apps/bloat && flutter test)
 (cd packages/bloat_matrix && dart test)
 (cd packages/desktop_services && flutter test)
+(cd packages/duo_ui && flutter test)
 dart tool/test_windows_native.dart
 if [[ "$(uname -s)" == Darwin || "$(uname -s)" == Linux ]]; then
   dart tool/test_linux_native.dart --nix

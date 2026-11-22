@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import '../../app/theme.dart';
 import '../../app/timestamps.dart';
@@ -68,11 +69,13 @@ class TimestampLayout {
     required this.height,
     required this.stacked,
     required this.aboveMessage,
+    this.senderAboveBody = false,
     required this.style,
   });
 
   final double width, height;
   final bool stacked, aboveMessage;
+  final bool senderAboveBody;
   final TextStyle style;
 
   factory TimestampLayout.forViewport(
@@ -129,7 +132,9 @@ class TimestampLayout {
         .map((time) => measure(dates ? '$dateLabel $time' : time).width)
         .reduce(math.max);
     const gap = 8.0;
+    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
     final stacked =
+        !mobile &&
         dates &&
         inlineWidth +
                 gap +
@@ -159,13 +164,14 @@ class TimestampLayout {
     // At large text sizes, use a full-width timestamp instead of squeezing
     // the body below half its usual minimum width or shrinking the text.
     final aboveMessage =
+        mobile ||
         columnWidth +
-            usernameWidth +
-            TimelineLayout.horizontalPadding +
-            TimelineLayout.separatorWidth +
-            TimelineLayout.messageRightPadding +
-            TimelineLayout.minMessageWidth / 2 >
-        width;
+                usernameWidth +
+                TimelineLayout.horizontalPadding +
+                TimelineLayout.separatorWidth +
+                TimelineLayout.messageRightPadding +
+                TimelineLayout.minMessageWidth / 2 >
+            width;
     final sizes = labels
         .map(
           (label) => measure(
@@ -187,6 +193,7 @@ class TimestampLayout {
       height: sizes.map((size) => size.height).reduce(math.max),
       stacked: stacked,
       aboveMessage: aboveMessage,
+      senderAboveBody: mobile,
       style: style,
     );
   }

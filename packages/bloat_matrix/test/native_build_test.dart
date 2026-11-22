@@ -11,6 +11,29 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('bloat-build-test-'));
   tearDown(() => root.deleteSync(recursive: true));
 
+  test('iOS uses the SDK as well as CPU to select the verified asset', () {
+    expect(
+      nativeTarget('ios', 'arm64', iosSdk: 'iphoneos'),
+      'aarch64-apple-ios',
+    );
+    expect(
+      nativeTarget('ios', 'arm64', iosSdk: 'iphonesimulator'),
+      'aarch64-apple-ios-sim',
+    );
+    expect(
+      nativeTarget('ios', 'x64', iosSdk: 'iphonesimulator'),
+      'x86_64-apple-ios',
+    );
+    expect(
+      () => nativeTarget('ios', 'arm64'),
+      throwsA(isA<NativeBuildFailure>()),
+    );
+    expect(
+      () => nativeTarget('ios', 'x64', iosSdk: 'iphoneos'),
+      throwsA(isA<NativeBuildFailure>()),
+    );
+  });
+
   test('Windows architectures select distinct MSVC libraries', () {
     expect(nativeTarget('windows', 'x64'), 'x86_64-pc-windows-msvc');
     expect(nativeTarget('windows', 'arm64'), 'aarch64-pc-windows-msvc');

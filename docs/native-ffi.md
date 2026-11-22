@@ -47,14 +47,17 @@ Nix flakes include locally Git-tracked inputs. Stage the Rust sources, config,
 and flake files locally before building; no commit or remote operation is
 required. The build refuses omitted native inputs. Toolchain/config/source
 changes require deliberately updating every locked target and verifying a
-second independent compilation. On Apple Silicon, rebuild the currently locked
-desktop targets together:
+second independent compilation. On Apple Silicon, rebuild the locked targets
+with the following commands.
 
 ```bash
 cd packages/bloat_matrix
 # Run these scripts directly; dart run would invoke the hook first.
 bloat_targets=(
   aarch64-apple-darwin
+  aarch64-apple-ios
+  aarch64-apple-ios-sim
+  x86_64-apple-ios
   x86_64-unknown-linux-gnu
   aarch64-unknown-linux-gnu
   x86_64-pc-windows-msvc

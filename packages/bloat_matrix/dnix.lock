@@ -1,11 +1,14 @@
 {
-  "release": "65ee77c6662d",
-  "date": "2026-11-21",
+  "release": "fb5d7a3c211c",
+  "date": "2026-11-22",
   "files": {
     "aarch64-apple-darwin/libbloat_core.dylib": "727fddb7108cbca19ae7b851bed1296d6b1c713eecb5886c34ad44f7b593af2c",
     "x86_64-pc-windows-msvc/bloat_core.dll": "6774ef3e776ddcf0024f1f895824f540d18a618d281b2eaa33e854991f01fbeb",
     "aarch64-pc-windows-msvc/bloat_core.dll": "ea8a7068678d7f7e5b92311b374705e0d5c4cd6715a814c9f71a52a10501abff",
     "x86_64-unknown-linux-gnu/libbloat_core.so": "0065204956bb1a274a71bdee725776ddcd40a6b28d29a3147c9b747dc8ad9f51",
-    "aarch64-unknown-linux-gnu/libbloat_core.so": "747e1124091d6b5254012aa2ff001b41dd99d59b3f5918576383c467dbc53561"
+    "aarch64-unknown-linux-gnu/libbloat_core.so": "747e1124091d6b5254012aa2ff001b41dd99d59b3f5918576383c467dbc53561",
+    "aarch64-apple-ios-sim/libbloat_core.dylib": "45344599125a07984685da1b0e5a1589771ae3009c5a4bdd51c628a7e4a05a64",
+    "aarch64-apple-ios/libbloat_core.dylib": "d050b56807c1a916e326f2c8a809ec582ad045e433a3ab2afee6e7e6abf75e1e",
+    "x86_64-apple-ios/libbloat_core.dylib": "4aa558a4a1a0fe118b36e9f2eaca5ba5bbed1d90434d6157c20f55977c0fc9ec"
   }
 }

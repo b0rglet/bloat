@@ -10,6 +10,7 @@ import 'dart:async';
 import '../../app/native_widgets.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import '../../core/chat_controller.dart';
 import '../../core/conversation_tools_backend.dart';
@@ -684,6 +685,7 @@ class _MessageComposerState extends State<MessageComposer> {
 
   Widget _buildComposer(BuildContext context, bool blocked) {
     final theme = BloatTheme.of(context);
+    final touch = defaultTargetPlatform == TargetPlatform.iOS;
     final colors = theme.colors;
     final target = _composition?.target;
     final replyImage =
@@ -1029,7 +1031,10 @@ class _MessageComposerState extends State<MessageComposer> {
                               : 'Reply in thread',
                           padding: const EdgeInsets.symmetric(vertical: 7),
                           chrome: false,
-                          style: const TextStyle(fontSize: 13, height: 1.5),
+                          style: TextStyle(
+                            fontSize: touch ? 16 : 13,
+                            height: 1.5,
+                          ),
                         ),
                       ),
                     ),
@@ -1037,31 +1042,38 @@ class _MessageComposerState extends State<MessageComposer> {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
-                  child: BloatIconButton.filled(
-                    key: const ValueKey('send-message'),
-                    tooltip: _composition?.kind == CompositionKind.edit
-                        ? 'Save edit'
-                        : _hasFiles
-                        ? 'Send attachments and caption'
-                        : theme.preferences.sendKey == SendKey.enter
-                        ? 'Send message (Enter)'
-                        : 'Send message (${desktopShortcutLabel('Enter')})',
-                    onPressed:
-                        blocked || _sending || _invalidTarget || !_hasContent
-                        ? null
-                        : _send,
+                  child: ConstrainedBox(
+                    constraints: touch
+                        ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                        : const BoxConstraints(),
+                    child: BloatIconButton.filled(
+                      key: const ValueKey('send-message'),
+                      tooltip: _composition?.kind == CompositionKind.edit
+                          ? 'Save edit'
+                          : _hasFiles
+                          ? 'Send attachments and caption'
+                          : touch
+                          ? 'Send message'
+                          : theme.preferences.sendKey == SendKey.enter
+                          ? 'Send message (Enter)'
+                          : 'Send message (${desktopShortcutLabel('Enter')})',
+                      onPressed:
+                          blocked || _sending || _invalidTarget || !_hasContent
+                          ? null
+                          : _send,
 
-                    icon: _sending
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: BloatActivityIndicator(),
-                          )
-                        : Icon(
-                            _composition?.kind == CompositionKind.edit
-                                ? CupertinoIcons.checkmark
-                                : CupertinoIcons.arrow_up,
-                            size: 17,
-                          ),
+                      icon: _sending
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: BloatActivityIndicator(),
+                            )
+                          : Icon(
+                              _composition?.kind == CompositionKind.edit
+                                  ? CupertinoIcons.checkmark
+                                  : CupertinoIcons.arrow_up,
+                              size: 17,
+                            ),
+                    ),
                   ),
                 ),
               ],

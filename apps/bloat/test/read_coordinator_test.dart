@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+
 import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bloat/core/chat_controller.dart';
@@ -102,6 +105,36 @@ void main() {
         generation: controller.timelineGeneration,
         messages: visible.map((id) => MessageVisibility(id, 0, 1, 1)).toList(),
       );
+
+  testWidgets(
+    'iOS read exposure follows foreground activity without a desktop window',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        await prepare(tester);
+        report([r'$y']);
+        await tester.pump(const Duration(seconds: 1));
+        expect(backend.calls, isEmpty);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          controller.reads.locallyViewed(backend.current.id, r'$y'),
+          isTrue,
+        );
+      } finally {
+        await reads.dispose();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
 
   testWidgets(
     'only a queued send dismisses the divider and preserves unread gaps',

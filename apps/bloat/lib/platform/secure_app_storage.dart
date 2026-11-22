@@ -17,6 +17,9 @@ class SecureAppStorage {
 
   // Retained for other platforms; macOS uses the native atomic namespace vault.
   static const _storage = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
+    ),
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
   static const _desktop = os.DesktopServices();

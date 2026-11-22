@@ -14,6 +14,8 @@ earlier checks.
 | Setup, commands, local checks and app lifecycle | [Development](development.md) |
 | Release builds, packaging, signing and output locations | [Building releases](releases.md) |
 | Native builds, ownership and wire maintenance | [Native build and ABI](native-ffi.md) |
+| iPhone, iPad and Duo development, builds and simulator tests | [iOS](ios.md) |
+| Outstanding iOS features and device testing | [iOS TODO](ios-todo.md) |
 | Windows builds, installation and native acceptance | [Windows x86_64 and ARM64](windows-support.md) |
 | Linux services, protocol checks and remaining desktop acceptance | [Linux support](linux-support.md) |
 | Public Matrix package usage | [bloat_matrix](../packages/bloat_matrix/README.md) |
