@@ -104,3 +104,117 @@ round-trip and restore test, and 21 loopback Matrix scenarios. All 60 Matrix
 package tests and 1,462 Flutter app tests passed on macOS. The app suite skipped
 two Windows-only tests. This run exercised the Apple Silicon library at runtime
 and cross-compiled the other five.
+
+## Windows tooling verification on x86-64
+
+Windows validation used Flutter 3.50.1 and Dart 3.14.0 at `6a54c61` . Four commits cover
+the 47 Windows platform skips (`dba4172`), portable fixtures and campaign locking
+(`fd124c4`), Windows process ownership (`7e56c6e`), and worker shutdown (`6a54c61`).
+
+- The full tooling manifest passed 235 cases with 86 skips. The runner's case names matched
+  all 47 approved Windows skips plus the 39 existing skips. All 16 worker cases passed in
+  five additional isolated runs. A separate stress check exercised 24 short-lived command
+  launches in batches of four and checked the error on a missing executable.
+- The native validator passed all 18 stages. The independent Windows DLL rebuild matched
+  `dnix.lock` . Flutter analysis, 1,464 app tests, 66 desktop services tests, 56 Matrix
+  package tests (4 skipped), 107 Glass tests, 12 showcase tests, and 10 native CTest cases
+  passed. Installer tests, release build, and package audit passed. The unsigned x86-64 ZIP
+  had SHA-256 `7e38c57b9eb5355d802e6ec0ad35bde91835d061805017657e111d1b56efe167` .
+- All 21 Rust formatting, Clippy, and test commands from `tool/check.sh` passed on Windows.
+  SDK patch reconstruction and the native license check passed. All six bridge smoke cases
+  passed on the native Windows Flutter runner. A synthetic notification passed real COM
+  activation, history, routing, and cleanup checks.
+
+## Native merge checks for the Windows tooling fixes
+
+The code candidate is `6a54c61d31800e82f93a7da03319df5fc4c783ae` . Compare it with
+`247fea8389d625955014aa027fdd1db57912df71` , the Windows branch tip immediately before
+these changes. Run the following on native macOS and native Linux. Use separate checkouts
+so generated artifacts, build locks, and package state from one revision cannot affect the
+other.
+
+```bash
+git fetch origin windows
+runs=$(mktemp -d)
+git worktree add --detach "$runs/base" 247fea8389d625955014aa027fdd1db57912df71
+git worktree add --detach "$runs/candidate" 6a54c61d31800e82f93a7da03319df5fc4c783ae
+```
+
+Run this block once for each label. Preserve both logs if the baseline already fails.
+
+```bash
+for label in base candidate; do
+  (
+    set -eu
+    cd "$runs/$label"
+    git rev-parse HEAD
+    uname -sm
+    fvm install
+    fvm flutter pub get --enforce-lockfile
+    export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
+    flutter --version
+    if [ "$(uname -s)" = Darwin ]; then
+      export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+      test -x /usr/bin/plutil
+      xcodebuild -version
+    fi
+    for n in 1 2 3 4 5; do
+      dart test --reporter expanded --concurrency=1 tool/test_worker_deadlines.dart
+    done
+    dart test --reporter expanded \
+      tool/test_process_ownership.dart tool/test_build_tools.dart \
+      tool/test_desktop_command.dart tool/test_tool_runtime.dart \
+      tool/test_campaign.dart tool/test_oauth_fixture.dart tool/test_setup_keycloak.dart \
+      tool/test_run_launcher.dart tool/test_launcher_arguments.dart \
+      tool/test_macos_artifact.dart tool/test_release_signing.dart \
+      tool/test_profile_macos.dart tool/test_setup_macos_signing.dart
+    bash tool/check.sh --headless
+  ) >"$runs/$label.log" 2>&1
+  printf '%s exit=%s log=%s\n' "$label" "$?" "$runs/$label.log"
+done
+```
+
+- **Workers on both hosts.** All three adapters must enforce request and close deadlines,
+  return a sanitized pipe failure after deadline termination, preserve reply order on a
+  healthy 2 MiB request, and finish repeated close. All 16 candidate cases must pass on
+  each of the five runs. The baseline has 12. macOS can fail the blocked stdin flush. Linux
+  can complete the flush and then return EOF. Both paths have regression coverage from
+  `648c45e` .
+- **Process and lock ownership on both hosts.** In the POSIX ownership suite, SIGINT and
+  SIGTERM must return 130 and 143 respectively. Descendant heartbeats must have stopped
+  before a competitor acquires the lock, including when the group leader has already
+  exited. On macOS the interactive launch case must also preserve terminal stdin and
+  stdout. These exercise the behavior restored by `4d85c2f` and `8ecda04` .
+- **macOS.** Run the launcher, profile restoration and signing tests with the host's real
+  `plutil` . Verify the six target spellings, the prebuilt handoff, and Debug restoration
+  after an injected failure. On the candidate, run
+  `(cd "$runs/candidate/apps/bloat" && fvm flutter build macos --debug)` on the configured
+  Mac and record the result.
+- **Linux.** Verify that the Linux launcher route, Unix sockets, FIFO and ELF bundle tests
+  execute with their normal Linux eligibility. The aggregate check runs the native Linux
+  plugin through Nix. On the candidate, run
+  `(cd "$runs/candidate/apps/bloat" && fvm flutter build linux --release)` and record the
+  result.
+
+Run the candidate against real local Matrix workers as well. These commands use disposable
+local accounts. The interoperability runs cover the Rust worker and the Dart public API
+talking to the independent JavaScript peer.
+
+```bash
+(
+  set -eu
+  cd "$runs/candidate"
+  export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
+  bash tool/test_matrix.sh core
+  dart tool/setup_matrix_interop.dart
+  dart tool/test_matrix_interop.dart
+  BLOAT_INTEROP_DART=1 dart tool/test_matrix_interop.dart
+) >"$runs/candidate-matrix.log" 2>&1
+```
+
+Before merging, attach the revision, OS/architecture, Flutter version, command exits and
+any failing test names from each host. Compare skip reasons by test name. The 47 new
+Windows selectors must add zero skips on macOS or Linux. The two new Windows-specific
+campaign-lock and detached-descendant tests have their own explicit host skips. If
+resolving a branch conflict changes shared tooling, rerun the worker, process-ownership,
+and launcher checks on the resolved merge commit on both native hosts.
