@@ -134,7 +134,7 @@ void main() {
         () => publishKeycloakFiles(_distribution(), target),
         createFile: (path) {
           final file = outside.run(() => File(path));
-          return path.endsWith('/conf/keycloak.conf')
+          return file.uri.path.endsWith('/conf/keycloak.conf')
               ? _WriteFile(file, () async {
                   atWrite.complete();
                   await release.future;
@@ -170,7 +170,7 @@ void main() {
             () => publishKeycloakFiles(_distribution(), target),
             createFile: (path) {
               final file = outside.run(() => File(path));
-              return path.endsWith(failedPath)
+              return file.uri.path.endsWith(failedPath)
                   ? _WriteFile(
                       file,
                       () async => throw const FileSystemException(

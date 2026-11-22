@@ -136,49 +136,55 @@ void main() {
     'windows': Skip('Requires the Unix launcher or its POSIX desktop build lock.'),
   };
 
-  test('direct Dart CLI help bootstraps without build hooks or legacy interpreters', () async {
-    final root = await Directory.systemTemp.createTemp('bloat-cli-bootstrap-');
-    addTearDown(() => root.delete(recursive: true));
-    final calls = File('${root.path}/calls');
-    for (final name in [
-      'python',
-      'python3',
-      'flutter',
-      'bash',
-      'nix',
-      'codesign',
-    ]) {
-      final file = File('${root.path}/$name');
-      await file.writeAsString(
-        '#!/bin/sh\necho "$name" >> "\$BLOAT_BLOCKED_COMMANDS"\nexit 99\n',
-      );
-      PosixTools.instance.chmod(file.path, 0x1c0);
-    }
-    for (final file in [
-      'tool/desktop_build.dart',
-      'tool/package_alpha.dart',
-      'tool/desktop_engine_test.dart',
-      'tool/sdk_patches.dart',
-      'packages/bloat_matrix/tool/audit_bundle.dart',
-      'tool/test_oauth_manual_abi.dart',
-      'tool/test_review_security.dart',
-      'tool/test_matrix_federation.dart',
-    ]) {
+  for (final file in [
+    'tool/desktop_build.dart',
+    'tool/package_alpha.dart',
+    'tool/desktop_engine_test.dart',
+    'tool/sdk_patches.dart',
+    'packages/bloat_matrix/tool/audit_bundle.dart',
+    'tool/test_oauth_manual_abi.dart',
+    'tool/test_review_security.dart',
+    'tool/test_matrix_federation.dart',
+  ]) {
+    test('direct Dart CLI help for $file bootstraps without build hooks or legacy interpreters', () async {
+      final root = await Directory.systemTemp.createTemp('bloat-cli-bootstrap-');
+      addTearDown(() => root.delete(recursive: true));
+      final calls = File('${root.path}/calls');
+      for (final name in [
+        'python',
+        'python3',
+        'flutter',
+        'bash',
+        'nix',
+        'codesign',
+      ]) {
+        if (Platform.isWindows) {
+          await File('${root.path}/$name.cmd').writeAsString(
+            '@echo off\r\necho $name>>"%BLOAT_BLOCKED_COMMANDS%"\r\nexit /b 99\r\n',
+          );
+          continue;
+        }
+        final file = File('${root.path}/$name');
+        await file.writeAsString(
+          '#!/bin/sh\necho "$name" >> "\$BLOAT_BLOCKED_COMMANDS"\nexit 99\n',
+        );
+        PosixTools.instance.chmod(file.path, 0x1c0);
+      }
       final result = await Process.run(
         Platform.resolvedExecutable,
         ['${repoRoot.path}/$file', '--help'],
         workingDirectory: repoRoot.path,
         environment: {
           ...Platform.environment,
-          'PATH': '${root.path}:/usr/bin:/bin',
+          'PATH': Platform.isWindows ? root.path : '${root.path}:/usr/bin:/bin',
           'BLOAT_BLOCKED_COMMANDS': calls.path,
         },
       );
       expect(result.exitCode, 0, reason: '$file: ${result.stderr}');
       expect(result.stdout, contains('Usage: dart'));
-    }
-    expect(await calls.exists(), isFalse);
-  });
+      expect(await calls.exists(), isFalse);
+    });
+  }
   test('build, finalization and audit failures each prevent launch', () async {
     if (!Platform.isMacOS) {
       markTestSkipped(_macosHostOnly);

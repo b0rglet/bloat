@@ -33,9 +33,21 @@ void main() {
   test(
     'commands drain both pipes and preserve exit status without argument leaks',
     () async {
-      expect(await capture(['/bin/sh', '-c', 'printf result']), 'result');
+      final root = await Directory.systemTemp.createTemp('bloat-capture-');
+      addTearDown(() => root.delete(recursive: true));
+      final child = File('${root.path}/child.dart');
+      await child.writeAsString("""
+import 'dart:io';
+void main(List<String> args) {
+  stdout.write('result');
+  stderr.write('diagnostic');
+  exitCode = int.parse(args.first);
+}
+""");
+      final command = [Platform.resolvedExecutable, child.path];
+      expect(await capture([...command, '0']), 'result');
       await expectLater(
-        runChecked(['/bin/sh', '-c', 'exit 7', 'secret-canary'], quiet: true),
+        runChecked([...command, '7', 'secret-canary'], quiet: true),
         throwsA(
           isA<ToolFailure>()
               .having((e) => e.exitCode, 'exit', 7)

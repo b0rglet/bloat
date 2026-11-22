@@ -13,13 +13,26 @@ void main() {
     root = await Directory.systemTemp.createTemp('bloat-campaign-cli-');
     calls = File('${root.path}/calls');
     checkpoint = File('${root.path}/report.json');
-    final bin = await Directory('${root.path}/bin').create();
-    final child = File('${bin.path}/dart');
-    await child.writeAsString(r'''#!/bin/sh
-printf '%s\n' "$*" >> "$BLOAT_CAMPAIGN_CALLS"
-exit "$BLOAT_CAMPAIGN_EXIT"
+    await Directory('${root.path}/tool/lib').create(recursive: true);
+    await File('${repoRoot.path}/tool/lib/process_group.dart')
+        .copy('${root.path}/tool/lib/process_group.dart');
+    await Directory('${root.path}/packages/bloat_matrix').create(recursive: true);
+    await File('${root.path}/AGENTS.md').writeAsString('Disposable campaign.');
+    await File('${repoRoot.path}/packages/bloat_matrix/dnix.lock')
+        .copy('${root.path}/packages/bloat_matrix/dnix.lock');
+    final campaign = repoRoot.uri.resolve('tool/run_reliability_campaign.dart');
+    await File('${root.path}/tool/campaign.dart').writeAsString(
+      'import ${jsonEncode(campaign.toString())} as campaign;\n'
+      'Future<void> main(List<String> args) => campaign.main(args);',
+    );
+    await File('${root.path}/tool/test_media_history.dart').writeAsString(r'''
+import 'dart:io';
+Future<void> main() async {
+  await File(Platform.environment['BLOAT_CAMPAIGN_CALLS']!).writeAsString(
+    'tool/${Platform.script.pathSegments.last}\n', mode: FileMode.append);
+  exitCode = int.parse(Platform.environment['BLOAT_CAMPAIGN_EXIT']!);
+}
 ''');
-    PosixTools.instance.chmod(child.path, 0x1c0);
   });
   tearDown(() => root.delete(recursive: true));
 
@@ -49,16 +62,20 @@ exit "$BLOAT_CAMPAIGN_EXIT"
     final process = await Process.start(
       Platform.resolvedExecutable,
       [
-        '${repoRoot.path}/tool/run_reliability_campaign.dart',
+        '--packages=${repoRoot.path}/.dart_tool/package_config.json',
+        '${root.path}/tool/campaign.dart',
         '--seconds',
         '1',
         '--output',
         root.path,
       ],
-      workingDirectory: repoRoot.path,
+      workingDirectory: root.path,
       environment: {
         ...Platform.environment,
-        'PATH': '${root.path}/bin:${Platform.environment['PATH'] ?? ''}',
+        'PATH': [
+          File(Platform.resolvedExecutable).parent.path,
+          Platform.environment['PATH'] ?? '',
+        ].join(Platform.isWindows ? ';' : ':'),
         'BLOAT_CAMPAIGN_CALLS': calls.path,
         'BLOAT_CAMPAIGN_EXIT': '$childCode',
       },
@@ -77,6 +94,22 @@ exit "$BLOAT_CAMPAIGN_EXIT"
 
   Future<Map<String, dynamic>> report() async =>
       jsonDecode(await checkpoint.readAsString()) as Map<String, dynamic>;
+
+  test('a competing Windows campaign cannot change the checkpoint', () async {
+    await seed(code: 1, timedOut: false);
+    final before = await checkpoint.readAsString();
+    final lock = await File('${root.path}/campaign.lock').open(mode: FileMode.append);
+    try {
+      await lock.lock(FileLock.exclusive);
+      final result = await resume();
+      expect(result.code, isNot(0));
+      expect(result.errors, contains('Another reliability campaign'));
+      expect(await checkpoint.readAsString(), before);
+      expect(await calls.exists(), isFalse);
+    } finally {
+      await lock.close();
+    }
+  }, skip: !Platform.isWindows);
 
   for (final timedOut in [false, true]) {
     test(

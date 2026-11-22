@@ -67,7 +67,9 @@ Future<void> main(List<String> args) async {
     final process = await Process.start(
       Platform.resolvedExecutable,
       [source.path, ...arguments],
-      environment: {},
+      environment: {
+        if (Platform.isWindows) 'SystemRoot': Platform.environment['SystemRoot']!,
+      },
       includeParentEnvironment: false,
     );
     final output = process.stdout
@@ -219,7 +221,9 @@ Future<void> main(List<String> args) async {
         helper.path,
         root.path,
       ],
-      environment: {},
+      environment: {
+        if (Platform.isWindows) 'SystemRoot': Platform.environment['SystemRoot']!,
+      },
       includeParentEnvironment: false,
     ).timeout(const Duration(seconds: 15));
     expect(result.exitCode, 0);

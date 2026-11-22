@@ -105,11 +105,11 @@ void main() {
   test(
     'only the actual application main receives application verification',
     () {
-      final app = Directory('/example/apps/bloat');
+      final app = Directory.current;
       for (final target in [
         'lib/main.dart',
         './lib/main.dart',
-        '/example/apps/bloat/lib/main.dart',
+        File.fromUri(app.uri.resolve('lib/main.dart')).path,
         'lib/dev/../main.dart',
       ]) {
         expect(
@@ -119,7 +119,7 @@ void main() {
       }
       for (final target in [
         '../other/lib/main.dart',
-        '/other/lib/main.dart',
+        File.fromUri(app.parent.uri.resolve('other/lib/main.dart')).path,
         'lib/dev/main.dart',
       ]) {
         expect(

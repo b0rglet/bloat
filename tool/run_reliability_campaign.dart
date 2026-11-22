@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 
+import 'lib/managed_process.dart';
 import 'lib/tool_runtime.dart';
 import 'lib/desktop_acceptance.dart' show OwnedProcess;
 
@@ -53,6 +54,22 @@ const campaignCases =
         environment: {},
       ),
     ];
+Future<T> _withCampaignLock<T>(File file, Future<T> Function() action) async {
+  if (!Platform.isWindows) return withFileLock(file, action);
+  final guard = await file.open(mode: FileMode.append);
+  try {
+    try {
+      await guard.lock(FileLock.exclusive);
+    } on FileSystemException catch (error) {
+      if (error.osError?.errorCode != 33) rethrow; // ERROR_LOCK_VIOLATION
+      throw const ToolFailure('Another reliability campaign owns this output.');
+    }
+    return await withManagedProcesses(action);
+  } finally {
+    await guard.close();
+  }
+}
+
 Future<void> main(List<String> arguments) => toolMain(() async {
   final parser = ArgParser()
     ..addOption('seconds', defaultsTo: '7200')
@@ -65,7 +82,7 @@ Future<void> main(List<String> arguments) => toolMain(() async {
   final output = await privateDirectory(
     Directory(args['output'] as String).absolute,
   );
-  await withFileLock(File('${output.path}/campaign.lock'), () async {
+  await _withCampaignLock(File('${output.path}/campaign.lock'), () async {
     final checkpoint = File('${output.path}/report.json');
     final report = await checkpoint.exists()
         ? Map<String, dynamic>.from(
