@@ -64,15 +64,13 @@ Future<void> main(List<String> arguments) => cli(() async {
       final clients = fixture.clients,
           alice = clients.workers['alice']!,
           bob = clients.workers['bob']!;
-      final other =
-          await bob.call(
-                'create_room',
-                args: {
-                  'name': 'Notification click target',
-                  'invite': '@alice:${fixture.server.name}',
-                },
-              )
-              as String;
+      final other = await bob.call(
+        'create_room',
+        args: {
+          'name': 'Notification click target',
+          'invite': '@alice:${fixture.server.name}',
+        },
+      ) as String;
       await alice.call('join', args: {'room': other});
       // The main room requests a sound through Matrix push rules; the other
       // room notifies quietly.
@@ -159,7 +157,13 @@ Future<void> main(List<String> arguments) => cli(() async {
             if (index >= 0) result = line.substring(index + marker.length);
           },
         );
-        stdout.writeln(result ?? '{"passed":false}');
+        stdout.writeln(result ?? '{"completed":false}');
+        // A skipped or interrupted test leaves no completed report.
+        if (result?.contains('"completed":true') != true) {
+          throw const ToolFailure(
+            'Linux notification acceptance did not complete.',
+          );
+        }
       } finally {
         await proxy.close();
       }
