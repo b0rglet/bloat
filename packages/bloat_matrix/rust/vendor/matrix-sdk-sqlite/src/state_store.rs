@@ -171,7 +171,7 @@ impl SqliteStateStore {
             store_cipher,
             connections: Arc::new(Mutex::new(Some(SqliteConnections {
                 pool,
-                write_connection: Arc::new(Mutex::new(conn)),
+                write_connection: Some(Arc::new(Mutex::new(conn))),
             }))),
             db_path,
             pool_config,
@@ -596,7 +596,7 @@ impl SqliteStateStore {
         let write_conn = {
             let guard = self.connections.lock().await;
             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
-            conns.write_connection.clone()
+            conns.write_connection.clone().ok_or(Error::StoreClosed)?
         };
         Ok(write_conn.lock_owned().await)
     }
@@ -2595,7 +2595,7 @@ impl StateStore for SqliteStateStore {
     }
 
     async fn close(&self) -> Result<(), Self::Error> {
-        connection::close_connections(&self.connections, "State store").await;
+        connection::close_connections(&self.connections, "State store").await?;
         Ok(())
     }
 
@@ -2869,7 +2869,7 @@ mod migration_tests {
             store_cipher,
             connections: Arc::new(Mutex::new(Some(connection::SqliteConnections {
                 pool,
-                write_connection: Arc::new(Mutex::new(conn)),
+                write_connection: Some(Arc::new(Mutex::new(conn))),
             }))),
             db_path,
             pool_config: deadpool::managed::PoolConfig::default(),

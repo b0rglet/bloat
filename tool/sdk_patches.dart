@@ -35,6 +35,17 @@ const sdkPackages = {
     '2c19e7636e14fd01ce07856e3ed1bd116a00fa05661ea4b9b88f8970bb4b291d',
   ),
 };
+Directory? defaultCargoHome({
+  required Map<String, String> environment,
+  required bool windows,
+}) {
+  final override = environment['CARGO_HOME'];
+  if (override != null && override.isNotEmpty) return Directory(override);
+  final home = environment[windows ? 'USERPROFILE' : 'HOME'];
+  if (home == null || home.isEmpty) return null;
+  return Directory(p.join(home, '.cargo'));
+}
+
 String _sha(List<int> bytes) => sha256.convert(bytes).toString();
 
 Future<Map<String, String>> sdkFiles(Directory directory) async {
@@ -104,14 +115,16 @@ Future<void> sdkArchive(
   Directory? cargoHome,
 }) async {
   root ??= repoRoot;
-  cargoHome ??= Directory(
-    Platform.environment['CARGO_HOME'] ??
-        '${Platform.environment['HOME']}/.cargo',
+  cargoHome ??= defaultCargoHome(
+    environment: Platform.environment,
+    windows: Platform.isWindows,
   );
-  final cache = Directory('${cargoHome.path}/registry/cache');
+  final cache = cargoHome == null
+      ? null
+      : Directory(p.join(cargoHome.path, 'registry', 'cache'));
   final local = File('${root.path}/.tools/sdk-upstream/$name-$version.crate');
   final candidates = <File>[];
-  if (await cache.exists()) {
+  if (cache != null && await cache.exists()) {
     await for (final directory in cache.list(followLinks: false)) {
       if (directory is Directory) {
         candidates.add(File('${directory.path}/$name-$version.crate'));

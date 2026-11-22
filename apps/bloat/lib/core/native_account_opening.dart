@@ -510,13 +510,24 @@ class _NewNativeAccount {
 
   Future<void> discardUncommittedStore() async {
     if (_persistingAccount) return;
-    try {
-      if (await FileSystemEntity.type(path, followLinks: false) ==
-          FileSystemEntityType.directory) {
-        await Directory(path).delete(recursive: true);
+    final elapsed = Stopwatch()..start();
+    while (true) {
+      try {
+        if (await FileSystemEntity.type(path, followLinks: false) ==
+            FileSystemEntityType.directory) {
+          await Directory(path).delete(recursive: true);
+        }
+        return;
+      } on FileSystemException catch (error) {
+        // If authentication failed before returning a session, its native
+        // handles can still be closing. Preserve the original sign-in error.
+        if (!Platform.isWindows ||
+            error.osError?.errorCode != 32 ||
+            elapsed.elapsed >= const Duration(seconds: 5)) {
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
       }
-    } catch (_) {
-      // Preserve the sign-in failure; an undeletable store stays protected.
     }
   }
 }

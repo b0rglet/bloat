@@ -80,4 +80,9 @@ can apply server redactions. They do not manufacture links across server gaps.
 A closing search owner waits for in-flight writer work and rejects subsequent
 writes through old handles. Store reopen enables its writer again.
 
+On Windows each pooled SQLite connection holds a read lease until its raw
+connection has dropped on the blocking runtime. Shutdown waits for these leases
+and reports a storage error if a reader outlives the five-second drain deadline.
+A later close or reopen finishes draining the same pool.
+
 The event cache projects nonzero thread receipt counters from its encrypted thread metadata. It hydrates the projection on first use, updates it on SDK writes, and wakes the account room publisher when counts change.

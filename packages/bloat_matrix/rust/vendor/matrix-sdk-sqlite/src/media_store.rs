@@ -216,7 +216,7 @@ impl SqliteMediaStore {
         let connections = SqliteConnections {
             pool,
             // Use `conn` as our selected write connection.
-            write_connection: Arc::new(Mutex::new(conn)),
+            write_connection: Some(Arc::new(Mutex::new(conn))),
         };
 
         Ok(Self {
@@ -257,7 +257,7 @@ impl SqliteMediaStore {
         let write_connection = {
             let guard = self.connections.lock().await;
             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
-            conns.write_connection.clone()
+            conns.write_connection.clone().ok_or(Error::StoreClosed)?
         };
 
         let connection = write_connection.lock_owned().await;
@@ -277,7 +277,7 @@ impl SqliteMediaStore {
         let write_connection = {
             let guard = self.connections.lock().await;
             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
-            conns.write_connection.clone()
+            conns.write_connection.clone().ok_or(Error::StoreClosed)?
         };
         write_connection.lock().await.vacuum().await
     }
@@ -292,7 +292,7 @@ impl SqliteMediaStore {
     }
 
     pub async fn close(&self) -> Result<()> {
-        connection::close_connections(&self.connections, "Media store").await;
+        connection::close_connections(&self.connections, "Media store").await?;
         Ok(())
     }
 

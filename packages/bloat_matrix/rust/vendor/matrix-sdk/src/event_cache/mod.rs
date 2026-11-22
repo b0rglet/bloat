@@ -789,7 +789,7 @@ pub enum EventsOrigin {
 
 #[cfg(test)]
 mod tests {
-    use std::{ops::Not, sync::Arc, time::Duration};
+    use std::ops::Not;
 
     use assert_matches::assert_matches;
     use futures_util::FutureExt as _;
@@ -798,16 +798,11 @@ mod tests {
         linked_chunk::{ChunkIdentifier, LinkedChunkId, Position, Update},
         sync::{JoinedRoomUpdate, RoomUpdates, Timeline},
     };
-    use matrix_sdk_test::{
-        JoinedRoomBuilder, SyncResponseBuilder, async_test, event_factory::EventFactory,
-    };
+    use matrix_sdk_test::{async_test, event_factory::EventFactory};
     use ruma::{event_id, room_id, user_id};
-    use tokio::time::sleep;
 
     use super::{EventCacheError, RoomEventCacheGenericUpdate};
-    use crate::test_utils::{
-        assert_event_matches_msg, logged_in_client, mocks::MatrixMockServer,
-    };
+    use crate::test_utils::{assert_event_matches_msg, logged_in_client};
 
     #[async_test]
     async fn test_must_explicitly_subscribe() {
@@ -1096,6 +1091,13 @@ mod tests {
     #[cfg(not(target_family = "wasm"))]
     #[async_test]
     async fn test_no_refcycle_event_cache_tasks() {
+        use std::{sync::Arc, time::Duration};
+
+        use matrix_sdk_test::{JoinedRoomBuilder, SyncResponseBuilder};
+        use tokio::time::sleep;
+
+        use crate::test_utils::mocks::MatrixMockServer;
+
         // Modified for Bloat: keep background requests on an owned loopback server.
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;

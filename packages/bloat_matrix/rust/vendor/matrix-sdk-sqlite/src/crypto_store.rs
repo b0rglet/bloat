@@ -1,3 +1,4 @@
+// Modified for Bloat: Windows store shutdown and retry regression coverage.
 // Copyright 2022, 2026 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -131,7 +132,7 @@ impl SqliteCryptoStore {
             store_cipher,
             connections: Arc::new(Mutex::new(Some(SqliteConnections {
                 pool,
-                write_connection: Arc::new(Mutex::new(conn)),
+                write_connection: Some(Arc::new(Mutex::new(conn))),
             }))),
             db_path,
             pool_config,
@@ -243,7 +244,7 @@ impl SqliteCryptoStore {
         let write_connection = {
             let guard = self.connections.lock().await;
             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
-            conns.write_connection.clone()
+            conns.write_connection.clone().ok_or(Error::StoreClosed)?
         };
         Ok(write_connection.lock_owned().await)
     }
@@ -1899,7 +1900,7 @@ impl CryptoStore for SqliteCryptoStore {
     }
 
     async fn close(&self) -> Result<()> {
-        connection::close_connections(&self.connections, "Crypto store").await;
+        connection::close_connections(&self.connections, "Crypto store").await?;
         Ok(())
     }
 
@@ -2731,6 +2732,25 @@ mod close_reopen_tests {
         // After close, the connections field should be None.
         let guard = store.connections.lock().await;
         assert!(guard.is_none(), "all connections should be released after close");
+    }
+
+    #[cfg(windows)]
+    #[async_test]
+    async fn test_close_timeout_can_be_retried_before_immediate_deletion() {
+        let dir = tempdir().unwrap();
+        let store = SqliteCryptoStore::open(dir.path(), None).await.unwrap();
+        let reader = store.read().await.unwrap();
+        let error = store.close().await.unwrap_err();
+        assert!(error.to_string().contains("Timed out waiting for SQLite handles"));
+        assert!(store.write().await.is_err());
+
+        let delay = std::time::Duration::from_millis(100);
+        assert!(tokio::time::timeout(delay, store.reopen()).await.is_err());
+        let mut retry = Box::pin(store.close());
+        assert!(tokio::time::timeout(delay, &mut retry).await.is_err());
+        drop(reader);
+        retry.await.unwrap();
+        dir.close().unwrap();
     }
 
     #[async_test]

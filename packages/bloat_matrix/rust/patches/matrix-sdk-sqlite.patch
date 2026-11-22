@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,88 @@
 +# Private source-bound media cache patch
 +
 +Snapshot: matrix-sdk-sqlite 0.19.1, published crates.io archive SHA-256
@@ -83,6 +83,11 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +can apply server redactions. They do not manufacture links across server gaps.
 +A closing search owner waits for in-flight writer work and rejects subsequent
 +writes through old handles. Store reopen enables its writer again.
++
++On Windows each pooled SQLite connection holds a read lease until its raw
++connection has dropped on the blocking runtime. Shutdown waits for these leases
++and reports a storage error if a reader outlives the five-second drain deadline.
++A later close or reopen finishes draining the same pool.
 +
 +The event cache projects nonzero thread receipt counters from its encrypted thread metadata. It hydrates the projection on first use, updates it on SDK writes, and wakes the account room publisher when counts change.
 diff -ruN a/Cargo.lock b/Cargo.lock
@@ -225,27 +230,25 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "blake3"
  version = "1.8.7"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -215,16 +243,26 @@
+@@ -215,7 +243,16 @@
   "cc",
   "cfg-if",
   "constant_time_eq",
 - "cpufeatures",
 + "cpufeatures 0.3.0",
- ]
- 
- [[package]]
- name = "block-buffer"
++]
++
++[[package]]
++name = "block-buffer"
 +version = "0.10.4"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
 +checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
 +dependencies = [
 + "generic-array",
-+]
-+
-+[[package]]
-+name = "block-buffer"
- version = "0.12.1"
- source = "registry+https://github.com/rust-lang/crates.io-index"
+ ]
+ 
+ [[package]]
+@@ -225,6 +262,7 @@
  checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
  dependencies = [
   "hybrid-array",
@@ -375,7 +378,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = "0.3.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "8b2a41393f66f16b0823bb79094d54ac5fbd34ab292ddafb9a0456ac9f87d201"
-@@ -432,7 +515,66 @@
+@@ -432,6 +515,65 @@
  ]
  
  [[package]]
@@ -428,7 +431,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
 +checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 +
 +[[package]]
- name = "crypto-common"
++name = "crypto-common"
 +version = "0.1.7"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
 +checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
@@ -438,10 +441,9 @@ diff -ruN a/Cargo.lock b/Cargo.lock
 +]
 +
 +[[package]]
-+name = "crypto-common"
+ name = "crypto-common"
  version = "0.2.2"
  source = "registry+https://github.com/rust-lang/crates.io-index"
- checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 @@ -463,9 +605,9 @@
  
  [[package]]
@@ -514,16 +516,16 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "date_header"
  version = "1.0.5"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -563,17 +746,31 @@
+@@ -563,6 +746,19 @@
  version = "0.5.8"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c"
 +dependencies = [
 + "serde_core",
 +]
- 
- [[package]]
- name = "digest"
++
++[[package]]
++name = "digest"
 +version = "0.10.7"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
 +checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
@@ -531,10 +533,10 @@ diff -ruN a/Cargo.lock b/Cargo.lock
 + "block-buffer 0.10.4",
 + "crypto-common 0.1.7",
 +]
-+
-+[[package]]
-+name = "digest"
- version = "0.11.2"
+ 
+ [[package]]
+ name = "digest"
+@@ -570,10 +766,11 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "4850db49bf08e663084f7fb5c87d202ef91a3907271aff24a94eb97ff039153c"
  dependencies = [
@@ -1649,7 +1651,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "js-sys",
   "wasm-bindgen",
-@@ -3259,15 +3882,37 @@
+@@ -3259,28 +3882,41 @@
  checksum = "29333c3ea1ba8b17211763463ff24ee84e41c78224c16b001cd907e663a38c68"
  
  [[package]]
@@ -1679,31 +1681,28 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
+-name = "windows-link"
+-version = "0.2.1"
 +name = "winapi-x86_64-pc-windows-gnu"
 +version = "0.4.0"
-+source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
-+
-+[[package]]
- name = "windows-link"
- version = "0.2.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -3275,15 +3920,6 @@
+-checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
++checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
  
  [[package]]
- name = "windows-sys"
+-name = "windows-sys"
 -version = "0.52.0"
--source = "registry+https://github.com/rust-lang/crates.io-index"
++name = "windows-link"
++version = "0.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
 -checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
 -dependencies = [
 - "windows-targets",
 -]
--
--[[package]]
--name = "windows-sys"
- version = "0.59.0"
- source = "registry+https://github.com/rust-lang/crates.io-index"
- checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+ 
+ [[package]]
+ name = "windows-sys"
 @@ -3422,9 +4058,9 @@
  
  [[package]]
@@ -2128,6 +2127,310 @@ diff -ruN a/migrations/media_store/003_chunked_media.sql b/migrations/media_stor
 +    FOREIGN KEY (uri, format) REFERENCES media_chunked(uri, format)
 +        ON DELETE CASCADE ON UPDATE CASCADE
 +);
+diff -ruN a/src/connection.rs b/src/connection.rs
+--- a/src/connection.rs
++++ b/src/connection.rs
+@@ -1,3 +1,4 @@
++// Modified for Bloat: wait for SQLite file closure on Windows.
+ // Copyright 2025 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -70,7 +71,9 @@
+ use deadpool::managed::{self, Metrics, PoolConfig, RecycleError};
+ use deadpool_sync::SyncWrapper;
+ use tokio::sync::Mutex;
+-use tracing::{info, warn};
++#[cfg(windows)]
++use tokio::sync::{OwnedRwLockReadGuard, RwLock};
++use tracing::info;
+ 
+ /// The default runtime used by `matrix-sdk-sqlite` for `deadpool`.
+ pub const RUNTIME: Runtime = Runtime::Tokio1;
+@@ -91,22 +94,69 @@
+ #[derive(Debug)]
+ pub struct Manager {
+     pub(crate) database_path: PathBuf,
++    #[cfg(windows)]
++    handles: Arc<RwLock<bool>>,
+ }
+ 
+ impl Manager {
+     /// Creates a new [`Manager`] for a database.
+     #[must_use]
+     pub fn new(database_path: PathBuf) -> Self {
+-        Self { database_path }
++        Self {
++            database_path,
++            #[cfg(windows)]
++            handles: Arc::new(RwLock::new(false)),
++        }
++    }
++}
++
++/// SQLite drops the raw connection before releasing the manager's read lease.
++#[cfg(windows)]
++pub struct WindowsConnection {
++    raw: rusqlite::Connection,
++    _lease: OwnedRwLockReadGuard<bool>,
++}
++
++#[cfg(windows)]
++impl std::ops::Deref for WindowsConnection {
++    type Target = rusqlite::Connection;
++
++    fn deref(&self) -> &Self::Target {
++        &self.raw
++    }
++}
++
++#[cfg(windows)]
++impl std::ops::DerefMut for WindowsConnection {
++    fn deref_mut(&mut self) -> &mut Self::Target {
++        &mut self.raw
+     }
+ }
+ 
+ impl managed::Manager for Manager {
++    #[cfg(windows)]
++    type Type = SyncWrapper<WindowsConnection>;
++    #[cfg(not(windows))]
+     type Type = SyncWrapper<rusqlite::Connection>;
+     type Error = rusqlite::Error;
+ 
+     async fn create(&self) -> Result<Self::Type, Self::Error> {
+         let path = self.database_path.clone();
++        #[cfg(windows)]
++        {
++            let lease = self.handles.clone().read_owned().await;
++            if *lease {
++                return Err(rusqlite::Error::SqliteFailure(
++                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ABORT),
++                    Some("The connection pool has closed".into()),
++                ));
++            }
++            SyncWrapper::new(RUNTIME, move || {
++                Ok(WindowsConnection { raw: rusqlite::Connection::open(path)?, _lease: lease })
++            })
++            .await
++        }
++        #[cfg(not(windows))]
+         SyncWrapper::new(RUNTIME, move || rusqlite::Connection::open(path)).await
+     }
+ 
+@@ -127,9 +177,7 @@
+ 
+ /// Gracefully close the store-owned write connection.
+ ///
+-/// Callers are expected to remove the enclosing [`SqliteConnections`] from the
+-/// store before calling this helper so no new write acquisitions can happen
+-/// through the store API.
++/// The caller removes the writer from the store before starting this operation.
+ ///
+ /// 1. Waits for any in-flight write to complete by acquiring the lock.
+ /// 2. Runs a WAL checkpoint (TRUNCATE) to flush pending data to the main
+@@ -160,7 +208,7 @@
+ /// Live database connections held by each SQLite store.
+ ///
+ /// Wrapped in `Option<SqliteConnections>` guarded by a `Mutex` inside each
+-/// store; `Some` means the store is active, `None` means it is closed.
++/// store. A closed pool with no writer is still draining. None is fully closed.
+ pub(crate) struct SqliteConnections {
+     /// The pool of read connections.
+     pub pool: Pool,
+@@ -169,68 +217,51 @@
+     /// This lives behind `Arc<Mutex<_>>` so stores can clone the `Arc` and
+     /// obtain an `OwnedMutexGuard<Connection>` without holding the outer
+     /// `connections` mutex across await points.
+-    pub write_connection: Arc<Mutex<Connection>>,
++    pub write_connection: Option<Arc<Mutex<Connection>>>,
+ }
+ 
+-/// Close a store by taking its connections out.
+-///
+-/// After this returns, any new call to `read()` or `write()` through the
+-/// store will fail with [`crate::error::Error::StoreClosed`] until
+-/// [`reopen_connections`] is called.
+-///
+-/// Idempotent: if the store is already closed this is a no-op.
+-pub(crate) async fn close_connections(connections: &Mutex<Option<SqliteConnections>>, label: &str) {
+-    let mut guard = connections.lock().await;
+-    let Some(conns) = guard.take() else {
+-        // Already closed — idempotent.
+-        return;
+-    };
+-
+-    let SqliteConnections { pool, write_connection } = conns;
+-
+-    // Close the pool. Idle read connections are dropped immediately;
+-    // in-flight reads complete and their connections are discarded (not
+-    // recycled) on release. New pool.get() calls return PoolError::Closed.
++/// Keep the closed pool available for a later drain if shutdown times out
++/// or is cancelled. The caller holds the connections mutex throughout.
++async fn drain(conns: &mut SqliteConnections, label: &str) -> crate::error::Result<()> {
++    let pool = &conns.pool;
+     pool.close();
++    info!("{label} pause: pool closed");
++    if let Some(writer) = conns.write_connection.take() {
++        close_connection(writer).await;
++    }
+ 
+-    let status = pool.status();
+-    info!(
+-        size = status.size,
+-        max_size = status.max_size,
+-        available = status.available,
+-        "{label} pause: pool closed"
+-    );
+-
+-    // Close the write connection: wait for any in-flight write to finish,
+-    // run a WAL checkpoint, then drop on a blocking thread.
+-    close_connection(write_connection).await;
+-
+-    let status = pool.status();
+-    info!(
+-        size = status.size,
+-        max_size = status.max_size,
+-        available = status.available,
+-        "{label} pause: write connection released"
+-    );
+-
+-    // Wait for any in-flight read connections to drain.
+-    // The write connection has already been released above, so
+-    // pool.status().size == 0 now correctly means every connection is gone
+-    // and no SQLite file locks are held.
+-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+-    while pool.status().size > 0 {
+-        if tokio::time::Instant::now() >= deadline {
+-            let status = pool.status();
+-            warn!(
+-                size = status.size,
+-                max_size = status.max_size,
+-                available = status.available,
+-                "Timed out waiting for SQLite pool connections to drain"
+-            );
+-            break;
++    #[cfg(windows)]
++    {
++        // SyncWrapper drops its contents on a background thread. The last
++        // reader releases its lease only after SQLite has closed the file.
++        *tokio::time::timeout(Duration::from_secs(5), pool.manager().handles.write())
++            .await
++            .map_err(|_| crate::error::Error::CloseTimeout)? = true;
++    }
++    #[cfg(not(windows))]
++    {
++        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
++        while pool.status().size > 0 {
++            if tokio::time::Instant::now() >= deadline {
++                tracing::warn!("{label} pause: timed out waiting for SQLite pool connections");
++                break;
++            }
++            tokio::time::sleep(Duration::from_millis(50)).await;
+         }
+-        tokio::time::sleep(Duration::from_millis(50)).await;
+     }
++    Ok(())
++}
++
++pub(crate) async fn close_connections(
++    connections: &Mutex<Option<SqliteConnections>>,
++    label: &str,
++) -> crate::error::Result<()> {
++    let mut guard = connections.lock().await;
++    if let Some(conns) = guard.as_mut() {
++        drain(conns, label).await?;
++        *guard = None;
++    }
++    Ok(())
+ }
+ 
+ /// Resume a store by rebuilding its connections.
+@@ -245,9 +276,12 @@
+     use crate::utils::SqliteAsyncConnExt as _;
+ 
+     let mut guard = connections.lock().await;
+-    if guard.is_some() {
+-        // Not closed — idempotent.
+-        return Ok(());
++    if let Some(conns) = guard.as_mut() {
++        if conns.write_connection.is_some() {
++            return Ok(());
++        }
++        drain(conns, "Reopen").await?;
++        *guard = None;
+     }
+ 
+     // Rebuild the pool (connections are created lazily on first get()).
+@@ -262,7 +296,7 @@
+     // Re-apply runtime config (WAL mode, busy timeout, etc.)
+     write_conn.apply_runtime_config(runtime_config).await?;
+ 
+-    *guard = Some(SqliteConnections { pool, write_connection: Arc::new(Mutex::new(write_conn)) });
++    *guard = Some(SqliteConnections { pool, write_connection: Some(Arc::new(Mutex::new(write_conn))) });
+ 
+     Ok(())
+ }
+diff -ruN a/src/crypto_store.rs b/src/crypto_store.rs
+--- a/src/crypto_store.rs
++++ b/src/crypto_store.rs
+@@ -1,3 +1,4 @@
++// Modified for Bloat: Windows store shutdown and retry regression coverage.
+ // Copyright 2022, 2026 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -131,7 +132,7 @@
+             store_cipher,
+             connections: Arc::new(Mutex::new(Some(SqliteConnections {
+                 pool,
+-                write_connection: Arc::new(Mutex::new(conn)),
++                write_connection: Some(Arc::new(Mutex::new(conn))),
+             }))),
+             db_path,
+             pool_config,
+@@ -243,7 +244,7 @@
+         let write_connection = {
+             let guard = self.connections.lock().await;
+             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
+-            conns.write_connection.clone()
++            conns.write_connection.clone().ok_or(Error::StoreClosed)?
+         };
+         Ok(write_connection.lock_owned().await)
+     }
+@@ -1899,7 +1900,7 @@
+     }
+ 
+     async fn close(&self) -> Result<()> {
+-        connection::close_connections(&self.connections, "Crypto store").await;
++        connection::close_connections(&self.connections, "Crypto store").await?;
+         Ok(())
+     }
+ 
+@@ -2733,6 +2734,25 @@
+         assert!(guard.is_none(), "all connections should be released after close");
+     }
+ 
++    #[cfg(windows)]
++    #[async_test]
++    async fn test_close_timeout_can_be_retried_before_immediate_deletion() {
++        let dir = tempdir().unwrap();
++        let store = SqliteCryptoStore::open(dir.path(), None).await.unwrap();
++        let reader = store.read().await.unwrap();
++        let error = store.close().await.unwrap_err();
++        assert!(error.to_string().contains("Timed out waiting for SQLite handles"));
++        assert!(store.write().await.is_err());
++
++        let delay = std::time::Duration::from_millis(100);
++        assert!(tokio::time::timeout(delay, store.reopen()).await.is_err());
++        let mut retry = Box::pin(store.close());
++        assert!(tokio::time::timeout(delay, &mut retry).await.is_err());
++        drop(reader);
++        retry.await.unwrap();
++        dir.close().unwrap();
++    }
++
+     #[async_test]
+     async fn test_close_waits_for_held_read_connection_to_drain() {
+         let store = new_store("held_read_drain").await;
 diff -ruN a/src/error.rs b/src/error.rs
 --- a/src/error.rs
 +++ b/src/error.rs
@@ -2145,6 +2448,17 @@ diff -ruN a/src/error.rs b/src/error.rs
      #[error(transparent)]
      Sqlite(rusqlite::Error),
  
+@@ -123,6 +126,10 @@
+     #[error("The store contains invalid data: {details}")]
+     InvalidData { details: String },
+ 
++    #[cfg(windows)]
++    #[error("Timed out waiting for SQLite handles to close")]
++    CloseTimeout,
++
+     #[error("The store is closed")]
+     StoreClosed,
+ }
 diff -ruN a/src/event_cache_store/local_context.rs b/src/event_cache_store/local_context.rs
 --- a/src/event_cache_store/local_context.rs
 +++ b/src/event_cache_store/local_context.rs
@@ -4024,7 +4338,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              content,
              rel_type,
              relates_to: relates_to
-@@ -106,9 +113,42 @@
+@@ -106,7 +113,40 @@
      }
  
      fn decode_event(&self, raw_encoded_event: &[u8]) -> Result<Event> {
@@ -4032,8 +4346,8 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
 +        Ok(serde_json::from_slice(
 +            &self.decode_value(raw_encoded_event)?,
 +        )?)
-     }
- 
++    }
++
 +    fn search_digest(&self, event: &TimelineEvent) -> Result<Key> {
 +        let raw: serde_json::Value = serde_json::from_str(event.raw().json().get())?;
 +        let replacement = raw.pointer("/unsigned/m.relations/m.replace").map(|edit| {
@@ -4063,11 +4377,9 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
 +        ]);
 +        semantic.sort_all_objects();
 +        Ok(self.encode_key("local-search-semantic-v1", serde_json::to_vec(&semantic)?))
-+    }
-+
+     }
+ 
      /// Encode the event ID as a _key_: it cannot be decoded, but this is
-     /// stable.
-     fn encode_event_id(&self, table_name: &str, event_id: &EventId) -> Key {
 @@ -132,7 +172,6 @@
      }
  
@@ -4183,7 +4495,12 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          Ok(this)
      }
-@@ -256,6 +344,11 @@
+@@ -252,10 +340,15 @@
+         let connections = SqliteConnections {
+             pool,
+             // Use `conn` as our selected write connection.
+-            write_connection: Arc::new(Mutex::new(conn)),
++            write_connection: Some(Arc::new(Mutex::new(conn))),
          };
  
          Ok(Self {
@@ -4206,6 +4523,15 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          Ok(connection)
      }
+@@ -290,7 +385,7 @@
+         let write_connection = {
+             let guard = self.connections.lock().await;
+             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
+-            conns.write_connection.clone()
++            conns.write_connection.clone().ok_or(Error::StoreClosed)?
+         };
+ 
+         let connection = write_connection.lock_owned().await;
 @@ -299,7 +394,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
@@ -4217,7 +4543,16 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          Ok(connection)
      }
-@@ -333,7 +430,64 @@
+@@ -319,7 +416,7 @@
+         let write_connection = {
+             let guard = self.connections.lock().await;
+             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
+-            conns.write_connection.clone()
++            conns.write_connection.clone().ok_or(Error::StoreClosed)?
+         };
+         write_connection.lock().await.vacuum().await
+     }
+@@ -333,8 +430,65 @@
          Ok(Some(pool.get().await?.get_db_size().await?))
      }
  
@@ -4276,12 +4611,14 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
 +    }
 +
      pub async fn close(&self) -> Result<()> {
+-        connection::close_connections(&self.connections, "Event cache store").await;
 +        self.close_local_search().await;
 +        let mut snapshot = self.unread_threads.lock().await;
 +        *snapshot = None;
-         connection::close_connections(&self.connections, "Event cache store").await;
++        connection::close_connections(&self.connections, "Event cache store").await?;
          Ok(())
      }
+ 
 @@ -346,6 +500,7 @@
              self.runtime_config,
          )
@@ -5961,7 +6298,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(this)
      }
-@@ -162,9 +200,17 @@
+@@ -162,15 +200,23 @@
              None => None,
          };
  
@@ -5980,6 +6317,13 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
          media_service.restore(media_retention_policy, last_media_cleanup_time);
  
          let connections = SqliteConnections {
+             pool,
+             // Use `conn` as our selected write connection.
+-            write_connection: Arc::new(Mutex::new(conn)),
++            write_connection: Some(Arc::new(Mutex::new(conn))),
+         };
+ 
+         Ok(Self {
 @@ -198,7 +244,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
@@ -5991,6 +6335,15 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(connection)
      }
+@@ -209,7 +257,7 @@
+         let write_connection = {
+             let guard = self.connections.lock().await;
+             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
+-            conns.write_connection.clone()
++            conns.write_connection.clone().ok_or(Error::StoreClosed)?
+         };
+ 
+         let connection = write_connection.lock_owned().await;
 @@ -218,7 +266,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
@@ -6002,6 +6355,24 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
  
          Ok(connection)
      }
+@@ -227,7 +277,7 @@
+         let write_connection = {
+             let guard = self.connections.lock().await;
+             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
+-            conns.write_connection.clone()
++            conns.write_connection.clone().ok_or(Error::StoreClosed)?
+         };
+         write_connection.lock().await.vacuum().await
+     }
+@@ -242,7 +292,7 @@
+     }
+ 
+     pub async fn close(&self) -> Result<()> {
+-        connection::close_connections(&self.connections, "Media store").await;
++        connection::close_connections(&self.connections, "Media store").await?;
+         Ok(())
+     }
+ 
 @@ -293,6 +343,16 @@
          .await?;
      }
@@ -6606,6 +6977,15 @@ diff -ruN a/src/state_store.rs b/src/state_store.rs
  
          Ok(this)
      }
+@@ -160,7 +171,7 @@
+             store_cipher,
+             connections: Arc::new(Mutex::new(Some(SqliteConnections {
+                 pool,
+-                write_connection: Arc::new(Mutex::new(conn)),
++                write_connection: Some(Arc::new(Mutex::new(conn))),
+             }))),
+             db_path,
+             pool_config,
 @@ -541,9 +552,10 @@
                      Cow::Owned(format!("{}:{room_id}", StateStoreDataKey::COMPOSER_DRAFT))
                  }
@@ -6620,6 +7000,15 @@ diff -ruN a/src/state_store.rs b/src/state_store.rs
              StateStoreDataKey::ThreadSubscriptionsCatchupTokens => {
                  Cow::Borrowed(StateStoreDataKey::THREAD_SUBSCRIPTIONS_CATCHUP_TOKENS)
              }
+@@ -584,7 +596,7 @@
+         let write_conn = {
+             let guard = self.connections.lock().await;
+             let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
+-            conns.write_connection.clone()
++            conns.write_connection.clone().ok_or(Error::StoreClosed)?
+         };
+         Ok(write_conn.lock_owned().await)
+     }
 @@ -749,13 +761,18 @@
      }
  
@@ -6958,6 +7347,15 @@ diff -ruN a/src/state_store.rs b/src/state_store.rs
                  kind: self.deserialize_json(&entry.3)?,
                  created_at,
              });
+@@ -2515,7 +2595,7 @@
+     }
+ 
+     async fn close(&self) -> Result<(), Self::Error> {
+-        connection::close_connections(&self.connections, "State store").await;
++        connection::close_connections(&self.connections, "State store").await?;
+         Ok(())
+     }
+ 
 @@ -2559,7 +2639,9 @@
  
          tracing::info!("using store @ {}", tmpdir_path.to_str().unwrap());
@@ -7048,6 +7446,15 @@ diff -ruN a/src/state_store.rs b/src/state_store.rs
  
          let pool = config.build_pool_of_connections(DATABASE_NAME).unwrap();
          let db_path = pool.manager().database_path.clone();
+@@ -2772,7 +2869,7 @@
+             store_cipher,
+             connections: Arc::new(Mutex::new(Some(connection::SqliteConnections {
+                 pool,
+-                write_connection: Arc::new(Mutex::new(conn)),
++                write_connection: Some(Arc::new(Mutex::new(conn))),
+             }))),
+             db_path,
+             pool_config: deadpool::managed::PoolConfig::default(),
 @@ -2839,8 +2936,11 @@
              conn.with_transaction(move |txn| {
                  for i in 0..5 {

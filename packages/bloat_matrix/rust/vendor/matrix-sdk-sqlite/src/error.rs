@@ -126,6 +126,10 @@ pub enum Error {
     #[error("The store contains invalid data: {details}")]
     InvalidData { details: String },
 
+    #[cfg(windows)]
+    #[error("Timed out waiting for SQLite handles to close")]
+    CloseTimeout,
+
     #[error("The store is closed")]
     StoreClosed,
 }

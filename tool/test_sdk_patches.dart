@@ -28,6 +28,19 @@ void main() {
     destination = await Directory('${root.path}/extracted').create();
   });
   tearDown(() => root.delete(recursive: true));
+  test('Cargo cache follows the platform profile and explicit override', () {
+    final profile = root.path;
+    final expected = Directory('${root.path}/.cargo').absolute.uri;
+    Directory? resolve(Map<String, String> env, {bool windows = true}) =>
+        defaultCargoHome(environment: env, windows: windows);
+    expect(resolve({'USERPROFILE': profile})?.absolute.uri, expected);
+    expect(resolve({'HOME': profile}, windows: false)?.absolute.uri, expected);
+    expect(resolve({'HOME': profile}), isNull);
+    expect(
+      resolve({'USERPROFILE': profile, 'CARGO_HOME': 'custom'})?.path,
+      'custom',
+    );
+  });
   test('only a full hash verified archive is extracted', () async {
     final bytes = crate([file('fixture-1.0/src/lib.rs', 'upstream\n')]);
     expect(

@@ -135,14 +135,17 @@ class _Fixture {
     for (final gate in [beginGate, submitGate]) {
       if (gate != null && !gate.isCompleted) gate.complete();
     }
+    var shutDown = false;
     try {
       if (!isReleased(session)) {
         await session.shutdown().timeout(const Duration(seconds: 5));
+        shutDown = true;
+        await directory.delete(recursive: true);
       }
     } finally {
       session.dispose();
       await server.close(force: true);
-      await deleteFixtureStore(directory);
+      if (!shutDown) await deleteFixtureStore(directory);
     }
   }
 }

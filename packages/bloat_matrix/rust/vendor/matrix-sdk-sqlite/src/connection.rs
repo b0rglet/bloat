@@ -1,3 +1,4 @@
+// Modified for Bloat: wait for SQLite file closure on Windows.
 // Copyright 2025 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -70,7 +71,9 @@ pub use deadpool::managed::reexports::*;
 use deadpool::managed::{self, Metrics, PoolConfig, RecycleError};
 use deadpool_sync::SyncWrapper;
 use tokio::sync::Mutex;
-use tracing::{info, warn};
+#[cfg(windows)]
+use tokio::sync::{OwnedRwLockReadGuard, RwLock};
+use tracing::info;
 
 /// The default runtime used by `matrix-sdk-sqlite` for `deadpool`.
 pub const RUNTIME: Runtime = Runtime::Tokio1;
@@ -91,22 +94,69 @@ pub type Connection = Object;
 #[derive(Debug)]
 pub struct Manager {
     pub(crate) database_path: PathBuf,
+    #[cfg(windows)]
+    handles: Arc<RwLock<bool>>,
 }
 
 impl Manager {
     /// Creates a new [`Manager`] for a database.
     #[must_use]
     pub fn new(database_path: PathBuf) -> Self {
-        Self { database_path }
+        Self {
+            database_path,
+            #[cfg(windows)]
+            handles: Arc::new(RwLock::new(false)),
+        }
+    }
+}
+
+/// SQLite drops the raw connection before releasing the manager's read lease.
+#[cfg(windows)]
+pub struct WindowsConnection {
+    raw: rusqlite::Connection,
+    _lease: OwnedRwLockReadGuard<bool>,
+}
+
+#[cfg(windows)]
+impl std::ops::Deref for WindowsConnection {
+    type Target = rusqlite::Connection;
+
+    fn deref(&self) -> &Self::Target {
+        &self.raw
+    }
+}
+
+#[cfg(windows)]
+impl std::ops::DerefMut for WindowsConnection {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.raw
     }
 }
 
 impl managed::Manager for Manager {
+    #[cfg(windows)]
+    type Type = SyncWrapper<WindowsConnection>;
+    #[cfg(not(windows))]
     type Type = SyncWrapper<rusqlite::Connection>;
     type Error = rusqlite::Error;
 
     async fn create(&self) -> Result<Self::Type, Self::Error> {
         let path = self.database_path.clone();
+        #[cfg(windows)]
+        {
+            let lease = self.handles.clone().read_owned().await;
+            if *lease {
+                return Err(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ABORT),
+                    Some("The connection pool has closed".into()),
+                ));
+            }
+            SyncWrapper::new(RUNTIME, move || {
+                Ok(WindowsConnection { raw: rusqlite::Connection::open(path)?, _lease: lease })
+            })
+            .await
+        }
+        #[cfg(not(windows))]
         SyncWrapper::new(RUNTIME, move || rusqlite::Connection::open(path)).await
     }
 
@@ -127,9 +177,7 @@ impl managed::Manager for Manager {
 
 /// Gracefully close the store-owned write connection.
 ///
-/// Callers are expected to remove the enclosing [`SqliteConnections`] from the
-/// store before calling this helper so no new write acquisitions can happen
-/// through the store API.
+/// The caller removes the writer from the store before starting this operation.
 ///
 /// 1. Waits for any in-flight write to complete by acquiring the lock.
 /// 2. Runs a WAL checkpoint (TRUNCATE) to flush pending data to the main
@@ -160,7 +208,7 @@ pub async fn close_connection(write_connection: Arc<Mutex<Connection>>) {
 /// Live database connections held by each SQLite store.
 ///
 /// Wrapped in `Option<SqliteConnections>` guarded by a `Mutex` inside each
-/// store; `Some` means the store is active, `None` means it is closed.
+/// store. A closed pool with no writer is still draining. None is fully closed.
 pub(crate) struct SqliteConnections {
     /// The pool of read connections.
     pub pool: Pool,
@@ -169,68 +217,51 @@ pub(crate) struct SqliteConnections {
     /// This lives behind `Arc<Mutex<_>>` so stores can clone the `Arc` and
     /// obtain an `OwnedMutexGuard<Connection>` without holding the outer
     /// `connections` mutex across await points.
-    pub write_connection: Arc<Mutex<Connection>>,
+    pub write_connection: Option<Arc<Mutex<Connection>>>,
 }
 
-/// Close a store by taking its connections out.
-///
-/// After this returns, any new call to `read()` or `write()` through the
-/// store will fail with [`crate::error::Error::StoreClosed`] until
-/// [`reopen_connections`] is called.
-///
-/// Idempotent: if the store is already closed this is a no-op.
-pub(crate) async fn close_connections(connections: &Mutex<Option<SqliteConnections>>, label: &str) {
-    let mut guard = connections.lock().await;
-    let Some(conns) = guard.take() else {
-        // Already closed — idempotent.
-        return;
-    };
-
-    let SqliteConnections { pool, write_connection } = conns;
-
-    // Close the pool. Idle read connections are dropped immediately;
-    // in-flight reads complete and their connections are discarded (not
-    // recycled) on release. New pool.get() calls return PoolError::Closed.
+/// Keep the closed pool available for a later drain if shutdown times out
+/// or is cancelled. The caller holds the connections mutex throughout.
+async fn drain(conns: &mut SqliteConnections, label: &str) -> crate::error::Result<()> {
+    let pool = &conns.pool;
     pool.close();
-
-    let status = pool.status();
-    info!(
-        size = status.size,
-        max_size = status.max_size,
-        available = status.available,
-        "{label} pause: pool closed"
-    );
-
-    // Close the write connection: wait for any in-flight write to finish,
-    // run a WAL checkpoint, then drop on a blocking thread.
-    close_connection(write_connection).await;
-
-    let status = pool.status();
-    info!(
-        size = status.size,
-        max_size = status.max_size,
-        available = status.available,
-        "{label} pause: write connection released"
-    );
-
-    // Wait for any in-flight read connections to drain.
-    // The write connection has already been released above, so
-    // pool.status().size == 0 now correctly means every connection is gone
-    // and no SQLite file locks are held.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while pool.status().size > 0 {
-        if tokio::time::Instant::now() >= deadline {
-            let status = pool.status();
-            warn!(
-                size = status.size,
-                max_size = status.max_size,
-                available = status.available,
-                "Timed out waiting for SQLite pool connections to drain"
-            );
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+    info!("{label} pause: pool closed");
+    if let Some(writer) = conns.write_connection.take() {
+        close_connection(writer).await;
     }
+
+    #[cfg(windows)]
+    {
+        // SyncWrapper drops its contents on a background thread. The last
+        // reader releases its lease only after SQLite has closed the file.
+        *tokio::time::timeout(Duration::from_secs(5), pool.manager().handles.write())
+            .await
+            .map_err(|_| crate::error::Error::CloseTimeout)? = true;
+    }
+    #[cfg(not(windows))]
+    {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while pool.status().size > 0 {
+            if tokio::time::Instant::now() >= deadline {
+                tracing::warn!("{label} pause: timed out waiting for SQLite pool connections");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn close_connections(
+    connections: &Mutex<Option<SqliteConnections>>,
+    label: &str,
+) -> crate::error::Result<()> {
+    let mut guard = connections.lock().await;
+    if let Some(conns) = guard.as_mut() {
+        drain(conns, label).await?;
+        *guard = None;
+    }
+    Ok(())
 }
 
 /// Resume a store by rebuilding its connections.
@@ -245,9 +276,12 @@ pub(crate) async fn reopen_connections(
     use crate::utils::SqliteAsyncConnExt as _;
 
     let mut guard = connections.lock().await;
-    if guard.is_some() {
-        // Not closed — idempotent.
-        return Ok(());
+    if let Some(conns) = guard.as_mut() {
+        if conns.write_connection.is_some() {
+            return Ok(());
+        }
+        drain(conns, "Reopen").await?;
+        *guard = None;
     }
 
     // Rebuild the pool (connections are created lazily on first get()).
@@ -262,7 +296,7 @@ pub(crate) async fn reopen_connections(
     // Re-apply runtime config (WAL mode, busy timeout, etc.)
     write_conn.apply_runtime_config(runtime_config).await?;
 
-    *guard = Some(SqliteConnections { pool, write_connection: Arc::new(Mutex::new(write_conn)) });
+    *guard = Some(SqliteConnections { pool, write_connection: Some(Arc::new(Mutex::new(write_conn))) });
 
     Ok(())
 }

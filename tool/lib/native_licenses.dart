@@ -6,7 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
-import '../sdk_patches.dart' show sdkPackages;
+import '../sdk_patches.dart' show defaultCargoHome, sdkPackages;
 import 'native_license_sources.dart';
 import 'tool_runtime.dart';
 
@@ -460,12 +460,10 @@ Future<NativeLicenseSnapshot> buildNativeLicenseSnapshot({
       packageTargets.putIfAbsent(key, () => <String>{}).add(target);
     }
   }
-  final userHome =
-      Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'];
-  final cargoPath =
-      Platform.environment['CARGO_HOME'] ??
-      (userHome == null ? null : p.join(userHome, '.cargo'));
-  if (cargoPath != null) cargoHome ??= Directory(cargoPath);
+  cargoHome ??= defaultCargoHome(
+    environment: Platform.environment,
+    windows: Platform.isWindows,
+  );
   final lock = await File('${root.path}/packages/bloat_matrix/rust/Cargo.lock')
       .readAsBytes();
   final checksums = _lockChecksums(utf8.decode(lock));
