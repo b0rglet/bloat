@@ -291,7 +291,8 @@ class TestKeyring {
   }
 
   // The flutter_secure_storage 3.x item, including its unstable schema name.
-  void StoreLegacy(const std::string& application, const std::string& json) {
+  void StoreLegacy(const std::string& application, const std::string& json,
+                   const char* collection = nullptr) {
     static const SecretSchema schema = {
         "&", SECRET_SCHEMA_NONE,
         {{"account", SECRET_SCHEMA_ATTRIBUTE_STRING},
@@ -300,7 +301,7 @@ class TestKeyring {
     g_autoptr(GError) error = nullptr;
     const auto label = application + "/FlutterSecureStorage";
     const auto account = application + ".secureStorage";
-    CHECK(secret_password_store_sync(&schema, nullptr, label.c_str(), json.c_str(),
+    CHECK(secret_password_store_sync(&schema, collection, label.c_str(), json.c_str(),
                                      nullptr, &error, "account", account.c_str(),
                                      nullptr));
     CHECK(error == nullptr);
@@ -417,6 +418,42 @@ void TestLegacyImport(TestKeyring& keyring) {
   }
 }
 
+void TestLegacyDuplicates(TestKeyring& keyring) {
+  // Older builds could leave the plugin's item in two collections. The newest
+  // is imported; the receipt names both, so a cleanup interrupted before the
+  // older copy was deleted completes on a later open.
+  const std::string application = "dev.slopbot.duplicate-legacy-test";
+  const std::string account = application + ".secureStorage";
+  const std::string older = R"({"bloat.account.v1":"old"})";
+  const std::string newer = R"({"bloat.account.v1":"new"})";
+  keyring.StoreLegacy(application, older, SECRET_COLLECTION_SESSION);
+  // Secret Service modification times have one-second resolution.
+  std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+  keyring.StoreLegacy(application, newer);
+  CHECK(keyring.Count("account", account) == 2);
+  {
+    auto store = NewSecretServiceStore(application, "Duplicate legacy test");
+    CHECK(store->Get("bloat.account.v1") == std::optional<std::string>("new"));
+    CHECK(store->Get(kReceipt) == std::optional<std::string>(Sha256(newer) + "," + Sha256(older)));
+    CHECK(keyring.Count("account", account) == 0);
+  }
+  // The state an interrupted cleanup leaves: the older copy is still there.
+  keyring.StoreLegacy(application, older, SECRET_COLLECTION_SESSION);
+  CHECK(keyring.Count("account", account) == 1);
+  {
+    auto store = NewSecretServiceStore(application, "Duplicate legacy test");
+    CHECK(store->Get("bloat.account.v1") == std::optional<std::string>("new"));
+    CHECK(keyring.Count("account", account) == 0);
+  }
+  // A later legacy client's item is not one the receipt names; it stays.
+  keyring.StoreLegacy(application, R"({"bloat.account.v1":"later"})");
+  {
+    auto store = NewSecretServiceStore(application, "Duplicate legacy test");
+    CHECK(store->Get("bloat.account.v1") == std::optional<std::string>("new"));
+    CHECK(keyring.Count("account", account) == 1);
+  }
+}
+
 void TestLegacyEdgeCases(TestKeyring& keyring) {
   // flutter_secure_storage treated an empty secret as an empty object.
   const std::string empty = "dev.slopbot.empty-legacy-test";
@@ -489,6 +526,8 @@ int main(int argc, char** argv) {
   TestRecords(keyring);
   std::puts("Secret Service legacy import");
   TestLegacyImport(keyring);
+  std::puts("Secret Service legacy duplicates");
+  TestLegacyDuplicates(keyring);
   std::puts("Secret Service legacy edge cases");
   TestLegacyEdgeCases(keyring);
   std::puts("Secret Service locked keyring");
