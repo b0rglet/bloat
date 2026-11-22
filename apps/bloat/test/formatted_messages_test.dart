@@ -1,16 +1,23 @@
+import 'dart:async';
+
 import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/member_directory.dart';
+import 'package:bloat/features/timeline/timeline_selection.dart';
 import 'package:bloat/features/composer/markdown_editing.dart';
 import 'package:bloat/features/timeline/message_text.dart';
 import 'package:bloat/features/timeline/message_code_block.dart';
 import 'package:bloat/platform/external_links.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> showMessage(
   WidgetTester tester, {
   String body = 'plain fallback',
   String? html,
+  MemberDirectory? members,
+  String? roomId,
   ValueChanged<String>? web,
   ValueChanged<String>? matrix,
 }) => tester.pumpWidget(
@@ -22,6 +29,8 @@ Future<void> showMessage(
           child: MessageText(
             key: const ValueKey('message'),
             body: body,
+            members: members,
+            roomId: roomId,
             formattedBody: html,
             style: const TextStyle(fontSize: 14),
             onWebLink: web,
@@ -135,31 +144,163 @@ void main() {
   });
 
   testWidgets(
-    'Matrix mentions stand out and target the linked identity in plain and rich messages',
+    'plain and rich mentions use room display names and open their own identities',
     (tester) async {
-      final opened = <String>[];
+      final opened = <String>[], loads = <(String, String)>[];
+      final members = MemberDirectory(
+        loadProfile: (room, user) async {
+          loads.add((room, user));
+          return (name: 'Ada Lovelace ($user)', avatarKey: null);
+        },
+        loadThumbnail: (_, _, _) async => null,
+      );
       await showMessage(
         tester,
         html:
             '<p>Hi @ada:remote.test and '
-            '<a href="matrix:u/alice%3Aremote.test">Alice</a>. '
+            '<a href="matrix:u/alice%3Aremote.test">Old name</a>. '
             '<code>@sample:remote.test</code> email@example.org</p>',
+        members: members,
+        roomId: '!one:test',
         matrix: opened.add,
       );
-      final links = spans(paragraph(tester).text)
-          .where((s) => s.recognizer != null)
-          .toList();
-      expect(links.map((s) => s.text), ['@ada:remote.test', 'Alice']);
-      for (final span in links) {
-        expect(span.style?.backgroundColor, isNotNull);
-        expect(span.style?.fontWeight, FontWeight.w600);
-        expect(span.mouseCursor, SystemMouseCursors.click);
-        (span.recognizer! as TapGestureRecognizer).onTap!();
+      await tester.pumpAndSettle();
+      final names = find.text('@Ada Lovelace');
+      expect(names, findsNWidgets(2));
+      expect(loads, [
+        ('!one:test', '@ada:remote.test'),
+        ('!one:test', '@alice:remote.test'),
+      ]);
+      for (final index in [0, 1]) {
+        final chip = find.ancestor(
+          of: names.at(index),
+          matching: find.byType(CupertinoButton),
+        );
+        final bounds = tester.getRect(chip),
+            text = tester.getRect(names.at(index));
+        expect(bounds.left, lessThan(text.left));
+        expect(bounds.top, lessThan(text.top));
+        expect(
+          tester.widget<CupertinoButton>(chip).mouseCursor,
+          SystemMouseCursors.click,
+        );
+        await tester.tapAt(Offset(bounds.left + 1, bounds.center.dy));
+        await tester.pump();
       }
       expect(opened, [
         'https://matrix.to/#/%40ada%3Aremote.test',
         'matrix:u/alice%3Aremote.test',
       ]);
+    },
+  );
+
+  testWidgets('a late profile from another room cannot relabel a mention', (
+    tester,
+  ) async {
+    final old = Completer<MemberProfile>();
+    final members = MemberDirectory(
+      loadProfile: (room, user) => room == '!old:test'
+          ? old.future
+          : Future.value((name: '@New name', avatarKey: null)),
+      loadThumbnail: (_, _, _) async => null,
+    );
+    Future<void> show(String room) => showMessage(
+      tester,
+      body: 'Hi https://matrix.to/#/%40ada%3Aexample.org',
+      roomId: room,
+      members: members,
+      matrix: (_) {},
+    );
+    await show('!old:test');
+    expect(find.text('@ada:example.org'), findsOneWidget);
+    await show('!new:test');
+    await tester.pumpAndSettle();
+    old.complete((name: 'Stale name', avatarKey: null));
+    await tester.pumpAndSettle();
+    expect(find.text('@New name'), findsOneWidget);
+    expect(find.text('@Stale name'), findsNothing);
+  });
+
+  testWidgets(
+    'an unavailable profile preserves a named mention and its target',
+    (tester) async {
+      final opened = <String>[];
+      final members = MemberDirectory(
+        loadProfile: (_, _) async => throw StateError('unavailable'),
+        loadThumbnail: (_, _, _) async => null,
+      );
+      await showMessage(
+        tester,
+        html:
+            '<a href="matrix:u/ada:remote.test">Historical name</a> '
+            '<a href="matrix:u/sam:remote.test">@other:remote.test</a>',
+        roomId: '!room:test',
+        members: members,
+        matrix: opened.add,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('@Historical name'));
+      await tester.tap(find.text('@sam:remote.test'));
+      expect(find.text('@other:remote.test'), findsNothing);
+      expect(opened, ['matrix:u/ada:remote.test', 'matrix:u/sam:remote.test']);
+    },
+  );
+
+  testWidgets(
+    'selecting a wrapped timeline message copies inline mentions in order',
+    (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final opened = <String>[];
+      final members = MemberDirectory(
+        loadProfile: (_, _) async => (name: 'Ada', avatarKey: null),
+        loadThumbnail: (_, _, _) async => null,
+      );
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Center(
+            child: SizedBox(
+              width: 170,
+              child: TimelineSelectionArea(
+                child: TimelineSelection(
+                  messageIds: const ['m'],
+                  child: TimelineSelectionRow(
+                    messageId: 'm',
+                    child: MessageText(
+                      body: 'Hello @ada:r, before the second @ada:r and after.',
+                      style: const TextStyle(fontSize: 14),
+                      members: members,
+                      roomId: '!r:t',
+                      onMessageLink: opened.add,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final region = tester.state<SelectableRegionState>(
+        find.byType(SelectableRegion),
+      );
+      region.selectAll(SelectionChangedCause.keyboard);
+      await tester.pump();
+      region.contextMenuButtonItems
+          .singleWhere((item) => item.type == ContextMenuButtonType.copy)
+          .onPressed!();
+      await tester.pumpAndSettle();
+      expect(copied, 'Hello @Ada, before the second @Ada and after.');
+      expect(opened, isEmpty);
     },
   );
 

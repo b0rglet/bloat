@@ -198,7 +198,7 @@ Future<bool?> _showLinkedProfile(
         content: FutureBuilder<MemberProfile>(
           future: profile,
           builder: (context, snapshot) {
-            final name = snapshot.data?.name ?? user;
+            final name = snapshot.data?.displayNameFor(user) ?? user;
             return Row(
               children: [
                 MemberAvatar(

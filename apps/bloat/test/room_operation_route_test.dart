@@ -5,6 +5,9 @@ import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/event_navigation_backend.dart';
+import 'package:bloat/core/member_directory.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/features/timeline/irc_message_row.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/features/rooms/message_link_dialog.dart';
 import 'package:bloat/core/room_directory_backend.dart';
@@ -54,6 +57,16 @@ class _Backend extends MultiAccountBackend implements RoomDirectoryBackend {
   @override
   Future<void> setRoomTopic(String roomId, String topic) =>
       directory.setRoomTopic(roomId, topic);
+}
+
+class _MentionBackend extends _Backend implements MemberDirectoryBackend {
+  _MentionBackend() : super('@a:test');
+  @override
+  final members = MemberDirectory(
+    loadProfile: (_, user) async =>
+        (name: 'Alice Jones ($user)', avatarKey: null),
+    loadThumbnail: (_, _, _) async => null,
+  );
 }
 
 DesktopShell _shell(WidgetTester tester) =>
@@ -120,28 +133,38 @@ void main() {
   );
 
   testWidgets(
-    'opening a mention displays the full user identity and offers a direct chat',
+    'opening a timeline mention displays the full user identity and offers a direct chat',
     (tester) async {
-      final backend = _Backend('@a:test');
+      final backend = _MentionBackend();
       final controller = ChatController(backend)..start();
       addTearDown(controller.dispose);
+      await tester.pump();
+      await controller.selectRoom(sharedRoom);
       await tester.pumpWidget(
         BloatApplication(
           home: Builder(
-            builder: (context) => BloatButton(
-              onPressed: () => openChatLink(
-                context,
-                controller,
-                'https://matrix.to/#/%40alice%3Aother.test',
+            builder: (context) => MessageRow(
+              message: ChatMessage(
+                id: 'm',
+                senderId: '@a:test',
+                senderName: 'Sender',
+                body: 'Hello @alice:other.test!',
+                timestamp: DateTime(2026),
               ),
-              child: const Text('Mention'),
+              usernameColumnWidth: 80,
+              roomId: sharedRoom.id,
+              members: backend.members,
+              onMessageLink: (link) =>
+                  followTimelineLink(context, controller, link),
             ),
           ),
         ),
       );
-      await tester.tap(find.text('Mention'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('@Alice Jones'));
       await tester.pumpAndSettle();
       expect(find.text('User profile'), findsOneWidget);
+      expect(find.text('Alice Jones'), findsOneWidget);
       expect(find.text('@alice:other.test'), findsOneWidget);
       expect(backend.actions, isEmpty);
       await tester.tap(find.text('Message'));

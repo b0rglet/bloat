@@ -7,6 +7,7 @@ import '../../app/native_widgets.dart';
 import '../../app/glass_widgets.dart';
 import '../../core/conversation_tools_backend.dart';
 import '../../core/matrix_links.dart';
+import '../../core/member_directory.dart';
 import '../../platform/external_links.dart';
 import 'message_code_block.dart';
 
@@ -22,8 +23,12 @@ class MessageText extends StatefulWidget {
     this.onMessageLink,
     this.onWebLink,
     this.previewBackend,
+    this.members,
+    this.roomId,
   });
   final ConversationToolsBackend? previewBackend;
+  final MemberDirectory? members;
+  final String? roomId;
   final String body;
   final String? formattedBody;
   final TextStyle style;
@@ -122,6 +127,8 @@ class _MessageTextState extends State<MessageText> {
     }
     if (contentChanged ||
         oldWidget.style != widget.style ||
+        oldWidget.members != widget.members ||
+        oldWidget.roomId != widget.roomId ||
         (oldWidget.onMessageLink == null) != (widget.onMessageLink == null)) {
       _clear();
     }
@@ -139,17 +146,34 @@ class _MessageTextState extends State<MessageText> {
     final matrix = permalink != null;
     final mention = matrix ? matrixMentionUser(permalink) : null;
     final textStyle = style ?? const TextStyle();
-    final mentionStyle = mention == null
-        ? null
-        : textStyle.copyWith(
-            color: _colors.accent,
-            backgroundColor: _colors.accent.withValues(alpha: .15),
-            fontWeight: FontWeight.w600,
-          );
+    if (mention != null) {
+      final caption = label.trim();
+      // Keep a historical name when the room no longer has a profile. An ID
+      // or permalink used as the caption should identify the actual target.
+      final fallback = caption == target || matrixPermalink(caption) != null
+          ? mention
+          : caption;
+      if (_linkCount >= 32) return TextSpan(text: fallback, style: style);
+      _linkCount++;
+      return WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        child: _UserMention(
+          user: mention,
+          fallback: fallback,
+          room: widget.roomId,
+          members: widget.members,
+          style: widget.style.merge(style),
+          onOpen: widget.onMessageLink == null
+              ? null
+              : () => widget.onMessageLink!(permalink!),
+        ),
+      );
+    }
     final web = matrix ? null : externalWebUri(target);
     if (_linkCount >= 32 ||
         (matrix ? widget.onMessageLink == null : web == null)) {
-      return TextSpan(text: label, style: mentionStyle ?? style);
+      return TextSpan(text: label, style: style);
     }
     _linkCount++;
     // A fragment belongs to the reader's browser. Only the document URL
@@ -160,10 +184,8 @@ class _MessageTextState extends State<MessageText> {
         ? '$label (${web.host})'
         : label;
     return TextSpan(
-      text: mention != null && label == target ? mention : shown,
-      style:
-          mentionStyle ??
-          textStyle.copyWith(decoration: TextDecoration.underline),
+      text: shown,
+      style: textStyle.copyWith(decoration: TextDecoration.underline),
       mouseCursor: SystemMouseCursors.click,
       recognizer: _tap(() {
         if (matrix) {
@@ -536,6 +558,69 @@ class _MessageTextState extends State<MessageText> {
     _clear();
     _selection.dispose();
     super.dispose();
+  }
+}
+
+class _UserMention extends StatelessWidget {
+  const _UserMention({
+    required this.user,
+    required this.fallback,
+    required this.room,
+    required this.members,
+    required this.style,
+    required this.onOpen,
+  });
+
+  final String user, fallback;
+  final String? room;
+  final MemberDirectory? members;
+  final TextStyle style;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = BloatTheme.of(context).colors.accent;
+    Widget badge(MemberProfile? profile) {
+      final label = profile?.displayNameFor(user) ?? fallback;
+      final text = DefaultSelectionStyle.merge(
+        mouseCursor: MouseCursor.defer,
+        child: Text(
+          label.startsWith('@') ? label : '@$label',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style.copyWith(color: accent, fontWeight: FontWeight.w600),
+        ),
+      );
+      const inset = EdgeInsets.symmetric(horizontal: 5, vertical: 1);
+      final radius = BorderRadius.circular(6);
+      final tint = accent.withValues(alpha: .13);
+      if (onOpen == null) {
+        return DecoratedBox(
+          decoration: BoxDecoration(color: tint, borderRadius: radius),
+          child: Padding(padding: inset, child: text),
+        );
+      }
+      return GlassTooltip(
+        message: user,
+        child: CupertinoButton(
+          onPressed: onOpen,
+          minimumSize: Size.zero,
+          padding: inset,
+          color: tint,
+          borderRadius: radius,
+          mouseCursor: SystemMouseCursors.click,
+          child: text,
+        ),
+      );
+    }
+
+    final directory = members, roomId = room;
+    if (directory == null || roomId == null) return badge(null);
+    return FutureBuilder<MemberProfile>(
+      key: ValueKey((directory, roomId, user)),
+      future: directory.profile(roomId, user),
+      builder: (_, snapshot) => badge(snapshot.data),
+    );
   }
 }
 

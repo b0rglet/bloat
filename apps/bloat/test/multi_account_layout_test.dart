@@ -4,6 +4,7 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/media_backend.dart';
 import 'package:bloat/core/thread_backend.dart';
 import 'package:bloat/features/timeline/conversation_view.dart';
+import 'package:bloat/features/timeline/message_text.dart';
 import 'package:bloat/features/timeline/username_column_handle.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
@@ -38,6 +39,13 @@ class _ContentBackend extends InspectorBackend implements MediaBackend {
     String? caption,
   }) async {}
 }
+
+Finder _messageMention(String pane, String user) => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) => widget is MessageText && widget.body == '$pane for $user',
+  ),
+  matching: find.text(user),
+);
 
 void main() {
   testWidgets(
@@ -116,8 +124,8 @@ void main() {
             '${controller.isThreadPane ? 'Thread' : 'Room'} draft for ${backend.userId}',
           );
         }
-        expect(find.text('Room for ${backend.userId}'), findsOneWidget);
-        expect(find.text('Thread for ${backend.userId}'), findsOneWidget);
+        expect(_messageMention('Room', backend.userId), findsOneWidget);
+        expect(_messageMention('Thread', backend.userId), findsOneWidget);
       }
 
       for (final backend in [second, first]) {
@@ -201,16 +209,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('alice-notes.txt'), findsNothing);
       expect(tester.widget<BloatTextField>(name).controller!.text, 'Room');
-      expect(find.text('Room for ${second.userId}'), findsOneWidget);
-      expect(find.text('Room for ${first.userId}'), findsNothing);
+      expect(_messageMention('Room', second.userId), findsOneWidget);
+      expect(_messageMention('Room', first.userId), findsNothing);
       await tester.enterText(name, 'Bob’s unfinished room name');
 
       navigation.selectAccount(first.userId);
       await tester.pumpAndSettle();
       expect(find.text('alice-notes.txt'), findsNothing);
       expect(tester.widget<BloatTextField>(name).controller!.text, 'Room');
-      expect(find.text('Room for ${first.userId}'), findsOneWidget);
-      expect(find.text('Room for ${second.userId}'), findsNothing);
+      expect(_messageMention('Room', first.userId), findsOneWidget);
+      expect(_messageMention('Room', second.userId), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();

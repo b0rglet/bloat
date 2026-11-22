@@ -6,6 +6,7 @@ import '../../app/glass_widgets.dart';
 import '../../app/message_warning_icon.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
+import '../../core/member_directory.dart';
 import '../../core/read_state.dart';
 import '../../core/thread_backend.dart';
 import '../../core/thread_overview.dart';
@@ -775,6 +776,7 @@ class _ThreadOriginState extends State<_ThreadOrigin> {
   @override
   Widget build(BuildContext context) {
     _report();
+    final backend = widget.controller.accountBackend;
     final colors = BloatTheme.of(context).colors;
     return Container(
       key: const ValueKey('thread-original'),
@@ -865,6 +867,10 @@ class _ThreadOriginState extends State<_ThreadOrigin> {
               BloatSelectionArea(
                 child: MessageText(
                   body: widget.message.body,
+                  roomId: widget.controller.timeline.value.room?.id,
+                  members: backend is MemberDirectoryBackend
+                      ? (backend as MemberDirectoryBackend).members
+                      : null,
                   formattedBody: widget.message.formattedBody,
                   edited: widget.message.edited,
                   key: _body,

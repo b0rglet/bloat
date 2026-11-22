@@ -2,6 +2,21 @@ import 'dart:typed_data';
 
 typedef MemberProfile = ({String name, String? avatarKey});
 
+/// The room profile includes the ID as a suffix for ambiguous names. Omit it
+/// when the surrounding UI already identifies the account (profile or mention).
+extension MemberProfileDisplayName on MemberProfile {
+  String? displayNameFor(String user) {
+    final suffix = ' ($user)';
+    var display = name.trim();
+    if (display.endsWith(suffix)) {
+      display = display
+          .substring(0, display.length - suffix.length)
+          .trimRight();
+    }
+    return display.isEmpty || display == user ? null : display;
+  }
+}
+
 abstract interface class MemberDirectoryBackend {
   MemberDirectory get members;
 }

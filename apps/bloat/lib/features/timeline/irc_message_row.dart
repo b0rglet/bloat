@@ -83,6 +83,8 @@ class MessageRow extends StatelessWidget {
           formattedBody: message.formattedBody,
           edited: message.edited,
           onMessageLink: onMessageLink,
+          members: members,
+          roomId: roomId,
           key: ValueKey('message-body-${message.id}'),
           style: TextStyle(
             fontSize: theme.chat.fontSize,
