@@ -3,6 +3,9 @@ Version=1.0
 Type=Application
 Name=Bloat
 Comment=Matrix desktop chat
+# Launchers without D-Bus activation (generic xdg-open, menus that run Exec)
+# start this; the runner forwards a sign-in callback to the running instance.
+Exec=bloat %u
 Icon=dev.slopbot.bloat
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
@@ -10,5 +13,5 @@ StartupWMClass=dev.slopbot.bloat
 StartupNotify=true
 # Browser sign-in returns through Bloat's own URI scheme.
 MimeType=x-scheme-handler/dev.slopbot.bloat;
-# Keep sign-in callbacks on the session bus, including on cold activation.
+# GIO launchers use D-Bus activation, so a cold launch passes no arguments.
 DBusActivatable=true

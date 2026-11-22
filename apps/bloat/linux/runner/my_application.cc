@@ -368,20 +368,36 @@ static gboolean my_application_local_command_line(GApplication* application,
                                                   gchar*** arguments,
                                                   int* exit_status) {
   MyApplication* self = MY_APPLICATION(application);
-  // Only the session bus delivers sign-in callbacks. An obsolete launcher
-  // must never forward credentials into either the engine or an active login.
+  // A browser sign-in callback (Bloat's own URI scheme) reaches the desktop
+  // entry. D-Bus activation delivers it to the running instance as "open".
+  // Launchers that run Exec instead, such as generic xdg-open and KDE, pass it
+  // here. It is forwarded to the running instance over the session bus and is
+  // never a Dart entrypoint argument.
+  g_autoptr(GPtrArray) dart_arguments = g_ptr_array_new();
+  g_autoptr(GPtrArray) callbacks = g_ptr_array_new_with_free_func(g_object_unref);
   for (gchar** argument = *arguments + 1; *argument != nullptr; ++argument) {
-    if (g_ascii_strncasecmp(*argument, APPLICATION_ID ":", sizeof(APPLICATION_ID)) == 0) {
-      *exit_status = 1;
-      return TRUE;
-    }
+    if (g_ascii_strncasecmp(*argument, APPLICATION_ID ":", sizeof(APPLICATION_ID)) == 0)
+      g_ptr_array_add(callbacks, g_file_new_for_uri(*argument));
+    else
+      g_ptr_array_add(dart_arguments, g_strdup(*argument));
   }
-  self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  g_ptr_array_add(dart_arguments, nullptr);
+  self->dart_entrypoint_arguments =
+      reinterpret_cast<gchar**>(g_ptr_array_free(g_steal_pointer(&dart_arguments), FALSE));
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
     g_warning("Failed to register: %s", error->message);
     *exit_status = 1;
+    return TRUE;
+  }
+
+  // The running instance completes a pending sign-in from "open". A new
+  // instance has no pending sign-in, so it starts without the callback.
+  if (g_application_get_is_remote(application) && callbacks->len > 0) {
+    g_application_open(application, reinterpret_cast<GFile**>(callbacks->pdata),
+                       static_cast<gint>(callbacks->len), "");
+    *exit_status = 0;
     return TRUE;
   }
 

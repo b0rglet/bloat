@@ -130,20 +130,27 @@ selects Skia text rendering to match that surface, including in release builds.
 `desktop_services/linux/linux_browser.*` opens the authorization URL with the
 desktop's default browser (`g_app_info_launch_default_for_uri_async`, through
 the portal when sandboxed). Only `https`, or `http` to a loopback host, is
-opened. The provider redirects to `dev.slopbot.bloat:/auth/callback`; the
-installed desktop entry uses D-Bus activation. The session bus delivers the
-URL to the running application's `org.freedesktop.Application.Open` method.
-For a cold launch the installed D-Bus service starts Bloat with an empty
-argument list. Browser sign-in requires a D-Bus desktop entry without an
-`Exec` fallback. Reinstall the package to update an older desktop entry.
+opened. The provider redirects to `dev.slopbot.bloat:/auth/callback`, and the
+installed desktop entry handles that scheme in either of two ways:
+
+- **D-Bus activation.** GIO-based launchers and browsers (GNOME, Firefox,
+  `gio open`) call the running application's
+  `org.freedesktop.Application.Open`. For a cold launch the installed D-Bus
+  service starts Bloat with an empty argument list.
+- **`Exec`.** Launchers that run the entry's command (generic `xdg-open` on
+  Openbox, i3 or sway, KDE, and Chromium-family browsers through them) start a
+  second Bloat process with the URI. The runner clears it from the command
+  line other processes can read (`/proc/<pid>/cmdline`), forwards it to the
+  running instance over the session bus and exits; it is never a Dart
+  argument. With no running instance, Bloat starts without it.
+
 GIO may rewrite the URI on the way: with GVfs, as on GNOME,
 `dev.slopbot.bloat:/auth/callback?…` arrives as
 `dev.slopbot.bloat:///auth/callback?…`. The URI's scheme, host and path must
 match a pending sign-in; the plugin then returns the registered callback with
 the received query, so the SDK's exact route check passes. The SDK checks
-state and PKCE. A callback arriving after a cold launch has no pending
-request and is ignored. Cancel, quit and engine disposal settle the request
-as cancelled.
+state and PKCE. A callback arriving with no pending request is ignored.
+Cancel, quit and engine disposal settle the request as cancelled.
 
 Browser sign-in needs that desktop entry to be the handler for the scheme, so
 the login screen offers it only when the plugin reports the capability.
@@ -155,11 +162,20 @@ must run `update-desktop-database` or set the default handler.
 [`test_linux_browser.dart`](../tool/test_linux_browser.dart) checks the whole
 path with a real Matrix OAuth issuer (Tuwunel with MAS upstream identity), a
 private desktop that maps http/https to a scripted browser and the callback
-scheme to the test build, and a private keyring session. The first attempt is
-cancelled while the browser is "closed"; the second completes the provider's
-real login form, opens the callback with `gio open`, and must end signed in
-with the account restorable from the disposable keyring. `--gvfs` adds a
-private GVfs daemon, as on GNOME, which rewrites the callback URI on its way.
+scheme to a desktop entry for the test build, and a private keyring session.
+The first attempt is cancelled while the browser is "closed"; the second
+completes the provider's real login form, opens the callback, and must end
+signed in with the account restorable from the disposable keyring. Options
+select how the callback travels: `--opener gio` (like Firefox) or
+`--opener xdg-open` (like Chromium-family browsers), `--desktop generic`
+(xdg-open runs `Exec`, as on Openbox) and `--gvfs` (a private GVfs daemon, as
+on GNOME):
+
+```sh
+dart tool/test_linux_browser.dart --gvfs --opener xdg-open
+# On an X11 display with Openbox:
+dart tool/test_linux_browser.dart --desktop generic --opener xdg-open
+```
 
 ## Installation and packaging
 
@@ -189,8 +205,9 @@ entry, icons and metadata under `share`. It compares the complete source and
 staged payloads against `SHA256SUMS`, rejects links and special files, and
 holds the application lease through installation. A failed upgrade restores
 the previous application and desktop files.
-The installer writes the absolute executable path into the D-Bus service file,
-refreshes the desktop database and makes Bloat the handler of
+The installer writes the absolute executable path into the desktop entry's
+`Exec` and `TryExec` and into the D-Bus service file, refreshes the desktop
+database and makes Bloat the handler of
 `x-scheme-handler/dev.slopbot.bloat` (with `gio mime` or `xdg-mime`) so browser
 sign-in returns to it. [`uninstall.sh`](../tool/linux/uninstall.sh) removes
 exactly those files and that one association. Neither touches saved accounts,

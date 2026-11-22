@@ -3,11 +3,20 @@
 //
 // Everything runs in a private D-Bus session with a disposable keyring. A
 // private desktop (XDG_CONFIG_HOME/XDG_DATA_DIRS) maps http/https to
-// tool/linux_test_browser.dart and Bloat's callback scheme to the test build's
-// desktop entry, so neither the user's browser nor their desktop entries are
-// involved. Run on any display; the app window is shown. --gvfs adds a
-// private GVfs daemon, as on GNOME, which rewrites the callback URI before
-// Bloat receives it.
+// tool/linux_test_browser.dart and Bloat's callback scheme to a desktop entry
+// for the test build, laid out like the installed one (D-Bus activation and
+// Exec), so neither the user's browser nor their desktop entries are
+// involved. Run on any display; the app window is shown.
+//
+//   --opener gio       the browser opens the callback through GIO, like
+//                      Firefox (default); the session bus delivers it
+//   --opener xdg-open  through xdg-open, like Chromium-family browsers
+//   --desktop generic  hide the current desktop from xdg-open, as on Openbox,
+//                      i3 or sway: it runs the entry's Exec, and the second
+//                      Bloat process forwards the callback
+//   --gvfs             a private GVfs daemon, as on GNOME (rewrites the
+//                      callback URI before Bloat receives it)
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:args/args.dart';
@@ -20,14 +29,25 @@ Future<void> main(List<String> arguments) => cli(() async {
   if (!Platform.isLinux) {
     throw const ToolFailure('This acceptance check runs on Linux.');
   }
-  final parser = ArgParser()..addFlag('gvfs', negatable: false);
+  final parser = ArgParser()
+    ..addOption('opener', allowed: ['gio', 'xdg-open'], defaultsTo: 'gio')
+    ..addOption(
+      'desktop',
+      allowed: ['current', 'generic'],
+      defaultsTo: 'current',
+    )
+    ..addFlag('gvfs', negatable: false);
   final ArgResults options;
   try {
     options = parser.parse(arguments);
   } on FormatException catch (error) {
     throw ToolFailure('${error.message}\n${parser.usage}', exitCode: 2);
   }
+  final opener = options['opener'] as String;
+  final generic = options['desktop'] == 'generic';
   final gvfs = options['gvfs'] as bool;
+  final arch = Abi.current() == Abi.linuxArm64 ? 'arm64' : 'x64';
+  final bundle = atRoot('apps/bloat/build/linux/$arch/debug/bundle/bloat');
   await withTemporaryDirectory('bloat-linux-oauth-', (directory) async {
     final provider = await DelegatedAuthServer.create(
       Directory('$directory/provider'),
@@ -43,8 +63,8 @@ Future<void> main(List<String> arguments) => cli(() async {
       await File(
         '${applications.path}/dev.slopbot.bloat.desktop',
       ).writeAsString(
-        '[Desktop Entry]\nType=Application\nName=Bloat\nDBusActivatable=true\n'
-        'MimeType=x-scheme-handler/dev.slopbot.bloat;\n',
+        '[Desktop Entry]\nType=Application\nName=Bloat\nExec=$bundle %u\n'
+        'DBusActivatable=true\nMimeType=x-scheme-handler/dev.slopbot.bloat;\n',
       );
       // Record at spawn time whether the UI was ready; Dart starts slowly.
       final launcher = File('${state.path}/browser.sh');
@@ -98,6 +118,15 @@ Future<void> main(List<String> arguments) => cli(() async {
           directory: atRoot('apps/bloat'),
           environment: {
             ...Platform.environment,
+            if (generic) ...{
+              // Not a desktop xdg-open recognizes, and no session variables.
+              'XDG_CURRENT_DESKTOP': 'Openbox',
+              'XDG_SESSION_DESKTOP': '',
+              'DESKTOP_SESSION': '',
+              'GNOME_DESKTOP_SESSION_ID': '',
+              'KDE_FULL_SESSION': '',
+            },
+            'BLOAT_TEST_BROWSER_OPENER': opener,
             'XDG_CONFIG_HOME': config.path,
             'XDG_DATA_DIRS': '$directory/share:$systemData',
             'BLOAT_TEST_BROWSER_STATE': state.path,
@@ -130,7 +159,9 @@ Future<void> main(List<String> arguments) => cli(() async {
       );
       stdout.writeln(
         '{"passed":true,"browser_launches":$launches,"cancel":true,'
-        '"desktop_handler":true,"gvfs":$gvfs,"private_keyring":true}',
+        '"desktop_handler":true,"opener":"$opener","desktop":'
+        '"${generic ? 'generic' : 'current'}","gvfs":$gvfs,'
+        '"private_keyring":true}',
       );
     } finally {
       await provider.close();

@@ -5,7 +5,10 @@
 // spawned. Before that (the attempt the test cancels), it behaves like a user
 // who closes the browser. Afterwards it completes the provider's real login
 // form over loopback HTTP and opens the returned callback through the desktop
-// handler. The authorization code stays out of process arguments and logs.
+// handler, as a real browser would: by default through GIO, like Firefox, so
+// the code stays out of process arguments; with BLOAT_TEST_BROWSER_OPENER set
+// to xdg-open, through xdg-open, like Chromium-family browsers. It never logs
+// the callback.
 import 'dart:ffi';
 import 'dart:io';
 
@@ -69,7 +72,10 @@ Future<void> main(List<String> arguments) async {
   try {
     final password = File('$state/password').readAsStringSync().trim();
     final callback = await browserLogin(arguments.last, password);
-    final opened = _openCallback(callback);
+    final opened =
+        Platform.environment['BLOAT_TEST_BROWSER_OPENER'] == 'xdg-open'
+        ? (await Process.run('xdg-open', [callback])).exitCode == 0
+        : _openCallback(callback);
     record(
       opened ? 'completed' : 'failed',
       opened ? 'callback dispatched' : 'desktop dispatch failed',

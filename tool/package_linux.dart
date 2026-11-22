@@ -143,11 +143,13 @@ Future<Map<String, Object>> auditLinuxBundle(
   }
   final entry = await File(p.join(bundle.path, linuxDesktopEntry))
       .readAsString();
-  if (!entry.split('\n').contains('DBusActivatable=true') ||
-      entry.split('\n').any((line) => line.startsWith('Exec=')) ||
-      !entry
-          .split('\n')
-          .contains('MimeType=x-scheme-handler/dev.slopbot.bloat;')) {
+  // D-Bus activation for GIO launchers, and an Exec line the installer makes
+  // absolute for launchers that run it; both reach the running instance.
+  final lines = entry.split('\n');
+  if (!lines.contains('DBusActivatable=true') ||
+      lines.where((line) => line.startsWith('Exec=')).toList().join() !=
+          'Exec=bloat %u' ||
+      !lines.contains('MimeType=x-scheme-handler/dev.slopbot.bloat;')) {
     _fail('The desktop entry does not route browser sign-in to Bloat.');
   }
   final Map<String, Object> licenses;
