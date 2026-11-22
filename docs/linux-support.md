@@ -116,9 +116,19 @@ main window (a cancelled quit shows it again). Only a live toplevel that is not
 the main window can be adopted, hidden or presented.
 
 A close hides the secondary window and unmounts its content. Reopening presents
-the same window. This preserves the workaround for a fatal GLX `BadAccess`
-seen when destroying secondary views on X11 with Flutter 3.47. Each window
-also has its own keyboard focus scope, which follows GTK window activation.
+the same window. Destroying a secondary view on X11 still aborts the process
+with a fatal GLX `BadAccess` in Flutter 3.50.1 (rechecked by destroying closed
+windows in repeated open/close cycles), so Linux keeps this workaround where
+macOS destroys the window. Each window also has its own keyboard focus scope,
+which follows GTK window activation.
+
+File dialogs belong to the window that opens them. Settings and About pass
+their view to `desktop_services`; the plugin finds that Flutter view's GTK
+window in its own engine and makes the dialog transient for it (the main
+window once that window has closed, which a streamed save can outlive). For
+example, About's **Save MPL source** opens its save dialog over About. Other
+per-window requests (window state, appearance, drops, sign-in) remain
+main-window services on Linux and fail as `unsupported` with a view.
 
 GTK's dark preference is per process, so the main window's appearance also
 styles these windows. Hosts without the window channel (such as the window

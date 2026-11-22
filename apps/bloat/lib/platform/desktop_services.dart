@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cryptography/dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show BuildContext, View;
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:desktop_services/testing.dart' as os_test;
 
@@ -16,6 +17,18 @@ export 'package:desktop_services/desktop_services.dart'
         DesktopFilesDropped,
         DesktopFocusChanged,
         NotificationActionsAvailable;
+
+/// The view whose window owns a file dialog opened from [context]. On macOS
+/// every window is registered; on Linux Settings and About own their dialogs
+/// and the main window (the implicit view) is the default.
+int? dialogViewId(BuildContext context) {
+  final id = View.of(context).viewId;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.macOS => id,
+    TargetPlatform.linux => id == 0 ? null : id,
+    _ => null,
+  };
+}
 
 class NotificationPreferences {
   const NotificationPreferences({

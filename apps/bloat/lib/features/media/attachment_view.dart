@@ -5,8 +5,6 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:desktop_services/desktop_services.dart' show DesktopMediaPlayer;
 
@@ -172,10 +170,7 @@ class _AttachmentViewState extends State<AttachmentView> {
         contentGeneration = _contentGeneration;
     final attachment = widget.attachment, load = widget.load!;
     final desktop = widget.desktop;
-    final viewId =
-        !preview && !playback && defaultTargetPlatform == TargetPlatform.macOS
-        ? View.of(context).viewId
-        : null;
+    final viewId = !preview && !playback ? dialogViewId(context) : null;
     var saving = false;
     setState(() {
       _busy = true;
@@ -341,9 +336,7 @@ class _AttachmentViewState extends State<AttachmentView> {
     if (widget.load == null || _viewerOpen) return;
     final generation = _contentGeneration;
     final name = widget.attachment.name, desktop = widget.desktop;
-    final viewId = defaultTargetPlatform == TargetPlatform.macOS
-        ? View.of(context).viewId
-        : null;
+    final viewId = dialogViewId(context);
     setState(() {
       _viewerOpen = true;
       _loadingOriginal = true;
@@ -407,9 +400,7 @@ class _AttachmentViewState extends State<AttachmentView> {
         final saved = await widget.desktop.saveImage(
           widget.attachment.name,
           bytes,
-          viewId: defaultTargetPlatform == TargetPlatform.macOS
-              ? View.of(context).viewId
-              : null,
+          viewId: dialogViewId(context),
         );
         if (saved) notice = 'Image saved.';
       }

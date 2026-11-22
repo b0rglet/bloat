@@ -106,9 +106,12 @@ file dialogs and browser authentication. Its events contain only that view's
 focus changes plus global display-preference changes. The default client keeps
 primary-window focus, notification activation and file-drop events;
 notification policy and storage remain shared
-within the engine. Drops belong to the primary window. Explicit view targeting
-is currently macOS-only and rejects unavailable views rather than falling back
-to another window. Only the default client may dispose engine services.
+within the engine. Drops belong to the primary window. On macOS, explicit view
+targeting rejects unavailable views rather than falling back to another window.
+On Linux it applies to file dialogs only: the plugin finds that view's GTK
+window in its own engine (no registration is needed) and uses the primary
+window once that window has closed; other requests with a view fail as
+`unsupported`. Only the default client may dispose engine services.
 
 macOS also provides `displayPreferences.read()` and
 `DesktopDisplayPreferencesChanged` for Reduce Transparency and Show Scroll Bars.

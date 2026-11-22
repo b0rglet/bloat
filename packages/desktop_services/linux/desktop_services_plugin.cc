@@ -116,6 +116,18 @@ bool Integer(FlValue* value, std::int64_t minimum, std::int64_t maximum, std::in
   return result >= minimum && result <= maximum;
 }
 
+// The FlView with `id` inside `widget`, without descending into Flutter views.
+FlView* FindView(GtkWidget* widget, std::int64_t id) {
+  if (FL_IS_VIEW(widget)) return fl_view_get_id(FL_VIEW(widget)) == id ? FL_VIEW(widget) : nullptr;
+  if (!GTK_IS_CONTAINER(widget)) return nullptr;
+  FlView* found = nullptr;
+  GList* children = gtk_container_get_children(GTK_CONTAINER(widget));
+  for (GList* child = children; child != nullptr && found == nullptr; child = child->next)
+    found = FindView(GTK_WIDGET(child->data), id);
+  g_list_free(children);
+  return found;
+}
+
 bool Bytes(FlValue* value, std::size_t maximum, std::vector<std::uint8_t>& result) {
   if (value == nullptr || fl_value_get_type(value) != FL_VALUE_TYPE_UINT8_LIST) return false;
   const auto length = fl_value_get_length(value);
@@ -173,6 +185,8 @@ const char* ErrorCode(LinuxNotificationError error) {
 class Services : public std::enable_shared_from_this<Services> {
  public:
   explicit Services(FlView* view) {
+    g_weak_ref_init(&engine_, view != nullptr && FL_IS_VIEW(view)
+                                  ? G_OBJECT(fl_view_get_engine(view)) : nullptr);
     GtkWidget* top = view == nullptr ? nullptr : gtk_widget_get_toplevel(GTK_WIDGET(view));
     g_weak_ref_init(&window_, top != nullptr && GTK_IS_WINDOW(top) ? G_OBJECT(top) : nullptr);
     g_weak_ref_init(&events_, nullptr);
@@ -209,6 +223,7 @@ class Services : public std::enable_shared_from_this<Services> {
     }
     g_weak_ref_clear(&events_);
     g_weak_ref_clear(&window_);
+    g_weak_ref_clear(&engine_);
     g_clear_object(&connection_cancel_);
   }
 
@@ -246,8 +261,9 @@ class Services : public std::enable_shared_from_this<Services> {
         fl_method_call_respond_error(call, "invalidInput", "Invalid clipboard image.", nullptr, nullptr);
         return;
       }
-      if (Field(args, "viewId") != nullptr) {
-        fl_method_call_respond_error(call, "unsupported", "Explicit windows are not supported on Linux.", nullptr, nullptr);
+      std::int64_t view = 0;
+      if (Field(args, "viewId") != nullptr && !Integer(Field(args, "viewId"), 0, INT64_MAX, view)) {
+        fl_method_call_respond_error(call, "invalidInput", "Invalid desktop view identifier.", nullptr, nullptr);
         return;
       }
       if (!gdk_display_get_default()) {
@@ -325,7 +341,7 @@ class Services : public std::enable_shared_from_this<Services> {
   }
 
  private:
-  GWeakRef window_, events_;
+  GWeakRef window_, events_, engine_;
   gulong focus_handler_ = 0, destroy_handler_ = 0;
   GCancellable* connection_cancel_ = nullptr;
   guint connection_timeout_ = 0;
@@ -617,9 +633,20 @@ class Services : public std::enable_shared_from_this<Services> {
     auto refuse = [call](const char* code, const char* message) {
       fl_method_call_respond_error(call, code, message, nullptr, nullptr);
     };
-    if (Field(args, "viewId") != nullptr) {
-      refuse("unsupported", "Explicit windows are not supported on Linux.");
-      return;
+    // A window of this engine (Settings, About) may make the request; its
+    // dialogs belong to that window. Drops target the main window only.
+    GtkWindow* requester = nullptr;
+    if (auto* field = Field(args, "viewId")) {
+      std::int64_t view = 0;
+      if (!Integer(field, 0, INT64_MAX, view)) {
+        refuse("invalidInput", "Invalid desktop view identifier.");
+        return;
+      }
+      if (method == "files.dropContext") {
+        refuse("unsupported", "On Linux only the main window accepts file drops.");
+        return;
+      }
+      requester = ViewWindow(view);
     }
     if (method == "files.dropContext") {
       auto* value = Field(args, "context");
@@ -720,10 +747,10 @@ class Services : public std::enable_shared_from_this<Services> {
     try {
       switch (kind) {
         case Kind::kSelect:
-          started = method == "files.pick" ? files_->Pick(done) : files_->Paste(done);
+          started = method == "files.pick" ? files_->Pick(done, requester) : files_->Paste(done);
           break;
-        case Kind::kSave: started = files_->Save(std::move(text), std::move(bytes), done); break;
-        case Kind::kBegin: started = files_->BeginSave(std::move(text), done); break;
+        case Kind::kSave: started = files_->Save(std::move(text), std::move(bytes), done, requester); break;
+        case Kind::kBegin: started = files_->BeginSave(std::move(text), done, requester); break;
         case Kind::kUpdate:
           started = files_->UpdateSave(method == "files.writeSave" ? LinuxSaveOperation::kWrite
                                        : method == "files.commitSave" ? LinuxSaveOperation::kCommit
@@ -744,6 +771,20 @@ class Services : public std::enable_shared_from_this<Services> {
       return;
     }
     if (!started) Fail(id, "notReady", "File operations are unavailable.");
+  }
+
+  // The toplevel of this engine's Flutter view `id`, or null when that window
+  // has closed (a streamed save can outlive it) or is not this engine's.
+  GtkWindow* ViewWindow(std::int64_t id) {
+    g_autoptr(GObject) engine = G_OBJECT(g_weak_ref_get(&engine_));
+    if (engine == nullptr) return nullptr;
+    g_autoptr(GList) toplevels = gtk_window_list_toplevels();
+    for (GList* item = toplevels; item != nullptr; item = item->next) {
+      FlView* view = FindView(GTK_WIDGET(item->data), id);
+      if (view != nullptr && G_OBJECT(fl_view_get_engine(view)) == engine)
+        return GTK_WINDOW(item->data);
+    }
+    return nullptr;
   }
 
   // Notification presentation (banners, lock screen, sound) belongs to the

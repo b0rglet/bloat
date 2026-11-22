@@ -52,6 +52,19 @@ FlBinaryMessenger* fl_plugin_registrar_get_messenger(FlPluginRegistrar* self) {
 FlView* fl_plugin_registrar_get_view(FlPluginRegistrar* self) {
   return FL_PLUGIN_REGISTRAR_GET_IFACE(self)->get_view(self);
 }
+// No Flutter view or engine exists in this harness. The plugin resolves a
+// Settings/About view ID through these; a type no widget here has keeps every
+// such lookup empty, so file dialogs use the registrar view's window.
+GType fl_view_get_type() {
+  static GType type = 0;
+  if (type == 0) {
+    type = g_type_register_static_simple(GTK_TYPE_BOX, "DesktopServicesTestFlView",
+        sizeof(GtkBoxClass), nullptr, sizeof(GtkBox), nullptr, static_cast<GTypeFlags>(0));
+  }
+  return type;
+}
+FlEngine* fl_view_get_engine(FlView*) { return nullptr; }
+int64_t fl_view_get_id(FlView*) { return -1; }
 
 namespace {
 constexpr const char* kMethods = "dev.slopbot.desktop_services/methods";
@@ -236,6 +249,17 @@ void TestWireValidation() {
   g_autoptr(FlValue) explicit_window = fl_value_new_map();
   fl_value_set_string_take(explicit_window, "viewId", fl_value_new_int(12));
   engine.Error(engine.Call("capabilities", explicit_window), "unsupported");
+  // A Settings or About window may own file dialogs: a valid view ID is
+  // accepted (this harness has no display, so the dialog itself is not ready).
+  // Drops still target the main window only.
+  engine.Error(engine.Call("files.pick", explicit_window), "notReady");
+  g_autoptr(FlValue) invalid_view = fl_value_new_map();
+  fl_value_set_string_take(invalid_view, "viewId", fl_value_new_int(-1));
+  engine.Error(engine.Call("files.pick", invalid_view), "invalidInput");
+  g_autoptr(FlValue) window_drop = fl_value_new_map();
+  fl_value_set_string_take(window_drop, "viewId", fl_value_new_int(12));
+  fl_value_set_string_take(window_drop, "context", fl_value_new_null());
+  engine.Error(engine.Call("files.dropContext", window_drop), "unsupported");
   g_autoptr(FlValue) oversized = fl_value_new_string(std::string(65537, 'x').c_str());
   engine.Error(engine.Call("unknown.operation", oversized), "invalidInput");
   g_autoptr(FlValue) invalid_list = fl_value_new_list();
@@ -323,8 +347,9 @@ void TestFileRequests() {
     engine.Error(engine.Call(method, args), "invalidInput");
     fl_value_unref(args);
   }
+  // A Settings or About window may own a dialog; without a display it is not ready.
   g_autoptr(FlValue) window = FileArgs({{"viewId", fl_value_new_int(3)}});
-  engine.Error(engine.Call("files.pick", window), "unsupported");
+  engine.Error(engine.Call("files.pick", window), "notReady");
   for (const auto* method : {"files.pick", "files.paste"}) engine.Error(engine.Call(method), "notReady");
   g_autoptr(FlValue) begin = FileArgs({{"name", fl_value_new_string("a.bin")}});
   engine.Error(engine.Call("files.beginSave", begin), "notReady");

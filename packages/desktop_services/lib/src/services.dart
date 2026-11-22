@@ -95,7 +95,14 @@ Future<T?> _invokeForView<T>(
       'Invalid desktop view identifier.',
     );
   }
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+  // macOS registers every window. On Linux a Settings or About window owns
+  // its file dialogs; other per-window requests remain macOS-only.
+  final linuxFiles =
+      defaultTargetPlatform == TargetPlatform.linux &&
+      method.startsWith('files.') &&
+      method != 'files.dropContext';
+  if (kIsWeb ||
+      (defaultTargetPlatform != TargetPlatform.macOS && !linuxFiles)) {
     throw const DesktopException(
       DesktopErrorCode.unsupported,
       'Explicit desktop windows are not supported on this platform.',
@@ -105,8 +112,10 @@ Future<T?> _invokeForView<T>(
 }
 
 class DesktopServices {
-  /// [viewId] selects a macOS window registered by the native host. Omit it for
-  /// the primary window. Notifications and protected storage remain per engine.
+  /// [viewId] selects a macOS window registered by the native host. On Linux it
+  /// selects the window that owns [files] dialogs (such as Settings or About);
+  /// other per-window requests are macOS-only there. Omit it for the primary
+  /// window. Notifications and protected storage remain per engine.
   const DesktopServices({this.viewId});
   final int? viewId;
   DesktopNotifications get notifications => const DesktopNotifications._();

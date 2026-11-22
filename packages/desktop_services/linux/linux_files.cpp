@@ -110,6 +110,19 @@ struct Export {
   }
 };
 
+// A window held weakly from a request until its dialog opens.
+struct WindowRef {
+  GWeakRef window;
+  explicit WindowRef(GtkWindow* value) { g_weak_ref_init(&window, value); }
+  ~WindowRef() { g_weak_ref_clear(&window); }
+  WindowRef(const WindowRef&) = delete;
+  WindowRef& operator=(const WindowRef&) = delete;
+};
+
+std::shared_ptr<WindowRef> Hold(GtkWindow* window) {
+  return window == nullptr ? nullptr : std::make_shared<WindowRef>(window);
+}
+
 struct Registry {
   std::mutex mutex;
   std::map<std::string, std::shared_ptr<Source>> readers;
@@ -572,8 +585,12 @@ struct LinuxFiles::State : std::enable_shared_from_this<LinuxFiles::State> {
 
   using Chosen = std::function<void(const std::shared_ptr<State>&, std::uint64_t,
                                     std::vector<std::string>)>;
-  void Choose(std::uint64_t current, bool save, const std::string& suggested, Chosen then) {
-    g_autoptr(GObject) window = G_OBJECT(g_weak_ref_get(&parent));
+  void Choose(std::uint64_t current, bool save, const std::string& suggested, Chosen then,
+              const std::shared_ptr<WindowRef>& requester = nullptr) {
+    // The requesting window, or the default parent once it has closed.
+    g_autoptr(GObject) window =
+        requester == nullptr ? nullptr : G_OBJECT(g_weak_ref_get(&requester->window));
+    if (window == nullptr) window = G_OBJECT(g_weak_ref_get(&parent));
     chooser(window == nullptr ? nullptr : GTK_WINDOW(window), save, suggested,
         [weak = weak_from_this(), current, then = std::move(then)](
             std::optional<std::vector<std::string>> paths) {
@@ -804,12 +821,13 @@ LinuxFiles::~LinuxFiles() {
   g_weak_ref_clear(&state_->target);
 }
 
-bool LinuxFiles::Pick(Completion completion) {
-  return state_->Start([](const std::shared_ptr<State>& self, std::uint64_t current) {
+bool LinuxFiles::Pick(Completion completion, GtkWindow* parent) {
+  return state_->Start([requester = Hold(parent)](const std::shared_ptr<State>& self,
+                                                  std::uint64_t current) {
     self->Choose(current, false, {}, [](const std::shared_ptr<State>& self, std::uint64_t current,
                                         std::vector<std::string> paths) {
       self->Work(current, [paths = std::move(paths)] { return OpenFiles(paths); });
-    });
+    }, requester);
   }, std::move(completion));
 }
 
@@ -819,7 +837,8 @@ bool LinuxFiles::Paste(Completion completion) {
   }, std::move(completion));
 }
 
-bool LinuxFiles::Save(std::string name, std::vector<std::uint8_t> bytes, Completion completion) {
+bool LinuxFiles::Save(std::string name, std::vector<std::uint8_t> bytes, Completion completion,
+                      GtkWindow* parent) {
   if (bytes.empty() || bytes.size() > kMaxBytes)
     throw std::invalid_argument("Files must contain between 1 byte and 16 MiB.");
   std::string suggested;
@@ -829,22 +848,24 @@ bool LinuxFiles::Save(std::string name, std::vector<std::uint8_t> bytes, Complet
     throw std::invalid_argument(failure.message);
   }
   auto shared = std::make_shared<std::vector<std::uint8_t>>(std::move(bytes));
-  return state_->Start([suggested, shared](const std::shared_ptr<State>& self, std::uint64_t current) {
+  return state_->Start([suggested, shared, requester = Hold(parent)](
+                           const std::shared_ptr<State>& self, std::uint64_t current) {
     self->Choose(current, true, suggested, [shared](const std::shared_ptr<State>& self,
                                                     std::uint64_t current, std::vector<std::string> paths) {
       self->Work(current, [path = paths.front(), shared] { return SaveToPath(path, *shared); });
-    });
+    }, requester);
   }, std::move(completion));
 }
 
-bool LinuxFiles::BeginSave(std::string name, Completion completion) {
+bool LinuxFiles::BeginSave(std::string name, Completion completion, GtkWindow* parent) {
   std::string suggested;
   try {
     suggested = SuggestedName(name);
   } catch (const FileFailure& failure) {
     throw std::invalid_argument(failure.message);
   }
-  return state_->Start([suggested](const std::shared_ptr<State>& self, std::uint64_t current) {
+  return state_->Start([suggested, requester = Hold(parent)](const std::shared_ptr<State>& self,
+                                                             std::uint64_t current) {
     self->Choose(current, true, suggested, [](const std::shared_ptr<State>& self,
                                               std::uint64_t current, std::vector<std::string> paths) {
       self->Work(current, [path = paths.front()] {
@@ -852,7 +873,7 @@ bool LinuxFiles::BeginSave(std::string name, Completion completion) {
         outcome.writer = OpenExport(path);
         return outcome;
       });
-    });
+    }, requester);
   }, std::move(completion));
 }
 

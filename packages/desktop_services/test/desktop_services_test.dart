@@ -722,6 +722,48 @@ void main() {
   );
 
   test(
+    'a Linux Settings or About window owns its file dialogs, nothing else',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'files.save' => true,
+          'files.beginSave' => 'opaque',
+          _ => null,
+        };
+      });
+      const about = DesktopServices(viewId: 7);
+      expect(await about.files.save('archive.zip', Uint8List(1)), isTrue);
+      final export = (await about.files.beginSave('history.json'))!;
+      await export.write(Uint8List(1));
+      await export.commit();
+      expect(calls.map((call) => call.method), [
+        'files.save',
+        'files.beginSave',
+        'files.writeSave',
+        'files.commitSave',
+      ]);
+      expect(
+        calls.every((call) => (call.arguments as Map)['viewId'] == 7),
+        isTrue,
+      );
+      calls.clear();
+      for (final invoke in [
+        () => about.window.show(),
+        () => about.window.state(),
+        () => about.files.setDropContext(
+          const DesktopDropContext(context: 'room', epoch: 1),
+        ),
+        () => about.authentication.cancel(),
+      ]) {
+        await expectLater(invoke, throwsA(error(DesktopErrorCode.unsupported)));
+      }
+      expect(calls, isEmpty);
+    },
+  );
+
+  test(
     'Linux exposes notifications and focus while unsupported services fail',
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
