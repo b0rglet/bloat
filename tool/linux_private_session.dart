@@ -9,7 +9,8 @@
 // shows a real prompt that stays pending until answered. --gvfs starts a
 // private GVfs daemon on the bus, as a GNOME session has; GIO then handles
 // URIs as it does on that desktop (for example rewriting "scheme:/path" as
-// "scheme:///path").
+// "scheme:///path"). --service FILE adds a test's own D-Bus service file, so
+// the bus can start that service on demand (repeatable).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -20,7 +21,7 @@ import 'lib/managed_process.dart';
 import 'lib/tool_runtime.dart';
 
 const _usage =
-    'Usage: dart tool/linux_private_session.dart [--locked] [--prompter] [--no-keyring] [--gvfs] -- command [arguments...]';
+    'Usage: dart tool/linux_private_session.dart [--locked] [--prompter] [--no-keyring] [--gvfs] [--service FILE]... -- command [arguments...]';
 const _prompters = [
   'org.gnome.keyring.SystemPrompter.service',
   'org.gnome.keyring.PrivatePrompter.service',
@@ -30,6 +31,10 @@ Future<void> main(List<String> arguments) => toolMain(() async {
   final parser = ArgParser()
     ..addFlag('locked', negatable: false, help: 'Lock the disposable keyring.')
     ..addFlag('no-keyring', negatable: false, help: 'Start no Secret Service.')
+    ..addMultiOption(
+      'service',
+      help: 'A D-Bus .service file the private bus may activate.',
+    )
     ..addFlag(
       'gvfs',
       negatable: false,
@@ -80,6 +85,7 @@ Future<void> main(List<String> arguments) => toolMain(() async {
     locked: locked,
     prompter: prompter,
     gvfs: args['gvfs'] as bool,
+    services: args['service'] as List<String>,
   );
 });
 
@@ -89,12 +95,14 @@ Future<void> withPrivateLinuxSession(
   bool locked = false,
   bool prompter = false,
   bool gvfs = false,
+  List<String> services = const [],
 }) async {
   final session = await _PrivateSession.start(
     keyring: keyring,
     locked: locked,
     prompter: prompter,
     gvfs: gvfs,
+    extraServices: services,
   );
   registerToolCleanup(session.close);
   try {
@@ -125,6 +133,7 @@ final class _PrivateSession {
     required bool locked,
     required bool prompter,
     required bool gvfs,
+    List<String> extraServices = const [],
   }) async {
     final root = await Directory.systemTemp.createTemp(
       'bloat-private-session-',
@@ -153,6 +162,14 @@ final class _PrivateSession {
       }
       final services = Directory('${root.path}/services');
       if (prompter) await _copyPrompters(services);
+      for (final path in extraServices) {
+        final file = File(path);
+        if (!path.endsWith('.service') || !await file.exists()) {
+          throw ToolFailure('No D-Bus service file at $path.');
+        }
+        await services.create();
+        await file.copy('${services.path}/${file.uri.pathSegments.last}');
+      }
       final config = File('${root.path}/bus.conf');
       await config.writeAsString('''
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
@@ -161,7 +178,7 @@ final class _PrivateSession {
   <type>session</type>
   <listen>unix:dir=${runtime.path}</listen>
   <auth>EXTERNAL</auth>
-${prompter ? '  <servicedir>${services.path}</servicedir>\n' : ''}  <policy context="default">
+${prompter || extraServices.isNotEmpty ? '  <servicedir>${services.path}</servicedir>\n' : ''}  <policy context="default">
     <allow send_destination="*" eavesdrop="true"/>
     <allow eavesdrop="true"/>
     <allow own="*"/>

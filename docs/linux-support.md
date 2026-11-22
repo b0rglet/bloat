@@ -59,6 +59,23 @@ quit, and native disposal also attempts withdrawal. A forced exit can beat the
 daemon, and the protocol cannot withdraw a card whose server never returns its
 ID. Neither cleanup nor an unavailable daemon may extend the user-quit deadline.
 
+[`test_linux_app_notifications.dart`](../tool/test_linux_app_notifications.dart)
+checks this with the whole application. A disposable Tuwunel server and trusted
+peers send encrypted messages to the real app on an isolated X11 display with
+Openbox, in a private session with a disposable keyring. The bus starts a
+recording notification server
+([`notification_daemon_fixture.cpp`](../packages/desktop_services/linux/test/notification_daemon_fixture.cpp))
+on demand, as a desktop starts dunst or mako, and the test reads exactly what
+Bloat sent it. It covers private cards, the named sound, one card per
+conversation, a quiet room, a click that reveals the minimized window in the
+other conversation, withdrawal on read, preview opt-in and opt-out, a server
+that exits and is started again, and sign-out. Build the fixture first:
+
+```sh
+dart tool/test_linux_native.dart --nix
+dart tool/test_linux_app_notifications.dart
+```
+
 Unread counts use the Unity launcher-entry signal (`com.canonical.Unity.LauncherEntry`)
 for the installed `dev.slopbot.bloat.desktop` entry. Ubuntu Dock (Dash to Dock),
 KDE Plasma and Plank show it; docks drop it when Bloat's bus connection closes,

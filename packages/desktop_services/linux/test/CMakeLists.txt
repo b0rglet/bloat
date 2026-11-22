@@ -12,6 +12,17 @@ add_executable(linux_notifications_test notifications_test.cpp ../notifications.
 target_compile_features(linux_notifications_test PRIVATE cxx_std_20)
 target_compile_options(linux_notifications_test PRIVATE -Wall -Wextra -Werror -pedantic)
 target_link_libraries(linux_notifications_test PRIVATE PkgConfig::GIO)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # A recording notification server that a private bus starts on demand; the
+  # protocol test and the real application's notification acceptance use it.
+  add_executable(linux_notification_daemon_fixture notification_daemon_fixture.cpp)
+  target_compile_features(linux_notification_daemon_fixture PRIVATE cxx_std_20)
+  target_compile_options(linux_notification_daemon_fixture PRIVATE -Wall -Wextra -Werror -pedantic)
+  target_link_libraries(linux_notification_daemon_fixture PRIVATE PkgConfig::GIO)
+  add_dependencies(linux_notifications_test linux_notification_daemon_fixture)
+  target_compile_definitions(linux_notifications_test PRIVATE
+    NOTIFICATION_DAEMON_FIXTURE="$<TARGET_FILE:linux_notification_daemon_fixture>")
+endif()
 add_test(NAME linux_notifications_test COMMAND linux_notifications_test)
 set_tests_properties(linux_notifications_test PROPERTIES TIMEOUT 45)
 # Runs a disposable gnome-keyring-daemon on a private bus without activation.
