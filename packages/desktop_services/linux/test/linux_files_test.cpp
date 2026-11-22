@@ -63,6 +63,14 @@ std::string ReadFile(const std::string& path) {
 
 Bytes Of(const std::string& text) { return Bytes(text.begin(), text.end()); }
 
+// Staging files visible while an export is open: Linux stages unnamed
+// O_TMPFILE files; elsewhere a named hidden file exists until the commit.
+#ifdef __linux__
+constexpr int kOpenStaging = 0;
+#else
+constexpr int kOpenStaging = 1;
+#endif
+
 // Files in `root` other than fixtures: staging must never survive.
 int StagingFiles() {
   int count = 0;
@@ -339,7 +347,7 @@ void TestStreamedSave() {
   assert(files.BeginSave("export.bin", begun.Done()));
   chooser.Answer(std::vector<std::string>{Path("export.bin")});
   const auto transfer = begun.Wait().transfer;
-  assert(!transfer.empty() && StagingFiles() == 1);
+  assert(!transfer.empty() && StagingFiles() == kOpenStaging);
   for (const auto* chunk : {"first,", "second"}) {
     Outcome written;
     assert(files.UpdateSave(LinuxSaveOperation::kWrite, transfer, Of(chunk), written.Done()));
@@ -396,11 +404,59 @@ void TestStreamedSave() {
   Outcome open;
   assert(files.BeginSave("export.bin", open.Done()));
   chooser.Answer(std::vector<std::string>{Path("export.bin")});
-  assert(!open.Wait().transfer.empty() && StagingFiles() == 1);
+  assert(!open.Wait().transfer.empty() && StagingFiles() == kOpenStaging);
   files.Dispose();
   assert(StagingFiles() == 0 && ReadFile(Path("export.bin")) == "first,second");
+
+#ifdef __linux__
+  // A quit exits without destructors, as does a crash. A process that wrote
+  // part of an export and then exited leaves no plaintext behind, whether it
+  // was replacing a file or creating one.
+  g_autofree char* self = g_file_read_link("/proc/self/exe", nullptr);
+  assert(self != nullptr);
+  for (const auto* name : {"export.bin", "fresh.bin"}) {
+    const auto path = Path(name);
+    const gchar* command[] = {self, "--abandon-export", path.c_str(), nullptr};
+    gint status = -1;
+    assert(g_spawn_sync(nullptr, const_cast<gchar**>(command), nullptr, G_SPAWN_DEFAULT,
+                        nullptr, nullptr, nullptr, nullptr, &status, nullptr));
+    assert(g_spawn_check_wait_status(status, nullptr));
+    assert(StagingFiles() == 0);
+  }
+  assert(ReadFile(Path("export.bin")) == "first,second");
+  assert(!g_file_test(Path("fresh.bin").c_str(), G_FILE_TEST_EXISTS));
+#else
+  // A named staging file is removed by application shutdown, which exits
+  // without disposing plugins.
+  LinuxFiles staging(nullptr, nullptr, nullptr, chooser.Get());
+  Outcome staged;
+  assert(staging.BeginSave("export.bin", staged.Done()));
+  chooser.Answer(std::vector<std::string>{Path("export.bin")});
+  assert(!staged.Wait().transfer.empty() && StagingFiles() == 1);
+  DiscardUnpublishedExports();
+  assert(StagingFiles() == 0);
+#endif
   assert(g_remove(Path("export.bin").c_str()) == 0);
 }
+
+#ifdef __linux__
+// The child of the test above: begin an export, write part of it, then exit
+// the way an approved quit does.
+int AbandonExport(const std::string& path) {
+  ScriptedChooser chooser;
+  LinuxFiles files(nullptr, nullptr, nullptr, chooser.Get());
+  Outcome begun;
+  assert(files.BeginSave(FileDisplayName(path), begun.Done()));
+  chooser.Answer(std::vector<std::string>{path});
+  const auto transfer = begun.Wait().transfer;
+  assert(!transfer.empty());
+  Outcome written;
+  assert(files.UpdateSave(LinuxSaveOperation::kWrite, transfer, Of("partial plaintext"),
+                          written.Done()));
+  assert(written.Wait().status == Status::kSucceeded);
+  _exit(0);
+}
+#endif
 
 void TestOrderingAndDisposal() {
   ScriptedChooser chooser;
@@ -640,6 +696,9 @@ void TestRealDrop() {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef __linux__
+  if (argc == 3 && std::strcmp(argv[1], "--abandon-export") == 0) return AbandonExport(argv[2]);
+#endif
   setvbuf(stdout, nullptr, _IONBF, 0);
   const bool display = argc == 2 && std::strcmp(argv[1], "--desktop") == 0;
   if (argc != 1 && !display) {

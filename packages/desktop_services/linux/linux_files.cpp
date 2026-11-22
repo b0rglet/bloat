@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <map>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -73,16 +74,39 @@ class MemorySource final : public Source {
   std::vector<std::uint8_t> bytes_;
 };
 
-// Plaintext is staged beside the destination and renamed over it only by a
-// successful commit. Destruction removes an unpublished staging file.
+// Named staging files that exist now, so application shutdown can remove
+// them; the process then exits without running destructors.
+std::mutex& StagingMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+std::set<std::string>& StagingNames() {
+  static std::set<std::string> names;
+  return names;
+}
+
+// Plaintext is staged in the destination's folder and published only by a
+// successful commit. On Linux it is an unnamed O_TMPFILE file, so a quit or
+// crash before the commit leaves nothing behind. Otherwise it is a named
+// hidden file, which destruction and application shutdown remove.
 struct Export {
   std::string path, directory, staging;
   int fd = -1;
+  bool anonymous = false;
   std::optional<struct stat> original;
   bool published = false;
+  void Name(std::string name) {
+    staging = std::move(name);
+    std::lock_guard lock(StagingMutex());
+    StagingNames().insert(staging);
+  }
   ~Export() {
     if (fd >= 0) close(fd);
-    if (!published && !staging.empty()) unlink(staging.c_str());
+    if (staging.empty()) return;
+    if (!published) unlink(staging.c_str());
+    std::lock_guard lock(StagingMutex());
+    StagingNames().erase(staging);
   }
 };
 
@@ -239,6 +263,10 @@ void CopyAccessAcl(const std::string& path, const struct stat& original, int des
 }
 #endif
 
+std::string StagingPath(const std::string& directory) {
+  return directory + (directory == "/" ? "" : "/") + ".bloat-export-" + RandomIdentifier() + ".tmp";
+}
+
 std::shared_ptr<Export> OpenExport(const std::string& path) {
   const auto slash = path.rfind('/');
   if (path.empty() || path[0] != '/' || slash + 1 == path.size())
@@ -259,20 +287,25 @@ std::shared_ptr<Export> OpenExport(const std::string& path) {
     if (previous.st_nlink > 1)
       throw FileFailure{"This destination has other hard links. Choose another filename."};
   }
+  const mode_t mode = replacing ? 0600 : 0666;
+#ifdef __linux__
+  // Publishing an unnamed file links it through /proc/self/fd. Filesystems
+  // without O_TMPFILE (such as FAT, exFAT and NFS) use a named staging file.
+  if (access("/proc/self/fd", X_OK) == 0) {
+    writer->fd = open(writer->directory.c_str(), O_TMPFILE | O_WRONLY | O_CLOEXEC, mode);
+    writer->anonymous = writer->fd >= 0;
+  }
+#endif
   // O_EXCL never truncates a colliding file. A replaced file's owner, group and
   // permissions are applied before any plaintext is written.
   for (int attempt = 0; attempt < 32 && writer->fd < 0; ++attempt) {
-    writer->staging = writer->directory + (writer->directory == "/" ? "" : "/") +
-                      ".bloat-export-" + RandomIdentifier() + ".tmp";
-    writer->fd = open(writer->staging.c_str(),
-                      O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW | O_NOCTTY,
-                      replacing ? 0600 : 0666);
-    if (writer->fd < 0 && errno != EEXIST) break;
+    auto name = StagingPath(writer->directory);
+    writer->fd = open(name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW | O_NOCTTY,
+                      mode);
+    if (writer->fd >= 0) writer->Name(std::move(name));
+    else if (errno != EEXIST) break;
   }
-  if (writer->fd < 0) {
-    writer->staging.clear();
-    throw FileFailure{"A temporary file could not be created in the selected folder."};
-  }
+  if (writer->fd < 0) throw FileFailure{"A temporary file could not be created in the selected folder."};
   if (replacing) {
     const bool owner = previous.st_uid == geteuid() ||
                        fchown(writer->fd, previous.st_uid, static_cast<gid_t>(-1)) == 0;
@@ -288,10 +321,36 @@ std::shared_ptr<Export> OpenExport(const std::string& path) {
 
 void CommitExport(Export& writer) {
   if (fsync(writer.fd) != 0) throw FileFailure{"The selected destination could not be fully saved."};
+#ifdef __linux__
+  if (writer.anonymous) {
+    const auto unnamed = "/proc/self/fd/" + std::to_string(writer.fd);
+    if (writer.original) {
+      // Name the completed file beside the destination, then replace it below.
+      for (int attempt = 0; attempt < 32 && writer.staging.empty(); ++attempt) {
+        auto name = StagingPath(writer.directory);
+        if (linkat(AT_FDCWD, unnamed.c_str(), AT_FDCWD, name.c_str(), AT_SYMLINK_FOLLOW) == 0)
+          writer.Name(std::move(name));
+        else if (errno != EEXIST) break;
+      }
+      if (writer.staging.empty())
+        throw FileFailure{"The completed file could not replace the selected destination."};
+    } else {
+      // Linking fails if an entry was created since the save dialog; it is
+      // never overwritten.
+      if (linkat(AT_FDCWD, unnamed.c_str(), AT_FDCWD, writer.path.c_str(), AT_SYMLINK_FOLLOW) != 0)
+        throw FileFailure{"The completed file could not be saved at the selected destination."};
+      writer.published = true;
+    }
+  }
+#endif
   const auto closed = close(writer.fd);
   writer.fd = -1;
-  if (closed != 0) throw FileFailure{"The selected destination could not be fully saved."};
-  if (writer.original) {
+  // A published file's data was already flushed by fsync.
+  if (closed != 0 && !writer.published)
+    throw FileFailure{"The selected destination could not be fully saved."};
+  if (writer.published) {
+    // The unnamed file was linked into place above.
+  } else if (writer.original) {
     struct stat current {};
     if (lstat(writer.path.c_str(), &current) != 0 || !SameDestination(*writer.original, current))
       throw FileFailure{"The destination changed during export. Choose it again."};
@@ -373,6 +432,12 @@ bool HasTarget(GdkAtom* targets, gint count, const char* name) {
 }
 
 }  // namespace
+
+void DiscardUnpublishedExports() {
+  std::lock_guard lock(StagingMutex());
+  for (const auto& name : StagingNames()) unlink(name.c_str());
+  StagingNames().clear();
+}
 
 std::string FileDisplayName(const std::string& path) {
   g_autofree char* display = g_filename_display_basename(path.c_str());

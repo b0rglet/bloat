@@ -90,13 +90,16 @@ threads and replies on the GTK thread.
   a drop destination; a drop whose destination changed while its files were
   opened is discarded.
 - **Save** and streamed exports use a native save dialog with overwrite
-  confirmation, write to a staging file created with `O_EXCL` beside the
-  destination, `fsync` it and rename it over the destination only on commit.
-  Overwriting preserves the destination’s owner, group, permission bits and
-  POSIX access ACL. If these cannot be preserved, the save fails. A file created
-  after the dialog is protected from replacement. Links and hard-linked
-  destinations are refused. Cancelling, failure and engine disposal remove the
-  staging file.
+  confirmation and write to an unnamed `O_TMPFILE` file in the destination's
+  folder. On commit it is flushed with `fsync`, then linked into place, or, when
+  overwriting, linked under a temporary name and renamed over the destination.
+  A quit or crash before the commit therefore leaves no partial file. On
+  filesystems without `O_TMPFILE` (such as FAT, exFAT and NFS) the staging file
+  is a hidden file created with `O_EXCL` beside the destination; cancelling,
+  failure, engine disposal and application shutdown remove it. Overwriting
+  preserves the destination’s owner, group, permission bits and POSIX access
+  ACL. If these cannot be preserved, the save fails. A file created after the
+  dialog is never replaced. Links and hard-linked destinations are refused.
 
 Inline images use the same native save as other attachments.
 

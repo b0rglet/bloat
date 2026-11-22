@@ -101,6 +101,11 @@ class LinuxFiles {
   std::shared_ptr<State> state_;
 };
 
+// Removes every named staging file of an unfinished export. Safe from any
+// thread; for application shutdown, after which the process exits without
+// running destructors. Unnamed (O_TMPFILE) exports need no cleanup.
+void DiscardUnpublishedExports();
+
 // Display name and MIME type for a local path, as attached files report them.
 std::string FileDisplayName(const std::string& path);
 std::string FileMimeType(const std::string& name);
