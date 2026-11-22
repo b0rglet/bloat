@@ -197,8 +197,13 @@ class Daemon {
       CHECK(std::string(icon) == "org.example.DesktopFixture");
       const gchar* desktop_entry = nullptr;
       gboolean suppress_sound = false, transient = false;
+      const gchar* sound_name = nullptr;
       CHECK(g_variant_lookup(hints, "desktop-entry", "&s", &desktop_entry));
       CHECK(g_variant_lookup(hints, "suppress-sound", "b", &suppress_sound));
+      // A sound that is not suppressed is named, as GNOME Shell requires.
+      const bool named = g_variant_lookup(hints, "sound-name", "&s", &sound_name);
+      CHECK(named == !suppress_sound);
+      CHECK(!named || std::string(sound_name) == "message-new-instant");
       CHECK(g_variant_lookup(hints, "transient", "b", &transient) && transient);
       Card value{self->next_id_++, title, body, desktop_entry, suppress_sound != false};
       self->posts.push_back(value);

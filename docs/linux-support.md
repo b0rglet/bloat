@@ -38,7 +38,10 @@ asks the bus to start it (`StartServiceByName`, bounded like other calls) and
 continues with the new daemon; without an activatable daemon, notifications
 are unavailable until one appears. It handles daemon replacement, delayed replies, failed
 withdrawal/retry, account revocation, replacement cards and per-conversation focus
-suppression. Text is escaped when the server accepts markup. Opaque routing
+suppression. Text is escaped when the server accepts markup. A card that may
+play a sound names `message-new-instant` from the sound theme
+(`sound-name`), which GNOME Shell requires before it plays anything; other
+cards set `suppress-sound`. Opaque routing
 identities remain in bounded process memory and are not included in OS hints.
 
 The physical notification limit is defined by

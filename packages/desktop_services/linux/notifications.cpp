@@ -489,8 +489,11 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
     }
     g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string(desktop_entry.c_str()));
-    g_variant_builder_add(&hints, "{sv}", "suppress-sound", g_variant_new_boolean(
-        !(sound && request_sound && gate.AllowsSound(attempt->ticket.post.scope))));
+    const bool play = sound && request_sound && gate.AllowsSound(attempt->ticket.post.scope);
+    g_variant_builder_add(&hints, "{sv}", "suppress-sound", g_variant_new_boolean(!play));
+    // Servers such as GNOME Shell play a sound only for a named or file sound;
+    // this is the sound theme's entry for an incoming instant message.
+    if (play) g_variant_builder_add(&hints, "{sv}", "sound-name", g_variant_new_string("message-new-instant"));
     // This standard protocol only routes actions to a running client. Do not
     // leave an inert card in a persistent history after the client exits.
     g_variant_builder_add(&hints, "{sv}", "transient", g_variant_new_boolean(true));
