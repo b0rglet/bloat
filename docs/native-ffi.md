@@ -340,6 +340,11 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 33 adds operation 217 on an owner session. It takes the pusher app ID,
+push key, opaque local account scope and optional HTTPS gateway URL and returns
+an empty success reply. Omitting the URL removes the pusher. The SDK owns the
+authenticated request and token refresh.
+
 ABI 32 adds operation 45 for sender-filtered, backwards room or thread edit lookup.
 Operation 182 accepts an optional UTF-8 caption when queuing staged media.
 

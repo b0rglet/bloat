@@ -66,7 +66,19 @@ void _requireSupported() {
 }
 
 Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {
-  _requireSupported();
+  final mobileMethod =
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.iOS &&
+      const {
+        'capabilities',
+        'authentication.start',
+        'authentication.cancel',
+        'files.pick',
+        'files.pickPhotos',
+        'files.read',
+        'files.closeRead',
+      }.contains(method);
+  if (!mobileMethod) _requireSupported();
   try {
     return await _channel.invokeMethod<T>(method, args);
   } on MissingPluginException {
@@ -126,7 +138,10 @@ class DesktopServices {
                   : viewId == null),
         );
   Future<DesktopCapabilities> capabilities() async {
-    if (!_supported) return const DesktopCapabilities();
+    if (!_supported &&
+        (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)) {
+      return const DesktopCapabilities();
+    }
     try {
       final value = (await _invokeForView<Map>(viewId, 'capabilities'))!;
       return DesktopCapabilities(
@@ -437,6 +452,8 @@ class DesktopFiles {
   /// Cancellation throws DesktopException(cancelled); absent clipboard files return an empty list.
   Future<List<DesktopFile>> pick() async =>
       _decodeFiles((await _invokeForView<List>(_viewId, 'files.pick'))!);
+  Future<List<DesktopFile>> pickPhotos() async =>
+      _decodeFiles((await _invokeForView<List>(_viewId, 'files.pickPhotos'))!);
   Future<List<DesktopFile>> paste() async =>
       _decodeFiles((await _invokeForView<List>(_viewId, 'files.paste'))!);
 

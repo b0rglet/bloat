@@ -786,25 +786,37 @@ void main() {
     },
   );
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
-    test(
-      '${platform.name} advertises no capabilities and fails operations explicitly',
-      () async {
-        debugDefaultTargetPlatformOverride = platform;
-        final capabilities = await desktop.capabilities();
-        expect(capabilities.notifications, isFalse);
-        expect(capabilities.window, isFalse);
-        expect(capabilities.files, isFalse);
-        expect(capabilities.authentication, isFalse);
-        expect(await desktop.events.isEmpty, isTrue);
-        await expectLater(
-          desktop.files.pick(),
-          throwsA(error(DesktopErrorCode.unsupported)),
-        );
-        expect(calls, isEmpty);
-      },
-    );
-  }
+  test('Android has no native services', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect((await desktop.capabilities()).authentication, isFalse);
+    expect(await desktop.events.isEmpty, isTrue);
+    await expectLater(desktop.files.pick(), throwsA(error(DesktopErrorCode.unsupported)));
+    expect(calls, isEmpty);
+  });
+
+  test('iOS supports browser authentication and file intake', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return switch (call.method) {
+        'capabilities' => {'authentication': true},
+        'authentication.start' => 'demo:/callback?code=fixture',
+        'authentication.cancel' => null,
+        'files.pick' => [],
+        _ => throw MissingPluginException(),
+      };
+    });
+    final capabilities = await desktop.capabilities();
+    expect(capabilities.authentication, isTrue);
+    expect(capabilities.notifications, isFalse);
+    expect(capabilities.window, isFalse);
+    expect(capabilities.files, isFalse);
+    expect(await desktop.authentication.authenticate(
+      url: Uri.parse('https://example.org'), callback: Uri.parse('demo:/callback')),
+      Uri.parse('demo:/callback?code=fixture'));
+    await desktop.authentication.cancel();
+    expect(await desktop.files.pick(), isEmpty);
+    await expectLater(desktop.files.paste(), throwsA(error(DesktopErrorCode.unsupported)));
+  });
   test(
     'missing implementation differs from a denied or failed native operation',
     () async {

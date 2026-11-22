@@ -1,8 +1,103 @@
 import Darwin
+import Flutter
 import Foundation
+import PhotosUI
 import Testing
+import UIKit
+import desktop_services
+
+@testable import Runner
 
 struct RunnerTests {
+  @MainActor @Test func filePickerStreamsSelectedDocumentAndPhotosCanCancel() async throws {
+    func root() -> UIViewController? {
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .first(where: { $0.activationState == .foregroundActive })?
+        .windows.first(where: { $0.isKeyWindow })?.rootViewController
+    }
+    for _ in 0..<50 where root() == nil { try await Task.sleep(nanoseconds: 100_000_000) }
+    let host = try #require(root())
+    let plugin = MobileServicesPlugin()
+    func presented<T: UIViewController>(_ type: T.Type) async -> T? {
+      for _ in 0..<100 {
+        var view = host.presentedViewController
+        while let current = view {
+          if let picker = current as? T, !picker.isBeingPresented,
+            picker.viewIfLoaded?.window != nil
+          {
+            return picker
+          }
+          view = current.presentedViewController
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+      }
+      return nil
+    }
+    func invoke(
+      _ method: String, _ args: [String: Any]? = nil,
+      choose: @escaping @MainActor () async -> Void = {}
+    ) async
+      -> Any?
+    {
+      await withCheckedContinuation { continuation in
+        plugin.handle(FlutterMethodCall(methodName: method, arguments: args)) {
+          continuation.resume(returning: $0)
+        }
+        Task { await choose() }
+      }
+    }
+    let file = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString).appendingPathExtension("txt")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data("abcdef".utf8).write(to: file)
+    let records =
+      await invoke("files.pick") {
+        let picker = await presented(UIDocumentPickerViewController.self)
+        #expect(picker != nil)
+        plugin.documentPicker(
+          picker ?? UIDocumentPickerViewController(forOpeningContentTypes: [.data]),
+          didPickDocumentsAt: [file])
+      } as? [[String: Any]]
+    if let picker = host.presentedViewController {
+      await withCheckedContinuation { continuation in
+        picker.dismiss(animated: false) { continuation.resume() }
+      }
+    }
+    let record = try #require(records?.first)
+    let id = try #require(record["id"] as? String)
+    #expect(record["name"] as? String == file.lastPathComponent)
+    #expect(record["mime"] as? String == "text/plain")
+    #expect(record["size"] as? Int == 6)
+    let range: [String: Any] = ["id": id, "offset": 2, "length": 3]
+    let read = await invoke("files.read", range) as? FlutterStandardTypedData
+    #expect(read?.data == Data("cde".utf8))
+    _ = await invoke("files.closeRead", ["id": id])
+    let closed = await invoke("files.read", range)
+    #expect(closed is FlutterError)
+    let cancelled =
+      await invoke("files.pickPhotos") {
+        let picker = await presented(PHPickerViewController.self)
+        #expect(picker != nil)
+        plugin.picker(
+          picker ?? PHPickerViewController(configuration: PHPickerConfiguration()),
+          didFinishPicking: [])
+      } as? [[String: Any]]
+    #expect(cancelled?.isEmpty == true)
+  }
+
+  @Test func pushTapsRequireAnAccountRoomAndEvent() {
+    let id = String(repeating: "a", count: 32)
+    let valid: [String: String] = [
+      "bloat_account": id, "room_id": "!r:example", "event_id": "$reply",
+    ]
+    #expect(MobilePush.target(valid) == ["account": id, "room": "!r:example", "event": "$reply"])
+    for field in valid.keys {
+      var bad = valid
+      bad[field] = ""
+      #expect(MobilePush.target(bad) == nil)
+    }
+  }
+
   @Test func bundledMatrixFrameworkLoads() throws {
     let frameworks = try #require(Bundle.main.privateFrameworksURL)
     let library = frameworks.appendingPathComponent("bloat_core.framework/bloat_core")

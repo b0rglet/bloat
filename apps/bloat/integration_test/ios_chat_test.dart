@@ -2,10 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bloat/app/bloat_app.dart';
+import 'package:bloat/app/glass_widgets.dart' show BloatIconButton;
 import 'package:bloat/app/mobile_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/native_backend.dart';
 import 'package:bloat/core/models.dart';
+import 'package:bloat/core/media_backend.dart';
+import 'package:flutter/services.dart';
+import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:bloat/platform/account_registry.dart';
 import 'package:bloat/platform/session_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +18,7 @@ import 'package:integration_test/integration_test.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'sign in, open a room, and send through the encrypted Matrix queue',
+    'sign in, send encrypted messages and attachments, and catch up on missed messages without push',
     (tester) async {
       const port = int.fromEnvironment('BLOAT_IOS_FIXTURE_PORT');
       expect(
@@ -232,16 +236,91 @@ void main() {
         'm.room.encrypted',
         reason: 'Wire event for this exact message',
       );
+      // Supply a selected file at the OS boundary. Everything after selection
+      // uses the production composer, encrypted upload and server acknowledgement.
+      const picker = MethodChannel('dev.slopbot.desktop_services/methods');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final contents = Uint8List.fromList(
+        utf8.encode('Private iOS attachment'),
+      );
+      final attach = find.byWidgetPredicate(
+        (widget) =>
+            widget is BloatIconButton && widget.tooltip == 'Attach files',
+      );
+      var cancelled = true;
+      messenger.setMockMethodCallHandler(picker, (call) async {
+        if (call.method == 'files.pick') {
+          if (cancelled) return [];
+          return [
+            {
+              'id': 'fixture',
+              'name': 'ios.txt',
+              'mime': 'text/plain',
+              'size': contents.length,
+            },
+          ];
+        }
+        if (call.method == 'files.read') return contents;
+        if (call.method == 'files.closeRead') return null;
+        throw MissingPluginException();
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(picker, null));
+      const caption = 'Caption from iOS';
+      final editor = find.descendant(of: input, matching: fields);
+      await tester.enterText(editor, caption);
+      await tap(attach);
+      await tap(find.text('Browse Files'));
+      await finishTransition();
+      expect(tester.widget<EditableText>(editor).controller.text, caption);
+      cancelled = false;
+      await tap(attach);
+      await tap(find.text('Browse Files'));
+      await until(
+        () => find.byKey(const ValueKey('staged-files')).evaluate().isNotEmpty,
+        'Staged attachment',
+      );
+      await tap(find.byKey(const ValueKey('send-message')));
+      ChatMessage? attachment() => owner.timeline.value.messages
+          .where(
+            (m) =>
+                m.attachment?.name == 'ios.txt' &&
+                m.eventId != null &&
+                m.status == SendStatus.sent,
+          )
+          .firstOrNull;
+      await until(
+        () => attachment() != null,
+        'Acknowledged encrypted attachment',
+      );
+      expect(attachment()!.body, caption);
+      final mediaEvent = await request(
+        'GET',
+        '/_matrix/client/v3/rooms/$room/event/${Uri.encodeComponent(attachment()!.eventId!)}',
+        token: token,
+      );
+      expect(mediaEvent['type'], 'm.room.encrypted');
+      expect(
+        await downloadMessageAttachment(
+          owner.backend as MediaBackend,
+          room,
+          attachment()!,
+        ),
+        contents,
+      );
+      messenger.setMockMethodCallHandler(picker, null);
       final saved = await registry.list();
       expect(saved.single.userId, registration['user_id']);
       expect(
         await registry.vaultForAccount(saved.single.storeId).read(),
         isNotNull,
       );
+      final clickedEvent = sent()!.eventId!;
       await owner.flushLocalStateChecked();
       await tester.pumpWidget(const SizedBox());
       await owner.dispose();
-      await tester.pumpWidget(
+
+      Future<void> reopenApp() => tester.pumpWidget(
         BloatApp(
           restoreSession: () => NativeBackend.restore(
             vault: registry.vaultForAccount(saved.single.storeId),
@@ -251,11 +330,86 @@ void main() {
           loadArchives: () async => [],
         ),
       );
+
+      // A second Matrix device posts while the app's SDK session is closed.
+      // Open the app normally and read the new message through foreground sync.
+      const catchUpRoomName = 'While Bloat was closed';
+      const catchUpText = 'This message arrived before reopening';
+      final catchUpRoom = await request(
+        'POST',
+        '/_matrix/client/v3/createRoom',
+        token: token,
+        body: {'name': catchUpRoomName, 'preset': 'private_chat'},
+      );
+      final catchUpRoomId = Uri.encodeComponent(
+        catchUpRoom['room_id'] as String,
+      );
+      await request(
+        'PUT',
+        '/_matrix/client/v3/rooms/$catchUpRoomId/send/m.room.message/catchup',
+        token: token,
+        body: {'msgtype': 'm.text', 'body': catchUpText},
+      );
+      await reopenApp();
+      final newRoom = find.text(catchUpRoomName);
+      await until(
+        () => newRoom.evaluate().isNotEmpty,
+        'New room after reopening',
+      );
+      await tap(newRoom.first);
+      await until(
+        () => find
+            .descendant(
+              of: find.byKey(const ValueKey('timeline-viewport')),
+              matching: find.text(catchUpText, findRichText: true),
+            )
+            .evaluate()
+            .isNotEmpty,
+        'Missed message in the timeline after opening without a notification',
+      );
+      final pushers = await request(
+        'GET',
+        '/_matrix/client/v3/pushers',
+        token: token,
+      );
+      expect(pushers['pushers'], isEmpty);
+      final reopened = tester
+          .widget<MobileShell>(find.byType(MobileShell))
+          .controller;
+      await reopened.flushLocalStateChecked();
+      await tester.pumpWidget(const SizedBox());
+      await reopened.dispose();
+
+      const push = MethodChannel('dev.slopbot.bloat/mobile_push');
+      var actionPending = true;
+      messenger.setMockMethodCallHandler(push, (call) async {
+        if (call.method == 'takeAction' && actionPending) {
+          actionPending = false;
+          return {
+            'account': saved.single.storeId,
+            'room': created['room_id'] as String,
+            'event': clickedEvent,
+          };
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(push, null));
+      await reopenApp();
       await until(
         () => find.text('iOS test room').evaluate().isNotEmpty,
         'Restore from Keychain',
       );
-      await tap(find.text('iOS test room').first);
+      await until(
+        () =>
+            input.evaluate().isNotEmpty &&
+            tester
+                    .widget<MobileShell>(find.byType(MobileShell))
+                    .controller
+                    .notificationEvent
+                    .value ==
+                clickedEvent,
+        'Notification tap opened the restored conversation',
+      );
       await until(
         () => find
             .text('Message from iOS', findRichText: true)
@@ -279,4 +433,31 @@ void main() {
       expect(await registry.list(), isEmpty);
     },
   );
+
+  testWidgets('iOS system browser sessions can be cancelled', (tester) async {
+    await tester.pumpWidget(
+      const BloatApplication(home: CupertinoPageScaffold(child: SizedBox())),
+    );
+    await tester.pumpAndSettle();
+    const services = os.DesktopServices();
+    expect((await services.capabilities()).authentication, isTrue);
+    const port = int.fromEnvironment('BLOAT_IOS_FIXTURE_PORT');
+    final attempt = services.authentication.authenticate(
+      url: Uri.parse('http://127.0.0.1:$port/'),
+      callback: Uri.parse('dev.slopbot.bloat:/auth/callback'),
+    );
+    final cancelled = expectLater(
+      attempt,
+      throwsA(
+        isA<os.DesktopException>().having(
+          (error) => error.code,
+          'code',
+          os.DesktopErrorCode.cancelled,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    await services.authentication.cancel();
+    await cancelled.timeout(const Duration(seconds: 10));
+  });
 }

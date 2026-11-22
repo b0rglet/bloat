@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'media_backend.dart';
+import 'mobile_push.dart';
 import 'maintenance_backend.dart';
 
 import 'package:flutter/foundation.dart';
@@ -47,6 +48,7 @@ class NativeBackend
         ProcessExitBackend,
         SignOutIntentBackend,
         NotificationBackend,
+        MobilePushBackend,
         WorkspaceBackend,
         RoomManagementBackend,
         RoomNotificationBackend,
@@ -311,6 +313,17 @@ class NativeBackend
 
   @override
   String get notificationAccountId => _account.storeId;
+
+  @override
+  Future<void> configurePush(String appId, String key, String? gateway) =>
+      coreCall(
+        () => _session.configureMobilePush(
+          appId: appId,
+          pushkey: key,
+          accountScope: notificationAccountId,
+          gateway: gateway,
+        ),
+      );
 
   @override
   Stream<IncomingMessageNotification> watchNotifications() =>

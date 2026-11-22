@@ -135,6 +135,9 @@ class DesktopServices {
   /// File dialogs, attachment clipboard access and drops have native providers
   /// on macOS, Windows and Linux.
   bool get filesAvailable => available;
+  bool get pickerAvailable =>
+      filesAvailable ||
+      (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
 
   void _requireFiles() {
     if (!filesAvailable) {
@@ -248,7 +251,11 @@ class DesktopServices {
   }
 
   Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
-    if (!available) return null;
+    final mobileAuthentication =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        (method == 'authenticate' || method == 'cancelAuthentication');
+    if (!available && !mobileAuthentication) return null;
     try {
       final a = args ?? const <String, dynamic>{};
       Object? value;
@@ -451,7 +458,7 @@ class DesktopServices {
     bool paste = false,
     int? viewId,
   }) async {
-    _requireFiles();
+    if (paste || !pickerAvailable) _requireFiles();
     try {
       final files = viewId == null
           ? _platform.files
@@ -469,6 +476,8 @@ class DesktopServices {
       );
     }
   }
+
+  Future<List<os.DesktopFile>> pickPhotos() => _platform.files.pickPhotos();
 
   Future<os.DesktopFileSave?> beginFileSave(String name, {int? viewId}) {
     _requireFiles();

@@ -384,3 +384,74 @@ mod tests {
 #[cfg(test)]
 #[path = "notification_poll_tests.rs"]
 mod poll_tests;
+
+impl ChatSession {
+    pub async fn configure_mobile_push(
+        &self,
+        app_id: String,
+        pushkey: String,
+        scope: String,
+        gateway: Option<String>,
+    ) -> Result<(), CoreError> {
+        use matrix_sdk::ruma::{
+            api::client::push::{PusherIds, PusherInit, PusherKind},
+            push::{HttpPusherData, PushFormat},
+        };
+        let invalid = || {
+            CoreError::new(
+                CoreErrorKind::InvalidInput,
+                "Invalid push registration.",
+                false,
+            )
+        };
+        if app_id.is_empty()
+            || app_id.len() > 64
+            || pushkey.is_empty()
+            || pushkey.len() > 512
+            || scope.is_empty()
+            || scope.len() > 128
+        {
+            return Err(invalid());
+        }
+        let ids = PusherIds::new(pushkey, app_id);
+        let pusher = self.client.pusher();
+        let result = if let Some(endpoint) = gateway {
+            let url = url::Url::parse(&endpoint).map_err(|_| invalid())?;
+            if url.scheme() != "https"
+                || url.host().is_none()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.fragment().is_some()
+                || url.query().is_some()
+            {
+                return Err(invalid());
+            }
+            let mut data = HttpPusherData::new(endpoint);
+            data.format = Some(PushFormat::EventIdOnly);
+            data.data.insert(
+                "default_payload".into(),
+                serde_json::json!({
+                    "bloat_account": scope, "aps": {"alert": "New message", "sound": "default"}
+                }),
+            );
+            let registration = PusherInit {
+                ids,
+                kind: PusherKind::Http(data),
+                app_display_name: "Bloat".into(),
+                device_display_name: "Bloat for iOS".into(),
+                lang: "en".into(),
+                profile_tag: None,
+            };
+            pusher.set(registration.into(), true).await
+        } else {
+            pusher.delete(ids).await
+        };
+        result.map_err(|_| {
+            CoreError::new(
+                CoreErrorKind::Network,
+                "Could not update background notifications on the homeserver.",
+                true,
+            )
+        })
+    }
+}

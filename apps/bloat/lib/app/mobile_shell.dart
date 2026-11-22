@@ -1,4 +1,5 @@
 import '../core/account_backend.dart';
+import '../core/mobile_push.dart';
 import '../core/account_navigation.dart';
 import '../core/chat_controller.dart';
 import '../core/models.dart';
@@ -21,7 +22,11 @@ class MobileShell extends StatefulWidget {
     required this.navigation,
     required this.onAddAccount,
     required this.onLogout,
+    this.push,
+    this.reveal = 0,
   });
+  final MobilePushAccount? push;
+  final int reveal;
   final ChatController controller;
   final AccountNavigation navigation;
   final VoidCallback onAddAccount;
@@ -37,6 +42,21 @@ class _MobileShellState extends State<MobileShell> {
   final _phoneNavigation = GlobalKey<NavigatorState>();
   bool _opened = false, _account = false;
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = widget.reveal > 0;
+  }
+
+  @override
+  void didUpdateWidget(MobileShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reveal > 0 && oldWidget.reveal != widget.reveal) {
+      _opened = true;
+      _account = false;
+    }
+  }
 
   Future<void> _open(Future<void> Function() select) async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -89,6 +109,7 @@ class _MobileShellState extends State<MobileShell> {
     final controller = widget.controller;
     return Navigator.of(context, rootNavigator: true).push<void>(
       CupertinoPageRoute<void>(
+        settings: const RouteSettings(name: 'mobile-account-settings'),
         builder: (_) => _MobileAccountSettings(controller: controller),
       ),
     );
@@ -292,6 +313,25 @@ class _MobileShellState extends State<MobileShell> {
             onTap: account.controller == null
                 ? null
                 : () => widget.navigation.selectAccount(account.id),
+          ),
+        if (widget.push case final push?)
+          ListenableBuilder(
+            listenable: push,
+            builder: (context, _) => CupertinoListTile(
+              title: const Text('Background notifications'),
+              subtitle: Text(push.status),
+              trailing: CupertinoSwitch(
+                value: push.enabled && push.service.configured,
+                onChanged: push.service.configured
+                    ? (v) => push.refresh(request: v, enable: v)
+                    : null,
+              ),
+              onTap: push.denied
+                  ? push.service.settings
+                  : push.service.configured
+                  ? () => push.refresh(request: true)
+                  : null,
+            ),
           ),
         if (widget.controller.backend is AccountBackend)
           CupertinoListTile(

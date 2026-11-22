@@ -66,7 +66,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool get _browserLogin =>
       !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.macOS ||
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
           defaultTargetPlatform == TargetPlatform.windows ||
           _linux && _linuxBrowser);
 

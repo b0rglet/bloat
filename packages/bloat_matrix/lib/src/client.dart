@@ -75,6 +75,22 @@ class ChatSession extends NativeHandle {
     );
   }
 
+  /// Registers an event-ID-only HTTP pusher, or removes it when gateway is null.
+  Future<void> configureMobilePush({
+    required String appId,
+    required String pushkey,
+    required String accountScope,
+    String? gateway,
+  }) => _call(
+    217,
+    WireWriter()
+      ..string(appId)
+      ..string(pushkey)
+      ..string(accountScope)
+      ..optionalString(gateway),
+    (_) {},
+  );
+
   Future<T> _call<T>(int op, WireWriter? w, T Function(WireReader) decode) =>
       isReleased(this)
       ? Future.error(released)

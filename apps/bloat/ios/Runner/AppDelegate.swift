@@ -1,16 +1,160 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  let push = MobilePush()
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = push
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    push.bind(engineBridge.applicationRegistrar.messenger())
+  }
+
+  override func application(
+    _ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data
+  ) {
+    super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: token)
+    push.registered(token)
+  }
+
+  override func application(
+    _ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
+    push.registered(nil)
+  }
+}
+
+final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
+  private var channel: FlutterMethodChannel?
+  private var token: String?
+  private var registering = false
+  private var failed = false
+  private var pending: [String: String]?
+  private var lastResponse: String?
+
+  func bind(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "dev.slopbot.bloat/mobile_push", binaryMessenger: messenger)
+    self.channel = channel
+    channel.setMethodCallHandler { [weak self] call, reply in
+      guard let self else {
+        reply(nil)
+        return
+      }
+      switch call.method {
+      case "registration": self.registration(call.arguments as? Bool == true, reply)
+      case "takeAction":
+        reply(self.pending)
+        self.pending = nil
+      case "clear":
+        guard let account = call.arguments as? String else {
+          reply(nil)
+          return
+        }
+        if self.pending?["account"] == account { self.pending = nil }
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { notifications in
+          let ids = notifications.filter {
+            $0.request.content.userInfo["bloat_account"] as? String == account
+          }.map { $0.request.identifier }
+          center.removeDeliveredNotifications(withIdentifiers: ids)
+          DispatchQueue.main.async { reply(nil) }
+        }
+      case "settings":
+        UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) { reply($0) }
+      default: reply(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  func registered(_ data: Data?) {
+    registering = false
+    failed = data == nil
+    let next = data?.base64EncodedString()
+    let changed = next != token
+    token = next
+    if changed || failed { channel?.invokeMethod("registrationChanged", arguments: nil) }
+  }
+
+  private func registration(_ request: Bool, _ reply: @escaping FlutterResult) {
+    let center = UNUserNotificationCenter.current()
+    center.getNotificationSettings { settings in
+      if request && settings.authorizationStatus == .notDetermined {
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, error in
+          DispatchQueue.main.async {
+            if error != nil {
+              reply(
+                FlutterError(
+                  code: "permission", message: "Could not request notification permission.",
+                  details: nil))
+            } else {
+              self.registration(false, reply)
+            }
+          }
+        }
+        return
+      }
+      DispatchQueue.main.async {
+        let allowed = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
+        if allowed && self.token == nil && !self.registering && (!self.failed || request) {
+          self.registering = true
+          self.failed = false
+          UIApplication.shared.registerForRemoteNotifications()
+        }
+        var state: [String: Any] = [
+          "permission": allowed
+            ? "allowed" : (settings.authorizationStatus == .denied ? "denied" : "undecided"),
+          "failed": self.failed,
+        ]
+        if allowed, let token = self.token { state["token"] = token }
+        reply(state)
+      }
+    }
+  }
+
+  static func target(_ info: [AnyHashable: Any]) -> [String: String]? {
+    guard let account = info["bloat_account"] as? String, account.utf8.count == 32,
+      account.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+      let room = info["room_id"] as? String, room.hasPrefix("!"), room.utf8.count <= 255,
+      let event = info["event_id"] as? String, event.hasPrefix("$"), event.utf8.count <= 255
+    else { return nil }
+    return ["account": account, "room": room, "event": event]
+  }
+
+  func opened(_ response: UNNotificationResponse) {
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+      let target = Self.target(response.notification.request.content.userInfo),
+      lastResponse != response.notification.request.identifier
+    else { return }
+    lastResponse = response.notification.request.identifier
+    pending = target
+    channel?.invokeMethod("action", arguments: nil)
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completion: @escaping () -> Void
+  ) {
+    DispatchQueue.main.async {
+      self.opened(response)
+      completion()
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completion([])  // The foreground timeline and unread counters already reflect sync.
   }
 }

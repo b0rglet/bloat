@@ -145,7 +145,7 @@ void main() {
     },
   );
   test('Native ABI rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 32);
+    expect(nativeAbiVersion, 33);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
     for (final version in [0, nativeAbiVersion - 1, nativeAbiVersion + 1]) {
       expect(
