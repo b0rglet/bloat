@@ -32,7 +32,11 @@ Account credentials and encrypted Matrix stores retain their separate owners.
 The plugin implements the
 [freedesktop Desktop Notifications protocol](https://specifications.freedesktop.org/notification/latest-single/).
 It uses the desktop's session bus and supports normal service activation when a
-daemon starts on demand. It handles daemon replacement, delayed replies, failed
+daemon starts on demand. When no daemon owns the name (a lazily launched
+daemon such as dunst or mako that has exited or idled out), the next request
+asks the bus to start it (`StartServiceByName`, bounded like other calls) and
+continues with the new daemon; without an activatable daemon, notifications
+are unavailable until one appears. It handles daemon replacement, delayed replies, failed
 withdrawal/retry, account revocation, replacement cards and per-conversation focus
 suppression. Text is escaped when the server accepts markup. Opaque routing
 identities remain in bounded process memory and are not included in OS hints.

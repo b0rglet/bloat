@@ -87,6 +87,8 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
   std::uint64_t sequence = 0;
   bool capabilities_ready = false;
   bool capabilities_loading = false;
+  // A StartServiceByName request is outstanding.
+  bool activating = false;
   bool body_markup = false;
   LinuxNotificationSettings settings;
   std::vector<SettingsReply> settings_waiters;
@@ -177,9 +179,12 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
     const std::string next = value ? value : "";
     if (next == self->owner) return;
     const auto abandoned = self->delivered;
+    const bool replaced = !self->owner.empty();
     self->owner = next;
     ++self->owner_epoch;
-    self->gate.Clear();
+    // Requests made while no daemon ran (and started it) belong to the first
+    // owner; only a departing daemon's requests and actions are invalid.
+    if (replaced) self->gate.Clear();
     self->identifiers.clear();
     self->activation.reset();
     self->capabilities_ready = false;
@@ -191,7 +196,9 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
     // the well-known name does not mean that daemon or its previews disappeared.
     for (const auto& [_, card] : abandoned)
       self->Withdraw(card, [](LinuxNotificationError) {});
-    self->CompleteSettings(LinuxNotificationError::kNotReady, {});
+    // Answer pending requests from the new owner. With none, the daemon is
+    // started again on demand, as a lazily launched daemon expects.
+    if (!self->settings_waiters.empty()) self->LoadCapabilities();
   }
 
   static void Signal(GDBusProxy*, gchar* sender, gchar* name, GVariant* parameters,
@@ -233,6 +240,37 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
     }
   }
 
+  // No daemon owns the name: one that exited or idled out, or a lazily
+  // launched daemon not yet started. Ask the bus to start it, bounded like
+  // every other call; without an activatable daemon notifications are
+  // unavailable until a daemon appears (the owner change resets this).
+  void Activate() {
+    if (activating) return;
+    activating = true;
+    auto* keep = new std::shared_ptr<State>(shared_from_this());
+    g_dbus_connection_call(connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+        "org.freedesktop.DBus", "StartServiceByName", g_variant_new("(su)", kName, 0u),
+        G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, kCallTimeoutMs, nullptr,
+        [](GObject* object, GAsyncResult* result, gpointer data) {
+          std::unique_ptr<std::shared_ptr<State>> keep(static_cast<std::shared_ptr<State>*>(data));
+          const auto self = *keep;
+          g_autoptr(GVariant) value = g_dbus_connection_call_finish(G_DBUS_CONNECTION(object), result, nullptr);
+          self->activating = false;
+          if (self->disposed) return;
+          // The bus announces the new owner before replying; apply it now in
+          // case the proxy has not yet processed that signal.
+          if (value && self->proxy) OwnerChanged(G_OBJECT(self->proxy), nullptr, self.get());
+          if (self->settings_waiters.empty() || self->capabilities_loading) return;
+          if (!self->owner.empty()) {
+            self->LoadCapabilities();
+            return;
+          }
+          self->capabilities_ready = true;
+          self->settings = {};
+          self->CompleteSettings(LinuxNotificationError::kNone, self->settings);
+        }, keep);
+  }
+
   void CompleteSettings(LinuxNotificationError error, LinuxNotificationSettings value) {
     auto waiters = std::move(settings_waiters);
     settings_waiters.clear();
@@ -260,9 +298,7 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
     if (disposed || capabilities_loading) return;
     if (!proxy) { CompleteSettings(LinuxNotificationError::kFailed, {}); return; }
     if (owner.empty()) {
-      capabilities_ready = true;
-      settings = {};
-      CompleteSettings(LinuxNotificationError::kNone, settings);
+      Activate();
       return;
     }
     capabilities_loading = true;
