@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
+
 import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
 import '../../app/settings_form.dart';
@@ -205,7 +208,9 @@ class _ProfileSettingsState extends State<ProfileSettings> {
   Future<void> _avatar() => _run(
     (owner) async {
       final files = await widget.desktop.pickAttachments(
-        viewId: dialogViewId(context),
+        viewId: defaultTargetPlatform == TargetPlatform.macOS
+            ? View.of(context).viewId
+            : null,
       );
       try {
         if (!mounted ||

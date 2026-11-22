@@ -77,14 +77,11 @@ class LinuxFiles {
   LinuxFiles(const LinuxFiles&) = delete;
   LinuxFiles& operator=(const LinuxFiles&) = delete;
 
-  // False when disposed. The completion then never runs. A non-null `parent`
-  // owns this request's dialog instead of the default parent, if it still
-  // exists when the dialog opens.
-  bool Pick(Completion completion, GtkWindow* parent = nullptr);
+  // False when disposed. The completion then never runs.
+  bool Pick(Completion completion);
   bool Paste(Completion completion);
-  bool Save(std::string name, std::vector<std::uint8_t> bytes, Completion completion,
-            GtkWindow* parent = nullptr);
-  bool BeginSave(std::string name, Completion completion, GtkWindow* parent = nullptr);
+  bool Save(std::string name, std::vector<std::uint8_t> bytes, Completion completion);
+  bool BeginSave(std::string name, Completion completion);
   bool UpdateSave(LinuxSaveOperation operation, std::string id,
                   std::vector<std::uint8_t> bytes, Completion completion);
   bool ReadSource(std::string id, std::uint64_t offset, std::uint32_t length,

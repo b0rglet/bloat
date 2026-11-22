@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:glass/glass.dart';
 
 import '../../app/glass_widgets.dart';
@@ -60,7 +62,9 @@ class _HistoryExportDialogState extends State<HistoryExportDialog> {
     if (_saving) return;
     final generation = ++_generation;
     final format = _format;
-    final viewId = dialogViewId(context);
+    final viewId = defaultTargetPlatform == TargetPlatform.macOS
+        ? View.of(context).viewId
+        : null;
     setState(() {
       _saving = true;
       _committing = false;
