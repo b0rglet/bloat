@@ -467,6 +467,13 @@ the executable name in its argument vector. With an unlocked disposable
 keyring, the installed app quit normally and the uninstaller removed its
 executable and D-Bus service.
 
+The [2026-11-22 x86_64 record](benchmarks/linux-desktop-x86_64-20261122.json)
+covers browser sign-in on GNOME (GVfs) and Openbox-style desktops, the real
+application's notifications against a recording server started by D-Bus
+activation, per-window file dialogs, Settings under GNOME's Mutter, the
+secondary-view destroy recheck on Flutter 3.50.1 and an installed package that
+receives callbacks through D-Bus activation and Exec.
+
 The [2026-11-21 x86_64 record](benchmarks/linux-desktop-x86_64-20261121.json)
 covers the earlier Linux implementation on an Ubuntu 24.04 VM: the headless check,
 the real application's file dialogs, browser sign-in against a real OAuth
