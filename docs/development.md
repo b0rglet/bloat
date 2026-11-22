@@ -88,7 +88,7 @@ stays the same.
 ## Multiple accounts
 
 The macOS **Bloat → Settings…** menu and **⌘,** open one separate Settings window;
-on Linux **Ctrl+,** does too, and Windows uses **Ctrl+,** and an in-app panel. The sidebar's Appearance
+Windows and Linux use **Ctrl+,** and an in-app panel. The sidebar's Appearance
 and Account settings controls select the matching section. Appearance is
 available on the sign-in screen after saved preferences load. A legacy account's
 encrypted workspace must finish its initial preference migration before Settings

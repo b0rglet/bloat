@@ -33,6 +33,9 @@ Reusable OS mechanics live in the private `packages/desktop_services` plugin.
 Keep notification preferences, Matrix push/read policy and account decisions in
 Bloat; pass opaque scopes/targets/markers through the plugin's typed API.
 Select implemented Windows and Linux services with ordinary platform checks.
+Linux Bloat has one window; do not add Linux secondary windows without first
+following `docs/linux-multi-window.md` (Flutter's Linux embedder crashed when
+destroying them).
 Record native runtime validation separately; do not add temporary readiness
 flags. Unsupported services must fail explicitly until their native
 implementations pass tests.

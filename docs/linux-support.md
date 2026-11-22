@@ -17,7 +17,7 @@ hash is a build failure, never permission to use an unverified library.
 | Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit. Flutter 3.47 runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself; the desktop's not-responding prompt then offers to force quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
-| Settings/About windows | `apps/bloat/lib/platform/linux_app_windows.dart` with Flutter's experimental windowing; the runner adopts them into its `GtkApplication`. See [Settings and About windows](#settings-and-about-windows). |
+| Settings and About | Panels inside the main window; Linux Bloat has one window. See [Settings and About](#settings-and-about). |
 | Browser sign-in | `desktop_services/linux/linux_browser.*`: default browser, callback through the installed desktop entry's `dev.slopbot.bloat:` scheme and GApplication `open`; see [Browser sign-in](#browser-sign-in). |
 | Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt naming every legacy item it found, then removes them. A cleanup interrupted by a failure or crash finishes on a later open. A different legacy item, written later by an older build, is preserved but never imported, and the committed store stays usable. An unreadable first import preserves the original records. There is no plaintext fallback. |
 
@@ -128,43 +128,14 @@ threads and replies on the GTK thread.
 
 Inline images use the same native save as other attachments.
 
-## Settings and About windows
+## Settings and About
 
-As on macOS, Settings and About open in their own windows through Flutter's
-experimental windowing API
-([`linux_app_windows.dart`](../apps/bloat/lib/platform/linux_app_windows.dart)).
-The runner's GTK window stays the main window (the implicit view), so quit,
-the instance lease, notifications and window focus keep their owner. The
-runner adopts each auxiliary window into its `GtkApplication` over
-`dev.slopbot.bloat/windows`: Ctrl+Q works in it, and a quit hides it with the
-main window (a cancelled quit shows it again). Only a live toplevel that is not
-the main window can be adopted, hidden or presented.
-
-A close hides the secondary window and unmounts its content. Reopening presents
-the same window. Destroying a secondary view on X11 still aborts the process
-with a fatal GLX `BadAccess` in Flutter 3.50.1 (rechecked by destroying closed
-windows in repeated open/close cycles), so Linux keeps this workaround where
-macOS destroys the window. Each window also has its own keyboard focus scope,
-which follows GTK window activation.
-
-File dialogs belong to the window that opens them. Settings and About pass
-their view to `desktop_services`; the plugin finds that Flutter view's GTK
-window in its own engine and makes the dialog transient for it (the main
-window once that window has closed, which a streamed save can outlive). For
-example, About's **Save MPL source** opens its save dialog over About. Other
-per-window requests (window state, appearance, drops, sign-in) remain
-main-window services on Linux and fail as `unsupported` with a view.
-
-GTK's dark preference is per process, so the main window's appearance also
-styles these windows. Hosts without the window channel (such as the window
-fixture) keep the in-window presentation.
-
-[`test_linux_app_windows.dart`](../tool/test_linux_app_windows.dart) checks the
-real release app on an isolated Xvfb display with Openbox. Ctrl+, opens Settings
-in its own window. The test checks reuse, both close actions, reopening, and
-Ctrl+Q, with window lookups scoped to the process it started.
-For a software-only display, set `FLUTTER_LINUX_RENDERER=software`. The runner
-selects Skia text rendering to match that surface, including in release builds.
+Settings and About open as panels inside the main window, as on Windows.
+Linux Bloat has one window: separate Settings and About windows, as on macOS,
+were implemented with Flutter's experimental windowing and then removed because
+destroying a closed window's view crashes on X11 in Flutter 3.50.1. Before
+adding windows again, read [Linux multi-window status](linux-multi-window.md)
+for the crash, the workarounds that were needed and the checks to rerun.
 
 ## Browser sign-in
 
@@ -350,6 +321,9 @@ GTK3 and libsecret development headers, `setfacl`, `dbus-daemon` and
 dependencies are unavailable. `bash tool/check.sh --headless` includes these
 suites on macOS/Linux as well as the existing Dart, Rust and other native checks.
 
+For a software-only display, set `FLUTTER_LINUX_RENDERER=software`. The runner
+selects Skia text rendering to match that surface, including in release builds.
+
 ## First-frame window regression
 
 [`linux_window_probe.dart`](../apps/bloat/lib/dev/linux_window_probe.dart) holds
@@ -472,7 +446,10 @@ covers browser sign-in on GNOME (GVfs) and Openbox-style desktops, the real
 application's notifications against a recording server started by D-Bus
 activation, per-window file dialogs, Settings under GNOME's Mutter, the
 secondary-view destroy recheck on Flutter 3.50.1 and an installed package that
-receives callbacks through D-Bus activation and Exec.
+receives callbacks through D-Bus activation and Exec. Linux returned to a single
+window after these records; their Settings window and per-window dialog results
+describe the removed implementation (see
+[Linux multi-window status](linux-multi-window.md)).
 
 The [2026-11-21 x86_64 record](benchmarks/linux-desktop-x86_64-20261121.json)
 covers the earlier Linux implementation on an Ubuntu 24.04 VM: the headless check,
