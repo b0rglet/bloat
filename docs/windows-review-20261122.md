@@ -134,19 +134,19 @@ so generated artifacts, build locks, and package state from one revision cannot 
 other.
 
 ```bash
-git fetch origin windows
+git fetch origin master
 runs=$(mktemp -d)
 git worktree add --detach "$runs/base" 247fea8389d625955014aa027fdd1db57912df71
 git worktree add --detach "$runs/candidate" 6a54c61d31800e82f93a7da03319df5fc4c783ae
 ```
 
-Run this block once for each label. Preserve both logs if the baseline already fails.
+Run both revisions. The block preserves both logs and returns the candidate’s exit status, including when the baseline fails.
 
 ```bash
 for label in base candidate; do
-  (
-    set -eu
-    cd "$runs/$label"
+  status=0
+  bash -eu -s -- "$runs/$label" >"$runs/$label.log" 2>&1 <<'CHECKS' || status=$?
+    cd "$1"
     git rev-parse HEAD
     uname -sm
     fvm install
@@ -169,9 +169,10 @@ for label in base candidate; do
       tool/test_macos_artifact.dart tool/test_release_signing.dart \
       tool/test_profile_macos.dart tool/test_setup_macos_signing.dart
     bash tool/check.sh --headless
-  ) >"$runs/$label.log" 2>&1
-  printf '%s exit=%s log=%s\n' "$label" "$?" "$runs/$label.log"
+CHECKS
+  printf '%s exit=%s log=%s\n' "$label" "$status" "$runs/$label.log"
 done
+(exit "$status")
 ```
 
 - **Workers on both hosts.** All three adapters must enforce request and close deadlines,

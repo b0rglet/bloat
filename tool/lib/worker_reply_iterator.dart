@@ -20,5 +20,8 @@ final class WorkerReplyIterator<T> {
     return first ?? _iterator.moveNext();
   }
 
-  Future<void> cancel() => _iterator.cancel();
+  Future<void> cancel() {
+    _first = null;
+    return _iterator.cancel();
+  }
 }

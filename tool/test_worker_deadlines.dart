@@ -16,6 +16,25 @@ void main() {
     replies.add(1);
     await reader.cancel();
     await replies.close().timeout(const Duration(seconds: 1));
+    expect(await reader.moveNext(), isFalse);
+  });
+
+  test('cancellation discards a prefetched reply or error', () async {
+    for (final sendError in [false, true]) {
+      final replies = StreamController<int>();
+      final reader = WorkerReplyIterator(replies.stream);
+      if (sendError) {
+        replies.addError(StateError('early reply error'));
+      } else {
+        replies.add(42);
+      }
+      await Future<void>.delayed(Duration.zero);
+      await reader.cancel();
+      expect(await reader.moveNext(), isFalse);
+      await reader.cancel();
+      expect(await reader.moveNext(), isFalse);
+      await replies.close();
+    }
   });
 
   for (final kind in ['Matrix worker', 'security child', 'JavaScript peer']) {
@@ -27,10 +46,7 @@ void main() {
         ),
       );
       tearDown(() => root.delete(recursive: true));
-      Future<dynamic> start(String source) async {
-        final file = await File('${root.path}/child.dart')
-            .writeAsString(source);
-        final command = [Platform.resolvedExecutable, file.path];
+      Future<dynamic> startCommand(List<String> command) async {
         final dynamic client = switch (kind) {
           'security child' => await SecurityProbe.start(command: command),
           'JavaScript peer' => await JavaScriptClient.startCommand(command),
@@ -44,6 +60,11 @@ void main() {
           );
         });
         return client;
+      }
+
+      Future<dynamic> start(String source) async {
+        final file = await File('${root.path}/child.dart').writeAsString(source);
+        return startCommand([Platform.resolvedExecutable, file.path]);
       }
 
       const silent =
@@ -127,13 +148,20 @@ void main() {
       });
 
       test('close completes before the first reply is requested', () async {
-        final dynamic client = await start('void main() {}');
-        await (client.process.exitCode as Future<int>).timeout(
-          const Duration(seconds: 3),
+        // --version exits without compiling a script or sending a protocol reply.
+        final dynamic client = await startCommand([
+          Platform.resolvedExecutable,
+          '--version',
+        ]);
+        expect(
+          await (client.process.exitCode as Future<int>).timeout(
+            const Duration(seconds: 30),
+          ),
+          0,
         );
         await (client.close() as Future).timeout(const Duration(seconds: 3));
         await client.close();
-      });
+      }, timeout: const Timeout(Duration(minutes: 1)));
 
       test('healthy large requests keep ordering and graceful close', () async {
         final dynamic client = await start(r'''

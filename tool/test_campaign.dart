@@ -26,10 +26,12 @@ void main() {
       'Future<void> main(List<String> args) => campaign.main(args);',
     );
     await File('${root.path}/tool/test_media_history.dart').writeAsString(r'''
+import 'dart:convert';
 import 'dart:io';
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  final invocation = ['tool/${Platform.script.pathSegments.last}', ...args];
   await File(Platform.environment['BLOAT_CAMPAIGN_CALLS']!).writeAsString(
-    'tool/${Platform.script.pathSegments.last}\n', mode: FileMode.append);
+    '${jsonEncode(invocation)}\n', mode: FileMode.append);
   exitCode = int.parse(Platform.environment['BLOAT_CAMPAIGN_EXIT']!);
 }
 ''');
@@ -95,6 +97,13 @@ Future<void> main() async {
   Future<Map<String, dynamic>> report() async =>
       jsonDecode(await checkpoint.readAsString()) as Map<String, dynamic>;
 
+  Future<List<Object?>> invocations() async =>
+      (await calls.readAsLines()).map(jsonDecode).toList();
+
+  const expectedRetry = [
+    ['tool/test_media_history.dart'],
+  ];
+
   test('a competing Windows campaign cannot change the checkpoint', () async {
     await seed(code: 1, timedOut: false);
     final before = await checkpoint.readAsString();
@@ -118,7 +127,7 @@ Future<void> main() async {
         await seed(code: timedOut ? 0 : 1, timedOut: timedOut);
         final result = await resume();
         expect(result.code, 0, reason: result.errors);
-        expect(await calls.readAsLines(), ['tool/test_media_history.dart']);
+        expect(await invocations(), expectedRetry);
         final saved = await report(), runs = saved['runs'] as List;
         expect(runs, hasLength(2));
         expect(runs.last['case'], 'historical_media');
@@ -134,7 +143,7 @@ Future<void> main() async {
     await seed(code: 1, timedOut: false);
     final result = await resume(childCode: 17);
     expect(result.code, isNot(0));
-    expect(await calls.readAsLines(), ['tool/test_media_history.dart']);
+    expect(await invocations(), expectedRetry);
     final saved = await report(), runs = saved['runs'] as List;
     expect(runs, hasLength(2));
     expect(runs.last['exit_code'], 17);
