@@ -122,6 +122,21 @@ void TestSignIn() {
   // Without a pending request a callback is ignored.
   assert(!browser.Deliver("dev.slopbot.browsertest:/auth/callback?code=late"));
 
+  // GVfs (as on GNOME) rewrites "scheme:/path" as "scheme:///path" before
+  // "open". The reply keeps the registered form with the received query.
+  Result rewritten;
+  browser.Start("https://auth.example/gvfs", callback, nullptr, rewritten.Reply());
+  assert(!browser.Deliver("dev.slopbot.browsertest://host/auth/callback?code=x"));
+  assert(!browser.Deliver("dev.slopbot.browsertest:///auth/other?code=x"));
+  assert(!rewritten.done);
+  assert(browser.Deliver("DEV.slopbot.browsertest:///auth/callback?code=a%2Fb&state=s#"));
+  assert(rewritten.done && rewritten.code.empty());
+  assert(rewritten.callback == "dev.slopbot.browsertest:/auth/callback?code=a%2Fb&state=s#");
+  Result bare;
+  browser.Start("https://auth.example/bare", callback, nullptr, bare.Reply());
+  assert(browser.Deliver("dev.slopbot.browsertest:///auth/callback"));
+  assert(bare.done && bare.callback == callback);
+
   Result cancelled;
   browser.Start("https://auth.example/cancel", callback, nullptr, cancelled.Reply());
   browser.Cancel();

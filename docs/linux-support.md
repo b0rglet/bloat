@@ -136,7 +136,11 @@ URL to the running application's `org.freedesktop.Application.Open` method.
 For a cold launch the installed D-Bus service starts Bloat with an empty
 argument list. Browser sign-in requires a D-Bus desktop entry without an
 `Exec` fallback. Reinstall the package to update an older desktop entry.
-The URI’s scheme, host and path must match a pending sign-in. The SDK checks
+GIO may rewrite the URI on the way: with GVfs, as on GNOME,
+`dev.slopbot.bloat:/auth/callback?…` arrives as
+`dev.slopbot.bloat:///auth/callback?…`. The URI's scheme, host and path must
+match a pending sign-in; the plugin then returns the registered callback with
+the received query, so the SDK's exact route check passes. The SDK checks
 state and PKCE. A callback arriving after a cold launch has no pending
 request and is ignored. Cancel, quit and engine disposal settle the request
 as cancelled.
@@ -154,7 +158,8 @@ private desktop that maps http/https to a scripted browser and the callback
 scheme to the test build, and a private keyring session. The first attempt is
 cancelled while the browser is "closed"; the second completes the provider's
 real login form, opens the callback with `gio open`, and must end signed in
-with the account restorable from the disposable keyring.
+with the account restorable from the disposable keyring. `--gvfs` adds a
+private GVfs daemon, as on GNOME, which rewrites the callback URI on its way.
 
 ## Installation and packaging
 

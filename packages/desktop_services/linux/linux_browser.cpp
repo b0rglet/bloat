@@ -107,6 +107,7 @@ void LinuxBrowserSignIn::Start(const std::string& url, const std::string& callba
     return;
   }
   route_ = std::move(route);
+  callback_ = callback;
   reply_ = std::move(reply);
   const auto generation = ++generation_;
   g_clear_object(&launch_);
@@ -138,7 +139,14 @@ bool LinuxBrowserSignIn::Deliver(const std::string& uri) {
   if (disposed_ || !route_) return false;
   const auto route = CallbackRoute(uri, false);
   if (!route || *route != *route_) return false;
-  Settle(uri, nullptr, nullptr);
+  // GIO may rewrite the URI on the way. GVfs, as on GNOME, turns
+  // "scheme:/path?query" into "scheme:///path?query". The route has matched,
+  // so reply in the registered form with the received query and fragment; the
+  // SDK compares the callback route exactly.
+  const auto suffix = uri.find_first_of("?#");
+  std::string callback = callback_;
+  if (suffix != std::string::npos) callback.append(uri, suffix, std::string::npos);
+  Settle(std::move(callback), nullptr, nullptr);
   return true;
 }
 

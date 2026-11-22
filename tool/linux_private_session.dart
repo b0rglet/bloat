@@ -6,7 +6,10 @@
 // directory, so the keyring daemon cannot load or reach the user's keyring.
 // The user's display stays reachable for GUI tests. --prompter additionally
 // allows activating only the desktop's keyring prompter, so an unlock request
-// shows a real prompt that stays pending until answered.
+// shows a real prompt that stays pending until answered. --gvfs starts a
+// private GVfs daemon on the bus, as a GNOME session has; GIO then handles
+// URIs as it does on that desktop (for example rewriting "scheme:/path" as
+// "scheme:///path").
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -17,7 +20,7 @@ import 'lib/managed_process.dart';
 import 'lib/tool_runtime.dart';
 
 const _usage =
-    'Usage: dart tool/linux_private_session.dart [--locked] [--prompter] [--no-keyring] -- command [arguments...]';
+    'Usage: dart tool/linux_private_session.dart [--locked] [--prompter] [--no-keyring] [--gvfs] -- command [arguments...]';
 const _prompters = [
   'org.gnome.keyring.SystemPrompter.service',
   'org.gnome.keyring.PrivatePrompter.service',
@@ -27,6 +30,11 @@ Future<void> main(List<String> arguments) => toolMain(() async {
   final parser = ArgParser()
     ..addFlag('locked', negatable: false, help: 'Lock the disposable keyring.')
     ..addFlag('no-keyring', negatable: false, help: 'Start no Secret Service.')
+    ..addFlag(
+      'gvfs',
+      negatable: false,
+      help: 'Start a private GVfs daemon, as a GNOME session has.',
+    )
     ..addFlag(
       'prompter',
       negatable: false,
@@ -71,6 +79,7 @@ Future<void> main(List<String> arguments) => toolMain(() async {
     keyring: keyring,
     locked: locked,
     prompter: prompter,
+    gvfs: args['gvfs'] as bool,
   );
 });
 
@@ -79,11 +88,13 @@ Future<void> withPrivateLinuxSession(
   bool keyring = true,
   bool locked = false,
   bool prompter = false,
+  bool gvfs = false,
 }) async {
   final session = await _PrivateSession.start(
     keyring: keyring,
     locked: locked,
     prompter: prompter,
+    gvfs: gvfs,
   );
   registerToolCleanup(session.close);
   try {
@@ -94,23 +105,31 @@ Future<void> withPrivateLinuxSession(
 }
 
 final class _PrivateSession {
-  _PrivateSession._(this.root, this.environment, this._bus, this._keyring);
+  _PrivateSession._(
+    this.root,
+    this.environment,
+    this._bus,
+    this._keyring,
+    this._gvfs,
+  );
 
   final Directory root;
   final Map<String, String> environment;
   final ManagedProcess _bus;
   final ManagedProcess? _keyring;
+  final ManagedProcess? _gvfs;
   Future<void>? _closing;
 
   static Future<_PrivateSession> start({
     required bool keyring,
     required bool locked,
     required bool prompter,
+    required bool gvfs,
   }) async {
     final root = await Directory.systemTemp.createTemp(
       'bloat-private-session-',
     );
-    ManagedProcess? bus, daemon;
+    ManagedProcess? bus, daemon, vfs;
     try {
       final data = Directory('${root.path}/data');
       final runtime = Directory('${root.path}/runtime');
@@ -211,8 +230,21 @@ ${prompter ? '  <servicedir>${services.path}</servicedir>\n' : ''}  <policy cont
       if (keyring) {
         environment['GNOME_KEYRING_CONTROL'] = '${runtime.path}/keyring';
       }
-      return _PrivateSession._(root, environment, bus, daemon);
+      if (gvfs) {
+        vfs = await ManagedProcess.start(
+          [await _gvfsDaemon(), '--no-fuse'],
+          directory: root.path,
+          groupWrapper: '${repoRoot.path}/tool/lib/process_group.dart',
+          environment: environment,
+          newSession: false,
+        );
+        unawaited(vfs.process.stdout.drain<void>());
+        unawaited(vfs.process.stderr.drain<void>());
+        await _waitForName(address, 'org.gtk.vfs.Daemon', vfs);
+      }
+      return _PrivateSession._(root, environment, bus, daemon, vfs);
     } catch (_) {
+      await vfs?.stop();
       await daemon?.stop();
       await bus?.stop();
       await _remove(root);
@@ -242,6 +274,51 @@ ${prompter ? '  <servicedir>${services.path}</servicedir>\n' : ''}  <policy cont
     if (!found) {
       throw const ToolFailure('No desktop keyring prompter service was found.');
     }
+  }
+
+  // The GVfs main daemon's location differs between distributions.
+  static Future<String> _gvfsDaemon() async {
+    for (final candidate in const [
+      '/usr/libexec/gvfsd',
+      '/usr/lib/gvfs/gvfsd',
+      '/usr/libexec/gvfs/gvfsd',
+      '/usr/lib/x86_64-linux-gnu/gvfs/gvfsd',
+      '/usr/lib/aarch64-linux-gnu/gvfs/gvfsd',
+    ]) {
+      if (await File(candidate).exists()) return candidate;
+    }
+    throw const ToolFailure('--gvfs requires GVfs (gvfsd) to be installed.');
+  }
+
+  static Future<void> _waitForName(
+    String address,
+    String name,
+    ManagedProcess daemon,
+  ) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (DateTime.now().isBefore(deadline)) {
+      if (daemon.code != null) {
+        throw ToolFailure('The private $name daemon exited.');
+      }
+      final result = await captureResult([
+        'gdbus',
+        'call',
+        '--address',
+        address,
+        '--dest',
+        'org.freedesktop.DBus',
+        '--object-path',
+        '/org/freedesktop/DBus',
+        '--method',
+        'org.freedesktop.DBus.NameHasOwner',
+        name,
+      ]);
+      if (result.exitCode == 0 && (result.stdout as String).contains('true')) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    throw ToolFailure('The private $name daemon did not become ready.');
   }
 
   static Future<void> _waitForKeyring(
@@ -278,6 +355,7 @@ ${prompter ? '  <servicedir>${services.path}</servicedir>\n' : ''}  <policy cont
   }
 
   Future<void> close() => _closing ??= (() async {
+    await _gvfs?.stop();
     await _keyring?.stop();
     await _bus.stop();
     await _remove(root);

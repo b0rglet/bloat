@@ -5,17 +5,29 @@
 // private desktop (XDG_CONFIG_HOME/XDG_DATA_DIRS) maps http/https to
 // tool/linux_test_browser.dart and Bloat's callback scheme to the test build's
 // desktop entry, so neither the user's browser nor their desktop entries are
-// involved. Run on any display; the app window is shown.
+// involved. Run on any display; the app window is shown. --gvfs adds a
+// private GVfs daemon, as on GNOME, which rewrites the callback URI before
+// Bloat receives it.
 import 'dart:io';
+
+import 'package:args/args.dart';
 
 import 'lib/desktop_acceptance.dart';
 import 'lib/tool_runtime.dart';
 import 'matrix_oauth_fixture.dart';
 
-Future<void> main() => cli(() async {
+Future<void> main(List<String> arguments) => cli(() async {
   if (!Platform.isLinux) {
     throw const ToolFailure('This acceptance check runs on Linux.');
   }
+  final parser = ArgParser()..addFlag('gvfs', negatable: false);
+  final ArgResults options;
+  try {
+    options = parser.parse(arguments);
+  } on FormatException catch (error) {
+    throw ToolFailure('${error.message}\n${parser.usage}', exitCode: 2);
+  }
+  final gvfs = options['gvfs'] as bool;
   await withTemporaryDirectory('bloat-linux-oauth-', (directory) async {
     final provider = await DelegatedAuthServer.create(
       Directory('$directory/provider'),
@@ -75,6 +87,7 @@ Future<void> main() => cli(() async {
           [
             Platform.resolvedExecutable,
             atRoot('tool/linux_private_session.dart'),
+            if (gvfs) '--gvfs',
             '--',
             'flutter',
             'test',
@@ -117,7 +130,7 @@ Future<void> main() => cli(() async {
       );
       stdout.writeln(
         '{"passed":true,"browser_launches":$launches,"cancel":true,'
-        '"desktop_handler":true,"private_keyring":true}',
+        '"desktop_handler":true,"gvfs":$gvfs,"private_keyring":true}',
       );
     } finally {
       await provider.close();
