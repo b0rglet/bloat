@@ -219,3 +219,27 @@ Windows selectors must add zero skips on macOS or Linux. The two new Windows-spe
 campaign-lock and detached-descendant tests have their own explicit host skips. If
 resolving a branch conflict changes shared tooling, rerun the worker, process-ownership,
 and launcher checks on the resolved merge commit on both native hosts.
+
+## Follow-up after merging the desktop branches
+
+The merge at `841f82c` contains both reviewed branch tips. Revision `13f9c30`
+discards the eagerly requested first reply on worker cancellation. The regression
+exposed the stale reply before the fix and also covers an early stream error.
+All three worker types use a zero-reply child and check the child exit and client
+close deadlines separately. The cancellation and early-close tests passed on
+Apple Silicon macOS and Debian ARM64.
+
+The campaign retry assertions compare the complete command argument list. A
+temporary mutation that appended an unexpected argument, an argument containing
+a space and an empty argument failed all three retry assertions. The four
+applicable campaign tests passed on Debian at `693bd8f`. The baseline and
+candidate commands above were also exercised with a failing command in the
+middle of either suite. Both logs were retained in all four pass/fail
+combinations and the final exit status matched the candidate.
+
+On Apple Silicon the Flutter app suite passed 1,463 tests, the desktop-services
+suite passed 66, and the tooling suite passed 318. Flutter analysis, the unsigned
+macOS release build, Rust formatting and Clippy passed. The Rust suite passed
+187 tests with four ignored. The Windows runtime evidence above comes from the
+Windows branch before the merge. The [Linux follow-up](linux-review.md#follow-up-on-the-desktop-merge)
+records the Linux builds and display-backed tests.
