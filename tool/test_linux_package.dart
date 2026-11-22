@@ -234,6 +234,14 @@ void main() {
       );
       await expectLater(audit(), fails('does not route browser sign-in'));
       final linux = '${repoRoot.path}/apps/bloat/linux';
+      // Launchers that only run Exec could not start an entry without it.
+      final source = await File('$linux/dev.slopbot.bloat.desktop')
+          .readAsString();
+      await write(
+        linuxDesktopEntry,
+        utf8.encode(source.replaceFirst('Exec=bloat %u\n', '')),
+      );
+      await expectLater(audit(), fails('does not route browser sign-in'));
       await write(
         linuxDesktopEntry,
         await File('$linux/dev.slopbot.bloat.desktop').readAsBytes(),
@@ -368,10 +376,10 @@ void main() {
         final entry = File('${share()}/applications/dev.slopbot.bloat.desktop')
             .readAsStringSync();
         expect(entry, contains('DBusActivatable=true\n'));
-        expect(
-          entry.split('\n').where((line) => line.startsWith('Exec=')),
-          isEmpty,
-        );
+        expect(entry.split('\n').where((line) => line.startsWith('Exec=')), [
+          'Exec=${app()}/bloat %u',
+        ]);
+        expect(entry, contains('\nTryExec=${app()}/bloat\n'));
         final service = File(
           '${share()}/dbus-1/services/dev.slopbot.bloat.service',
         );

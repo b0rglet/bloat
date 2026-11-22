@@ -70,10 +70,11 @@ bool LinuxBrowserSignIn::Routes(const std::string& scheme) const {
       g_application_get_dbus_connection(application) == nullptr ||
       !(g_application_get_flags(application) & G_APPLICATION_HANDLES_OPEN))
     return false;
+  // The host's own desktop entry reaches this instance either way: D-Bus
+  // activation calls "open" directly, and a launcher that runs Exec starts a
+  // second process, which forwards the URI to this one over the session bus.
   g_autoptr(GAppInfo) handler = g_app_info_get_default_for_uri_scheme(scheme.c_str());
   return handler != nullptr && G_IS_DESKTOP_APP_INFO(handler) &&
-         g_desktop_app_info_get_boolean(G_DESKTOP_APP_INFO(handler), "DBusActivatable") &&
-         !g_desktop_app_info_has_key(G_DESKTOP_APP_INFO(handler), "Exec") &&
          g_app_info_get_id(handler) != nullptr &&
          std::string(g_app_info_get_id(handler)) == std::string(identifier) + ".desktop";
 }
@@ -107,6 +108,7 @@ void LinuxBrowserSignIn::Start(const std::string& url, const std::string& callba
     return;
   }
   route_ = std::move(route);
+  callback_ = callback;
   reply_ = std::move(reply);
   const auto generation = ++generation_;
   g_clear_object(&launch_);
@@ -138,7 +140,14 @@ bool LinuxBrowserSignIn::Deliver(const std::string& uri) {
   if (disposed_ || !route_) return false;
   const auto route = CallbackRoute(uri, false);
   if (!route || *route != *route_) return false;
-  Settle(uri, nullptr, nullptr);
+  // GIO may rewrite the URI on the way. GVfs, as on GNOME, turns
+  // "scheme:/path?query" into "scheme:///path?query". The route has matched,
+  // so reply in the registered form with the received query and fragment; the
+  // SDK compares the callback route exactly.
+  const auto suffix = uri.find_first_of("?#");
+  std::string callback = callback_;
+  if (suffix != std::string::npos) callback.append(uri, suffix, std::string::npos);
+  Settle(std::move(callback), nullptr, nullptr);
   return true;
 }
 

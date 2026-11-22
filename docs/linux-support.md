@@ -17,9 +17,9 @@ hash is a build failure, never permission to use an unverified library.
 | Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit. Flutter 3.47 runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself; the desktop's not-responding prompt then offers to force quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
-| Settings/About windows | `apps/bloat/lib/platform/linux_app_windows.dart` with Flutter's experimental windowing; the runner adopts them into its `GtkApplication`. See [Settings and About windows](#settings-and-about-windows). |
+| Settings and About | Panels inside the main window; Linux Bloat has one window. See [Settings and About](#settings-and-about). |
 | Browser sign-in | `desktop_services/linux/linux_browser.*`: default browser, callback through the installed desktop entry's `dev.slopbot.bloat:` scheme and GApplication `open`; see [Browser sign-in](#browser-sign-in). |
-| Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt, then cleans up duplicates. On restart the committed store stays usable even if an older legacy item remains. Unrecognized leftovers are preserved. An unreadable first import preserves the original records. There is no plaintext fallback. |
+| Secrets | `desktop_services/linux/secret_store.*`: Bloat's records in one Secret Service item per application, in the `ProtectedStore` format shared with Windows. Libsecret calls, including keyring unlock prompts, run on one storage thread, so a locked keyring never stalls the GTK main loop or quit. The first request imports the records left by `flutter_secure_storage` once, with a receipt naming every legacy item it found, then removes them. A cleanup interrupted by a failure or crash finishes on a later open. A different legacy item, written later by an older build, is preserved but never imported, and the committed store stays usable. An unreadable first import preserves the original records. There is no plaintext fallback. |
 
 The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
 `~/.local/share/dev.slopbot.bloat`). `instance.lock` is held for the process
@@ -32,9 +32,16 @@ Account credentials and encrypted Matrix stores retain their separate owners.
 The plugin implements the
 [freedesktop Desktop Notifications protocol](https://specifications.freedesktop.org/notification/latest-single/).
 It uses the desktop's session bus and supports normal service activation when a
-daemon starts on demand. It handles daemon replacement, delayed replies, failed
+daemon starts on demand. When no daemon owns the name (a lazily launched
+daemon such as dunst or mako that has exited or idled out), the next request
+asks the bus to start it (`StartServiceByName`, bounded like other calls) and
+continues with the new daemon; without an activatable daemon, notifications
+are unavailable until one appears. It handles daemon replacement, delayed replies, failed
 withdrawal/retry, account revocation, replacement cards and per-conversation focus
-suppression. Text is escaped when the server accepts markup. Opaque routing
+suppression. Text is escaped when the server accepts markup. A card that may
+play a sound names `message-new-instant` from the sound theme
+(`sound-name`), which GNOME Shell requires before it plays anything; other
+cards set `suppress-sound`. Opaque routing
 identities remain in bounded process memory and are not included in OS hints.
 
 The physical notification limit is defined by
@@ -51,6 +58,23 @@ reveal it again. Cards request transient presentation; Bloat begins withdrawing 
 quit, and native disposal also attempts withdrawal. A forced exit can beat the
 daemon, and the protocol cannot withdraw a card whose server never returns its
 ID. Neither cleanup nor an unavailable daemon may extend the user-quit deadline.
+
+[`test_linux_app_notifications.dart`](../tool/test_linux_app_notifications.dart)
+checks this with the whole application. A disposable Tuwunel server and trusted
+peers send encrypted messages to the real app on an isolated X11 display with
+Openbox, in a private session with a disposable keyring. The bus starts a
+recording notification server
+([`notification_daemon_fixture.cpp`](../packages/desktop_services/linux/test/notification_daemon_fixture.cpp))
+on demand, as a desktop starts dunst or mako, and the test reads exactly what
+Bloat sent it. It covers private cards, the named sound, one card per
+conversation, a quiet room, a click that reveals the minimized window in the
+other conversation, withdrawal on read, preview opt-in and opt-out, a server
+that exits and is started again, and sign-out. Build the fixture first:
+
+```sh
+dart tool/test_linux_native.dart --nix
+dart tool/test_linux_app_notifications.dart
+```
 
 Unread counts use the Unity launcher-entry signal (`com.canonical.Unity.LauncherEntry`)
 for the installed `dev.slopbot.bloat.desktop` entry. Ubuntu Dock (Dash to Dock),
@@ -81,65 +105,64 @@ threads and replies on the GTK thread.
   files may be open at once.
 - **Paste** takes files from `text/uri-list` or `x-special/gnome-copied-files`,
   then images: `image/png` as is, any other GdkPixbuf format converted to PNG
-  (`clipboard.png`). With neither, the composer pastes text as usual. Only local
-  files can be attached. File URIs with an authority must name `localhost`.
+  (`clipboard.png`). With neither, the composer pastes text as usual, and so it
+  does for a URI list of only web links (`http`, `https`, `mailto`, `matrix`),
+  as a browser's Copy Link offers. Only local files can be attached: a file URI
+  with an authority must name `localhost` or this computer's host name, and
+  other schemes, such as `sftp`, are refused.
 - **Drops** accept `text/uri-list` on the Flutter view only while Bloat has set
   a drop destination; a drop whose destination changed while its files were
   opened is discarded.
 - **Save** and streamed exports use a native save dialog with overwrite
-  confirmation, write to a staging file created with `O_EXCL` beside the
-  destination, `fsync` it and rename it over the destination only on commit.
-  Overwriting preserves the destination’s owner, group, permission bits and
-  POSIX access ACL. If these cannot be preserved, the save fails. A file created
-  after the dialog is protected from replacement. Links and hard-linked
-  destinations are refused. Cancelling, failure and engine disposal remove the
-  staging file.
+  confirmation and write to an unnamed `O_TMPFILE` file in the destination's
+  folder. On commit it is flushed with `fsync`, then linked into place, or, when
+  overwriting, linked under a temporary name and renamed over the destination.
+  A quit or crash before the commit therefore leaves no partial file. On
+  filesystems without `O_TMPFILE` (such as FAT, exFAT and NFS) the staging file
+  is a hidden file created with `O_EXCL` beside the destination; cancelling,
+  failure, engine disposal and application shutdown remove it, including a
+  quit that the 200 ms deadline ends. Overwriting
+  preserves the destination’s owner, group, permission bits and POSIX access
+  ACL. If these cannot be preserved, the save fails. A file created after the
+  dialog is never replaced. Links and hard-linked destinations are refused.
 
 Inline images use the same native save as other attachments.
 
-## Settings and About windows
+## Settings and About
 
-As on macOS, Settings and About open in their own windows through Flutter's
-experimental windowing API
-([`linux_app_windows.dart`](../apps/bloat/lib/platform/linux_app_windows.dart)).
-The runner's GTK window stays the main window (the implicit view), so quit,
-the instance lease, notifications and window focus keep their owner. The
-runner adopts each auxiliary window into its `GtkApplication` over
-`dev.slopbot.bloat/windows`: Ctrl+Q works in it, and a quit hides it with the
-main window (a cancelled quit shows it again). Only a live toplevel that is not
-the main window can be adopted, hidden or presented.
-
-A close hides the secondary window and unmounts its content. Reopening presents
-the same window. This preserves the workaround for a fatal GLX `BadAccess`
-seen when destroying secondary views on X11 with Flutter 3.47. Each window
-also has its own keyboard focus scope, which follows GTK window activation.
-
-GTK's dark preference is per process, so the main window's appearance also
-styles these windows. Hosts without the window channel (such as the window
-fixture) keep the in-window presentation.
-
-[`test_linux_app_windows.dart`](../tool/test_linux_app_windows.dart) checks the
-real release app on an isolated Xvfb display with Openbox. Ctrl+, opens Settings
-in its own window. The test checks reuse, both close actions, reopening, and
-Ctrl+Q, with window lookups scoped to the process it started.
-For a software-only display, set `FLUTTER_LINUX_RENDERER=software`. The runner
-selects Skia text rendering to match that surface, including in release builds.
+Settings and About open as panels inside the main window, as on Windows.
+Linux Bloat has one window: separate Settings and About windows, as on macOS,
+were implemented with Flutter's experimental windowing and then removed because
+destroying a closed window's view crashes on X11 in Flutter 3.50.1. Before
+adding windows again, read [Linux multi-window status](linux-multi-window.md)
+for the crash, the workarounds that were needed and the checks to rerun.
 
 ## Browser sign-in
 
 `desktop_services/linux/linux_browser.*` opens the authorization URL with the
 desktop's default browser (`g_app_info_launch_default_for_uri_async`, through
 the portal when sandboxed). Only `https`, or `http` to a loopback host, is
-opened. The provider redirects to `dev.slopbot.bloat:/auth/callback`; the
-installed desktop entry uses D-Bus activation. The session bus delivers the
-URL to the running application's `org.freedesktop.Application.Open` method.
-For a cold launch the installed D-Bus service starts Bloat with an empty
-argument list. Browser sign-in requires a D-Bus desktop entry without an
-`Exec` fallback. Reinstall the package to update an older desktop entry.
-The URI’s scheme, host and path must match a pending sign-in. The SDK checks
-state and PKCE. A callback arriving after a cold launch has no pending
-request and is ignored. Cancel, quit and engine disposal settle the request
-as cancelled.
+opened. The provider redirects to `dev.slopbot.bloat:/auth/callback`, and the
+installed desktop entry handles that scheme in either of two ways:
+
+- **D-Bus activation.** GIO-based launchers and browsers (GNOME, Firefox,
+  `gio open`) call the running application's
+  `org.freedesktop.Application.Open`. For a cold launch the installed D-Bus
+  service starts Bloat with an empty argument list.
+- **`Exec`.** Launchers that run the entry's command (generic `xdg-open` on
+  Openbox, i3 or sway, KDE, and Chromium-family browsers through them) start a
+  second Bloat process with the URI. The runner clears it from the command
+  line other processes can read (`/proc/<pid>/cmdline`), forwards it to the
+  running instance over the session bus and exits; it is never a Dart
+  argument. With no running instance, Bloat starts without it.
+
+GIO may rewrite the URI on the way: with GVfs, as on GNOME,
+`dev.slopbot.bloat:/auth/callback?…` arrives as
+`dev.slopbot.bloat:///auth/callback?…`. The URI's scheme, host and path must
+match a pending sign-in; the plugin then returns the registered callback with
+the received query, so the SDK's exact route check passes. The SDK checks
+state and PKCE. A callback arriving with no pending request is ignored.
+Cancel, quit and engine disposal settle the request as cancelled.
 
 Browser sign-in needs that desktop entry to be the handler for the scheme, so
 the login screen offers it only when the plugin reports the capability.
@@ -151,10 +174,20 @@ must run `update-desktop-database` or set the default handler.
 [`test_linux_browser.dart`](../tool/test_linux_browser.dart) checks the whole
 path with a real Matrix OAuth issuer (Tuwunel with MAS upstream identity), a
 private desktop that maps http/https to a scripted browser and the callback
-scheme to the test build, and a private keyring session. The first attempt is
-cancelled while the browser is "closed"; the second completes the provider's
-real login form, opens the callback with `gio open`, and must end signed in
-with the account restorable from the disposable keyring.
+scheme to a desktop entry for the test build, and a private keyring session.
+The first attempt is cancelled while the browser is "closed"; the second
+completes the provider's real login form, opens the callback, and must end
+signed in with the account restorable from the disposable keyring. Options
+select how the callback travels: `--opener gio` (like Firefox) or
+`--opener xdg-open` (like Chromium-family browsers), `--desktop generic`
+(xdg-open runs `Exec`, as on Openbox) and `--gvfs` (a private GVfs daemon, as
+on GNOME):
+
+```sh
+dart tool/test_linux_browser.dart --gvfs --opener xdg-open
+# On an X11 display with Openbox:
+dart tool/test_linux_browser.dart --desktop generic --opener xdg-open
+```
 
 ## Installation and packaging
 
@@ -184,8 +217,9 @@ entry, icons and metadata under `share`. It compares the complete source and
 staged payloads against `SHA256SUMS`, rejects links and special files, and
 holds the application lease through installation. A failed upgrade restores
 the previous application and desktop files.
-The installer writes the absolute executable path into the D-Bus service file,
-refreshes the desktop database and makes Bloat the handler of
+The installer writes the absolute executable path into the desktop entry's
+`Exec` and `TryExec` and into the D-Bus service file, refreshes the desktop
+database and makes Bloat the handler of
 `x-scheme-handler/dev.slopbot.bloat` (with `gio mime` or `xdg-mime`) so browser
 sign-in returns to it. [`uninstall.sh`](../tool/linux/uninstall.sh) removes
 exactly those files and that one association. Neither touches saved accounts,
@@ -286,6 +320,9 @@ GTK3 and libsecret development headers, `setfacl`, `dbus-daemon` and
 `gnome-keyring-daemon`. The test command fails if its required
 dependencies are unavailable. `bash tool/check.sh --headless` includes these
 suites on macOS/Linux as well as the existing Dart, Rust and other native checks.
+
+For a software-only display, set `FLUTTER_LINUX_RENDERER=software`. The runner
+selects Skia text rendering to match that surface, including in release builds.
 
 ## First-frame window regression
 
@@ -403,6 +440,16 @@ and dispatching a synthetic redirect started the real Bloat process with only
 the executable name in its argument vector. With an unlocked disposable
 keyring, the installed app quit normally and the uninstaller removed its
 executable and D-Bus service.
+
+The [2026-11-22 x86_64 record](benchmarks/linux-desktop-x86_64-20261122.json)
+covers browser sign-in on GNOME (GVfs) and Openbox-style desktops, the real
+application's notifications against a recording server started by D-Bus
+activation, per-window file dialogs, Settings under GNOME's Mutter, the
+secondary-view destroy recheck on Flutter 3.50.1 and an installed package that
+receives callbacks through D-Bus activation and Exec. Linux returned to a single
+window after these records; their Settings window and per-window dialog results
+describe the removed implementation (see
+[Linux multi-window status](linux-multi-window.md)).
 
 The [2026-11-21 x86_64 record](benchmarks/linux-desktop-x86_64-20261121.json)
 covers the earlier Linux implementation on an Ubuntu 24.04 VM: the headless check,

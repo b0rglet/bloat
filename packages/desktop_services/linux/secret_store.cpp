@@ -206,10 +206,13 @@ class SecretServiceStore final : public LinuxRecordStore,
     g_hash_table_insert(attributes, const_cast<char*>("account"),
                         const_cast<char*>(legacy_account_.c_str()));
     if (receipt) {
-      // The committed record set is authoritative. A missing or different
-      // leftover can be from an interrupted cleanup or a later legacy client.
-      // Only delete an exact match. Never reimport it or block the new store.
+      // The committed record set is authoritative. The receipt lists the
+      // SHA-256 of every legacy item present at import, newest first, so an
+      // interrupted cleanup is finished here. A different item comes from a
+      // later legacy client: it is preserved, never reimported, and never
+      // blocks the new store.
       if (*receipt == "absent") return;
+      g_auto(GStrv) migrated = g_strsplit(receipt->c_str(), ",", -1);
       try {
         ItemList leftovers;
         Search(nullptr, attributes, true, leftovers, false);
@@ -218,7 +221,7 @@ class SecretServiceStore final : public LinuxRecordStore,
           Secret(item, secret);
           g_autofree gchar* hash = g_compute_checksum_for_data(
               G_CHECKSUM_SHA256, secret.bytes.data(), secret.bytes.size());
-          if (*receipt == hash)
+          if (g_strv_contains(migrated, hash))
             secret_item_delete_sync(item, cancellable_, nullptr);
         }
       } catch (const StoreFailure&) {
@@ -249,19 +252,26 @@ class SecretServiceStore final : public LinuxRecordStore,
       }
     }
     const auto& source = secrets[newest].bytes;
-    g_autofree gchar* hash = g_compute_checksum_for_data(
-        G_CHECKSUM_SHA256, source.data(), source.size());
+    const auto digest = [](const Bytes& secret) {
+      g_autofree gchar* hash = g_compute_checksum_for_data(
+          G_CHECKSUM_SHA256, secret.bytes.data(), secret.bytes.size());
+      return std::string(hash);
+    };
+    // The newest item's hash first, then each other distinct item's.
+    std::string receipt_value = digest(secrets[newest]);
+    for (const auto& secret : secrets) {
+      const auto hash = digest(secret);
+      if (receipt_value.find(hash) == std::string::npos) receipt_value += "," + hash;
+    }
     std::map<std::string, std::string> records;
     RecordsGuard guard{records};
     if (!source.empty()) records = DecodeLegacyRecords(source);
-    store_.Import(records, kLegacyReceipt, hash);
-    if (store_.Get(kLegacyReceipt) != std::string(hash)) Unavailable();
+    store_.Import(records, kLegacyReceipt, receipt_value);
+    if (store_.Get(kLegacyReceipt) != receipt_value) Unavailable();
 
-    // Keep the item named by the receipt until the older duplicates are gone.
-    std::swap(legacy.items[newest], legacy.items.back());
-    for (auto* item : legacy.items) {
-      if (!secret_item_delete_sync(item, cancellable_, nullptr)) break;
-    }
+    // A failure or crash leaves items that the receipt names; the next open
+    // removes them.
+    for (auto* item : legacy.items) secret_item_delete_sync(item, cancellable_, nullptr);
   }
 
   const std::string application_, legacy_account_, label_;

@@ -24,7 +24,8 @@ case $prefix in
   /*) ;;
   *) fail "the prefix must be an absolute path." ;;
 esac
-# The D-Bus service uses the executable path directly.
+# The desktop entry and D-Bus service use the executable path unquoted:
+# generic xdg-open reads the first word of Exec without unquoting it.
 case $prefix in
   *[!A-Za-z0-9._/+@-]*) fail "the prefix may contain only letters, digits and . _ / + @ -" ;;
 esac
@@ -129,7 +130,12 @@ else
   warn "$launcher is not a link created by Bloat; it was left unchanged."
 fi
 
-cp "$app/share/applications/dev.slopbot.bloat.desktop" "$work/next"
+# Launchers that run Exec start this executable; it forwards a sign-in
+# callback to the running instance. TryExec hides a stale entry.
+sed -e "s#^Exec=bloat %u\$#Exec=$app/bloat %u#" \
+    -e "/^Exec=/a TryExec=$app/bloat" \
+    "$app/share/applications/dev.slopbot.bloat.desktop" > "$work/next"
+grep -qx "Exec=$app/bloat %u" "$work/next" || fail "the desktop entry could not be prepared."
 publish share/applications/dev.slopbot.bloat.desktop
 # The D-Bus daemon starts the app with no callback in its argument vector.
 printf '[D-BUS Service]\nName=dev.slopbot.bloat\nExec=%s\n' "$app/bloat" > "$work/next"

@@ -1,5 +1,10 @@
 #include "../notifications.h"
 
+#include <glib/gstdio.h>
+#include <signal.h>
+
+#include <cstring>
+
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
@@ -194,8 +199,13 @@ class Daemon {
       CHECK(std::string(icon) == "org.example.DesktopFixture");
       const gchar* desktop_entry = nullptr;
       gboolean suppress_sound = false, transient = false;
+      const gchar* sound_name = nullptr;
       CHECK(g_variant_lookup(hints, "desktop-entry", "&s", &desktop_entry));
       CHECK(g_variant_lookup(hints, "suppress-sound", "b", &suppress_sound));
+      // A sound that is not suppressed is named, as GNOME Shell requires.
+      const bool named = g_variant_lookup(hints, "sound-name", "&s", &sound_name);
+      CHECK(named == !suppress_sound);
+      CHECK(!named || std::string(sound_name) == "message-new-instant");
       CHECK(g_variant_lookup(hints, "transient", "b", &transient) && transient);
       Card value{self->next_id_++, title, body, desktop_entry, suppress_sound != false};
       self->posts.push_back(value);
@@ -840,6 +850,90 @@ void RunRetiredBackpressure(const char* address) {
 }
 }  // namespace
 
+#ifdef __linux__
+// A lazily launched daemon (dunst, mako, an idle-exiting server) is started by
+// the first request, and started again after it exits.
+void RunActivation() {
+  g_autofree char* directory = g_dir_make_tmp("notifications-activation-XXXXXX", nullptr);
+  CHECK(directory != nullptr);
+  const std::string root = directory, services = root + "/services", record = root + "/posts";
+  CHECK(g_mkdir(services.c_str(), 0700) == 0);
+  const auto service = std::string("[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=") +
+                       NOTIFICATION_DAEMON_FIXTURE + " --record " + record + "\n";
+  CHECK(g_file_set_contents((services + "/org.freedesktop.Notifications.service").c_str(),
+                            service.c_str(), -1, nullptr));
+  auto* bus = g_test_dbus_new(G_TEST_DBUS_NONE);
+  g_test_dbus_add_service_dir(bus, services.c_str());
+  g_test_dbus_up(bus);
+  const char* address = g_test_dbus_get_bus_address(bus);
+  {
+    g_autoptr(GDBusConnection) client = Connect(address);
+    // The titles of the cards the daemon received, in order.
+    auto posts = [&] {
+      gchar* contents = nullptr;
+      std::string titles;
+      if (g_file_get_contents(record.c_str(), &contents, nullptr, nullptr)) {
+        g_auto(GStrv) lines = g_strsplit(contents, "\n", -1);
+        for (auto** line = lines; *line != nullptr; ++line) {
+          const char* title = std::strstr(*line, "\"title\":\"");
+          if (title == nullptr) continue;
+          title += 9;
+          titles += std::string(title, std::strchr(title, '"')) + "\n";
+        }
+      }
+      g_free(contents);
+      return titles;
+    };
+    auto owner_pid = [&]() -> guint32 {
+      g_autoptr(GVariant) reply = g_dbus_connection_call_sync(client, "org.freedesktop.DBus",
+          "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+          g_variant_new("(s)", "org.freedesktop.Notifications"), G_VARIANT_TYPE("(u)"),
+          G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, nullptr);
+      guint32 pid = 0;
+      if (reply) g_variant_get(reply, "(u)", &pid);
+      return pid;
+    };
+    LinuxNotifications notifications(client, "Synthetic desktop app", "org.example.DesktopFixture",
+        [] { return false; }, [](bool) {});
+    // Nothing owns the name: the first request starts the daemon.
+    CHECK(owner_pid() == 0);
+    Ready(notifications);
+    notifications.BindScopes({"account-a"}, [](auto error) { CHECK(error == LinuxNotificationError::kNone); });
+    std::uint64_t configuration = 0;
+    notifications.Configure(true, true, false, [&](auto error, auto revision) {
+      CHECK(error == LinuxNotificationError::kNone); configuration = revision;
+    });
+    auto post = [&](const std::string& marker) {
+      bool done = false;
+      notifications.Post(Post(marker, "account-a", marker), marker, "Private preview", true, configuration,
+          [&](auto error, bool accepted) { CHECK(error == LinuxNotificationError::kNone && accepted); done = true; });
+      Until([&] { return done; });
+    };
+    post("first");
+    Until([&] { return posts() == "first\n"; });
+    const auto started = owner_pid();
+    CHECK(started != 0);
+    // The daemon exits, as after `killall dunst` or an idle timeout.
+    CHECK(kill(static_cast<pid_t>(started), SIGTERM) == 0);
+    Until([&] { return owner_pid() == 0; });
+    Drain();
+    post("second");
+    Until([&] { return posts() == "first\nsecond\n"; });
+    const auto restarted = owner_pid();
+    CHECK(restarted != 0 && restarted != started);
+    notifications.Dispose();
+    CHECK(kill(static_cast<pid_t>(restarted), SIGTERM) == 0);
+    g_dbus_connection_close_sync(client, nullptr, nullptr);
+  }
+  g_test_dbus_down(bus);
+  g_object_unref(bus);
+  g_remove(record.c_str());
+  g_remove((services + "/org.freedesktop.Notifications.service").c_str());
+  g_rmdir(services.c_str());
+  g_rmdir(root.c_str());
+}
+#endif
+
 int main() {
   auto* bus = g_test_dbus_new(G_TEST_DBUS_NONE);
   g_test_dbus_up(bus);
@@ -853,6 +947,9 @@ int main() {
     RunRetiredOwners(g_test_dbus_get_bus_address(bus), false);
     RunRetiredOwners(g_test_dbus_get_bus_address(bus), true);
     RunRetiredBackpressure(g_test_dbus_get_bus_address(bus));
+#ifdef __linux__
+    RunActivation();
+#endif
     std::cout << "Linux notification protocol and lifecycle checks passed.\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

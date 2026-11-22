@@ -290,25 +290,9 @@ void main() {
         ]),
       );
       // This test deliberately neither requests authorization nor posts an alert.
-      final cancellation = const DesktopServices().invoke<void>(
-        'cancelAuthentication',
-      );
-      if (Platform.isLinux) {
-        // Linux has no browser authentication service yet. It must fail
-        // explicitly instead of reporting a successful cancellation.
-        await expectLater(
-          cancellation,
-          throwsA(
-            isA<PlatformException>().having(
-              (error) => error.code,
-              'code',
-              'unsupported',
-            ),
-          ),
-        );
-      } else {
-        await cancellation;
-      }
+      // Every desktop implements browser sign-in; cancelling with no pending
+      // attempt completes without a browser.
+      await const DesktopServices().invoke<void>('cancelAuthentication');
     },
   );
 

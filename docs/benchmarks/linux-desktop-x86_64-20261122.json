@@ -1,0 +1,76 @@
+{
+  "recordedAtUtc": "2026-11-22T05:37:58.047215Z",
+  "scope": "Linux browser sign-in, notification, multi-window and file-export fixes on branch Linux; local working tree, not a published release",
+  "baseCommit": "50ab21f89a7b4d4c3cba400603f42862e970646d",
+  "linuxEnvironment": {
+    "distribution": "Ubuntu 24.04.5 LTS x86_64",
+    "kernel": "7.0.0-43-generic",
+    "virtualization": "VM, 4 vCPUs, 15 GiB RAM",
+    "desktop": "GNOME Shell 46.0 on Wayland for the user session; tests on Xvfb + Openbox (X11), on GNOME's XWayland display under Mutter, and on the GNOME Wayland display, all with private D-Bus session buses and disposable gnome-keyrings",
+    "gtk": "3.24.41",
+    "gio": "2.80.0",
+    "compiler": "GCC 13.3.0 (host); pinned Nix toolchain for native suites",
+    "flutter": "3.50.1",
+    "renderer": "Impeller (OpenGL ES) on Xvfb/llvmpipe"
+  },
+  "headlessRegression": {
+    "command": "tool/check.sh --headless steps, run continue-on-failure, plus reruns",
+    "passed": [
+      "dart analyze",
+      "apps/bloat 1461/1461",
+      "bloat_matrix 60/60",
+      "desktop_services 67/67",
+      "portable Windows native 6/6",
+      "Linux native suites 7/7 and runner policy 1/1 (--nix), each intermediate commit too",
+      "glass 107/107",
+      "glass showcase 12/12",
+      "Rust formatting and Clippy",
+      "patched SDK crate tests",
+      "sdk_patches",
+      "native_licenses"
+    ],
+    "loadSensitive": {
+      "rustMainCrate": "173 passed, 14 fixture-deadline timeouts at default parallelism on this VM; the same discovery test takes 11-15 s at the previous commit and 9-12 s now (20 s deadline)",
+      "appWidgetTests": "one thread read-receipt test failed once under concurrent native builds; 3/3 alone",
+      "toolTests": "test_build_tools/test_process_ownership 5 s readiness gates and test_desktop_acceptance's 2.6 s sampling window are tight on this VM; pass with longer gates or on rerun"
+    },
+    "unchangedByThisBranch": "No Rust or SDK source changed"
+  },
+  "linuxIntegration": {
+    "browserSignIn": "test_linux_browser.dart against Tuwunel with MAS upstream identity: GNOME display with private GVfs via xdg-open and via GIO; Openbox-style generic desktop via xdg-open (Exec and runner forwarding) with and without GVfs, and via GIO: pass. Before the fix, GVfs runs failed with an invalid sign-in callback",
+    "notifications": "test_linux_app_notifications.dart (real app, Tuwunel, recording notification server started by D-Bus activation): server activation, focused-conversation suppression, private card, named sound, one card per conversation, quiet room, click reveals the minimized window in the other conversation, withdrawal on read, preview opt-in/out, server killed and started again, withdrawal on sign-out: pass 3 runs",
+    "notificationProtocol": "linux_notifications_test incl. an activatable daemon started, SIGTERM'd and started again: 5/5 repeated runs; plugin_channel_test --window-activation: pass",
+    "aboutWindowSave": "release app on Xvfb/Openbox: About opened from the login screen, Save MPL source dialog WM_TRANSIENT_FOR = About window, archive saved byte-identical",
+    "settingsWindows": "test_linux_app_windows.dart (Xvfb/Openbox): pass; under GNOME Mutter via XWayland: Ctrl+, opens Settings, _NET_CLOSE_WINDOW and Done hide it, it reopens as the same window, Ctrl+Q quits in 342 ms",
+    "secondaryViewDestroy": "destroying closed Settings windows on X11 with Flutter 3.50.1: first destroy survives, repeated open/close cycles abort with GLX BadAccess (request 150 minor 26); hide/reuse retained",
+    "fileDialogs": "linux_file_dialogs_test 3/3; linux_files_test --desktop (clipboard incl. web-link paste, drag and drop): pass",
+    "windowFixture": "first-frame fixture with the 3.50.1 debug engine: normal, withdrawn, noframe pass",
+    "stalledQuitMs": {
+      "ctrlQ": [
+        352,
+        333
+      ],
+      "windowManagerClose": [
+        340,
+        399
+      ],
+      "note": "includes about 180 ms of key injection; exercises the watchdog's staging cleanup before _exit"
+    },
+    "package": "package_linux audit and test_linux_package 9/9; installed package on Xvfb/Openbox with a private bus that can activate its service: cold D-Bus activation (argv exe only), gio launch by path, stray callbacks via GIO and generic xdg-open (one process), cold generic xdg-open start with the code cleared from /proc/<pid>/cmdline, reinstall refused while running, upgrade, uninstall: pass",
+    "realApplicationMatrix": "test_matrix.sh desktop 1/1 and bridge smoke 6/6"
+  },
+  "findings": [
+    "GVfs rewrote the browser sign-in callback to scheme:///path, failing the SDK's exact route check on GNOME (fixed).",
+    "A lazily launched notification daemon was never started again after it exited (fixed: StartServiceByName on demand).",
+    "GNOME Shell plays notification sounds only for sound-name/sound-file hints (fixed: message-new-instant).",
+    "About and Settings could not open file dialogs on Linux; the source archive save always failed (fixed: per-window file dialogs).",
+    "Flutter 3.50.1 still aborts on X11 when a secondary view is destroyed; Linux keeps hide/reuse where macOS destroys."
+  ],
+  "limits": [
+    "Native Wayland secondary windows were not driven: no input injection for Wayland clients on this host.",
+    "KDE, Xfce and a real Openbox login session were not run; generic desktops were emulated with Xvfb/Openbox and an unknown XDG_CURRENT_DESKTOP.",
+    "GNOME notification banners and clicks were not observed by a person; a recording server stood in for the desktop's.",
+    "The real browser was a scripted HTTP client following the provider's form and redirect."
+  ],
+  "cleanup": "Temporary sessions, keyrings, homes, packages, worktrees and fixture servers removed; logs and screenshots kept in the session scratch directory only."
+}

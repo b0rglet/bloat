@@ -122,6 +122,38 @@ void TestSignIn() {
   // Without a pending request a callback is ignored.
   assert(!browser.Deliver("dev.slopbot.browsertest:/auth/callback?code=late"));
 
+  // GVfs (as on GNOME) rewrites "scheme:/path" as "scheme:///path" before
+  // "open". The reply keeps the registered form with the received query.
+  Result rewritten;
+  browser.Start("https://auth.example/gvfs", callback, nullptr, rewritten.Reply());
+  assert(!browser.Deliver("dev.slopbot.browsertest://host/auth/callback?code=x"));
+  assert(!browser.Deliver("dev.slopbot.browsertest:///auth/other?code=x"));
+  assert(!rewritten.done);
+  assert(browser.Deliver("DEV.slopbot.browsertest:///auth/callback?code=a%2Fb&state=s#"));
+  assert(rewritten.done && rewritten.code.empty());
+  assert(rewritten.callback == "dev.slopbot.browsertest:/auth/callback?code=a%2Fb&state=s#");
+  Result bare;
+  browser.Start("https://auth.example/bare", callback, nullptr, bare.Reply());
+  assert(browser.Deliver("dev.slopbot.browsertest:///auth/callback"));
+  assert(bare.done && bare.callback == callback);
+
+  // A launcher that runs Exec starts a second process with the URI; it
+  // forwards it to the running instance over the session bus.
+  g_autoptr(GApplication) exec_host = g_application_new("dev.slopbot.ExecTest",
+                                                        G_APPLICATION_HANDLES_OPEN);
+  assert(g_application_register(exec_host, nullptr, nullptr));
+  LinuxBrowserSignIn exec_browser(exec_host);
+  assert(exec_browser.Available());
+  Result forwarded;
+  exec_browser.Start("https://auth.example/exec", "dev.slopbot.exectest:/auth/callback",
+                     nullptr, forwarded.Reply());
+  assert(g_app_info_launch_default_for_uri(
+      "dev.slopbot.exectest:/auth/callback?code=exec&state=e", nullptr, nullptr));
+  Until([&] { return forwarded.done; });
+  assert(forwarded.code.empty());
+  assert(forwarded.callback == "dev.slopbot.exectest:/auth/callback?code=exec&state=e");
+  exec_browser.Dispose();
+
   Result cancelled;
   browser.Start("https://auth.example/cancel", callback, nullptr, cancelled.Reply());
   browser.Cancel();
@@ -152,15 +184,31 @@ void TestSignIn() {
       static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_OPEN | G_APPLICATION_NON_UNIQUE));
   assert(!LinuxBrowserSignIn(unknown).Available());
   assert(!LinuxBrowserSignIn(nullptr).Available());
-  g_autoptr(GApplication) legacy = g_application_new("dev.slopbot.LegacyTest",
-                                                     G_APPLICATION_HANDLES_OPEN);
-  assert(g_application_register(legacy, nullptr, nullptr));
-  assert(!LinuxBrowserSignIn(legacy).Available());
+  // The scheme's default handler must be the host's own desktop entry.
+  g_autoptr(GApplication) other = g_application_new("dev.slopbot.OtherTest",
+                                                    G_APPLICATION_HANDLES_OPEN);
+  assert(g_application_register(other, nullptr, nullptr));
+  assert(!LinuxBrowserSignIn(other).Available());
 }
 
 }  // namespace
 
-int main() {
+// The runner's forwarding: register, and hand the URI to the primary instance.
+int Forward(const char* uri) {
+  g_autoptr(GApplication) application = g_application_new("dev.slopbot.ExecTest",
+                                                          G_APPLICATION_HANDLES_OPEN);
+  if (!g_application_register(application, nullptr, nullptr) ||
+      !g_application_get_is_remote(application))
+    return 1;
+  g_autoptr(GFile) file = g_file_new_for_uri(uri);
+  GFile* files[] = {file};
+  g_application_open(application, files, 1, "");
+  g_dbus_connection_flush_sync(g_application_get_dbus_connection(application), nullptr, nullptr);
+  return 0;
+}
+
+int main(int argc, char** argv) {
+  if (argc == 3 && std::string(argv[1]) == "--forward") return Forward(argv[2]);
   setvbuf(stdout, nullptr, _IONBF, 0);
   g_autofree char* directory = g_dir_make_tmp("linux-browser-test-XXXXXX", nullptr);
   assert(directory != nullptr);
@@ -177,15 +225,24 @@ int main() {
   Write(applications + "dev.slopbot.BrowserTest.desktop",
         "[Desktop Entry]\nType=Application\nName=Browser test\nDBusActivatable=true\n"
         "MimeType=x-scheme-handler/dev.slopbot.browsertest;\n");
-  Write(applications + "dev.slopbot.LegacyTest.desktop",
-        "[Desktop Entry]\nType=Application\nName=Legacy test\nDBusActivatable=true\nExec=" +
-        root + "/app %u\nMimeType=x-scheme-handler/dev.slopbot.legacytest;\n");
+  // Exec only, as generic xdg-open uses it: this test binary is the second
+  // process and forwards the URI like the runner does.
+  g_autofree char* self = g_file_read_link("/proc/self/exe", nullptr);
+  assert(self != nullptr);
+  Write(applications + "dev.slopbot.ExecTest.desktop",
+        "[Desktop Entry]\nType=Application\nName=Exec test\nExec=" + std::string(self) +
+        " --forward %u\nMimeType=x-scheme-handler/dev.slopbot.exectest;\n");
+  // Another application's entry handles this scheme.
+  Write(applications + "dev.slopbot.Elsewhere.desktop",
+        "[Desktop Entry]\nType=Application\nName=Elsewhere\nExec=" + root +
+        "/app %u\nMimeType=x-scheme-handler/dev.slopbot.othertest;\n");
   // As installed: GIO resolves a private scheme from mimeapps.list or an
   // indexed desktop database, not from an unindexed entry alone.
   Write(root + "/config/mimeapps.list",
         "[Default Applications]\nx-scheme-handler/https=fake-browser.desktop\n"
         "x-scheme-handler/dev.slopbot.browsertest=dev.slopbot.BrowserTest.desktop\n"
-        "x-scheme-handler/dev.slopbot.legacytest=dev.slopbot.LegacyTest.desktop\n");
+        "x-scheme-handler/dev.slopbot.exectest=dev.slopbot.ExecTest.desktop\n"
+        "x-scheme-handler/dev.slopbot.othertest=dev.slopbot.Elsewhere.desktop\n");
   // Set before GIO builds its desktop file index.
   g_setenv("XDG_DATA_HOME", (root + "/data").c_str(), TRUE);
   g_setenv("XDG_CONFIG_HOME", (root + "/config").c_str(), TRUE);

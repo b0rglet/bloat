@@ -1,0 +1,34 @@
+# Linux branch review — 2026-11-22
+
+Reviewed the 16 commits from `origin/master` at `ee87fc5` through `origin/Linux` at `624882c`. This was a source review on Windows. The regression checks below are pending on native Linux. The quit watchdog is the highest-priority fix before merge.
+
+## Runtime findings
+
+### P1 — Export cleanup can block the quit watchdog
+
+At the 200 ms deadline, the watchdog calls `DiscardUnpublishedExports(false)` before `_exit()`. Only the mutex acquisition has a time limit. Once the watchdog takes the lock, it calls `unlink()` synchronously for each named staging file. If the GTK thread has stalled and an export is on an unresponsive NFS mount, the watchdog itself can hang. Start best-effort cleanup when quit begins and keep final termination independent of filesystem I/O. [Watchdog callback](../apps/bloat/linux/runner/my_application.cc#L407) · [Staging cleanup](../packages/desktop_services/linux/linux_files.cpp#L436)
+
+**Linux regression check.** Run the quit path in a child process with a named export in progress. Hold the cleanup operation past the deadline using a controllable test double. Confirm from the parent that the child exits within the watchdog budget plus scheduling tolerance while cleanup is still blocked. Also verify that an ordinary quit removes the named file on a responsive filesystem.
+
+### P2 — A transient activation failure disables later notifications
+
+If `StartServiceByName` fails while the daemon has no owner, the callback marks capabilities ready with empty settings. Subsequent settings and delivery requests reuse that cached result. A daemon that starts only on demand can stay unavailable until another application starts it or Bloat restarts. Allow a later request to retry a transient failure, with bounded backoff. [Activation callback](../packages/desktop_services/linux/notifications.cpp#L252) · [Cached settings](../packages/desktop_services/linux/notifications.cpp#L286)
+
+**Linux regression check.** On the private session bus, have the fixture fail its first restart after the daemon exits. Let the next activation succeed. Send another message and verify that it reaches the new daemon without restarting Bloat or starting the daemon externally.
+
+### P2 — Copied links can disappear or trigger an attachment error
+
+For a clipboard offering only `text/uri-list`, the plugin reads the links and returns an empty attachment result. The composer then requests text separately and can insert nothing because the owner offers no text target. A second failure occurs with mixed-case schemes such as `HTTPS://example.invalid/page`. GLib preserves the scheme's case and the lowercase-only comparison sends the link through local-file handling. Preserve the URI text when the text fallback is unavailable and compare schemes case-insensitively. [Link classification](../packages/desktop_services/linux/linux_files.cpp#L202) · [Clipboard result](../packages/desktop_services/linux/linux_files.cpp#L699) · [Composer fallback](../apps/bloat/lib/features/composer/message_composer.dart#L1097)
+
+**Linux regression check.** Paste a URI-only selection into the composer and assert the inserted text. Repeat with a mixed-case HTTPS URI and with a clipboard offering both URI and text targets. Check that each paste inserts the expected text once and creates no attachment. The current fixture checks only that its attachment list is empty. [Clipboard fixture](../packages/desktop_services/linux/test/linux_files_test.cpp#L614)
+
+## Additional test gaps
+
+- **Exercise both export staging modes.** The test sets the expected open staging-file count from `__linux__`, but the destination filesystem determines whether `O_TMPFILE` succeeds. A Linux test directory on NFS can correctly contain one named staging file and fail the assertion. Exercise anonymous staging and force the named fallback independently. Verify anonymous-file cleanup after abrupt exit, and named-file cleanup after cancel, disposal, and application quit. [Staging expectation](../packages/desktop_services/linux/test/linux_files_test.cpp#L69) · [Child-process test](../packages/desktop_services/linux/test/linux_files_test.cpp#L413)
+- **Prove a fresh coalesced card was delivered.** One card is already visible before the three-message burst. If all three desktop updates are dropped, the existing card still satisfies the assertion. Capture the fixture's `Notify` call count before the burst, wait for a new call, and verify that the resulting card is the only visible one for that conversation. [Notification acceptance test](../apps/bloat/integration_test/linux_notifications_test.dart#L235)
+
+Run `dart tool/test_linux_native.dart --nix` and `dart tool/test_linux_app_notifications.dart` on the Linux host after the fixes. Include the desktop clipboard/composer cases in the display-backed run. Record the tested commit, staging modes, observed watchdog exit time, and fixture results here.
+
+## Merge conflict with Windows
+
+`git merge-tree --write-tree --name-only origin/windows origin/Linux` reported one content conflict, in `apps/bloat/lib/main.dart`, between Windows `48f7b2c` and Linux `624882c` (common base `ee87fc5`). At integration, preserve both startup behaviors. Keep the Windows-only `unawaited(resumeWindowsSignInCleanupAtStartup())` call and its imports. Keep Linux's call to `openAppWindows()`, which returns null on Linux so the app starts with a single window. Verify that Settings and About open in the main window on Linux and have the Windows agent confirm failed-sign-in cleanup still resumes on startup. [Linux entry point](../apps/bloat/lib/main.dart) · [Windows entry point at the reviewed revision](https://git.cypherstack.com/slop9000/bloat/src/commit/48f7b2c96dc1ffabab06221cd6a7236b957a715d/apps/bloat/lib/main.dart)

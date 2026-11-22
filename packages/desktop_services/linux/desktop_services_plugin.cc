@@ -7,6 +7,7 @@
 #include <exception>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -179,6 +180,17 @@ class Services : public std::enable_shared_from_this<Services> {
       focus_handler_ = g_signal_connect(top, "notify::is-active", G_CALLBACK(FocusChanged), this);
       destroy_handler_ = g_signal_connect(top, "destroy", G_CALLBACK(WindowDestroyed), this);
     }
+    // An approved quit exits during GApplication shutdown without disposing
+    // plugins. Its handlers run before the host's own shutdown, so a named
+    // export staging file is removed first.
+    static std::once_flag shutdown_hook;
+    std::call_once(shutdown_hook, [] {
+      if (auto* application = g_application_get_default()) {
+        g_signal_connect(application, "shutdown",
+                         G_CALLBACK(+[](GApplication*, gpointer) { DiscardUnpublishedExports(); }),
+                         nullptr);
+      }
+    });
     // Files are disposed with this object, so the drop callback cannot outlive it.
     files_ = std::make_unique<LinuxFiles>(
         top != nullptr && GTK_IS_WINDOW(top) ? GTK_WINDOW(top) : nullptr,
@@ -894,6 +906,10 @@ void DeleteOwner(gpointer data) { delete static_cast<Owner*>(data); }
 
 }  // namespace
 }  // namespace desktop_services
+
+void desktop_services_plugin_discard_unpublished_exports() {
+  desktop_services::DiscardUnpublishedExports(false);
+}
 
 void desktop_services_plugin_register_with_registrar(FlPluginRegistrar* registrar) {
   using namespace desktop_services;

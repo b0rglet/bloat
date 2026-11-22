@@ -11,6 +11,7 @@
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
+#include <desktop_services/desktop_services_plugin.h>
 #include "app_quit_deadline.h"
 #include "desktop_preferences.h"
 #include "instance_lease.h"
@@ -21,9 +22,6 @@ struct _MyApplication {
   GtkWindow* window;
   FlMethodChannel* desktop_channel;
   FlMethodChannel* quit_channel;
-  FlMethodChannel* windows_channel;
-  // Settings/About windows that a quit hid, shown again if it is cancelled.
-  GPtrArray* withdrawn_windows;
   desktop_services::InstanceLease* lease;
   bloat::DesktopPreferences* preferences;
   bloat::AppQuitDeadline* quit_deadline;
@@ -70,99 +68,19 @@ static gboolean reveal_fallback(gpointer data) {
   return G_SOURCE_REMOVE;
 }
 
-static void set_window_icon(GtkWindow* window);
-
-// Hides the main window and every Settings/About window adopted by the
-// application; a quit removes all of Bloat's presentation at once.
 static void withdraw(MyApplication* self) {
   self->exit_pending = TRUE;
   self->withdrawn = TRUE;
   if (self->window) gtk_widget_hide(GTK_WIDGET(self->window));
-  for (GList* item = gtk_application_get_windows(GTK_APPLICATION(self));
-       item != nullptr; item = item->next) {
-    auto* window = GTK_WINDOW(item->data);
-    if (window == self->window || !gtk_widget_get_visible(GTK_WIDGET(window)))
-      continue;
-    g_ptr_array_add(self->withdrawn_windows, g_object_ref(window));
-    gtk_widget_hide(GTK_WIDGET(window));
-  }
 }
 
 static void restore(MyApplication* self) {
   if (self->quit_deadline->armed()) return;
   self->withdrawn = FALSE;
-  // Auxiliary windows return behind the main window.
-  for (guint i = 0; i < self->withdrawn_windows->len; ++i) {
-    auto* window = GTK_WINDOW(g_ptr_array_index(self->withdrawn_windows, i));
-    if (gtk_window_get_application(window) == GTK_APPLICATION(self))
-      gtk_widget_show(GTK_WIDGET(window));
-  }
-  g_ptr_array_set_size(self->withdrawn_windows, 0);
   if (self->window && self->revealable) {
     gtk_window_deiconify(self->window);
     gtk_window_present(self->window);
   }
-}
-
-// The auxiliary toplevel at `windowHandle`: any toplevel for "adopt", only an
-// adopted one otherwise; never the main window. The handle is only compared
-// with live windows, never dereferenced.
-static GtkWindow* auxiliary_window(MyApplication* self, FlValue* arguments,
-                                   bool adopted) {
-  FlValue* handle = arguments != nullptr &&
-                            fl_value_get_type(arguments) == FL_VALUE_TYPE_MAP
-                        ? fl_value_lookup_string(arguments, "windowHandle")
-                        : nullptr;
-  if (handle == nullptr || fl_value_get_type(handle) != FL_VALUE_TYPE_INT)
-    return nullptr;
-  const auto address = static_cast<guintptr>(fl_value_get_int(handle));
-  g_autoptr(GList) toplevels = gtk_window_list_toplevels();
-  for (GList* item = toplevels; item != nullptr; item = item->next) {
-    auto* window = GTK_WINDOW(item->data);
-    if (reinterpret_cast<guintptr>(window) != address || window == self->window)
-      continue;
-    if (adopted &&
-        gtk_window_get_application(window) != GTK_APPLICATION(self))
-      return nullptr;
-    return window;
-  }
-  return nullptr;
-}
-
-// Flutter's experimental windowing creates Settings/About as plain GTK
-// windows. Adopting them into the application gives them its accelerators
-// (Ctrl+Q) and lets a quit hide them with the main window. Flutter 3.47
-// aborts on X11 when such a view is destroyed (a GLX error), so Bloat hides
-// a closed window and presents it again instead.
-static void windows_method(FlMethodChannel*, FlMethodCall* call, gpointer data) {
-  auto* self = MY_APPLICATION(data);
-  const char* name = fl_method_call_get_name(call);
-  if (g_str_equal(name, "enabled")) {
-    g_autoptr(FlValue) value = fl_value_new_bool(TRUE);
-    fl_method_call_respond_success(call, value, nullptr);
-    return;
-  }
-  const bool adopt = g_str_equal(name, "adopt");
-  if (!adopt && !g_str_equal(name, "present") && !g_str_equal(name, "hide")) {
-    fl_method_call_respond_not_implemented(call, nullptr);
-    return;
-  }
-  GtkWindow* window =
-      auxiliary_window(self, fl_method_call_get_args(call), !adopt);
-  if (window == nullptr) {
-    fl_method_call_respond_error(call, "invalidInput",
-                                 "No such auxiliary window.", nullptr, nullptr);
-    return;
-  }
-  if (adopt) {
-    gtk_window_set_application(window, GTK_APPLICATION(self));
-    set_window_icon(window);
-  } else if (g_str_equal(name, "hide")) {
-    gtk_widget_hide(GTK_WIDGET(window));
-  } else if (!self->withdrawn) {
-    gtk_window_present(window);
-  }
-  fl_method_call_respond_success(call, nullptr, nullptr);
 }
 
 // Connected before FlView realizes and installs its own delete-event handler.
@@ -327,10 +245,6 @@ static void my_application_activate(GApplication* application) {
       messenger, "dev.slopbot.bloat/desktop", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->desktop_channel,
                                             desktop_method, self, nullptr);
-  self->windows_channel = fl_method_channel_new(
-      messenger, "dev.slopbot.bloat/windows", FL_METHOD_CODEC(codec));
-  fl_method_channel_set_method_call_handler(self->windows_channel,
-                                            windows_method, self, nullptr);
   self->quit_channel = fl_method_channel_new(
       messenger, "dev.slopbot.bloat/quit", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->quit_channel,
@@ -368,20 +282,36 @@ static gboolean my_application_local_command_line(GApplication* application,
                                                   gchar*** arguments,
                                                   int* exit_status) {
   MyApplication* self = MY_APPLICATION(application);
-  // Only the session bus delivers sign-in callbacks. An obsolete launcher
-  // must never forward credentials into either the engine or an active login.
+  // A browser sign-in callback (Bloat's own URI scheme) reaches the desktop
+  // entry. D-Bus activation delivers it to the running instance as "open".
+  // Launchers that run Exec instead, such as generic xdg-open and KDE, pass it
+  // here. It is forwarded to the running instance over the session bus and is
+  // never a Dart entrypoint argument.
+  g_autoptr(GPtrArray) dart_arguments = g_ptr_array_new();
+  g_autoptr(GPtrArray) callbacks = g_ptr_array_new_with_free_func(g_object_unref);
   for (gchar** argument = *arguments + 1; *argument != nullptr; ++argument) {
-    if (g_ascii_strncasecmp(*argument, APPLICATION_ID ":", sizeof(APPLICATION_ID)) == 0) {
-      *exit_status = 1;
-      return TRUE;
-    }
+    if (g_ascii_strncasecmp(*argument, APPLICATION_ID ":", sizeof(APPLICATION_ID)) == 0)
+      g_ptr_array_add(callbacks, g_file_new_for_uri(*argument));
+    else
+      g_ptr_array_add(dart_arguments, g_strdup(*argument));
   }
-  self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  g_ptr_array_add(dart_arguments, nullptr);
+  self->dart_entrypoint_arguments =
+      reinterpret_cast<gchar**>(g_ptr_array_free(g_steal_pointer(&dart_arguments), FALSE));
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
     g_warning("Failed to register: %s", error->message);
     *exit_status = 1;
+    return TRUE;
+  }
+
+  // The running instance completes a pending sign-in from "open". A new
+  // instance has no pending sign-in, so it starts without the callback.
+  if (g_application_get_is_remote(application) && callbacks->len > 0) {
+    g_application_open(application, reinterpret_cast<GFile**>(callbacks->pdata),
+                       static_cast<gint>(callbacks->len), "");
+    *exit_status = 0;
     return TRUE;
   }
 
@@ -450,8 +380,6 @@ static void my_application_dispose(GObject* object) {
   }
   g_clear_object(&self->desktop_channel);
   g_clear_object(&self->quit_channel);
-  g_clear_object(&self->windows_channel);
-  g_clear_pointer(&self->withdrawn_windows, g_ptr_array_unref);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   delete self->preferences;
   self->preferences = nullptr;
@@ -473,9 +401,12 @@ static void my_application_class_init(MyApplicationClass* klass) {
 }
 
 static void my_application_init(MyApplication* self) {
-  self->withdrawn_windows = g_ptr_array_new_with_free_func(g_object_unref);
   self->lease = new desktop_services::InstanceLease();
-  self->quit_deadline = new bloat::AppQuitDeadline([] { _exit(EXIT_SUCCESS); });
+  self->quit_deadline = new bloat::AppQuitDeadline([] {
+    // An export to a filesystem without O_TMPFILE has a named staging file.
+    desktop_services_plugin_discard_unpublished_exports();
+    _exit(EXIT_SUCCESS);
+  });
 }
 
 MyApplication* my_application_new() {

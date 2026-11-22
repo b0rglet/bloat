@@ -52,6 +52,9 @@ build paths. Follow the relevant guide rather than making their numbers match.
 architecture rationale, the original roadmap and dated execution decisions.
 Its old “next” tasks and milestone statuses are not a current backlog.
 
+[Linux multi-window status](linux-multi-window.md) explains why Linux Bloat has
+one window and lists the Flutter checks required before adding Linux windows.
+
 [Historical checkpoints](history/), dated performance/security reviews and
 [benchmark records](benchmarks/) preserve what was observed for a particular
 revision, platform and fixture. A passing record does not establish that every

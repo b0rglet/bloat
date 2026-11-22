@@ -14,10 +14,12 @@ namespace desktop_services {
 // Browser sign-in with the desktop's default browser. The authorization server
 // redirects to a private-use URI whose scheme the installed desktop entry of
 // the host application handles. That launch reaches this process as
-// GApplication "open" (the host must set G_APPLICATION_HANDLES_OPEN), and the
-// one URI whose route matches the pending callback completes the request. The
-// SDK still validates state and PKCE; a URI can never start a request.
-// Runs on the owning GLib main context.
+// GApplication "open" (the host must set G_APPLICATION_HANDLES_OPEN): directly
+// through D-Bus activation, or forwarded over the session bus by a second
+// process that a launcher started with the URI. The one URI whose route
+// matches the pending callback completes the request and is returned in the
+// registered callback's form. The SDK still validates state and PKCE; a URI
+// can never start a request. Runs on the owning GLib main context.
 class LinuxBrowserSignIn {
  public:
   // Exactly once per started request: the callback URI, or an error code and
@@ -36,7 +38,9 @@ class LinuxBrowserSignIn {
   void Start(const std::string& url, const std::string& callback,
              GAppLaunchContext* context, Reply reply);
   void Cancel();
-  // A URI received by "open". True if it completed the pending request.
+  // A URI received by "open". True if it completed the pending request. GIO
+  // may have rewritten "scheme:/path" as "scheme:///path"; the reply uses the
+  // callback passed to Start with the received query and fragment.
   bool Deliver(const std::string& uri);
   void Dispose();
 
@@ -48,6 +52,7 @@ class LinuxBrowserSignIn {
   gulong open_handler_ = 0;
   std::uint64_t generation_ = 0;
   std::optional<std::string> route_;
+  std::string callback_;
   Reply reply_;
   GCancellable* launch_ = nullptr;
   bool disposed_ = false;
