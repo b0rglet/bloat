@@ -56,3 +56,23 @@ candidate commit and both build results in this review.
   above are comparison values for `02cc89a`.
 - **macOS agent.** Rebuild and independently verify `aarch64-apple-darwin` on
   Apple Silicon. The earlier observed digest belongs to `1eb053f`.
+
+## Independent recheck of `0743a96`
+
+**P2 is resolved.** Password and browser sign-in mark only a disposable store,
+before account credentials can be persisted. A failed rename retains the
+cleanup intent. A successful rename also leaves enough information for the
+next launch to finish a partial deletion. Flutter analysis passed. On macOS,
+I ran the startup recovery test in isolation and forced a rename failure in a
+second test. Cleanup retried after the obstruction was removed and preserved
+the unrelated data. The file-sharing violation itself was tested on Windows
+x64 as recorded above.
+
+**P1 still blocks merge.** On Apple Silicon, the pinned release build succeeded
+and `dart tool/verify_native.dart aarch64-apple-darwin` rejected the dylib. Its
+SHA-256 was `bcac6e8373d2f688d195112dfb7bb2ac943d7f1e6ef687f9c5b905dea7aea432`.
+The lock requires `727fddb7108cbca19ae7b851bed1296d6b1c713eecb5886c34ad44f7b593af2c`.
+Both Linux flake targets resolved to the same local source-build outputs as
+in the preceding review. I rehashed both files and confirmed both mismatches
+in the table above. All three entries still need an update and an independent
+verification build. [Native lock](../packages/bloat_matrix/dnix.lock)
