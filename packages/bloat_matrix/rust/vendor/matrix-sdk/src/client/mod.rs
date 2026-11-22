@@ -4789,7 +4789,8 @@ pub(crate) mod tests {
 
     #[async_test]
     async fn test_client_no_cycle_with_event_cache() {
-        let client = MockClientBuilder::new(None).build().await;
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
 
         // Wait for the init tasks to die.
         sleep(Duration::from_secs(1)).await;

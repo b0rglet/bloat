@@ -198,7 +198,7 @@ Future<void> main() async {
       var status = await desktop.status();
       permission = status.permission;
       await progress('check_authorization');
-      if (!status.authorized) {
+      if (!status.canAttemptDelivery) {
         if (minimized) {
           throw StateError(
             'Minimized notification testing requires existing authorization.',
@@ -208,7 +208,7 @@ Future<void> main() async {
         status = await desktop.status();
         permission = status.permission;
         await progress('check_authorization');
-        if (!status.authorized) {
+        if (!status.canAttemptDelivery) {
           throw StateError('Fixture notification permission was denied.');
         }
       }

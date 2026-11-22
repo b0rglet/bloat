@@ -719,7 +719,7 @@ void main() {
     await expectLater(fixture.generate(), throwsA(isA<ToolFailure>()));
   });
 
-  test('system unzip reads exact MPL source including long paths', () async {
+  test('system reader extracts exact MPL source with long paths', () async {
     await fixture.initialize();
     final snapshot = await fixture.snapshot(fixture.root);
     final longName = List.filled(140, 'x').join();
@@ -730,7 +730,11 @@ void main() {
     expect(bytes, snapshot.sourceArchive());
     final zip = File('${fixture.root.path}/sources.zip');
     await zip.writeAsBytes(bytes);
-    final verified = await Process.run('/usr/bin/unzip', ['-t', zip.path]);
+    final reader = Platform.isWindows ? 'tar.exe' : '/usr/bin/unzip';
+    final verified = await Process.run(reader, [
+      Platform.isWindows ? '-tf' : '-t',
+      zip.path,
+    ]);
     expect(
       verified.exitCode,
       0,
@@ -738,10 +742,11 @@ void main() {
     );
     expect(verified.stderr, isEmpty);
     final destination = Directory('${fixture.root.path}/extracted');
-    final extracted = await Process.run('/usr/bin/unzip', [
-      '-q',
+    await destination.create();
+    final extracted = await Process.run(reader, [
+      Platform.isWindows ? '-xf' : '-q',
       zip.path,
-      '-d',
+      Platform.isWindows ? '-C' : '-d',
       destination.path,
     ]);
     expect(extracted.exitCode, 0, reason: '${extracted.stderr}');

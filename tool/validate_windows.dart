@@ -82,6 +82,7 @@ const windowsFixtures = [
   'startup_router_test',
   'startup_arguments_test',
   'desktop_codec_test',
+  'file_operation_queue_test',
   'windows_store_native_test',
   'windows_activation_native_test',
   'windows_services_native_test',

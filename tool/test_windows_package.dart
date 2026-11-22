@@ -456,6 +456,8 @@ void main() {
     test(
       'accepts a complete consistent bundle without claiming execution',
       () async {
+        await File('${root.path}/flutter_windows.dll')
+            .writeAsBytes(image(dependency: 'UIAutomationCore.dll'));
         final report = await audit();
         expect(report['runtime_executed'], isFalse);
         expect(report['authenticode_verified'], isFalse);

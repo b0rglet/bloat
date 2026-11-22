@@ -54,6 +54,9 @@ std::optional<std::wstring> RegistryValue(const std::wstring& key,
   if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), name, RRF_RT_REG_SZ, nullptr,
                    value.data(), &size) != ERROR_SUCCESS)
     throw StoreFailure(StoreError::kUnavailable);
+  // The sizing query may reserve an extra terminator. Compare only the bytes
+  // returned by the second call when identifying our existing registration.
+  value.resize(size / sizeof(wchar_t));
   if (!value.empty() && value.back() == L'\0') value.pop_back();
   return value;
 }
@@ -376,10 +379,17 @@ bool WindowsShell::HasNotifications() const {
 bool WindowsShell::HasAuthentication() const {
   return impl_->authentication_registered;
 }
-bool WindowsShell::NotificationsAllowed() {
-  if (!HasNotifications()) throw StoreFailure(StoreError::kUnavailable);
-  return impl_->notifier.Setting() ==
-         winrt::Windows::UI::Notifications::NotificationSetting::Enabled;
+std::optional<bool> WindowsShell::NotificationsAllowed() {
+  if (!HasNotifications())
+    throw std::runtime_error("Windows toast registration is unavailable.");
+  try {
+    return impl_->notifier.Setting() ==
+           winrt::Windows::UI::Notifications::NotificationSetting::Enabled;
+  } catch (const winrt::hresult_error& error) {
+    // For an unpackaged app the OS can create the setting on its first Show.
+    if (error.code() == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) return std::nullopt;
+    throw;
+  }
 }
 bool WindowsShell::Post(const NotificationPost& post, const std::string& title,
                         const std::string& body, bool sound,

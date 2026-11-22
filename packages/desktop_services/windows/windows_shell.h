@@ -26,7 +26,7 @@ class WindowsShell {
   void WindowMessage(unsigned int message);
   // OS delivery boundary: native adapter tests can inject failures without
   // posting real notifications or depending on the user's permission setting.
-  virtual bool NotificationsAllowed();
+  virtual std::optional<bool> NotificationsAllowed();
   bool HasNotifications() const;
   bool HasAuthentication() const;
   // Calls before_submit once after preparation, immediately before Show. It

@@ -657,8 +657,7 @@ impl ChatSession {
                 true,
             ));
         }
-        self.shutdown().await;
-        Ok(())
+        self.try_shutdown().await
     }
 
     pub async fn retry_message(
@@ -762,6 +761,11 @@ impl ChatSession {
     }
 
     pub async fn shutdown(&self) {
+        // Final handle release has no caller to receive a cleanup error.
+        let _ = self.try_shutdown().await;
+    }
+
+    pub async fn try_shutdown(&self) -> Result<(), CoreError> {
         if !self.view_only {
             let mut guard = self.shutdown_refresh.lock().await;
             let barrier = match guard.take() {
@@ -785,7 +789,18 @@ impl ChatSession {
         *self.recent_timelines.lock().await = TimelineCache::default();
         if !self.view_only {
             self.client.close_local_search().await;
+            // Windows enforces sharing locks on the SQLite files. Background
+            // SDK references may outlive this session even after sync stops.
+            #[cfg(windows)]
+            self.client.pause().await.map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Storage,
+                    "Could not close the account store.",
+                    true,
+                )
+            })?;
         }
+        Ok(())
     }
 }
 

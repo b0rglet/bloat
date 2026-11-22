@@ -176,7 +176,7 @@ class NotificationShell final : public WindowsShell {
       : WindowsShell(std::move(id), nullptr) {}
   std::map<std::string, NotificationPost> visible;
   bool fail_prepare = false, fail_show = false, fail_remove = false;
-  bool NotificationsAllowed() override { return true; }
+  std::optional<bool> NotificationsAllowed() override { return true; }
   bool Post(const NotificationPost& post, const std::string&,
             const std::string&, bool,
             const std::function<bool()>& before_submit) override {
@@ -287,6 +287,7 @@ void Channels() {
       WindowsDesktopServices services(&messenger, window.GetHandle(),
                                       window.GetHandle(), store, gate, router,
                                       shell);
+      messenger.Call(kMethods, "notifications.settings");
       messenger.Call(kEvents, "listen");
       Check(messenger.events > 0 && messenger.ended == 0, "listen failed");
       messenger.Call(kEvents, "cancel");

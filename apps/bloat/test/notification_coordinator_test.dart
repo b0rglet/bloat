@@ -162,6 +162,26 @@ void main() {
     },
   );
 
+  testWidgets('Windows can submit its first toast and honors a later denial', (
+    tester,
+  ) async {
+    desktop.current = const DesktopStatus(
+      permission: 'unknown',
+      preferences: NotificationPreferences(enabled: true),
+    );
+    await coordinator.start();
+    backend.incoming.add(message('first'));
+    await tester.pump(const Duration(milliseconds: 400));
+    desktop.current = const DesktopStatus(
+      permission: 'denied',
+      preferences: NotificationPreferences(enabled: true),
+    );
+    await coordinator.refresh();
+    backend.incoming.add(message('blocked'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(desktop.delivered.map((value) => value['event']), ['first']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   testWidgets('coalesces a burst per room and drops duplicate and own events', (
     tester,
   ) async {

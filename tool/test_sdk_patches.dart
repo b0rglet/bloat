@@ -147,7 +147,7 @@ void main() {
       '${root.path}/packages/bloat_matrix/rust/vendor/fixture/src/lib.rs',
     );
     await vendor.create(recursive: true);
-    await vendor.writeAsString('const FIX: bool = true;\n');
+    await vendor.writeAsString('// Crédit\nconst FIX: bool = true;\n');
     final packages = {'fixture': ('1.0', checksum(bytes))},
         tools = BuildTools(root: root),
         cargo = Directory('${root.path}/empty-cargo');
@@ -163,6 +163,7 @@ void main() {
     );
     final text = await patch.readAsString();
     expect(text, contains('--- a/src/lib.rs\n'));
+    expect(text, contains('+// Crédit\n'));
     expect(text, isNot(contains('\t')));
     await checkSdkPatches(
       offline: true,

@@ -223,7 +223,7 @@ class NotificationCoordinator {
     final previous = status.value.preferences;
     status.value = next;
     if (!next.preferences.enabled ||
-        !next.authorized ||
+        !next.canAttemptDelivery ||
         next.preferences.mentionsOnly && !previous.mentionsOnly) {
       // A mixed coalesced bucket may contain an older highlight but the body
       // of a newer ordinary message. Do not reinterpret it under stricter rules.
@@ -286,7 +286,7 @@ class NotificationCoordinator {
         _mutedRooms.contains(event.roomId) ||
         event.senderId == controller.backend.userId ||
         !status.value.preferences.enabled ||
-        !status.value.authorized ||
+        !status.value.canAttemptDelivery ||
         (status.value.preferences.mentionsOnly && !event.highlighted) ||
         _viewing(event) ||
         controller.reads.locallyViewed(event.roomId, event.eventId)) {
@@ -369,7 +369,7 @@ class NotificationCoordinator {
         _viewing(event) ||
         controller.reads.locallyViewed(event.roomId, event.eventId) ||
         !status.value.preferences.enabled ||
-        !status.value.authorized ||
+        !status.value.canAttemptDelivery ||
         status.value.preferences.mentionsOnly && !event.highlighted) {
       return;
     }

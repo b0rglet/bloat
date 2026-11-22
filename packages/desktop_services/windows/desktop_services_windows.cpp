@@ -225,10 +225,12 @@ struct WindowsDesktopServices::Impl {
       if (method == "notifications.settings" ||
           method == "notifications.requestAuthorization") {
         const auto allowed = shell.NotificationsAllowed();
+        const char* permission = !allowed.has_value() ? "unknown"
+                                 : *allowed ? "authorized" : "denied";
         result->Success(
-            V(M{{V("permission"), V(allowed ? "authorized" : "denied")},
-                {V("alerts"), V(allowed)},
-                {V("sound"), V(allowed)},
+            V(M{{V("permission"), V(permission)},
+                {V("alerts"), V(allowed.value_or(false))},
+                {V("sound"), V(allowed.value_or(false))},
                 {V("badge"), V(true)}}));
         return;
       }
@@ -293,7 +295,7 @@ struct WindowsDesktopServices::Impl {
         } attempt{gate, ticket};
         PersistSeen();
         bool posted = false;
-        if (ticket && shell.NotificationsAllowed() &&
+        if (ticket && shell.NotificationsAllowed().value_or(true) &&
             gate.Current(*ticket, Focused())) {
           posted =
               shell.Post(post, title, body, sound && gate.AllowsSound(post.scope) && Bool(a, "sound"), [&] {

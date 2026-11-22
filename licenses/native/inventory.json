@@ -37,7 +37,7 @@
     "licenses/source-assets/manifest.json": "9646080b221dd7d847a0e4a756455af9cf60b4e2f6ab32f146cad95ff6bca779",
     "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
     "licenses/source-assets/unicode-emoji.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
-    "packages/bloat_matrix/rust/Cargo.toml": "f9b12a0120d959d1d3a2027c5a287d9a8603c4e33e21c123a8bd142d71357b7d",
+    "packages/bloat_matrix/rust/Cargo.toml": "fddf53cd32ed5a9b9a75032caac93093b10e4f146ed45b4d2a0ea728ddcd4659",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
@@ -51,7 +51,7 @@
     "packages/glass/example/web/icons/Icon-maskable-192.png": "d2c842e22a9f4ec9d996b23373a905c88d9a203b220c5c151885ad621f974b5c",
     "packages/glass/example/web/icons/Icon-maskable-512.png": "6aee06cdcab6b2aef74b1734c4778f4421d2da100b0ff9e52b21b55240202929",
     "packages/glass/example/windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8",
-    "tool/sdk_patches.dart": "722d6c19739c64df6986aac5a1d632a659689c4ecf67bf84f3cd6516c3d0d34e"
+    "tool/sdk_patches.dart": "553f77bc8bbd18121dbd0af81ad2a697f3c9d41e06cd74ddc11aa601ace3a891"
   },
   "supplement_provenance": {
     "schema": 1,
@@ -5454,7 +5454,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "085af18b8725cc31c93f3cbd88c6a5bb5c5dc996c66d5f21bf4036c36ff6501d"
+        "source_tree_sha256": "0df0ff62a1afeca2de994be2da96bf26ee39a75e9cc08a10338b2343bba1d187"
       },
       "notices": [
         {

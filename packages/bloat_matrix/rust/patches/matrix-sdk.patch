@@ -2517,7 +2517,17 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And the initial rooms should've been pushed out
          let rooms = account.get_recently_visited_rooms().await.unwrap();
-@@ -4530,12 +4804,21 @@
+@@ -4515,7 +4789,8 @@
+ 
+     #[async_test]
+     async fn test_client_no_cycle_with_event_cache() {
+-        let client = MockClientBuilder::new(None).build().await;
++        let server = MatrixMockServer::new().await;
++        let client = server.client_builder().build().await;
+ 
+         // Wait for the init tasks to die.
+         sleep(Duration::from_secs(1)).await;
+@@ -4530,12 +4805,21 @@
              let response = SyncResponseBuilder::default()
                  .add_joined_room(JoinedRoomBuilder::new(room_id))
                  .build_sync_response();
@@ -2542,7 +2552,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          drop(client);
-@@ -4580,12 +4863,24 @@
+@@ -4580,12 +4864,24 @@
              .build()
              .await;
  
@@ -2569,7 +2579,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          drop(client);
  
-@@ -4612,24 +4907,50 @@
+@@ -4612,24 +4908,50 @@
  
          let supported = client.supported_versions().await.unwrap();
          assert!(supported.versions.contains(&MatrixVersion::V1_0));
@@ -2625,7 +2635,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(client.inner.caches.supported_versions.value(), CachedValue::Cached(value) if !value.has_expired());
  
          // Force an expiry of the data.
-@@ -4652,7 +4973,9 @@
+@@ -4652,7 +4974,9 @@
          let server_url = server.uri();
          let domain = server_url.strip_prefix("http://").unwrap();
          let server_name = <&ServerName>::try_from(domain).unwrap();
@@ -2636,7 +2646,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let well_known_mock = server
              .mock_well_known()
-@@ -4703,7 +5026,13 @@
+@@ -4703,7 +5027,13 @@
          // Now, reset the cache, and observe the endpoints being called again once.
          client.reset_well_known().await.unwrap();
  
@@ -2651,7 +2661,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Hits network again.
          assert_eq!(client.well_known_rtc_transports().await.unwrap(), rtc_foci);
-@@ -4734,10 +5063,14 @@
+@@ -4734,10 +5064,14 @@
          };
  
          let server = MatrixMockServer::new().await;
@@ -2668,7 +2678,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                  "rtc_transports": [
                      { "type": "livekit", "livekit_service_url": "https://livekit.example.com" }
-@@ -4751,9 +5084,15 @@
+@@ -4751,9 +5085,15 @@
          let client = server.client_builder().build().await;
  
          // First call hits the network.
@@ -2686,7 +2696,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(client.inner.caches.rtc_transports.value(), CachedValue::Cached(value) if !value.has_expired());
  
          drop(transports_mock);
-@@ -4762,7 +5101,9 @@
+@@ -4762,7 +5102,9 @@
          client.reset_rtc_transports();
  
          Mock::given(method("GET"))
@@ -2697,7 +2707,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                  "rtc_transports": [
                      { "type": "livekit", "livekit_service_url": "https://livekit.example.com" }
-@@ -4774,9 +5115,15 @@
+@@ -4774,9 +5116,15 @@
              .await;
  
          // Hits network again.
@@ -2715,7 +2725,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Force an expiry of the data.
          let mut ttl_value = TtlValue::new(Some(transports.clone()));
-@@ -4805,7 +5152,9 @@
+@@ -4805,7 +5153,9 @@
          // We expect it to be hit only once, despite several calls, thanks to the
          // negative caching.
          Mock::given(method("GET"))
@@ -2726,7 +2736,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                  "errcode": "M_UNRECOGNIZED",
                  "error": "Unrecognized request",
-@@ -4851,7 +5200,9 @@
+@@ -4851,7 +5201,9 @@
          };
  
          Mock::given(method("GET"))
@@ -2737,7 +2747,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(response)
              .named("transports mock")
              .expect(1)
-@@ -4862,7 +5213,9 @@
+@@ -4862,7 +5214,9 @@
      #[async_test]
      async fn test_discover_rtc_transports_prefers_the_endpoint() {
          let server = MatrixMockServer::new().await;
@@ -2748,7 +2758,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let _transports_mock = mock_rtc_transports_endpoint(&server, true).await;
  
-@@ -4878,14 +5231,19 @@
+@@ -4878,14 +5232,19 @@
  
          let client = server.client_builder().build().await;
  
@@ -2770,7 +2780,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let _transports_mock = mock_rtc_transports_endpoint(&server, false).await;
  
-@@ -4901,12 +5259,21 @@
+@@ -4901,12 +5260,21 @@
  
          // The homeserver doesn't implement the discovery endpoint, so the well-known
          // foci are used instead.
@@ -2794,7 +2804,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5051,7 +5418,10 @@
+@@ -5051,7 +5419,10 @@
              })
              .await;
  
@@ -2806,7 +2816,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(room.room_id(), room_id);
      }
  
-@@ -5080,8 +5450,12 @@
+@@ -5080,8 +5451,12 @@
              }
          });
  
@@ -2821,7 +2831,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(room.room_id(), room_id);
      }
  
-@@ -5092,7 +5466,12 @@
+@@ -5092,7 +5467,12 @@
          let room_id = room_id!("!room:example.org");
          // Room is not present so the client won't be able to find it. The call will
          // timeout.
@@ -2835,7 +2845,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5112,9 +5491,12 @@
+@@ -5112,9 +5492,12 @@
              .unwrap();
  
          // Room is locally present, but not synced, the call will timeout
@@ -2851,7 +2861,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5122,9 +5504,16 @@
+@@ -5122,9 +5505,16 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -2870,7 +2880,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Ok(true));
      }
  
-@@ -5140,7 +5529,9 @@
+@@ -5140,7 +5530,9 @@
              .mount()
              .await;
  
@@ -2881,7 +2891,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Ok(false));
      }
  
-@@ -5149,9 +5540,16 @@
+@@ -5149,9 +5541,16 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -2900,7 +2910,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Err(_));
      }
  
-@@ -5160,7 +5558,12 @@
+@@ -5160,7 +5559,12 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -2914,7 +2924,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let ret = client
              .create_room_alias(
-@@ -5199,10 +5602,14 @@
+@@ -5199,10 +5603,14 @@
  
          server.mock_room_join(target_room_id).ok().mount().await;
  
@@ -2931,7 +2941,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert!(ret.is_ok());
      }
  
-@@ -5214,10 +5621,18 @@
+@@ -5214,10 +5622,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -2952,7 +2962,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5236,10 +5651,18 @@
+@@ -5236,10 +5652,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -2973,7 +2983,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5258,10 +5681,18 @@
+@@ -5258,10 +5682,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -2994,7 +3004,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5283,7 +5714,10 @@
+@@ -5283,7 +5715,10 @@
          server.mock_room_summary().ok(room_id).never().mount().await;
  
          // We create a locally cached joined room
@@ -3006,7 +3016,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, no server endpoint was reached
          let preview = client
-@@ -5312,8 +5746,11 @@
+@@ -5312,8 +5747,11 @@
              })
              .await;
  
@@ -3020,7 +3030,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let initial_value: MediaPreviewConfigEventContent = initial_value.unwrap();
          assert_eq!(initial_value.invite_avatars, Some(InviteAvatars::Off));
-@@ -5363,8 +5800,11 @@
+@@ -5363,8 +5801,11 @@
              })
              .await;
  
@@ -3034,7 +3044,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let initial_value: MediaPreviewConfigEventContent = initial_value.unwrap();
          assert_eq!(initial_value.invite_avatars, Some(InviteAvatars::Off));
-@@ -5401,7 +5841,11 @@
+@@ -5401,7 +5842,11 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3047,7 +3057,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          assert!(initial_value.is_none());
      }
-@@ -5413,12 +5857,33 @@
+@@ -5413,12 +5858,33 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3084,7 +3094,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5438,12 +5903,33 @@
+@@ -5438,12 +5904,33 @@
              .mount()
              .await;
  
@@ -3121,7 +3131,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5462,12 +5948,33 @@
+@@ -5462,12 +5949,33 @@
              .mount()
              .await;
  
@@ -3158,7 +3168,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5475,9 +5982,23 @@
+@@ -5475,9 +5983,23 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3184,7 +3194,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let data = vec![1, 2];
          let upload_request =
-@@ -5491,7 +6012,12 @@
+@@ -5491,7 +6013,12 @@
          let media_request = SendMediaUploadRequest::new(request);
  
          let error = media_request.await.err();
@@ -3198,7 +3208,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(max, uint!(1));
          assert_eq!(current, UInt::new_wrapping(data.len() as u64));
      }
-@@ -5544,7 +6070,9 @@
+@@ -5544,7 +6071,9 @@
  
          // Call each version of the endpoint once to check the timeouts.
          let mut stream = Box::pin(
@@ -3209,7 +3219,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          );
  
          timeout(Duration::from_secs(1), async {
-@@ -5569,14 +6097,25 @@
+@@ -5569,14 +6098,25 @@
          let response = SyncResponseBuilder::default()
              .add_joined_room(JoinedRoomBuilder::default().add_state_event(f.member(user_id)))
              .add_global_account_data(
@@ -3238,7 +3248,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5594,14 +6133,25 @@
+@@ -5594,14 +6134,25 @@
                      .add_state_event(f.member(user_id).invited(user_id).display_name("example")),
              )
              .add_global_account_data(
@@ -3267,7 +3277,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5623,14 +6173,25 @@
+@@ -5623,14 +6174,25 @@
                  JoinedRoomBuilder::default().add_state_event(f.member(user_id).leave()),
              )
              .add_global_account_data(
@@ -3296,7 +3306,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5640,7 +6201,10 @@
+@@ -5640,7 +6202,10 @@
  
          server.mock_get_device().ok().expect(1).mount().await;
  
@@ -3308,7 +3318,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5648,7 +6212,10 @@
+@@ -5648,7 +6213,10 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3320,7 +3330,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5658,7 +6225,10 @@
+@@ -5658,7 +6226,10 @@
  
          server.mock_get_device().error500().expect(1).mount().await;
  
@@ -3332,7 +3342,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5708,8 +6278,12 @@
+@@ -5708,8 +6279,12 @@
          macro_rules! assert_key_count {
              ($client: ident, $count:literal) => {{
                  let machine = $client.olm_machine().await;
@@ -3347,7 +3357,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
                  assert_eq!(uploaded_key_counts, $count)
              }};
          }
-@@ -5762,7 +6336,12 @@
+@@ -5762,7 +6337,12 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3361,7 +3371,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // In the beginning there were no uploaded keys.
          assert_key_count!(client, 0);
-@@ -5793,7 +6372,9 @@
+@@ -5793,7 +6373,9 @@
          let client = server.client_builder().build().await;
  
          Mock::given(method("GET"))
@@ -4315,6 +4325,29 @@ diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod
  
      #[async_test]
      async fn test_write_to_storage() {
+diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
+--- a/src/event_cache/mod.rs
++++ b/src/event_cache/mod.rs
+@@ -806,7 +806,7 @@
+ 
+     use super::{EventCacheError, RoomEventCacheGenericUpdate};
+     use crate::test_utils::{
+-        assert_event_matches_msg, client::MockClientBuilder, logged_in_client,
++        assert_event_matches_msg, logged_in_client, mocks::MatrixMockServer,
+     };
+ 
+     #[async_test]
+@@ -1096,7 +1096,9 @@
+     #[cfg(not(target_family = "wasm"))]
+     #[async_test]
+     async fn test_no_refcycle_event_cache_tasks() {
+-        let client = MockClientBuilder::new(None).build().await;
++        // Modified for Bloat: keep background requests on an owned loopback server.
++        let server = MatrixMockServer::new().await;
++        let client = server.client_builder().build().await;
+ 
+         // Wait for the init tasks to die.
+         sleep(Duration::from_secs(1)).await;
 diff -ruN a/src/http_client/mod.rs b/src/http_client/mod.rs
 --- a/src/http_client/mod.rs
 +++ b/src/http_client/mod.rs

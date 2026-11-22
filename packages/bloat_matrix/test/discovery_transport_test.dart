@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:bloat_matrix/bloat_matrix.dart';
 import 'package:test/test.dart';
 
+import 'store_fixture.dart';
+
 const _username = 'fixture-discovery-user';
 const _password = 'fixture-discovery-password';
 const _secret = 'fixture-discovery-store-secret-at-least-32-bytes';
@@ -113,7 +115,7 @@ Future<void> _checkDiscovery({
       // The expected discovery failure was checked above. Closing the server
       // also settles a request that exceeded the main deadline where possible.
     }
-    await directory.delete(recursive: true);
+    await deleteFixtureStore(directory);
   }
 }
 

@@ -122,6 +122,10 @@ preparation, immediately before submission. Taskbar overlays retain the current
 count until the shell reports
 that its button exists, and are reapplied after Explorer recreates it.
 
+Windows may first record an unpackaged app's notification setting when it receives
+the first toast. Until then, Bloat reports an unknown setting and can submit an
+eligible toast. A denied setting suppresses submission.
+
 The per-user Start menu shortcut carries the AppUserModelID and toast activator.
 COM registration points to the quoted executable with `-Embedding`; protocol
 registration uses the app-supplied callback verb and a quoted `%1`. Registration
@@ -270,7 +274,7 @@ dart tool/validate_windows.dart
 ```
 
 Use CMake/CTest 3.21 or later for the JUnit report. This command checks the actual
-Windows CPU with `IsWow64Process2`, records the toolchain, executes all nine
+Windows CPU with `IsWow64Process2`, records the toolchain, executes all ten
 native fixtures, checks their PE architectures, independently rebuilds the
 pinned Matrix source through WSL and verifies `dnix.lock`, runs analysis and
 Flutter/tool tests and the disposable installer transactions under Windows

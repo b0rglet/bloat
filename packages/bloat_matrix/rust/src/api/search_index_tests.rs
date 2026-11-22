@@ -516,11 +516,9 @@ async fn threads_malformed_edits_redactions_and_disk_only_decryption_are_indexed
     assert!(drain(&mut ignored).is_empty());
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn initial_index_resumes_after_restore_and_rebuilds_missing_derived_data() {
+async fn restore_and_rebuild_index(directory: &std::path::Path) {
     let fixture = Fixture::new(30, 40);
-    let directory = tempfile::tempdir().unwrap();
-    let first = client(&fixture, directory.path(), true).await;
+    let first = client(&fixture, directory, true).await;
     seed(&first, 2400).await;
     let index = first.local_search_index().unwrap();
     let progress = index.catch_up_batch().await.unwrap();
@@ -530,8 +528,9 @@ async fn initial_index_resumes_after_restore_and_rebuilds_missing_derived_data()
     let session = ChatSession::from_client(first).await.unwrap();
     session.shutdown().await;
     drop(session);
-    let restored = client(&fixture, directory.path(), false).await;
+    let restored = client(&fixture, directory, false).await;
     assert!(old_index.catch_up_batch().await.is_err());
+    drop(old_index);
     let index = prepared(&restored).await;
     let mut snapshot = index
         .snapshot_newest(vec![room().to_owned()], "commonneedle".into())
@@ -543,8 +542,8 @@ async fn initial_index_resumes_after_restore_and_rebuilds_missing_derived_data()
     let session = ChatSession::from_client(restored).await.unwrap();
     session.shutdown().await;
     drop(session);
-    std::fs::remove_dir_all(directory.path().join("local-message-search-v3")).unwrap();
-    let rebuilt = client(&fixture, directory.path(), false).await;
+    std::fs::remove_dir_all(directory.join("local-message-search-v3")).unwrap();
+    let rebuilt = client(&fixture, directory, false).await;
     let index = prepared(&rebuilt).await;
     assert_eq!(
         drain(
@@ -556,6 +555,21 @@ async fn initial_index_resumes_after_restore_and_rebuilds_missing_derived_data()
         .len(),
         2400
     );
+    drop(index);
+    rebuilt.close_local_search().await;
+}
+
+#[test]
+fn initial_index_resumes_after_restore_and_rebuilds_missing_derived_data() {
+    let directory = tempfile::tempdir().unwrap();
+    // Finish SDK background tasks before reading every persisted byte. Windows
+    // enforces SQLite's byte-range locks even on a separate read-only handle.
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(restore_and_rebuild_index(directory.path()));
     fn check_tree(path: &std::path::Path) {
         for entry in std::fs::read_dir(path).unwrap() {
             let path = entry.unwrap().path();

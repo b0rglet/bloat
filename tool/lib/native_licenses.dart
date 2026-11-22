@@ -202,13 +202,15 @@ Future<List<int>> _crate(
   String version,
   String expected,
   Directory root,
-  Directory cargoHome,
+  Directory? cargoHome,
 ) async {
-  final cache = Directory('${cargoHome.path}/registry/cache');
+  final cache = cargoHome == null
+      ? null
+      : Directory(p.join(cargoHome.path, 'registry', 'cache'));
   final candidates = <File>[
     File('${root.path}/.tools/sdk-upstream/$name-$version.crate'),
   ];
-  if (await cache.exists()) {
+  if (cache != null && await cache.exists()) {
     final directories =
         await cache
               .list(followLinks: false)
@@ -458,10 +460,12 @@ Future<NativeLicenseSnapshot> buildNativeLicenseSnapshot({
       packageTargets.putIfAbsent(key, () => <String>{}).add(target);
     }
   }
-  cargoHome ??= Directory(
-    Platform.environment['CARGO_HOME'] ??
-        '${Platform.environment['HOME']}/.cargo',
-  );
+  final userHome =
+      Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'];
+  final cargoPath =
+      Platform.environment['CARGO_HOME'] ??
+      (userHome == null ? null : p.join(userHome, '.cargo'));
+  if (cargoPath != null) cargoHome ??= Directory(cargoPath);
   final lock = await File('${root.path}/packages/bloat_matrix/rust/Cargo.lock')
       .readAsBytes();
   final checksums = _lockChecksums(utf8.decode(lock));

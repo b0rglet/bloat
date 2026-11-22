@@ -595,7 +595,7 @@ void Transfers() {
     if (!worked || result.starts != 1 || result.ends != 1 ||
         result.wrong_thread || !result.destroyed ||
         result.result != (mode == 2 ? S_OK : E_ABORT) ||
-        result.effect != (mode == 2 ? DROPEFFECT_COPY : DROPEFFECT_NONE))
+        result.effect != static_cast<DWORD>(mode == 2 ? DROPEFFECT_COPY : DROPEFFECT_NONE))
       throw 1;
   }
 }

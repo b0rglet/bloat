@@ -780,7 +780,7 @@ class _AccountContentState extends State<AccountContent> {
                       child: const Text('Request notification permission'),
                     ),
                   ] else if (prefs.enabled &&
-                      (!status.authorized || alertsOff)) ...[
+                      (!status.canAttemptDelivery || alertsOff)) ...[
                     Text(
                       alertsOff
                           ? 'Notification alerts are turned off in macOS. Choose a notification style for Bloat in System Settings.'

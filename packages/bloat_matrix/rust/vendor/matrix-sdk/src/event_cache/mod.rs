@@ -806,7 +806,7 @@ mod tests {
 
     use super::{EventCacheError, RoomEventCacheGenericUpdate};
     use crate::test_utils::{
-        assert_event_matches_msg, client::MockClientBuilder, logged_in_client,
+        assert_event_matches_msg, logged_in_client, mocks::MatrixMockServer,
     };
 
     #[async_test]
@@ -1096,7 +1096,9 @@ mod tests {
     #[cfg(not(target_family = "wasm"))]
     #[async_test]
     async fn test_no_refcycle_event_cache_tasks() {
-        let client = MockClientBuilder::new(None).build().await;
+        // Modified for Bloat: keep background requests on an owned loopback server.
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
 
         // Wait for the init tasks to die.
         sleep(Duration::from_secs(1)).await;

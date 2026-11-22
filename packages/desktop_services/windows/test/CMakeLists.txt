@@ -32,6 +32,7 @@ if(WIN32)
     ../windows_files.cpp ../windows_data_transfer.cpp ../windows_shell.cpp ../desktop_codec.cpp ../protected_store.cpp ../startup_router.cpp ../../common/notification_gate.cpp)
   target_link_libraries(windows_services_native_test PRIVATE crypt32 advapi32 shell32 ole32 oleaut32 uuid user32 gdi32 propsys runtimeobject windowscodecs)
   set_tests_properties(windows_services_native_test PROPERTIES TIMEOUT 30)
+  file(TO_CMAKE_PATH "${BLOAT_FLUTTER_SOURCE}" BLOAT_FLUTTER_SOURCE)
   set(FLUTTER_PLATFORM "${BLOAT_FLUTTER_SOURCE}/engine/src/flutter/shell/platform")
   if(NOT EXISTS "${FLUTTER_PLATFORM}/windows/public/flutter_windows.h")
     message(FATAL_ERROR "Runner fixtures require -DBLOAT_FLUTTER_SOURCE=<matching Flutter SDK checkout>")
@@ -52,6 +53,10 @@ if(WIN32)
   target_compile_definitions(windows_runner_native_test PRIVATE FLUTTER_DESKTOP_LIBRARY NOMINMAX)
   if(MSVC)
     target_compile_options(windows_runner_native_test PRIVATE /wd4100)
+    # Flutter's test stub initializes a uint64_t handle with the -1 sentinel.
+    set_source_files_properties(
+      "${FLUTTER_PLATFORM}/common/client_wrapper/testing/stub_flutter_api.cc"
+      PROPERTIES COMPILE_OPTIONS /wd4245)
   endif()
   target_link_libraries(windows_runner_native_test PRIVATE crypt32 advapi32 shell32
     ole32 oleaut32 uuid user32 gdi32 propsys runtimeobject windowscodecs dwmapi)

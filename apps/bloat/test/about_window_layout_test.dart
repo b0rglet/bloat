@@ -41,11 +41,17 @@ class _Bundle extends CachingAssetBundle {
   }
 }
 
-// The font that renders Bloat's `.AppleSystemUIFont` text on this host. Linux
-// has no such family, so fontconfig substitutes the desktop's sans-serif font.
+// Use the host UI font for Cupertino text so layout tests use real glyph metrics.
 Future<File?> _systemUiFont() async {
   final macos = File('/System/Library/Fonts/SFNS.ttf');
   if (macos.existsSync()) return macos;
+  if (Platform.isWindows) {
+    final fonts = Platform.environment['WINDIR'];
+    if (fonts != null) {
+      final font = File('$fonts/Fonts/segoeui.ttf');
+      if (font.existsSync()) return font;
+    }
+  }
   if (!Platform.isLinux) return null;
   try {
     final match = await Process.run('fc-match', [

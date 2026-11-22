@@ -116,7 +116,7 @@ std::optional<Activation> DecodeActivation(const std::vector<std::uint8_t>& fram
     for (int shift = 0; shift != 32; shift += 8) value |= static_cast<std::uint32_t>(frame[position++]) << shift;
     return value;
   };
-  if (word() != 0x31415344) return std::nullopt;
+  if (word() != 0x31415344u) return std::nullopt;
   const auto kind = word();
   if (!kind || *kind < 1 || *kind > 3) return std::nullopt;
   Activation value{static_cast<ActivationKind>(*kind), {}, {}, {}, {}};

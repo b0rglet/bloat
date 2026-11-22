@@ -765,7 +765,7 @@ async fn dispatch(
             let b = r.string()?;
             reply!(session(handle)?.retry_message(a, b).await?);
         }
-        10 => reply!(session(handle)?.shutdown().await),
+        10 => reply!(session(handle)?.try_shutdown().await?),
         90 => reply!(session(handle)?.prepare_shutdown().await?),
         91 => reply!(session(handle)?.cancel_shutdown().await),
         11 => reply!(session(handle)?.logout().await?),

@@ -211,11 +211,12 @@ Future<void> checkSdkPatches({
       final patch = File('${patches.path}/${entry.key}.patch');
       if (generate) {
         await _copySdkTree(vendor, Directory('${temporary.path}/b'));
-        final result = await Process.run('diff', [
-          '-ruN',
-          'a',
-          'b',
-        ], workingDirectory: temporary.path);
+        final result = await Process.run(
+          'diff',
+          ['-ruN', 'a', 'b'],
+          workingDirectory: temporary.path,
+          stdoutEncoding: utf8,
+        );
         if (result.exitCode != 0 && result.exitCode != 1) {
           throw const ToolFailure('Could not generate SDK delta.');
         }

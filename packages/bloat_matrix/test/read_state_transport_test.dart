@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:bloat_matrix/bloat_matrix.dart';
 import 'package:test/test.dart';
 
+import 'store_fixture.dart';
+
 const _room = '!read:localhost';
 const _user = '@fixture:localhost';
 const _event = r'$read-event';
@@ -57,7 +59,7 @@ class _Fixture {
       } else {
         fixture.stopped.complete();
         await fixture.server.close(force: true);
-        await fixture.directory.delete(recursive: true);
+        await deleteFixtureStore(fixture.directory);
       }
       rethrow;
     }
@@ -193,7 +195,7 @@ class _Fixture {
     } finally {
       session.dispose();
       await server.close(force: true);
-      await directory.delete(recursive: true);
+      await deleteFixtureStore(directory);
     }
   }
 }

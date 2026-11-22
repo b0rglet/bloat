@@ -70,6 +70,12 @@ class DesktopStatus {
   final bool focused, alerts, sound, badge;
   bool get authorized =>
       permission == 'authorized' || permission == 'provisional';
+  // Windows may have no per-app setting until it processes the first toast.
+  // The native channel rechecks permission and Windows enforces delivery policy.
+  bool get canAttemptDelivery =>
+      authorized ||
+      (defaultTargetPlatform == TargetPlatform.windows &&
+          permission == 'unknown');
   factory DesktopStatus.fromMap(Map<dynamic, dynamic> value) => DesktopStatus(
     permission: value['permission'] as String? ?? 'unavailable',
     preferences: NotificationPreferences.fromMap(

@@ -10,6 +10,8 @@ import 'package:bloat_matrix/src/ffi/transport.dart';
 import 'package:bloat_matrix/src/ffi/wire.dart';
 import 'package:test/test.dart';
 
+import 'store_fixture.dart';
+
 const _secret = 'fixture-device-removal-store-secret-at-least-32-bytes';
 
 Matcher _error(CoreErrorKind kind) =>
@@ -43,7 +45,7 @@ class _Fixture {
       return fixture;
     } catch (_) {
       await fixture.server.close(force: true);
-      await fixture.directory.delete(recursive: true);
+      await deleteFixtureStore(fixture.directory);
       rethrow;
     }
   }
@@ -140,7 +142,7 @@ class _Fixture {
     } finally {
       session.dispose();
       await server.close(force: true);
-      await directory.delete(recursive: true);
+      await deleteFixtureStore(directory);
     }
   }
 }

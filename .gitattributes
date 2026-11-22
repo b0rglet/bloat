@@ -10,7 +10,14 @@ packages/bloat_matrix/rust/** -text
 # Unified patch context can include blank final lines and tab-indented source.
 *.patch whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
 
-# License texts retain original line endings and spacing for checksum checks.
+# Packaging verifies the checked-out bytes of these assets against the inventory.
+/LICENSE text eol=lf
+/apps/bloat/assets/emoji/emoji-test.txt text eol=lf
+/apps/bloat/assets/licenses/notices.json text eol=lf
+/licenses/native/*.json text eol=lf
+/licenses/source-assets/*.json text eol=lf
+/licenses/source-assets/*.txt text eol=lf
+# Upstream supplements retain their original bytes and spacing.
 licenses/native/supplements/*.txt -text whitespace=-blank-at-eol,-blank-at-eof
 
 # Preserve these upstream files byte-for-byte. The offline SDK patch check

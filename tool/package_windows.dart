@@ -181,6 +181,7 @@ const _systemDlls = {
   'shell32.dll',
   'shlwapi.dll',
   'ucrtbase.dll',
+  'uiautomationcore.dll',
   'urlmon.dll',
   'user32.dll',
   'userenv.dll',
