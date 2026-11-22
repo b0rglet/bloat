@@ -773,10 +773,10 @@ bash tool/run.sh -d macos
 The run helper selects the installed Xcode for the current process on macOS. It
 does not change `xcode-select` or the machine's default Rust toolchain. Flutter
 build hooks compile, hash-check and bundle the Rust library. Nix is required.
-macOS ARM64 and Windows/Linux x86_64/ARM64 have native reference hashes. Windows
-OS services and Linux notification/focus services are implemented; see the
-platform guides for the remaining runtime acceptance. Intel macOS still needs
-native hash generation and platform testing.
+macOS, Windows and Linux each have x86_64 and ARM64 native reference hashes.
+Windows OS services and Linux notification/focus services are implemented.
+See the platform guides for remaining runtime acceptance, including testing
+the macOS app on Intel hardware.
 See [source-only build instructions](native-ffi.md) before changing Rust or its
 toolchain; missing hashes and mismatches fail the build.
 
@@ -784,9 +784,8 @@ After a Flutter upgrade, Xcode may report that a `FlutterMacOS` header changed
 after its Swift module was compiled. Run `fvm flutter clean` from `apps/bloat`
 to clear the old build products, then run the usual build again.
 
-For profile/release macOS commands, set `FLUTTER_MACOS_ARM64_ONLY=true` in the
-command's environment while ARM64 is the sole verified macOS target. Flutter
-otherwise requests a universal binary and the Intel native hash check correctly fails.
+Flutter normally requests a universal macOS release. For an Apple Silicon-only
+local build, set `FLUTTER_MACOS_ARM64_ONLY=true` in the command's environment.
 For Linux dependencies, native service tests and remaining port work, follow
 the [Linux guide](linux-support.md). For Windows, follow
 the [Windows setup and acceptance guide](windows-support.md), including the

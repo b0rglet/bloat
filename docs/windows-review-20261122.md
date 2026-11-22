@@ -1,8 +1,8 @@
 # Windows follow-up review, 2026-11-22
 
-Reviewed `02cc89a` against the [November 21 review](windows-review-20261121.md). Hold the merge until the desktop native hashes verify. The Windows SQLite fix addresses explicit shutdown. Failed sign-in still has a path that abandons an unregistered store.
+Both findings are resolved. The [failed sign-in recheck](#independent-recheck-of-0743a96) and the [six-target native rebuild](#six-target-native-rebuild) record the verification. The original findings below describe `02cc89a` and follow up on the [November 21 review](windows-review-20261121.md).
 
-## Open findings
+## Findings at `02cc89a`
 
 **P1 · The native lock rejects both Linux libraries built from this revision.** The branch updates both Windows hashes and retains the three hashes from `master` for the other desktop targets. I cross-compiled both Linux libraries from `02cc89a` on Apple Silicon with the pinned flake. The build hook requires an exact SHA-256 match before Flutter can bundle either library. [Native lock](../packages/bloat_matrix/dnix.lock)
 
@@ -76,3 +76,31 @@ Both Linux flake targets resolved to the same local source-build outputs as
 in the preceding review. I rehashed both files and confirmed both mismatches
 in the table above. All three entries still need an update and an independent
 verification build. [Native lock](../packages/bloat_matrix/dnix.lock)
+
+## Six-target native rebuild
+
+**P1 is resolved in native release `018806e0f4d1`.** The Windows changes touched
+the shared Rust shutdown path and SQLite store code. The lock updater replaced
+only the two Windows entries it was asked to build. The macOS and Linux entries
+therefore still described the previous source. Intel macOS was already declared
+in `dnix.json` and had never had a reference hash.
+
+Starting from `48f7b2c`, the dependency review also identified a stack exhaustion
+advisory in `url` 2.5.8. The production and vendored test locks now use 2.5.9.
+`cargo audit` reported zero known vulnerabilities in the production lock, four
+unmaintained dependency warnings and the previously reviewed `lru` warning.
+[RustSec advisory](https://github.com/RustSec/advisory-db/blob/main/crates/url/RUSTSEC-2026-0592.md)
+and [Tantivy usage review](native-ffi.md#search-dependency-advisory-review).
+
+On Apple Silicon, the pinned recipe built the Rust tree
+`ab303641ac60ed5206d7a117142e98e76240e236` for both x86-64 and ARM64 on
+macOS, Linux and Windows. An independent build of each of the six produced the
+same SHA-256 as its reference. The resulting Mach-O, ELF and PE libraries also
+had the expected CPU architectures. [Verified hashes](../packages/bloat_matrix/dnix.lock)
+
+The Apple Silicon dylib loaded and reported ABI 32. Rust formatting and Clippy
+passed, as did 187 core tests, 42 SQLite close/reopen tests, the encrypted
+round-trip and restore test, and 21 loopback Matrix scenarios. All 60 Matrix
+package tests and 1,462 Flutter app tests passed on macOS. The app suite skipped
+two Windows-only tests. This run exercised the Apple Silicon library at runtime
+and cross-compiled the other five.

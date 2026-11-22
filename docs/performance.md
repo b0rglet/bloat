@@ -398,8 +398,7 @@ bash tool/profile_macos.sh
 ```
 
 The helper selects ARM64 for this run using `FLUTTER_MACOS_ARM64_ONLY`, without
-changing global Flutter settings. ARM64 is currently the only verified macOS
-native hash; an unverified Intel source build remains an error.
+changing global Flutter settings.
 
 The runner uses a profile build and the full desktop shell with 1,000 room
 summaries and 100,000 generated historical messages. Only the loaded window is

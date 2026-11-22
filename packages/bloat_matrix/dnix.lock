@@ -1,11 +1,12 @@
 {
-  "release": "f20c9e404da6",
+  "release": "018806e0f4d1",
   "date": "2026-11-22",
   "files": {
-    "aarch64-apple-darwin/libbloat_core.dylib": "727fddb7108cbca19ae7b851bed1296d6b1c713eecb5886c34ad44f7b593af2c",
-    "x86_64-pc-windows-msvc/bloat_core.dll": "5642e19508fce95672f58c96660f542ecb6462e74292198c951324eaaeded236",
-    "aarch64-pc-windows-msvc/bloat_core.dll": "64153d8b56fbcd579ee280b31b0dcc4f6eb94c63c7657a7ef3356527d1b8deed",
-    "x86_64-unknown-linux-gnu/libbloat_core.so": "0065204956bb1a274a71bdee725776ddcd40a6b28d29a3147c9b747dc8ad9f51",
-    "aarch64-unknown-linux-gnu/libbloat_core.so": "747e1124091d6b5254012aa2ff001b41dd99d59b3f5918576383c467dbc53561"
+    "aarch64-apple-darwin/libbloat_core.dylib": "344ca8cd3f14053d63f8428be18241a8302931a02903080a7070283b99326c1c",
+    "x86_64-pc-windows-msvc/bloat_core.dll": "8ecb170a1ee0e7171f717c4410c1d6fe52663bfcdf00ed5b9f7b73ca4ee4a43f",
+    "aarch64-pc-windows-msvc/bloat_core.dll": "033b93549abd648181702d4c54f09f8294f80ea99cdde0119025aa3bbe928c02",
+    "x86_64-unknown-linux-gnu/libbloat_core.so": "3f5de24848933c53bf1e772fe49216357449d3c974d1aafac878b68c700e2ae2",
+    "aarch64-unknown-linux-gnu/libbloat_core.so": "6e5d5044865fe9a6daaf53007654cc363d39870778160bc958d35c20bf53b383",
+    "x86_64-apple-darwin/libbloat_core.dylib": "3da617f539d3d3cdae33706f840eafde05ddf1542094bff743dd30de6ec7c472"
   }
 }

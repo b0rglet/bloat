@@ -46,15 +46,17 @@ disabled by the local launcher.
 Nix flakes include locally Git-tracked inputs. Stage the Rust sources, config,
 and flake files locally before building; no commit or remote operation is
 required. The build refuses omitted native inputs. Toolchain/config/source
-changes require deliberately updating every locked target and verifying a
-second independent compilation. On Apple Silicon, rebuild the currently locked
-desktop targets together:
+changes require an independent second compilation. The lock updater preserves
+the old hash for each target omitted from its arguments. When shared Rust
+inputs change, rebuild and verify every target declared in `dnix.json`.
+On Apple Silicon, run:
 
 ```bash
 cd packages/bloat_matrix
 # Run these scripts directly; dart run would invoke the hook first.
 bloat_targets=(
   aarch64-apple-darwin
+  x86_64-apple-darwin
   x86_64-unknown-linux-gnu
   aarch64-unknown-linux-gnu
   x86_64-pc-windows-msvc
@@ -65,6 +67,10 @@ for bloat_target in "${bloat_targets[@]}"; do
   dart tool/verify_native.dart "$bloat_target"
 done
 ```
+
+The native license inventory uses the targets in `dnix.lock`. After adding a
+target, run `dart tool/native_licenses.dart --generate` from the repository
+root and review the inventory alongside the lock.
 
 `verify_native.dart` bypasses the package's local artifact cache and does not
 update the lock. On Apple targets this runs the source compiler again. On

@@ -618,6 +618,18 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "fastrand"
  version = "2.5.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -711,9 +929,9 @@
+ 
+ [[package]]
+ name = "form_urlencoded"
+-version = "1.2.2"
++version = "1.2.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
++checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
+ dependencies = [
+  "percent-encoding",
+ ]
 @@ -728,6 +946,16 @@
  ]
  
@@ -1496,7 +1508,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "textwrap",
-@@ -2992,7 +3607,7 @@
+@@ -2992,15 +3607,15 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
  dependencies = [
@@ -1505,6 +1517,16 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "ctutils",
  ]
  
+ [[package]]
+ name = "url"
+-version = "2.5.8"
++version = "2.5.9"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
++checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
+ dependencies = [
+  "form_urlencoded",
+  "idna",
 @@ -3022,6 +3637,12 @@
  checksum = "c8232dd3cdaed5356e0f716d285e4b40b932ac434100fe9b7e0e8e935b9e6246"
  
