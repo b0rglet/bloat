@@ -476,6 +476,11 @@ void TestDrops() {
   files.DropUris({std::string("file://localhost") + Path("dropped.txt")});
   Until([&] { return drops.size() == 5; });
   assert(ReadAll(files, drops[4].first.files[0]) == "dropped");
+  // Some sources name this computer by its host name.
+  files.DropUris({std::string("file://") + g_get_host_name() + Path("dropped.txt")});
+  Until([&] { return drops.size() == 6; });
+  assert(drops[5].first.status == Status::kSucceeded);
+  assert(ReadAll(files, drops[5].first.files[0]) == "dropped");
   assert(g_remove(Path("dropped.txt").c_str()) == 0);
 }
 

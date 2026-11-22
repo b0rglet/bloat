@@ -164,7 +164,10 @@ std::vector<std::string> LocalPaths(const std::vector<std::string>& uris) {
     if (paths.size() == LinuxFiles::kMaxCount) throw FileFailure{"Choose at most four files."};
     g_autofree char* host = nullptr;
     g_autofree char* path = g_filename_from_uri(uri.c_str(), &host, nullptr);
-    if (path == nullptr || (host != nullptr && g_ascii_strcasecmp(host, "localhost") != 0))
+    // Some sources name this computer explicitly, as "localhost" or its host
+    // name. Any other host is another computer.
+    if (path == nullptr || (host != nullptr && g_ascii_strcasecmp(host, "localhost") != 0 &&
+                            g_ascii_strcasecmp(host, g_get_host_name()) != 0))
       throw FileFailure{"Only files on this computer can be attached."};
     paths.emplace_back(path);
   }
