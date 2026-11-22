@@ -97,16 +97,14 @@ void main() {
       List<Map<String, dynamic>> cards() =>
           calls().where((call) => call.containsKey('notify')).toList();
       // Cards the server still shows, keyed by server process and ID.
-      List<Map<String, dynamic>> visible() {
-        final closed = {
-          for (final call in calls())
-            if (call.containsKey('close')) '${call['pid']}:${call['close']}',
-        };
-        return cards()
-            .where(
-              (card) => !closed.contains('${card['pid']}:${card['notify']}'),
-            )
-            .toList();
+      List<Map<String, dynamic>> visible([List<Map<String, dynamic>>? events]) {
+        final active = <(int, int), Map<String, dynamic>>{};
+        for (final call in events ?? calls()) {
+          final pid = call['pid'] as int;
+          if (call['notify'] case final int id) active[(pid, id)] = call;
+          if (call['close'] case final int id) active.remove((pid, id));
+        }
+        return active.values.toList();
       }
 
       Future<String> xdotool(List<String> arguments) async {
@@ -210,6 +208,13 @@ void main() {
         report['server_activated'] = true;
 
         await focus(true);
+        await until(
+          () =>
+              chat.selection.value?.id == room &&
+              chat.viewAtLiveEnd.value &&
+              !chat.conversationObscured.value,
+          'the focused room has painted its live timeline',
+        );
         await send();
         expect(cards(), isEmpty);
         report['focused_conversation_suppressed'] = true;
@@ -232,8 +237,16 @@ void main() {
         expect(card['suppress_sound'], isFalse);
         report['named_sound'] = true;
 
+        final beforeBurst = calls().length;
         await send(count: 3);
-        await until(() => visible().length == 1, 'one card per conversation');
+        await until(() {
+          final events = calls();
+          final showing = visible(events);
+          return showing.length == 1 &&
+              events
+                  .skip(beforeBurst)
+                  .any((call) => identical(call, showing.single));
+        }, 'a new notification from the burst is the only visible card');
         report['coalesced_one_card'] = true;
 
         // A click while minimized brings the same window forward in the other

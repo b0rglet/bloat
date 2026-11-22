@@ -437,8 +437,22 @@ class DesktopFiles {
   /// Cancellation throws DesktopException(cancelled); absent clipboard files return an empty list.
   Future<List<DesktopFile>> pick() async =>
       _decodeFiles((await _invokeForView<List>(_viewId, 'files.pick'))!);
-  Future<List<DesktopFile>> paste() async =>
-      _decodeFiles((await _invokeForView<List>(_viewId, 'files.paste'))!);
+
+  /// On Linux, a URI selection can carry link text without a plain-text target.
+  Future<List<DesktopFile>> paste({ValueChanged<String>? onText}) async {
+    final includeText =
+        onText != null && defaultTargetPlatform == TargetPlatform.linux;
+    final value = await _invokeForView<Object>(
+      _viewId,
+      'files.paste',
+      includeText ? {'includeText': true} : null,
+    );
+    if (includeText && value is String) {
+      onText(value);
+      return const [];
+    }
+    return _decodeFiles(value as List);
+  }
 
   /// Copy the first frame at its original resolution. Clipboard pixels use
   /// straight RGBA on the wire, including for formats with transparency.

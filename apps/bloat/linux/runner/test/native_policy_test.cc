@@ -130,19 +130,22 @@ void TestPreferences() {
 }
 
 void TestDeadlineCancellation() {
-  std::atomic<int> fired{0};
-  bloat::AppQuitDeadline deadline([&] { ++fired; });
+  std::atomic<int> fired{0}, cleaned{0};
+  std::atomic<bool> staged{true};
+  bloat::AppQuitDeadline deadline([&] { ++fired; }, [&] { ++cleaned; },
+                                  [&] { return staged.load(); });
   deadline.Arm();
   assert(deadline.armed());
-  deadline.Cancel();
+  assert(deadline.Cancel());
   std::this_thread::sleep_for(std::chrono::milliseconds(250));
   assert(!deadline.armed());
-  assert(fired == 0);
+  assert(fired == 0 && cleaned == 0);
+  staged = false;
   deadline.Arm();
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   deadline.Arm();
   std::this_thread::sleep_for(std::chrono::milliseconds(150));
-  assert(fired == 1);  // Repeated quit must not push the original deadline back.
+  assert(fired == 1 && cleaned == 0);  // Repeated quit preserves the original deadline.
 }
 
 void TestBlockedMainThreadQuit() {

@@ -859,7 +859,8 @@ void RunActivation() {
   const std::string root = directory, services = root + "/services", record = root + "/posts";
   CHECK(g_mkdir(services.c_str(), 0700) == 0);
   const auto service = std::string("[D-BUS Service]\nName=org.freedesktop.Notifications\nExec=") +
-                       NOTIFICATION_DAEMON_FIXTURE + " --record " + record + "\n";
+                       NOTIFICATION_DAEMON_FIXTURE + " --record " + record +
+                       " --fail-once " + root + "/fail-once\n";
   CHECK(g_file_set_contents((services + "/org.freedesktop.Notifications.service").c_str(),
                             service.c_str(), -1, nullptr));
   auto* bus = g_test_dbus_new(G_TEST_DBUS_NONE);
@@ -914,9 +915,19 @@ void RunActivation() {
     const auto started = owner_pid();
     CHECK(started != 0);
     // The daemon exits, as after `killall dunst` or an idle timeout.
+    const auto fail_once = root + "/fail-once";
+    CHECK(g_file_set_contents(fail_once.c_str(), "", 0, nullptr));
     CHECK(kill(static_cast<pid_t>(started), SIGTERM) == 0);
     Until([&] { return owner_pid() == 0; });
     Drain();
+    bool unavailable = false;
+    notifications.Settings([&](auto error, auto value) {
+      CHECK(error == LinuxNotificationError::kNone && !value.available);
+      unavailable = true;
+    });
+    Until([&] { return unavailable; });
+    CHECK(!g_file_test(fail_once.c_str(), G_FILE_TEST_EXISTS) && owner_pid() == 0);
+    g_usleep(G_TIME_SPAN_SECOND);
     post("second");
     Until([&] { return posts() == "first\nsecond\n"; });
     const auto restarted = owner_pid();

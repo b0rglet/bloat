@@ -14,7 +14,7 @@ hash is a build failure, never permission to use an unverified library.
 | Focus and window actions | The same plugin observes the primary GTK window. Focus/read exposure does not depend on notification permission. |
 | Delivery and click admission | `desktop_services/common/notification_gate.*`, shared with Windows. Matrix/account/read/mute/preview decisions stay in Bloat. |
 | Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. The window maps on Flutter's first frame, or after 10 seconds without one, so a renderer that never draws cannot hide the lease holder. |
-| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit. Flutter 3.47 runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself; the desktop's not-responding prompt then offers to force quit. |
+| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit until final cleanup commits. If a named export needs cleanup, the runner reserves the last 50 ms for it. Flutter 3.47 runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself; the desktop's not-responding prompt then offers to force quit. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
 | Settings and About | Panels inside the main window; Linux Bloat has one window. See [Settings and About](#settings-and-about). |
@@ -35,8 +35,8 @@ It uses the desktop's session bus and supports normal service activation when a
 daemon starts on demand. When no daemon owns the name (a lazily launched
 daemon such as dunst or mako that has exited or idled out), the next request
 asks the bus to start it (`StartServiceByName`, bounded like other calls) and
-continues with the new daemon; without an activatable daemon, notifications
-are unavailable until one appears. It handles daemon replacement, delayed replies, failed
+continues with the new daemon. After a failed start, a later request can retry
+once a one-second cooldown expires. An owner change clears the cooldown immediately. It handles daemon replacement, delayed replies, failed
 withdrawal/retry, account revocation, replacement cards and per-conversation focus
 suppression. Text is escaped when the server accepts markup. A card that may
 play a sound names `message-new-instant` from the sound theme
@@ -107,7 +107,8 @@ threads and replies on the GTK thread.
   then images: `image/png` as is, any other GdkPixbuf format converted to PNG
   (`clipboard.png`). With neither, the composer pastes text as usual, and so it
   does for a URI list of only web links (`http`, `https`, `mailto`, `matrix`),
-  as a browser's Copy Link offers. Only local files can be attached: a file URI
+  as a browser's Copy Link offers. For those links, the composer prefers the offered
+  text and otherwise inserts the URI list, one link per line. Scheme matching ignores case. Only local files can be attached: a file URI
   with an authority must name `localhost` or this computer's host name, and
   other schemes, such as `sftp`, are refused.
 - **Drops** accept `text/uri-list` on the Flutter view only while Bloat has set
@@ -120,8 +121,9 @@ threads and replies on the GTK thread.
   A quit or crash before the commit therefore leaves no partial file. On
   filesystems without `O_TMPFILE` (such as FAT, exFAT and NFS) the staging file
   is a hidden file created with `O_EXCL` beside the destination; cancelling,
-  failure, engine disposal and application shutdown remove it, including a
-  quit that the 200 ms deadline ends. Overwriting
+  failure and engine disposal remove it. On quit, cleanup runs within the 200 ms
+  deadline. A stalled filesystem or abrupt process death can leave the hidden
+  staging file behind. The original destination stays intact. Overwriting
   preserves the destination’s owner, group, permission bits and POSIX access
   ACL. If these cannot be preserved, the save fails. A file created after the
   dialog is never replaced. Links and hard-linked destinations are refused.

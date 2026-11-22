@@ -7,7 +7,6 @@
 #include <exception>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -180,17 +179,6 @@ class Services : public std::enable_shared_from_this<Services> {
       focus_handler_ = g_signal_connect(top, "notify::is-active", G_CALLBACK(FocusChanged), this);
       destroy_handler_ = g_signal_connect(top, "destroy", G_CALLBACK(WindowDestroyed), this);
     }
-    // An approved quit exits during GApplication shutdown without disposing
-    // plugins. Its handlers run before the host's own shutdown, so a named
-    // export staging file is removed first.
-    static std::once_flag shutdown_hook;
-    std::call_once(shutdown_hook, [] {
-      if (auto* application = g_application_get_default()) {
-        g_signal_connect(application, "shutdown",
-                         G_CALLBACK(+[](GApplication*, gpointer) { DiscardUnpublishedExports(); }),
-                         nullptr);
-      }
-    });
     // Files are disposed with this object, so the drop callback cannot outlive it.
     files_ = std::make_unique<LinuxFiles>(
         top != nullptr && GTK_IS_WINDOW(top) ? GTK_WINDOW(top) : nullptr,
@@ -653,9 +641,11 @@ class Services : public std::enable_shared_from_this<Services> {
     std::string text;
     std::vector<std::uint8_t> bytes;
     std::int64_t offset = 0, length = 0;
+    bool include_text = false;
     const bool valid = [&] {
       switch (kind) {
-        case Kind::kSelect: return true;
+        case Kind::kSelect: return !Field(args, "includeText") ||
+            (method == "files.paste" && Boolean(Field(args, "includeText"), include_text));
         case Kind::kSave:
           return Text(Field(args, "name"), text, 1024) &&
                  Bytes(Field(args, "bytes"), LinuxFiles::kMaxBytes, bytes);
@@ -685,7 +675,7 @@ class Services : public std::enable_shared_from_this<Services> {
     }
     const auto id = ++next_request_;
     pending_.emplace(id, FL_METHOD_CALL(g_object_ref(call)));
-    auto done = [weak = weak_from_this(), id, kind](LinuxFileResult result) {
+    auto done = [weak = weak_from_this(), id, kind, include_text](LinuxFileResult result) {
       auto self = weak.lock();
       if (!self) return;
       using Status = LinuxFileResult::Status;
@@ -701,6 +691,9 @@ class Services : public std::enable_shared_from_this<Services> {
       } else if (result.status == Status::kCancelled) {
         self->Fail(id, "cancelled", kind == Kind::kSelect ? "File selection was cancelled."
                                                           : "The file operation was cancelled.");
+      } else if (include_text && result.clipboard_text) {
+        g_autoptr(FlValue) text = fl_value_new_string(result.clipboard_text->c_str());
+        self->Finish(id, text);
       } else if (kind == Kind::kSelect) {
         g_autoptr(FlValue) files = FileValues(result.files);
         self->Finish(id, files);
@@ -908,7 +901,11 @@ void DeleteOwner(gpointer data) { delete static_cast<Owner*>(data); }
 }  // namespace desktop_services
 
 void desktop_services_plugin_discard_unpublished_exports() {
-  desktop_services::DiscardUnpublishedExports(false);
+  desktop_services::DiscardUnpublishedExports();
+}
+
+gboolean desktop_services_plugin_has_unpublished_exports() {
+  return desktop_services::HasUnpublishedExports();
 }
 
 void desktop_services_plugin_register_with_registrar(FlPluginRegistrar* registrar) {

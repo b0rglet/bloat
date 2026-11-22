@@ -127,10 +127,12 @@ void Call(GDBusConnection* connection, const gchar*, const gchar*, const gchar* 
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 3 || std::strcmp(argv[1], "--record") != 0) {
-    std::fputs("Usage: notification_daemon_fixture --record FILE\n", stderr);
+  if ((argc != 3 && !(argc == 5 && std::strcmp(argv[3], "--fail-once") == 0)) ||
+      std::strcmp(argv[1], "--record") != 0) {
+    std::fputs("Usage: notification_daemon_fixture --record FILE [--fail-once MARKER]\n", stderr);
     return 2;
   }
+  if (argc == 5 && unlink(argv[4]) == 0) return 1;
   record = argv[2];
   const char* address = g_getenv("DBUS_STARTER_ADDRESS");
   if (address == nullptr) address = g_getenv("DBUS_SESSION_BUS_ADDRESS");

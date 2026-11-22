@@ -199,17 +199,18 @@ std::vector<std::string> LocalPaths(const std::vector<std::string>& uris) {
 }
 
 // A copied web link is offered as a URI list too; pasting it is text.
-bool OnlyLinks(const std::vector<std::string>& uris) {
-  bool any = false;
+std::optional<std::string> LinkText(const std::vector<std::string>& uris) {
+  std::string text;
   for (const auto& uri : uris) {
     if (uri.empty() || uri[0] == '#') continue;
     g_autofree char* scheme = g_uri_parse_scheme(uri.c_str());
-    if (scheme == nullptr) return false;
-    const std::string value = scheme;
-    if (value != "http" && value != "https" && value != "mailto" && value != "matrix") return false;
-    any = true;
+    if (!scheme || (g_ascii_strcasecmp(scheme, "http") && g_ascii_strcasecmp(scheme, "https") &&
+                    g_ascii_strcasecmp(scheme, "mailto") && g_ascii_strcasecmp(scheme, "matrix")))
+      return std::nullopt;
+    if (!text.empty()) text += '\n';
+    text += uri;
   }
-  return any;
+  return text.empty() ? std::nullopt : std::optional(std::move(text));
 }
 
 std::string RandomIdentifier() {
@@ -433,18 +434,15 @@ bool HasTarget(GdkAtom* targets, gint count, const char* name) {
 
 }  // namespace
 
-bool DiscardUnpublishedExports(bool wait) {
-  std::unique_lock lock(StagingMutex(), std::defer_lock);
-  if (wait) {
-    lock.lock();
-  } else {
-    // The registry is held only to add or remove a name.
-    for (int attempt = 0; attempt < 50 && !lock.try_lock(); ++attempt) g_usleep(1000);
-    if (!lock.owns_lock()) return false;
-  }
+bool HasUnpublishedExports() {
+  std::unique_lock lock(StagingMutex(), std::try_to_lock);
+  return !lock.owns_lock() || !StagingNames().empty();
+}
+
+void DiscardUnpublishedExports() {
+  std::lock_guard lock(StagingMutex());
   for (const auto& name : StagingNames()) unlink(name.c_str());
   StagingNames().clear();
-  return true;
 }
 
 std::string FileDisplayName(const std::string& path) {
@@ -596,6 +594,7 @@ struct LinuxFiles::State : std::enable_shared_from_this<LinuxFiles::State> {
   struct Request {
     std::weak_ptr<State> state;
     std::uint64_t ticket;
+    GdkAtom text_target = GDK_NONE;
   };
   static std::shared_ptr<State> Lock(Request* request) { return request->state.lock(); }
 
@@ -611,12 +610,19 @@ struct LinuxFiles::State : std::enable_shared_from_this<LinuxFiles::State> {
           if (!self) return;
           const auto current = request->ticket;
           if (HasTarget(targets, count, "text/uri-list")) {
+            for (const char* name : {"UTF8_STRING", "text/plain;charset=utf-8", "text/plain",
+                                     "COMPOUND_TEXT", "STRING", "TEXT"}) {
+              if (HasTarget(targets, count, name)) {
+                request->text_target = gdk_atom_intern_static_string(name);
+                break;
+              }
+            }
             gtk_clipboard_request_uris(clipboard, [](GtkClipboard*, gchar** uris, gpointer data) {
               std::unique_ptr<Request> request(static_cast<Request*>(data));
               if (auto self = Lock(request.get())) {
                 std::vector<std::string> values;
                 for (auto** uri = uris; uri != nullptr && *uri != nullptr; ++uri) values.emplace_back(*uri);
-                self->OpenUris(request->ticket, std::move(values), true);
+                self->OpenUris(request->ticket, std::move(values), true, request->text_target);
               }
             }, request.release());
           } else if (HasTarget(targets, count, "x-special/gnome-copied-files")) {
@@ -696,11 +702,30 @@ struct LinuxFiles::State : std::enable_shared_from_this<LinuxFiles::State> {
         new Request{weak_from_this(), current});
   }
 
-  void OpenUris(std::uint64_t current, std::vector<std::string> uris, bool pasted = false) {
-    // Nothing attachable: the caller pastes the copied link as text.
-    if (pasted && OnlyLinks(uris)) {
-      Finish(current, Outcome{});
-      return;
+  void OpenUris(std::uint64_t current, std::vector<std::string> uris, bool pasted = false,
+                GdkAtom text_target = GDK_NONE) {
+    if (pasted) {
+      if (auto links = LinkText(uris)) {
+        if (text_target == GDK_NONE) {
+          Outcome value;
+          value.result.clipboard_text = std::move(links);
+          Finish(current, std::move(value));
+          return;
+        }
+        struct TextRequest { Request request; std::string links; };
+        gtk_clipboard_request_contents(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), text_target,
+            [](GtkClipboard*, GtkSelectionData* selection, gpointer data) {
+              std::unique_ptr<TextRequest> request(static_cast<TextRequest*>(data));
+              if (auto self = Lock(&request->request)) {
+                Outcome value;
+                g_autofree guchar* text = gtk_selection_data_get_text(selection);
+                value.result.clipboard_text = text && *text ? reinterpret_cast<char*>(text)
+                                                            : std::move(request->links);
+                self->Finish(request->request.ticket, std::move(value));
+              }
+            }, new TextRequest{{weak_from_this(), current}, std::move(*links)});
+        return;
+      }
     }
     try {
       auto paths = LocalPaths(uris);

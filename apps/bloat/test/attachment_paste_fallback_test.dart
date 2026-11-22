@@ -41,9 +41,17 @@ class _Desktop extends DesktopServices {
   Stream<DesktopEvent> get events => const Stream.empty();
 
   @override
-  Future<List<DesktopFile>> pickAttachments({bool paste = false, int? viewId}) {
+  Future<List<DesktopFile>> pickAttachments({
+    bool paste = false,
+    int? viewId,
+    ValueChanged<String>? onPasteText,
+  }) {
     if (paste) pasteRequests++;
-    return super.pickAttachments(paste: paste, viewId: viewId);
+    return super.pickAttachments(
+      paste: paste,
+      viewId: viewId,
+      onPasteText: onPasteText,
+    );
   }
 }
 
@@ -173,6 +181,27 @@ void main() {
       expect(find.text('Could not paste the attachment.'), findsNothing);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'a Linux clipboard link replaces the selection once without staging a file',
+    (tester) async {
+      const link = 'HTTPS://example.invalid/Page';
+      nativePaste = () async => link;
+      await open(tester, initial: 'before old after');
+      final controller = tester.widget<BloatTextField>(input).controller!;
+      controller.selection = const TextSelection(
+        baseOffset: 7,
+        extentOffset: 10,
+      );
+      await paste(tester);
+      expect(nativePastes, 1);
+      expect(clipboardReads, 0);
+      expect(text(tester), 'before $link after');
+      expect(controller.selection.extentOffset, 7 + link.length);
+      expect(find.byKey(const ValueKey('staged-files')), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
   for (final code in ['failed', 'denied', 'cancelled', 'invalidInput']) {

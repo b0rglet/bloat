@@ -7,11 +7,10 @@ G_BEGIN_DECLS
 G_MODULE_EXPORT void desktop_services_plugin_register_with_registrar(
     FlPluginRegistrar* registrar);
 
-// Removes the staging files of unfinished file exports on filesystems without
-// O_TMPFILE. Safe from any thread and without the GLib main loop, for a host
-// that ends the process with _exit() when its quit deadline passes; it gives
-// up rather than wait if another thread holds the staging registry.
+// Best-effort cleanup at committed shutdown. May block on filesystem I/O.
 G_MODULE_EXPORT void desktop_services_plugin_discard_unpublished_exports(void);
+// Checks for named staging files without waiting on cleanup or the filesystem.
+G_MODULE_EXPORT gboolean desktop_services_plugin_has_unpublished_exports(void);
 G_END_DECLS
 
 #endif

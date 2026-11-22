@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 
 using desktop_services::NotificationAction;
 using desktop_services::NotificationGate;
@@ -148,7 +149,7 @@ int main() {
     Check(gate.Current(next, false), "old epoch completion cannot finish a new attempt");
   }
   {
-    NotificationGate gate({{"a|b", "c"}});
+    NotificationGate gate(std::vector<NotificationGate::SeenMarker>{{"a|b", "c"}});
     gate.Bind("a");
     gate.Configure(true);
     Check(gate.Begin({"card", "a", "group", "b|c", ""}, gate.configuration(), false).has_value(), "opaque scope/marker pairs cannot collide on a delimiter");

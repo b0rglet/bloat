@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 2))
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -86,7 +89,9 @@ Future<void> main(List<String> args) async {
     final output = process.stdout.transform(utf8.decoder).join(),
         errors = process.stderr.transform(utf8.decoder).join();
     try {
-      final code = await process.exitCode.timeout(const Duration(seconds: 20));
+      // Includes starting both Dart processes. The campaign's own budget is
+      // supplied separately by --seconds.
+      final code = await process.exitCode.timeout(const Duration(seconds: 90));
       return (code: code, output: await output, errors: await errors);
     } finally {
       process.kill(ProcessSignal.sigkill);

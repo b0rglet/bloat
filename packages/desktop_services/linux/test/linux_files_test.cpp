@@ -12,6 +12,8 @@
 #include <unistd.h>
 
 #include <cassert>
+#include <atomic>
+#include <cstdarg>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -25,6 +27,26 @@
 #include <vector>
 
 #include "../linux_files.h"
+#ifdef __linux__
+#include "app_quit_deadline.h"
+
+// Simulate a destination without O_TMPFILE without altering the production
+// code or requiring a special mount. All named-file operations remain real.
+static std::atomic<bool> force_named{false};
+extern "C" int __real_open(const char*, int, ...);
+extern "C" int __wrap_open(const char* path, int flags, ...) {
+  const bool temporary = (flags & O_TMPFILE) == O_TMPFILE;
+  if (temporary && force_named) { errno = EOPNOTSUPP; return -1; }
+  if (temporary || (flags & O_CREAT)) {
+    va_list args;
+    va_start(args, flags);
+    const mode_t mode = va_arg(args, mode_t);
+    va_end(args);
+    return __real_open(path, flags, mode);
+  }
+  return __real_open(path, flags);
+}
+#endif
 
 using namespace desktop_services;
 using Status = LinuxFileResult::Status;
@@ -63,13 +85,15 @@ std::string ReadFile(const std::string& path) {
 
 Bytes Of(const std::string& text) { return Bytes(text.begin(), text.end()); }
 
-// Staging files visible while an export is open: Linux stages unnamed
-// O_TMPFILE files; elsewhere a named hidden file exists until the commit.
+int ExpectedStagingFiles() {
 #ifdef __linux__
-constexpr int kOpenStaging = 0;
-#else
-constexpr int kOpenStaging = 1;
+  if (access("/proc/self/fd", X_OK) == 0) {
+    const int fd = open(root.c_str(), O_TMPFILE | O_WRONLY | O_CLOEXEC, 0600u);
+    if (fd >= 0) { close(fd); return 0; }
+  }
 #endif
+  return 1;
+}
 
 // Files in `root` other than fixtures: staging must never survive.
 int StagingFiles() {
@@ -340,6 +364,8 @@ void TestExportAcl() {
 #endif
 
 void TestStreamedSave() {
+  const int expected_staging = ExpectedStagingFiles();
+  std::printf("Testing %s export staging\n", expected_staging ? "named" : "anonymous");
   ScriptedChooser chooser;
   LinuxFiles files(nullptr, nullptr, nullptr, chooser.Get());
   WriteFile(Path("export.bin"), "old", 0640);
@@ -347,7 +373,7 @@ void TestStreamedSave() {
   assert(files.BeginSave("export.bin", begun.Done()));
   chooser.Answer(std::vector<std::string>{Path("export.bin")});
   const auto transfer = begun.Wait().transfer;
-  assert(!transfer.empty() && StagingFiles() == kOpenStaging);
+  assert(!transfer.empty() && StagingFiles() == expected_staging);
   for (const auto* chunk : {"first,", "second"}) {
     Outcome written;
     assert(files.UpdateSave(LinuxSaveOperation::kWrite, transfer, Of(chunk), written.Done()));
@@ -404,45 +430,47 @@ void TestStreamedSave() {
   Outcome open;
   assert(files.BeginSave("export.bin", open.Done()));
   chooser.Answer(std::vector<std::string>{Path("export.bin")});
-  assert(!open.Wait().transfer.empty() && StagingFiles() == kOpenStaging);
+  assert(!open.Wait().transfer.empty() && StagingFiles() == expected_staging);
   files.Dispose();
   assert(StagingFiles() == 0 && ReadFile(Path("export.bin")) == "first,second");
 
 #ifdef __linux__
-  // A quit exits without destructors, as does a crash. A process that wrote
-  // part of an export and then exited leaves no plaintext behind, whether it
-  // was replacing a file or creating one.
-  g_autofree char* self = g_file_read_link("/proc/self/exe", nullptr);
-  assert(self != nullptr);
-  for (const auto* name : {"export.bin", "fresh.bin"}) {
-    const auto path = Path(name);
-    const gchar* command[] = {self, "--abandon-export", path.c_str(), nullptr};
-    gint status = -1;
-    assert(g_spawn_sync(nullptr, const_cast<gchar**>(command), nullptr, G_SPAWN_DEFAULT,
-                        nullptr, nullptr, nullptr, nullptr, &status, nullptr));
-    assert(g_spawn_check_wait_status(status, nullptr));
-    assert(StagingFiles() == 0);
+  if (expected_staging == 0) {
+    // Abandoning an anonymous export leaves neither a partial destination nor a name.
+    g_autofree char* self = g_file_read_link("/proc/self/exe", nullptr);
+    assert(self != nullptr);
+    for (const auto* name : {"export.bin", "fresh.bin"}) {
+      const auto path = Path(name);
+      const gchar* command[] = {self, "--abandon-export", path.c_str(), nullptr};
+      gint status = -1;
+      assert(g_spawn_sync(nullptr, const_cast<gchar**>(command), nullptr, G_SPAWN_DEFAULT,
+                          nullptr, nullptr, nullptr, nullptr, &status, nullptr));
+      assert(g_spawn_check_wait_status(status, nullptr));
+      assert(StagingFiles() == 0);
+    }
+    assert(ReadFile(Path("export.bin")) == "first,second");
+    assert(!g_file_test(Path("fresh.bin").c_str(), G_FILE_TEST_EXISTS));
   }
-  assert(ReadFile(Path("export.bin")) == "first,second");
-  assert(!g_file_test(Path("fresh.bin").c_str(), G_FILE_TEST_EXISTS));
-#else
-  // A named staging file is removed by application shutdown, which exits
-  // without disposing plugins.
-  LinuxFiles staging(nullptr, nullptr, nullptr, chooser.Get());
-  Outcome staged;
-  assert(staging.BeginSave("export.bin", staged.Done()));
-  chooser.Answer(std::vector<std::string>{Path("export.bin")});
-  assert(!staged.Wait().transfer.empty() && StagingFiles() == 1);
-  DiscardUnpublishedExports();
-  assert(StagingFiles() == 0);
 #endif
+  if (expected_staging == 1) {
+    LinuxFiles staging(nullptr, nullptr, nullptr, chooser.Get());
+    Outcome staged;
+    assert(staging.BeginSave("export.bin", staged.Done()));
+    chooser.Answer(std::vector<std::string>{Path("export.bin")});
+    assert(!staged.Wait().transfer.empty() && HasUnpublishedExports() && StagingFiles() == 1);
+    DiscardUnpublishedExports();
+    assert(!HasUnpublishedExports() && StagingFiles() == 0);
+  }
   assert(g_remove(Path("export.bin").c_str()) == 0);
 }
 
 #ifdef __linux__
 // The child of the test above: begin an export, write part of it, then exit
 // the way an approved quit does.
-int AbandonExport(const std::string& path) {
+enum class ExitMode { kCrash, kQuit, kBlockedQuit };
+
+int AbandonExport(const std::string& path, ExitMode mode) {
+  force_named = mode != ExitMode::kCrash;
   ScriptedChooser chooser;
   LinuxFiles files(nullptr, nullptr, nullptr, chooser.Get());
   Outcome begun;
@@ -454,7 +482,46 @@ int AbandonExport(const std::string& path) {
   assert(files.UpdateSave(LinuxSaveOperation::kWrite, transfer, Of("partial plaintext"),
                           written.Done()));
   assert(written.Wait().status == Status::kSucceeded);
+  if (mode != ExitMode::kCrash) {
+    root = path.substr(0, path.rfind('/'));
+    assert(StagingFiles() == 1);
+    std::atomic<bool> cleaning{false};
+    bloat::AppQuitDeadline deadline([&] { _exit(cleaning ? 0 : 2); }, [&] {
+      cleaning = true;
+      // A stalled filesystem never returns from the unlink before the deadline.
+      if (mode == ExitMode::kBlockedQuit) std::this_thread::sleep_for(std::chrono::seconds(5));
+      DiscardUnpublishedExports();
+    }, HasUnpublishedExports);
+    std::printf("%" G_GINT64_FORMAT "\n", g_get_monotonic_time());
+    std::fflush(stdout);
+    deadline.Arm();
+    std::this_thread::sleep_for(std::chrono::seconds(6));
+    _exit(3);
+  }
   _exit(0);
+}
+
+void TestNamedExportQuit(bool blocked) {
+  const auto path = Path("blocked.bin");
+  WriteFile(path, "original");
+  g_autofree char* self = g_file_read_link("/proc/self/exe", nullptr);
+  const gchar* command[] = {self, blocked ? "--blocked-export-quit" : "--export-quit", path.c_str(), nullptr};
+  gint status = -1;
+  g_autofree gchar* armed_at = nullptr;
+  assert(g_spawn_sync(nullptr, const_cast<gchar**>(command), nullptr, G_SPAWN_DEFAULT,
+                      nullptr, nullptr, &armed_at, nullptr, &status, nullptr));
+  assert(g_spawn_check_wait_status(status, nullptr) && armed_at);
+  const auto elapsed_ms = (g_get_monotonic_time() - g_ascii_strtoll(armed_at, nullptr, 10)) / 1000;
+  std::printf("%s named-export quit: %lld ms\n",
+              blocked ? "Blocked" : "Responsive", static_cast<long long>(elapsed_ms));
+  assert(elapsed_ms >= 150 && elapsed_ms < 1000);
+  assert(ReadFile(path) == "original" && StagingFiles() == (blocked ? 1 : 0));
+  GDir* dir = g_dir_open(root.c_str(), 0, nullptr);
+  assert(dir);
+  while (const char* name = g_dir_read_name(dir))
+    if (g_str_has_prefix(name, ".bloat-export-")) assert(g_remove(Path(name).c_str()) == 0);
+  g_dir_close(dir);
+  assert(g_remove(path.c_str()) == 0);
 }
 #endif
 
@@ -613,10 +680,11 @@ void TestClipboard() {
   // text. Files on another computer are refused.
   Offer({{"text/uri-list", Of("https://example.invalid/page\r\n")}, {"text/plain", Of("link")}});
   result = Paste(files);
-  assert(result.status == Status::kSucceeded && result.files.empty());
-  Offer({{"text/uri-list", Of("# comment\r\nmailto:someone@example.invalid\r\nhttp://example.invalid/\r\n")}});
+  assert(result.status == Status::kSucceeded && result.files.empty() && result.clipboard_text == "link");
+  Offer({{"text/uri-list", Of("# comment\r\nmailto:someone@example.invalid\r\nHTTPS://example.invalid/Page\r\n")}});
   result = Paste(files);
   assert(result.status == Status::kSucceeded && result.files.empty());
+  assert(result.clipboard_text == "mailto:someone@example.invalid\nHTTPS://example.invalid/Page");
   Offer({{"text/uri-list", Of("sftp://example.invalid/file.txt\r\n")}});
   assert(Paste(files).error == "Only files on this computer can be attached.");
   Offer({{"text/uri-list", Of("https://example.invalid/page\r\nsftp://example.invalid/file.txt\r\n")}});
@@ -697,7 +765,9 @@ void TestRealDrop() {
 
 int main(int argc, char** argv) {
 #ifdef __linux__
-  if (argc == 3 && std::strcmp(argv[1], "--abandon-export") == 0) return AbandonExport(argv[2]);
+  if (argc == 3 && std::strcmp(argv[1], "--abandon-export") == 0) return AbandonExport(argv[2], ExitMode::kCrash);
+  if (argc == 3 && std::strcmp(argv[1], "--export-quit") == 0) return AbandonExport(argv[2], ExitMode::kQuit);
+  if (argc == 3 && std::strcmp(argv[1], "--blocked-export-quit") == 0) return AbandonExport(argv[2], ExitMode::kBlockedQuit);
 #endif
   setvbuf(stdout, nullptr, _IONBF, 0);
   const bool display = argc == 2 && std::strcmp(argv[1], "--desktop") == 0;
@@ -731,6 +801,25 @@ int main(int argc, char** argv) {
 #endif
     std::puts("Streamed saves");
     TestStreamedSave();
+#ifdef __linux__
+    if (ExpectedStagingFiles() != 0) {
+      // The primary test directory may be on NFS. Try a local tmpfs for the
+      // anonymous crash case, without assuming either filesystem supports it.
+      char tmpfs[] = "/dev/shm/bloat-files-XXXXXX";
+      if (g_mkdtemp(tmpfs)) {
+        const auto original_root = root;
+        root = tmpfs;
+        if (ExpectedStagingFiles() == 0) TestStreamedSave();
+        root = original_root;
+        assert(g_rmdir(tmpfs) == 0);
+      }
+    }
+    force_named = true;
+    TestStreamedSave();
+    force_named = false;
+    TestNamedExportQuit(false);
+    TestNamedExportQuit(true);
+#endif
     std::puts("Ordering and disposal");
     TestOrderingAndDisposal();
     std::puts("Drops");

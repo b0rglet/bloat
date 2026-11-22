@@ -27,6 +27,7 @@ struct LinuxFileResult {
   Status status = Status::kSucceeded;
   std::string error;
   std::vector<LinuxFile> files;
+  std::optional<std::string> clipboard_text;
   std::string transfer;  // An open export's identifier.
   static LinuxFileResult Failed(std::string message) {
     LinuxFileResult result;
@@ -101,12 +102,9 @@ class LinuxFiles {
   std::shared_ptr<State> state_;
 };
 
-// Removes every named staging file of an unfinished export. Safe from any
-// thread; for application shutdown, after which the process exits without
-// running destructors. Unnamed (O_TMPFILE) exports need no cleanup. With
-// `wait` false it gives up instead of blocking on another thread, and
-// returns false then.
-bool DiscardUnpublishedExports(bool wait = true);
+// Called once quit has committed. This can block on the destination filesystem.
+void DiscardUnpublishedExports();
+bool HasUnpublishedExports();
 
 // Display name and MIME type for a local path, as attached files report them.
 std::string FileDisplayName(const std::string& path);

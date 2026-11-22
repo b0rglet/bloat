@@ -67,6 +67,7 @@ class _Desktop extends DesktopServices {
   Future<List<DesktopFile>> pickAttachments({
     bool paste = false,
     int? viewId,
+    ValueChanged<String>? onPasteText,
   }) async {
     pasted = paste;
     if (paste) pasteRequests++;

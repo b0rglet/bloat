@@ -1,8 +1,8 @@
 # Linux branch review — 2026-11-22
 
-Reviewed the 16 commits from `origin/master` at `ee87fc5` through `origin/Linux` at `624882c`. This was a source review on Windows. The regression checks below are pending on native Linux. The quit watchdog is the highest-priority fix before merge.
+Reviewed the 16 commits from `origin/master` at `ee87fc5` through `origin/Linux` at `624882c`. The original findings came from a source review on Windows. The follow-up below records the fixes and Linux runtime checks.
 
-## Runtime findings
+## Original runtime findings
 
 ### P1 — Export cleanup can block the quit watchdog
 
@@ -32,3 +32,17 @@ Run `dart tool/test_linux_native.dart --nix` and `dart tool/test_linux_app_notif
 ## Merge conflict with Windows
 
 `git merge-tree --write-tree --name-only origin/windows origin/Linux` reported one content conflict, in `apps/bloat/lib/main.dart`, between Windows `48f7b2c` and Linux `624882c` (common base `ee87fc5`). At integration, preserve both startup behaviors. Keep the Windows-only `unawaited(resumeWindowsSignInCleanupAtStartup())` call and its imports. Keep Linux's call to `openAppWindows()`, which returns null on Linux so the app starts with a single window. Verify that Settings and About open in the main window on Linux and have the Windows agent confirm failed-sign-in cleanup still resumes on startup. [Linux entry point](../apps/bloat/lib/main.dart) · [Windows entry point at the reviewed revision](https://git.cypherstack.com/slop9000/bloat/src/commit/48f7b2c96dc1ffabab06221cd6a7236b957a715d/apps/bloat/lib/main.dart)
+
+## Follow-up on the desktop merge
+
+The merge at `841f82c` preserves Windows failed-sign-in cleanup and Linux single-window startup. The following checks ran in a local Debian 12 ARM64 guest under QEMU software emulation.
+
+| Finding | Change and verification |
+| --- | --- |
+| Quit watchdog | The watchdog owns the 200 ms hard exit. An orderly shutdown arms it before touching the filesystem. Forced quit gives named-file cleanup a separate thread during the final 50 ms. A child process wrote a partial export. The parent observed exit 209 ms after arming the watchdog, both on a responsive filesystem and with a five-second stall injected into cleanup. The original destination survived both runs. |
+| Export staging | Tests probe the actual filesystem for anonymous-file support and separately force the named fallback. Both modes ran on Debian. The checks cover abrupt exit with anonymous staging and cancellation, disposal and quit with named staging. A stuck destination can retain a hidden staging file after forced exit. |
+| Notification restart | A private D-Bus service fails one activation after its daemon exits. A later post starts a new daemon after the one-second cooldown. Its recorded calls contain both the original post and the post after recovery. |
+| Clipboard links | The GTK X11 fixture offers a URI list on its own and alongside a text target. It verifies the exact returned text for both, including mixed-case HTTPS and multiple links. A composer test verifies one insertion at the current selection and zero attachments. |
+| Coalesced cards | The acceptance check waits for the selected live timeline to paint before testing focused-room suppression. It records the log position before the message burst and requires the only visible card to come from a new notification after that position. |
+
+All seven desktop-service CTest executables and the runner policy test passed on Debian, including the real Flutter method-channel codec. The X11 clipboard and drag-and-drop fixture passed on a virtual display. macOS also passed the five available Nix-hosted native checks.

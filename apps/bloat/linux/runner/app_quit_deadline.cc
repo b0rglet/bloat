@@ -1,13 +1,16 @@
 #include "app_quit_deadline.h"
 
+#include <system_error>
 #include <utility>
 
 namespace bloat {
 
 constexpr std::chrono::milliseconds AppQuitDeadline::kDelay;
 
-AppQuitDeadline::AppQuitDeadline(std::function<void()> terminate)
-    : terminate_(std::move(terminate)), worker_([this] { Run(); }) {}
+AppQuitDeadline::AppQuitDeadline(std::function<void()> terminate, std::function<void()> cleanup,
+                                 std::function<bool()> needs_cleanup)
+    : terminate_(std::move(terminate)), cleanup_(std::move(cleanup)),
+      needs_cleanup_(std::move(needs_cleanup)), worker_([this] { Run(); }) {}
 
 AppQuitDeadline::~AppQuitDeadline() {
   {
@@ -26,10 +29,12 @@ void AppQuitDeadline::Arm() {
   changed_.notify_one();
 }
 
-void AppQuitDeadline::Cancel() {
+bool AppQuitDeadline::Cancel() {
   std::lock_guard<std::mutex> lock(mutex_);
+  if (committed_) return false;
   armed_ = false;
   changed_.notify_one();
+  return true;
 }
 
 bool AppQuitDeadline::armed() {
@@ -45,16 +50,26 @@ void AppQuitDeadline::Run() {
       continue;
     }
     const auto deadline = deadline_;
-    changed_.wait_until(lock, deadline, [this, deadline] {
+    const auto superseded = [this, deadline] {
       return stopped_ || !armed_ || deadline_ != deadline;
-    });
-    if (!stopped_ && armed_ && deadline_ == deadline &&
-        std::chrono::steady_clock::now() >= deadline) {
-      // Serialize the final decision with explicit reopen. The production
-      // callback exits the entire process without platform/VM teardown.
-      armed_ = false;
-      terminate_();
+    };
+    if (cleanup_) {
+      if (changed_.wait_until(lock, deadline - std::chrono::milliseconds(50), superseded)) continue;
+      if (std::chrono::steady_clock::now() < deadline && (!needs_cleanup_ || needs_cleanup_())) {
+        // Keep cancellable quits from touching active exports. Once committed,
+        // give cleanup the remaining budget. Filesystem I/O may block forever.
+        committed_ = true;
+        try {
+          std::thread(cleanup_).detach();
+        } catch (const std::system_error&) {
+          // Even if a cleanup thread cannot start, enforce the hard deadline.
+        }
+      }
     }
+    if (changed_.wait_until(lock, deadline, superseded)) continue;
+    armed_ = false;
+    terminate_();
+    committed_ = false;
   }
 }
 

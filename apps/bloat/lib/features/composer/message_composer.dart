@@ -683,6 +683,7 @@ class _MessageComposerState extends State<MessageComposer> {
   );
 
   Widget _buildComposer(BuildContext context, bool blocked) {
+    final draftKey = _draftKey;
     final theme = BloatTheme.of(context);
     final colors = theme.colors;
     final target = _composition?.target;
@@ -1001,7 +1002,26 @@ class _MessageComposerState extends State<MessageComposer> {
                             onInvoked:
                                 widget.controller.recordComposerInteraction,
                             stage: _stage,
-                            alive: () => mounted,
+                            insertText: (text) {
+                              final value = _text.value;
+                              final range = value.selection.isValid
+                                  ? value.selection
+                                  : TextSelection.collapsed(
+                                      offset: value.text.length,
+                                    );
+                              _text.value = value
+                                  .replaced(range, text)
+                                  .copyWith(
+                                    selection: TextSelection.collapsed(
+                                      offset: range.start + text.length,
+                                    ),
+                                    composing: TextRange.empty,
+                                  );
+                            },
+                            alive: () =>
+                                mounted &&
+                                widget.active &&
+                                draftKey == _draftKey,
                             onError: () => _attachmentError(
                               'Could not paste the attachment.',
                             ),
@@ -1078,12 +1098,14 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
     required this.desktop,
     required this.onInvoked,
     required this.stage,
+    required this.insertText,
     required this.alive,
     required this.onError,
   });
   final DesktopServices desktop;
   final VoidCallback onInvoked;
   final ValueChanged<List<DesktopFile>> stage;
+  final ValueChanged<String> insertText;
   final bool Function() alive;
   final VoidCallback onError;
   @override
@@ -1100,16 +1122,24 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
   ) async {
     try {
       List<DesktopFile> files;
+      String? clipboardText;
       try {
-        files = await desktop.pickAttachments(paste: true);
+        files = await desktop.pickAttachments(
+          paste: true,
+          onPasteText: (value) => clipboardText = value,
+        );
       } on PlatformException catch (error) {
         if (error.code != 'unsupported') rethrow;
         files = const [];
       }
-      if (files.isEmpty) {
-        if (alive()) fallback?.invoke(intent);
-      } else {
+      if (files.isNotEmpty) {
         stage(files);
+      } else if (alive()) {
+        if (clipboardText case final text?) {
+          insertText(text);
+        } else {
+          fallback?.invoke(intent);
+        }
       }
     } catch (_) {
       if (alive()) onError();

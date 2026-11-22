@@ -456,13 +456,14 @@ class DesktopServices {
   Future<List<os.DesktopFile>> pickAttachments({
     bool paste = false,
     int? viewId,
+    ValueChanged<String>? onPasteText,
   }) async {
     _requireFiles();
     try {
       final files = viewId == null
           ? _platform.files
           : os.DesktopServices(viewId: viewId).files;
-      return await (paste ? files.paste() : files.pick());
+      return await (paste ? files.paste(onText: onPasteText) : files.pick());
     } on os.DesktopException catch (error) {
       if (!paste && error.code == os.DesktopErrorCode.cancelled) {
         return const [];

@@ -89,6 +89,7 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
   bool capabilities_loading = false;
   // A StartServiceByName request is outstanding.
   bool activating = false;
+  gint64 retry_activation_after = 0;
   bool body_markup = false;
   LinuxNotificationSettings settings;
   std::vector<SettingsReply> settings_waiters;
@@ -181,6 +182,7 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
     const auto abandoned = self->delivered;
     const bool replaced = !self->owner.empty();
     self->owner = next;
+    self->retry_activation_after = 0;
     ++self->owner_epoch;
     // Requests made while no daemon ran (and started it) belong to the first
     // owner; only a departing daemon's requests and actions are invalid.
@@ -242,10 +244,13 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
 
   // No daemon owns the name: one that exited or idled out, or a lazily
   // launched daemon not yet started. Ask the bus to start it, bounded like
-  // every other call; without an activatable daemon notifications are
-  // unavailable until a daemon appears (the owner change resets this).
+  // every other call. Coalesce requests and rate-limit failed starts.
   void Activate() {
     if (activating) return;
+    if (g_get_monotonic_time() < retry_activation_after) {
+      CompleteSettings(LinuxNotificationError::kNone, {});
+      return;
+    }
     activating = true;
     auto* keep = new std::shared_ptr<State>(shared_from_this());
     g_dbus_connection_call(connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
@@ -260,14 +265,13 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
           // The bus announces the new owner before replying; apply it now in
           // case the proxy has not yet processed that signal.
           if (value && self->proxy) OwnerChanged(G_OBJECT(self->proxy), nullptr, self.get());
-          if (self->settings_waiters.empty() || self->capabilities_loading) return;
+          if (self->capabilities_loading) return;
           if (!self->owner.empty()) {
-            self->LoadCapabilities();
+            if (!self->settings_waiters.empty()) self->LoadCapabilities();
             return;
           }
-          self->capabilities_ready = true;
-          self->settings = {};
-          self->CompleteSettings(LinuxNotificationError::kNone, self->settings);
+          self->retry_activation_after = g_get_monotonic_time() + G_TIME_SPAN_SECOND;
+          self->CompleteSettings(LinuxNotificationError::kNone, {});
         }, keep);
   }
 

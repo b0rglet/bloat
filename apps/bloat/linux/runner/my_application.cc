@@ -181,7 +181,7 @@ static void my_application_activate(GApplication* application) {
   if (!self->preferences) return;
   if (self->window) {
     if (self->exit_pending || self->quit_deadline->armed()) {
-      self->quit_deadline->Cancel();
+      if (!self->quit_deadline->Cancel()) return;
       if (self->quit_channel)
         fl_method_channel_invoke_method(self->quit_channel, "reopen", nullptr,
                                         nullptr, nullptr, nullptr);
@@ -361,7 +361,11 @@ static void my_application_shutdown(GApplication* application) {
   auto* self = MY_APPLICATION(application);
   // Approval should end every native worker together. Do not tear down the VM
   // underneath pending native replies or postpone a user quit in destructors.
-  if (self->window) _exit(EXIT_SUCCESS);
+  if (self->window) {
+    self->quit_deadline->Arm();
+    desktop_services_plugin_discard_unpublished_exports();
+    _exit(EXIT_SUCCESS);
+  }
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
 
@@ -402,11 +406,9 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {
   self->lease = new desktop_services::InstanceLease();
-  self->quit_deadline = new bloat::AppQuitDeadline([] {
-    // An export to a filesystem without O_TMPFILE has a named staging file.
-    desktop_services_plugin_discard_unpublished_exports();
-    _exit(EXIT_SUCCESS);
-  });
+  self->quit_deadline = new bloat::AppQuitDeadline(
+      [] { _exit(EXIT_SUCCESS); }, desktop_services_plugin_discard_unpublished_exports,
+      desktop_services_plugin_has_unpublished_exports);
 }
 
 MyApplication* my_application_new() {
