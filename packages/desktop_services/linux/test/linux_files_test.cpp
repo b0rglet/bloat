@@ -548,7 +548,17 @@ void TestClipboard() {
   Offer({{"text/plain", Of("just text")}});
   result = Paste(files);
   assert(result.status == Status::kSucceeded && result.files.empty());
-  Offer({{"text/uri-list", Of("https://example.invalid/page\r\n")}});
+  // A copied web link is a URI list too: nothing to attach, so it pastes as
+  // text. Files on another computer are refused.
+  Offer({{"text/uri-list", Of("https://example.invalid/page\r\n")}, {"text/plain", Of("link")}});
+  result = Paste(files);
+  assert(result.status == Status::kSucceeded && result.files.empty());
+  Offer({{"text/uri-list", Of("# comment\r\nmailto:someone@example.invalid\r\nhttp://example.invalid/\r\n")}});
+  result = Paste(files);
+  assert(result.status == Status::kSucceeded && result.files.empty());
+  Offer({{"text/uri-list", Of("sftp://example.invalid/file.txt\r\n")}});
+  assert(Paste(files).error == "Only files on this computer can be attached.");
+  Offer({{"text/uri-list", Of("https://example.invalid/page\r\nsftp://example.invalid/file.txt\r\n")}});
   assert(Paste(files).error == "Only files on this computer can be attached.");
   Offer({{"x-special/gnome-copied-files", Of("copy\nfile://other.invalid" + Path("copied.txt"))}});
   result = Paste(files);

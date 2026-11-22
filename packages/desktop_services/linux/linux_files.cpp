@@ -171,6 +171,20 @@ std::vector<std::string> LocalPaths(const std::vector<std::string>& uris) {
   return paths;
 }
 
+// A copied web link is offered as a URI list too; pasting it is text.
+bool OnlyLinks(const std::vector<std::string>& uris) {
+  bool any = false;
+  for (const auto& uri : uris) {
+    if (uri.empty() || uri[0] == '#') continue;
+    g_autofree char* scheme = g_uri_parse_scheme(uri.c_str());
+    if (scheme == nullptr) return false;
+    const std::string value = scheme;
+    if (value != "http" && value != "https" && value != "mailto" && value != "matrix") return false;
+    any = true;
+  }
+  return any;
+}
+
 std::string RandomIdentifier() {
   g_autofree char* value = g_uuid_string_random();
   return value;
@@ -526,7 +540,7 @@ struct LinuxFiles::State : std::enable_shared_from_this<LinuxFiles::State> {
               if (auto self = Lock(request.get())) {
                 std::vector<std::string> values;
                 for (auto** uri = uris; uri != nullptr && *uri != nullptr; ++uri) values.emplace_back(*uri);
-                self->OpenUris(request->ticket, std::move(values));
+                self->OpenUris(request->ticket, std::move(values), true);
               }
             }, request.release());
           } else if (HasTarget(targets, count, "x-special/gnome-copied-files")) {
@@ -606,7 +620,12 @@ struct LinuxFiles::State : std::enable_shared_from_this<LinuxFiles::State> {
         new Request{weak_from_this(), current});
   }
 
-  void OpenUris(std::uint64_t current, std::vector<std::string> uris) {
+  void OpenUris(std::uint64_t current, std::vector<std::string> uris, bool pasted = false) {
+    // Nothing attachable: the caller pastes the copied link as text.
+    if (pasted && OnlyLinks(uris)) {
+      Finish(current, Outcome{});
+      return;
+    }
     try {
       auto paths = LocalPaths(uris);
       if (paths.empty()) {

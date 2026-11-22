@@ -81,8 +81,11 @@ threads and replies on the GTK thread.
   files may be open at once.
 - **Paste** takes files from `text/uri-list` or `x-special/gnome-copied-files`,
   then images: `image/png` as is, any other GdkPixbuf format converted to PNG
-  (`clipboard.png`). With neither, the composer pastes text as usual. Only local
-  files can be attached. File URIs with an authority must name `localhost`.
+  (`clipboard.png`). With neither, the composer pastes text as usual, and so it
+  does for a URI list of only web links (`http`, `https`, `mailto`, `matrix`),
+  as a browser's Copy Link offers. Only local files can be attached. File URIs
+  with an authority must name `localhost`, and other schemes, such as `sftp`,
+  are refused.
 - **Drops** accept `text/uri-list` on the Flutter view only while Bloat has set
   a drop destination; a drop whose destination changed while its files were
   opened is discarded.
