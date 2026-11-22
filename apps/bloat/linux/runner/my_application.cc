@@ -11,6 +11,7 @@
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
+#include <desktop_services/desktop_services_plugin.h>
 #include "app_quit_deadline.h"
 #include "desktop_preferences.h"
 #include "instance_lease.h"
@@ -491,7 +492,11 @@ static void my_application_class_init(MyApplicationClass* klass) {
 static void my_application_init(MyApplication* self) {
   self->withdrawn_windows = g_ptr_array_new_with_free_func(g_object_unref);
   self->lease = new desktop_services::InstanceLease();
-  self->quit_deadline = new bloat::AppQuitDeadline([] { _exit(EXIT_SUCCESS); });
+  self->quit_deadline = new bloat::AppQuitDeadline([] {
+    // An export to a filesystem without O_TMPFILE has a named staging file.
+    desktop_services_plugin_discard_unpublished_exports();
+    _exit(EXIT_SUCCESS);
+  });
 }
 
 MyApplication* my_application_new() {

@@ -103,7 +103,8 @@ threads and replies on the GTK thread.
   A quit or crash before the commit therefore leaves no partial file. On
   filesystems without `O_TMPFILE` (such as FAT, exFAT and NFS) the staging file
   is a hidden file created with `O_EXCL` beside the destination; cancelling,
-  failure, engine disposal and application shutdown remove it. Overwriting
+  failure, engine disposal and application shutdown remove it, including a
+  quit that the 200 ms deadline ends. Overwriting
   preserves the destination’s owner, group, permission bits and POSIX access
   ACL. If these cannot be preserved, the save fails. A file created after the
   dialog is never replaced. Links and hard-linked destinations are refused.

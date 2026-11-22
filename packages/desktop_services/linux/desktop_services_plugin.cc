@@ -948,6 +948,10 @@ void DeleteOwner(gpointer data) { delete static_cast<Owner*>(data); }
 }  // namespace
 }  // namespace desktop_services
 
+void desktop_services_plugin_discard_unpublished_exports() {
+  desktop_services::DiscardUnpublishedExports(false);
+}
+
 void desktop_services_plugin_register_with_registrar(FlPluginRegistrar* registrar) {
   using namespace desktop_services;
   auto owner = std::make_shared<Services>(fl_plugin_registrar_get_view(registrar));

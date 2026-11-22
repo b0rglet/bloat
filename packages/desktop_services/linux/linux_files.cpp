@@ -446,10 +446,18 @@ bool HasTarget(GdkAtom* targets, gint count, const char* name) {
 
 }  // namespace
 
-void DiscardUnpublishedExports() {
-  std::lock_guard lock(StagingMutex());
+bool DiscardUnpublishedExports(bool wait) {
+  std::unique_lock lock(StagingMutex(), std::defer_lock);
+  if (wait) {
+    lock.lock();
+  } else {
+    // The registry is held only to add or remove a name.
+    for (int attempt = 0; attempt < 50 && !lock.try_lock(); ++attempt) g_usleep(1000);
+    if (!lock.owns_lock()) return false;
+  }
   for (const auto& name : StagingNames()) unlink(name.c_str());
   StagingNames().clear();
+  return true;
 }
 
 std::string FileDisplayName(const std::string& path) {

@@ -106,8 +106,10 @@ class LinuxFiles {
 
 // Removes every named staging file of an unfinished export. Safe from any
 // thread; for application shutdown, after which the process exits without
-// running destructors. Unnamed (O_TMPFILE) exports need no cleanup.
-void DiscardUnpublishedExports();
+// running destructors. Unnamed (O_TMPFILE) exports need no cleanup. With
+// `wait` false it gives up instead of blocking on another thread, and
+// returns false then.
+bool DiscardUnpublishedExports(bool wait = true);
 
 // Display name and MIME type for a local path, as attached files report them.
 std::string FileDisplayName(const std::string& path);
