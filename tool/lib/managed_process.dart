@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'windows_job.dart' show WindowsJobProcess;
+
 final class ProcessInterrupted implements Exception {
   ProcessInterrupted(this.signal);
   final ProcessSignal signal;
@@ -194,6 +196,7 @@ final class ManagedProcess {
     required String groupWrapper,
     Map<String, String>? environment,
     bool newSession = true,
+    Duration? windowsStartupTimeout,
     ProcessStartMode mode = ProcessStartMode.normal,
   }) async {
     if (command.isEmpty) throw ArgumentError('A command is required.');
@@ -215,14 +218,22 @@ final class ManagedProcess {
               ...command,
             ]
           : command;
-      final process = await Process.start(
-        arguments.first,
-        arguments.skip(1).toList(),
-        workingDirectory: directory,
-        environment: environment,
-        includeParentEnvironment: environment == null,
-        mode: mode,
-      );
+      final process = Platform.isWindows
+          ? await WindowsJobProcess.start(
+              command,
+              directory: directory,
+              environment: environment,
+              mode: mode,
+              startupTimeout: windowsStartupTimeout,
+            )
+          : await Process.start(
+              arguments.first,
+              arguments.skip(1).toList(),
+              workingDirectory: directory,
+              environment: environment,
+              includeParentEnvironment: environment == null,
+              mode: mode,
+            );
       final owned = ManagedProcess._(
         process,
         isolated,
@@ -307,6 +318,11 @@ final class ManagedProcess {
     }
 
     try {
+      if (process is WindowsJobProcess) {
+        process.kill();
+        await exitCode;
+        return;
+      }
       if (!Platform.isWindows) {
         final table = await inspect();
         if (table != null) {

@@ -93,6 +93,7 @@ Future<ProcessResult> command(
   var failed = false;
   try {
     ManagedProcess owned;
+    final startup = Platform.isWindows ? (Stopwatch()..start()) : null;
     try {
       owned = await ManagedProcess.start(
         arguments,
@@ -101,7 +102,10 @@ Future<ProcessResult> command(
         environment: environment,
         // ProcessResult.pid identifies this command itself, as with Process.run.
         newSession: false,
+        windowsStartupTimeout: timeout,
       );
+    } on TimeoutException {
+      throw ToolFailure('Local command timed out: ${arguments.first}');
     } on ProcessInterrupted {
       rethrow;
     } catch (_) {
@@ -147,7 +151,7 @@ Future<ProcessResult> command(
           b,
           sent,
           owned.exitCode.then<void>((_) {}),
-        ], eagerError: true).timeout(timeout),
+        ], eagerError: true).timeout(timeout - (startup?.elapsed ?? Duration.zero)),
       );
     } catch (error) {
       await owned.stop(grace: Duration.zero);

@@ -72,6 +72,7 @@ class _ProfileFixture {
       'fixture_credentials.dart',
       'lib/build_tools.dart',
       'lib/managed_process.dart',
+      'lib/windows_job.dart',
       'lib/desktop_acceptance.dart',
       'lib/macos_artifact.dart',
       'lib/macos_signing.dart',

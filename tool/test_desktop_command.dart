@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 
 import 'lib/desktop_acceptance.dart';
 import 'lib/tool_runtime.dart';
+import 'lib/test_process_liveness.dart';
 
 class _ObservedLog implements File {
   _ObservedLog(this.file);
@@ -211,10 +212,7 @@ Future<void> main(List<String> args)async{
         await log.opened!.close();
         await gate.writeAsString('emit');
         await failure.timeout(const Duration(seconds: 3));
-        expect(
-          (await Process.run('/bin/kill', ['-0', '$owned'])).exitCode,
-          isNot(0),
-        );
+        expect(await processIsRunning(owned), isFalse);
       } finally {
         if (owned == null && identity.existsSync()) {
           owned = int.tryParse(identity.readAsStringSync());

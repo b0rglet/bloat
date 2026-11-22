@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'lib/build_tools.dart';
+import 'lib/test_process_liveness.dart';
 import 'lib/tool_runtime.dart';
 
 // Delegate to the real file, retaining its real handle so a test can reproduce
@@ -31,9 +32,6 @@ Future<void> waitFor(bool Function() ready) async {
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 }
-
-Future<bool> running(int pid) async =>
-    (await Process.run('/bin/kill', ['-0', '$pid'])).exitCode == 0;
 
 void main() {
   late Directory root;
@@ -126,18 +124,52 @@ Future<void> main(List<String> args) async {
         await gate.writeAsString('emit');
         await expectedFailure.timeout(const Duration(seconds: 5));
         final watch = Stopwatch()..start();
-        while ((await running(child) || await running(leaf)) &&
+        while ((await processIsRunning(child) || await processIsRunning(leaf)) &&
             watch.elapsed < const Duration(seconds: 3)) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
-        expect(await running(child), isFalse);
-        expect(await running(leaf), isFalse);
+        expect(await processIsRunning(child), isFalse);
+        expect(await processIsRunning(leaf), isFalse);
       } finally {
         if (child != null) Process.killPid(child, ProcessSignal.sigkill);
         if (leaf != null) Process.killPid(leaf, ProcessSignal.sigkill);
       }
     },
   );
+
+  test('Windows reaps descendants after their launcher exits', () async {
+    final source = File('${root.path}/early_exit.dart');
+    final marker = File('${root.path}/leaf.pid');
+    await source.writeAsString(r"""
+import 'dart:async';
+import 'dart:io';
+Future<void> main(List<String> args) async {
+  final marker = File(args.first);
+  if (args.length > 1) {
+    marker.writeAsStringSync('$pid');
+    Timer(const Duration(seconds: 30), () {});
+    return;
+  }
+  await Process.start(Platform.resolvedExecutable,
+      [Platform.script.toFilePath(), marker.path, 'leaf'], mode: ProcessStartMode.detached);
+  while (!marker.existsSync()) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+""");
+    try {
+      await BuildTools(root: root).logged(
+        [Platform.resolvedExecutable, source.path, marker.path],
+        File('${root.path}/launcher.log'),
+      ).timeout(const Duration(seconds: 10));
+      expect(await processIsRunning(int.parse(await marker.readAsString())), isFalse);
+    } finally {
+      if (marker.existsSync()) {
+        final leaf = int.parse(marker.readAsStringSync());
+        if (await processIsRunning(leaf)) Process.killPid(leaf, ProcessSignal.sigkill);
+      }
+    }
+  }, skip: !Platform.isWindows);
 
   for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
     test(
@@ -223,8 +255,8 @@ Future<void> main(List<String> args) async {
               count,
               reason: 'No old build may write while another owns its lock.',
             );
-            expect(await running(child!), isFalse);
-            expect(await running(leaf!), isFalse);
+            expect(await processIsRunning(child!), isFalse);
+            expect(await processIsRunning(leaf!), isFalse);
           });
         } finally {
           owner.kill(ProcessSignal.sigkill);
