@@ -132,6 +132,10 @@ const _macosHostOnly =
     'Drives the macOS launcher, which needs /usr/bin/plutil.';
 
 void main() {
+  const unixLauncher = {
+    'windows': Skip('Requires the Unix launcher or its POSIX desktop build lock.'),
+  };
+
   test('direct Dart CLI help bootstraps without build hooks or legacy interpreters', () async {
     final root = await Directory.systemTemp.createTemp('bloat-cli-bootstrap-');
     addTearDown(() => root.delete(recursive: true));
@@ -214,7 +218,7 @@ void main() {
     );
     expect(result.$1.exitCode, isNot(0));
     expect(result.$2, isEmpty);
-  });
+  }, onPlatform: unixLauncher);
   test(
     'all and partial macOS selectors cannot bypass the verified gate',
     () async {
@@ -234,6 +238,7 @@ void main() {
         expect(result.$2, isEmpty);
       }
     },
+    onPlatform: unixLauncher,
   );
   test('case-insensitive macOS selector still builds and audits', () async {
     if (!Platform.isMacOS) {
@@ -252,6 +257,7 @@ void main() {
       expect(result.$1.stderr, contains('Another desktop build'));
       expect(result.$2, isEmpty);
     },
+    onPlatform: unixLauncher,
   );
   test(
     'argument boundaries and lock ownership survive prebuilt handoff',
@@ -280,6 +286,7 @@ void main() {
       expect(tools.calls.last, contains('--use-application-binary'));
       await withDesktopBuildLock(() async {}, root: root);
     },
+    onPlatform: unixLauncher,
   );
   test(
     'custom fixture targets retain implicit startup and signature verification',
@@ -309,6 +316,7 @@ void main() {
         expect(tools.calls.last, contains('--use-application-binary'));
       }
     },
+    onPlatform: unixLauncher,
   );
   test(
     'engine wrapper forwards release selection to direct Dart CLI',
@@ -342,6 +350,7 @@ void main() {
         '--release',
       ]);
     },
+    onPlatform: unixLauncher,
   );
   test('clean engine checkout creates lock parent and preserves release on failure cleanup', () async {
     final root = await Directory.systemTemp.createTemp('bloat-engine-test-');
@@ -373,5 +382,5 @@ void main() {
       '--audit-app',
     ]);
     await withDesktopBuildLock(() async {}, root: root);
-  });
+  }, onPlatform: unixLauncher);
 }

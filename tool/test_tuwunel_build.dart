@@ -30,6 +30,10 @@ class _Invocation {
 }
 
 void main() {
+  const unixPublication = {
+    'windows': Skip('Requires POSIX file permissions, shell tools and publication locks.'),
+  };
+
   test('normal and federation publication share the Cargo-to-receipt lock', () async {
     ensurePrivateUmask();
     final root = await Directory.systemTemp.createTemp(
@@ -177,5 +181,5 @@ Future<void> main(List<String> args)=>toolMain(()async {
       'NORMAL',
       'FEDERATED',
     ]);
-  }, timeout: const Timeout(Duration(seconds: 45)));
+  }, timeout: const Timeout(Duration(seconds: 45)), onPlatform: unixPublication);
 }

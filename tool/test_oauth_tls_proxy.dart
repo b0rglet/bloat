@@ -254,6 +254,9 @@ Future<void> main() async {
       expect(await verifyFixtureBytes(response, length), expected);
     },
     timeout: const Timeout(Duration(seconds: 60)),
+    onPlatform: const {
+      'windows': Skip("Requires the owned Matrix fixture's Unix-domain socket."),
+    },
   );
 
   test(

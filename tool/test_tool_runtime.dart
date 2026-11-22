@@ -25,6 +25,9 @@ void main() {
       );
       expect(await withDesktopBuildLock(() async => 3, root: root), 3);
     },
+    onPlatform: const {
+      'windows': Skip('Exercises POSIX file-descriptor locking.'),
+    },
   );
 
   test(

@@ -39,6 +39,10 @@ class _Tools extends BuildTools {
 }
 
 void main() {
+  const macosBuildLock = {
+    'windows': Skip("Requires the macOS signing workflow's POSIX desktop build lock."),
+  };
+
   late Directory root;
   late _Tools tools;
   File config() => File(
@@ -80,7 +84,7 @@ void main() {
       '$_identity\n',
     );
     expect(await config().readAsString(), direct);
-  });
+  }, onPlatform: macosBuildLock);
 
   test(
     'manual Xcode settings are preserved before any Keychain call',
@@ -124,6 +128,7 @@ void main() {
       expect(await cached.readAsString(), cachedBefore);
       expect(await localSigningIdentity(root), _identity);
     },
+    onPlatform: macosBuildLock,
   );
 
   test(
@@ -140,5 +145,6 @@ void main() {
       expect(await localSigningIdentity(root), _identity);
       expect(await config().readAsString(), before);
     },
+    onPlatform: macosBuildLock,
   );
 }

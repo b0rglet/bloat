@@ -13,6 +13,10 @@ const _macosHostOnly =
     'Drives the macOS launcher, which needs /usr/bin/plutil.';
 
 void main() {
+  const unixLauncher = {
+    'windows': Skip('Requires the Unix launcher or its POSIX desktop build lock.'),
+  };
+
   test(
     'other hosts retain source-built guard and Flutter pass-through',
     () async {
@@ -36,6 +40,7 @@ void main() {
       expect(result.exitCode, 0, reason: '${result.stderr}');
       expect(calls, ['flutter --suppress-analytics run -d linux']);
     },
+    onPlatform: unixLauncher,
   );
 
   final targetForms = <List<String>>[
@@ -70,7 +75,7 @@ void main() {
         '--release',
         ...arguments,
       ]);
-    });
+    }, onPlatform: unixLauncher);
   }
 
   test(
@@ -172,6 +177,7 @@ void main() {
         contains('--audit-app'),
       );
     },
+    onPlatform: unixLauncher,
   );
 
   test('invalid or unsupported input fails before any command', () async {

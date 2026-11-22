@@ -10,6 +10,10 @@ import 'package:test/test.dart';
 import 'matrix_fixture.dart';
 
 void main() {
+  const unixGateway = {
+    'windows': Skip("Requires the owned Matrix fixture's Unix-domain socket."),
+  };
+
   late Directory root;
   late File child;
   setUp(() async {
@@ -74,6 +78,7 @@ Future<void> main(List<String> args) async {
       expect(server.process, isNull);
       expect(server.log, isNull);
     },
+    onPlatform: unixGateway,
   );
   test(
     'readiness preserves overrides and rotates its nonce every launch',
@@ -127,6 +132,7 @@ Future<void> main(List<String> args) async {
         isFalse,
       );
     },
+    onPlatform: unixGateway,
   );
   test('readiness never follows a redirect to another listener', () async {
     final hits = <String>[];
@@ -147,7 +153,7 @@ Future<void> main(List<String> args) async {
     addTearDown(server.stop);
     await expectLater(server.start(), throwsA(isA<StateError>()));
     expect(hits, isEmpty);
-  });
+  }, onPlatform: unixGateway);
   test('a failed child launch closes its private log', () async {
     final server = await LocalMatrixServer.create(
       Directory('${root.path}/server'),
@@ -156,7 +162,7 @@ Future<void> main(List<String> args) async {
     await expectLater(server.start(), throwsA(isA<ProcessException>()));
     expect(server.process, isNull);
     expect(server.log, isNull);
-  });
+  }, onPlatform: unixGateway);
   Future<String> rawRequest(int port, String target) async {
     final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
     socket.write(
@@ -235,7 +241,7 @@ Future<void> main(List<String> args) async {
       (await rawRequest(server.port, '/normal?fixture=1')),
       contains('"path":"/normal"'),
     );
-  });
+  }, onPlatform: unixGateway);
 
   test(
     'proxy request observation reports categories without identities',

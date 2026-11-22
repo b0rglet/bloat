@@ -7,6 +7,10 @@ import 'fixture_credentials.dart';
 import 'lib/tool_runtime.dart';
 
 void main() {
+  const unixFifo = {
+    'windows': Skip('Requires private POSIX FIFOs.'),
+  };
+
   late Directory temporary;
   setUp(() async {
     temporary = await Directory.systemTemp.createTemp(
@@ -62,6 +66,7 @@ Future<void> main() async {
       expect(activeFixtureCredentialWriters, 0);
       expect(await pipe.parent.exists(), isFalse);
     },
+    onPlatform: unixFifo,
   );
 
   test(
@@ -79,6 +84,7 @@ Future<void> main() async {
         isFalse,
       );
     },
+    onPlatform: unixFifo,
   );
 
   test('slow reader does not expire during build retries', () async {
@@ -92,7 +98,7 @@ Future<void> main() async {
       {'BLOAT_TEST_SECRET': 'disposable'},
     );
     await cleanupFixtureCredentials();
-  });
+  }, onPlatform: unixFifo);
 
   test('cleanup cancels backpressure from a connected reader', () async {
     final environment = await secureEnvironment({
@@ -111,7 +117,7 @@ Future<void> main() async {
     } finally {
       posix.close(fd);
     }
-  });
+  }, onPlatform: unixFifo);
 
   test(
     'payload bound and bundle path validation fail before creating a writer',

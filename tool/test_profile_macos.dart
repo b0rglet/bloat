@@ -252,6 +252,10 @@ const _macosHostOnly =
     'Runs the macOS profile wrapper, which needs /usr/bin/plutil.';
 
 void main() {
+  const macosWrapper = {
+    'windows': Skip('Requires the macOS profiling shell wrapper and its POSIX tooling.'),
+  };
+
   for (final custom in [false, true]) {
     test(
       'real profile wrapper preserves ${custom ? 'custom' : 'default'} configuration and live output',
@@ -388,6 +392,7 @@ void main() {
       expect(result.exitCode, isNot(0));
       expect(await fixture.records(), isEmpty);
     },
+    onPlatform: macosWrapper,
   );
 
   test(
@@ -402,6 +407,7 @@ void main() {
       expect(result.stderr, contains('Another desktop build'));
       expect(await fixture.records(), isEmpty);
     },
+    onPlatform: macosWrapper,
   );
 
   for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {

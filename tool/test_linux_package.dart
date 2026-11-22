@@ -33,6 +33,10 @@ Uint8List elf({int machine = 62, int type = 3}) {
 }
 
 void main() {
+  const linuxBundle = {
+    'windows': Skip('Requires Unix executable modes on the Linux bundle fixture.'),
+  };
+
   test('Linux bundle paths reject traversal and control characters', () {
     for (final path in ['lib/libapp.so', 'data/flutter_assets/a b.png']) {
       validateLinuxBundlePath(path);
@@ -194,7 +198,7 @@ void main() {
       expect((files['bloat'] as Map)['mode'], 493);
       expect(files, contains('lib/libbloat_core.so'));
       expect(report['fixture_entrypoints_absent'], isTrue);
-    });
+    }, onPlatform: linuxBundle);
 
     test('rejects a bundle that is not the audited release', () async {
       await write('lib/libbloat_core.so', elf()..[201] = 9);
@@ -245,7 +249,7 @@ void main() {
       }
       await write('lib/plugin.so', utf8.encode('not an image'));
       await expectLater(audit(), fails('lib/plugin.so is not an ELF image'));
-    });
+    }, onPlatform: linuxBundle);
 
     test('rejects stale native license assets', () async {
       await write(
@@ -253,7 +257,7 @@ void main() {
         utf8.encode('{}'),
       );
       await expectLater(audit(), fails('Rebuild the application'));
-    });
+    }, onPlatform: linuxBundle);
 
     test(
       'packages audited bytes reproducibly with checksums and installers',
@@ -299,6 +303,7 @@ void main() {
           fails('new output directory'),
         );
       },
+      onPlatform: linuxBundle,
     );
 
     group('install scripts', () {

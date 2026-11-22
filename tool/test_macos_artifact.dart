@@ -67,6 +67,10 @@ const _macosHostOnly =
     'Builds the macOS artifact, which needs /usr/bin/plutil.';
 
 void main() {
+  const macosBuildLock = {
+    'windows': Skip("Requires the macOS artifact workflow's POSIX build lock."),
+  };
+
   late Directory root;
   setUp(() async {
     root = await Directory.systemTemp.createTemp('bloat-artifact-test-');
@@ -133,7 +137,7 @@ void main() {
         nativeWindowsBuildSetting: 'YES',
       });
       await withDesktopBuildLock(() async {}, root: root);
-    });
+    }, onPlatform: macosBuildLock);
   }
 
   test('alternate fixture source uses current tooling and only signature verification', () async {
@@ -260,6 +264,7 @@ void main() {
         );
         expect(tools.calls.first.command.last, '--target=lib/main.dart');
       },
+      onPlatform: macosBuildLock,
     );
   }
 

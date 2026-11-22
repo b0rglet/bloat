@@ -126,6 +126,10 @@ class TestPackager extends AlphaPackager {
 const _macosHostOnly = 'Converts binary plists with /usr/bin/plutil.';
 
 void main() {
+  const macosBuildLock = {
+    'windows': Skip("Requires the macOS packaging workflow's POSIX build lock."),
+  };
+
   test(
     'local exception is accurately recorded and distribution cannot retain it',
     () {
@@ -515,7 +519,7 @@ void main() {
         );
         expect(tools.events, isEmpty);
       }, root: root);
-    });
+    }, onPlatform: macosBuildLock);
     test(
       'lock covers build, copy, all audits, promotion and final archive',
       () async {
@@ -542,6 +546,7 @@ void main() {
         );
         await withDesktopBuildLock(() async {}, root: root);
       },
+      onPlatform: macosBuildLock,
     );
     test('running alpha retains the validated stage and does not promote', () async {
       tools.processList =
@@ -567,6 +572,6 @@ void main() {
             .length,
         1,
       );
-    });
+    }, onPlatform: macosBuildLock);
   });
 }

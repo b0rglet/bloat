@@ -341,5 +341,8 @@ void main() {
         );
       });
     },
+    onPlatform: const {
+      'windows': Skip('Requires the Unix ps resource sampler.'),
+    },
   );
 }
