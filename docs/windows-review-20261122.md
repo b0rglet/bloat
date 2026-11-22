@@ -24,3 +24,35 @@ The earlier Apple Silicon mismatch was measured at `1eb053f`. Its digest at `02c
 | Wasm event-cache test import | The mock server import now lives inside the native-only test. The Windows-host validation recorded successful compilation of the SDK tests for Wasm. |
 
 Flutter analysis, Rust formatting, all 36 patch and license tooling tests, native license verification, and offline reconstruction of all six vendored SDK patches passed during this review. The x64 runtime results, including the held-reader regression and first-toast activation, come from the Windows host. Native Windows ARM64 runtime acceptance is still pending. [Windows-host validation](windows-review-20261121.md#follow-up-from-the-windows-host)
+
+## Windows resolution for P2
+
+A failed sign-in now writes a deletion intent inside its disposable store. Windows
+renames the marked directory before deleting its contents, so even a partial
+deletion can be resumed. Sharing violations leave a background retry active.
+On startup, Bloat resumes marked and already-renamed directories. Password and
+browser sign-in use the same cleanup. Once a credential write may have begun,
+the store is ineligible for this cleanup.
+
+The Windows x64 regression used a loopback homeserver that rejected the password.
+It confirmed Windows sharing violation 32, kept the file open for six seconds
+after Bloat returned the original authentication error, then released it. Bloat
+removed the failed store without another sign-in. A separately registered
+account retained its credentials and history. A second test exercised startup
+recovery from both on-disk states and verified that an unmarked store survived.
+The x64 release build, Flutter analysis, all 1,464 app tests and all six desktop
+bridge integration tests passed. [Windows cleanup regressions](../apps/bloat/test/windows_failed_sign_in_cleanup_test.dart)
+
+## Linux and macOS agent handoff for P1
+
+P1 remains open. This Windows fix changes Dart application code and tests.
+From `packages/bloat_matrix` on the candidate revision, use the pinned toolchain
+to run `dart tool/update_native_lock.dart <target>`, then
+`dart tool/verify_native.dart <target>` for each target you own. Record the
+candidate commit and both build results in this review.
+
+- **Linux agent.** Rebuild and independently verify `x86_64-unknown-linux-gnu`
+  and `aarch64-unknown-linux-gnu` on the Linux host. The two cross-build digests
+  above are comparison values for `02cc89a`.
+- **macOS agent.** Rebuild and independently verify `aarch64-apple-darwin` on
+  Apple Silicon. The earlier observed digest belongs to `1eb053f`.

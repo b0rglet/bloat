@@ -15,6 +15,7 @@ import 'failed_account_opening.dart';
 import 'models.dart';
 import 'native_model_adapters.dart';
 import 'pending_logout_recovery.dart';
+import 'windows_failed_sign_in_cleanup.dart';
 import 'workspace.dart';
 
 /// Acquisition has finished; the caller now owns this session until adoption.
@@ -510,24 +511,17 @@ class _NewNativeAccount {
 
   Future<void> discardUncommittedStore() async {
     if (_persistingAccount) return;
-    final elapsed = Stopwatch()..start();
-    while (true) {
-      try {
-        if (await FileSystemEntity.type(path, followLinks: false) ==
-            FileSystemEntityType.directory) {
-          await Directory(path).delete(recursive: true);
-        }
-        return;
-      } on FileSystemException catch (error) {
-        // If authentication failed before returning a session, its native
-        // handles can still be closing. Preserve the original sign-in error.
-        if (!Platform.isWindows ||
-            error.osError?.errorCode != 32 ||
-            elapsed.elapsed >= const Duration(seconds: 5)) {
-          return;
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (Platform.isWindows) {
+      await discardWindowsSignInStore(Directory(path));
+      return;
+    }
+    try {
+      if (await FileSystemEntity.type(path, followLinks: false) ==
+          FileSystemEntityType.directory) {
+        await Directory(path).delete(recursive: true);
       }
+    } on FileSystemException {
+      // Preserve the sign-in error if the store cannot be removed.
     }
   }
 }
