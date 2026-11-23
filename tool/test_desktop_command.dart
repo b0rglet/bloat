@@ -91,7 +91,9 @@ Future<void> main(List<String> args) async {
       // The Windows Dart CLI spawns a second VM. Launch that VM directly so
       // the PID reported by the fixture is the executable requested by command.
       final executable = Platform.isWindows
-          ? File(Platform.resolvedExecutable).parent.uri.resolve('dartvm.exe').toFilePath()
+          ? File(Platform.resolvedExecutable).parent.uri
+                .resolve('dartvm.exe')
+                .toFilePath()
           : Platform.resolvedExecutable;
       final result = await command(
         [executable, source.path, 'private-argument-canary'],

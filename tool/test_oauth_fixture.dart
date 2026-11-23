@@ -68,7 +68,8 @@ Future<void> main(List<String> args) async {
       Platform.resolvedExecutable,
       [source.path, ...arguments],
       environment: {
-        if (Platform.isWindows) 'SystemRoot': Platform.environment['SystemRoot']!,
+        if (Platform.isWindows)
+          'SystemRoot': Platform.environment['SystemRoot']!,
       },
       includeParentEnvironment: false,
     );
@@ -222,7 +223,8 @@ Future<void> main(List<String> args) async {
         root.path,
       ],
       environment: {
-        if (Platform.isWindows) 'SystemRoot': Platform.environment['SystemRoot']!,
+        if (Platform.isWindows)
+          'SystemRoot': Platform.environment['SystemRoot']!,
       },
       includeParentEnvironment: false,
     ).timeout(const Duration(seconds: 15));

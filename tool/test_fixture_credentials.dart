@@ -7,9 +7,7 @@ import 'fixture_credentials.dart';
 import 'lib/tool_runtime.dart';
 
 void main() {
-  const unixFifo = {
-    'windows': Skip('Requires private POSIX FIFOs.'),
-  };
+  const unixFifo = {'windows': Skip('Requires private POSIX FIFOs.')};
 
   late Directory temporary;
   setUp(() async {

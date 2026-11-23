@@ -146,12 +146,10 @@ Future<ProcessResult> command(
       // The deadline starts before waiting for the child to read stdin or close
       // inherited stdout/stderr. All I/O futures have error handlers immediately.
       await owned.wait(
-        Future.wait([
-          a,
-          b,
-          sent,
-          owned.exitCode.then<void>((_) {}),
-        ], eagerError: true).timeout(timeout - (startup?.elapsed ?? Duration.zero)),
+        Future.wait(
+          [a, b, sent, owned.exitCode.then<void>((_) {})],
+          eagerError: true,
+        ).timeout(timeout - (startup?.elapsed ?? Duration.zero)),
       );
     } catch (error) {
       await owned.stop(grace: Duration.zero);

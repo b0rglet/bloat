@@ -19,7 +19,8 @@ void main() {
     await Directory('${root.path}/tool/lib').create(recursive: true);
     await File('${repoRoot.path}/tool/lib/process_group.dart')
         .copy('${root.path}/tool/lib/process_group.dart');
-    await Directory('${root.path}/packages/bloat_matrix').create(recursive: true);
+    await Directory('${root.path}/packages/bloat_matrix')
+        .create(recursive: true);
     await File('${root.path}/AGENTS.md').writeAsString('Disposable campaign.');
     await File('${repoRoot.path}/packages/bloat_matrix/dnix.lock')
         .copy('${root.path}/packages/bloat_matrix/dnix.lock');
@@ -112,7 +113,8 @@ Future<void> main(List<String> args) async {
   test('a competing Windows campaign cannot change the checkpoint', () async {
     await seed(code: 1, timedOut: false);
     final before = await checkpoint.readAsString();
-    final lock = await File('${root.path}/campaign.lock').open(mode: FileMode.append);
+    final lock = await File('${root.path}/campaign.lock')
+        .open(mode: FileMode.append);
     try {
       await lock.lock(FileLock.exclusive);
       final result = await resume();

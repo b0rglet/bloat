@@ -127,7 +127,9 @@ const _macosHostOnly = 'Converts binary plists with /usr/bin/plutil.';
 
 void main() {
   const macosBuildLock = {
-    'windows': Skip("Requires the macOS packaging workflow's POSIX build lock."),
+    'windows': Skip(
+      "Requires the macOS packaging workflow's POSIX build lock.",
+    ),
   };
 
   test(

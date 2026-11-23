@@ -63,7 +63,8 @@ void main() {
       }
 
       Future<dynamic> start(String source) async {
-        final file = await File('${root.path}/child.dart').writeAsString(source);
+        final file = await File('${root.path}/child.dart')
+            .writeAsString(source);
         return startCommand([Platform.resolvedExecutable, file.path]);
       }
 

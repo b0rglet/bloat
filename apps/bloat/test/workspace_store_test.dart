@@ -88,7 +88,9 @@ void main() {
   test('invalid state cannot replace the last saved draft', () async {
     await store.write(snapshot);
     await expectLater(
-      store.write(WorkspaceSnapshot(drafts: {'!room:local': 'x' * (maxDraftBytes + 1)})),
+      store.write(
+        WorkspaceSnapshot(drafts: {'!room:local': 'x' * (maxDraftBytes + 1)}),
+      ),
       throwsA(isA<ChatFailure>()),
     );
     expect((await store.read()).drafts, snapshot.drafts);
@@ -99,10 +101,7 @@ void main() {
     // regenerate it from WorkspaceStore: it must catch changes to that contract.
     await File('test/fixtures/workspace_v1.enc').copy(store.file.path);
     final restored = await store.read();
-    expect(
-      restored.drafts['!room:local'],
-      'A saved Bloat draft',
-    );
+    expect(restored.drafts['!room:local'], 'A saved Bloat draft');
     expect(restored.selectedRoomId, '!room:local');
     expect(restored.usernameWidth, 207.5);
     expect(restored.sidebarWidth, 310);

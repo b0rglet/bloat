@@ -40,7 +40,9 @@ class _Tools extends BuildTools {
 
 void main() {
   const macosBuildLock = {
-    'windows': Skip("Requires the macOS signing workflow's POSIX desktop build lock."),
+    'windows': Skip(
+      "Requires the macOS signing workflow's POSIX desktop build lock.",
+    ),
   };
 
   late Directory root;

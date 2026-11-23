@@ -181,7 +181,10 @@ Future<void> main() async {
   final fixtures = {
     'notification_gate_test': ['../common/notification_gate.cpp'],
     'protected_store_test': ['protected_store.cpp'],
-    'startup_router_test': ['startup_router.cpp', '../common/notification_gate.cpp'],
+    'startup_router_test': [
+      'startup_router.cpp',
+      '../common/notification_gate.cpp',
+    ],
     'startup_arguments_test': [
       '../../../apps/bloat/windows/runner/startup_arguments.cpp',
       'startup_router.cpp',

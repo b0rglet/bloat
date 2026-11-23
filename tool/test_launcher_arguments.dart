@@ -14,7 +14,9 @@ const _macosHostOnly =
 
 void main() {
   const unixLauncher = {
-    'windows': Skip('Requires the Unix launcher or its POSIX desktop build lock.'),
+    'windows': Skip(
+      'Requires the Unix launcher or its POSIX desktop build lock.',
+    ),
   };
 
   test(

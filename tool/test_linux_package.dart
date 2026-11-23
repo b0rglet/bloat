@@ -34,7 +34,9 @@ Uint8List elf({int machine = 62, int type = 3}) {
 
 void main() {
   const linuxBundle = {
-    'windows': Skip('Requires Unix executable modes on the Linux bundle fixture.'),
+    'windows': Skip(
+      'Requires Unix executable modes on the Linux bundle fixture.',
+    ),
   };
 
   test('Linux bundle paths reject traversal and control characters', () {

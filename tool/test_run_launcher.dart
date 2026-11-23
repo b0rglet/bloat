@@ -134,7 +134,9 @@ const _macosHostOnly =
 
 void main() {
   const unixLauncher = {
-    'windows': Skip('Requires the Unix launcher or its POSIX desktop build lock.'),
+    'windows': Skip(
+      'Requires the Unix launcher or its POSIX desktop build lock.',
+    ),
   };
 
   for (final file in [
@@ -147,44 +149,51 @@ void main() {
     'tool/test_review_security.dart',
     'tool/test_matrix_federation.dart',
   ]) {
-    test('direct Dart CLI help for $file bootstraps without build hooks or legacy interpreters', () async {
-      final root = await Directory.systemTemp.createTemp('bloat-cli-bootstrap-');
-      addTearDown(() => root.delete(recursive: true));
-      final calls = File('${root.path}/calls');
-      for (final name in [
-        'python',
-        'python3',
-        'flutter',
-        'bash',
-        'nix',
-        'codesign',
-      ]) {
-        if (Platform.isWindows) {
-          await File('${root.path}/$name.cmd').writeAsString(
-            '@echo off\r\necho $name>>"%BLOAT_BLOCKED_COMMANDS%"\r\nexit /b 99\r\n',
-          );
-          continue;
-        }
-        final file = File('${root.path}/$name');
-        await file.writeAsString(
-          '#!/bin/sh\necho "$name" >> "\$BLOAT_BLOCKED_COMMANDS"\nexit 99\n',
+    test(
+      'direct Dart CLI help for $file bootstraps without build hooks or legacy interpreters',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'bloat-cli-bootstrap-',
         );
-        PosixTools.instance.chmod(file.path, 0x1c0);
-      }
-      final result = await Process.run(
-        Platform.resolvedExecutable,
-        ['${repoRoot.path}/$file', '--help'],
-        workingDirectory: repoRoot.path,
-        environment: {
-          ...Platform.environment,
-          'PATH': Platform.isWindows ? root.path : '${root.path}:/usr/bin:/bin',
-          'BLOAT_BLOCKED_COMMANDS': calls.path,
-        },
-      );
-      expect(result.exitCode, 0, reason: '$file: ${result.stderr}');
-      expect(result.stdout, contains('Usage: dart'));
-      expect(await calls.exists(), isFalse);
-    });
+        addTearDown(() => root.delete(recursive: true));
+        final calls = File('${root.path}/calls');
+        for (final name in [
+          'python',
+          'python3',
+          'flutter',
+          'bash',
+          'nix',
+          'codesign',
+        ]) {
+          if (Platform.isWindows) {
+            await File('${root.path}/$name.cmd').writeAsString(
+              '@echo off\r\necho $name>>"%BLOAT_BLOCKED_COMMANDS%"\r\nexit /b 99\r\n',
+            );
+            continue;
+          }
+          final file = File('${root.path}/$name');
+          await file.writeAsString(
+            '#!/bin/sh\necho "$name" >> "\$BLOAT_BLOCKED_COMMANDS"\nexit 99\n',
+          );
+          PosixTools.instance.chmod(file.path, 0x1c0);
+        }
+        final result = await Process.run(
+          Platform.resolvedExecutable,
+          ['${repoRoot.path}/$file', '--help'],
+          workingDirectory: repoRoot.path,
+          environment: {
+            ...Platform.environment,
+            'PATH': Platform.isWindows
+                ? root.path
+                : '${root.path}:/usr/bin:/bin',
+            'BLOAT_BLOCKED_COMMANDS': calls.path,
+          },
+        );
+        expect(result.exitCode, 0, reason: '$file: ${result.stderr}');
+        expect(result.stdout, contains('Usage: dart'));
+        expect(await calls.exists(), isFalse);
+      },
+    );
   }
   test('build, finalization and audit failures each prevent launch', () async {
     if (!Platform.isMacOS) {
@@ -305,10 +314,13 @@ void main() {
         ['-t', 'integration_test/bridge_smoke_test.dart'],
       ]) {
         final tools = LauncherTools(root: root);
-        expect(await launchMacos(
-          MacosLaunchArguments.parse(['--release', ...target]),
-          tools: tools,
-        ), 0);
+        expect(
+          await launchMacos(
+            MacosLaunchArguments.parse(['--release', ...target]),
+            tools: tools,
+          ),
+          0,
+        );
         expect(tools.environments.first?[nativeWindowsBuildSetting], 'NO');
         expect(
           tools.calls[1],

@@ -254,7 +254,9 @@ const _macosHostOnly =
 
 void main() {
   const macosWrapper = {
-    'windows': Skip('Requires the macOS profiling shell wrapper and its POSIX tooling.'),
+    'windows': Skip(
+      'Requires the macOS profiling shell wrapper and its POSIX tooling.',
+    ),
   };
 
   for (final custom in [false, true]) {

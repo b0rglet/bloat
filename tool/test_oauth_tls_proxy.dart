@@ -255,7 +255,9 @@ Future<void> main() async {
     },
     timeout: const Timeout(Duration(seconds: 60)),
     onPlatform: const {
-      'windows': Skip("Requires the owned Matrix fixture's Unix-domain socket."),
+      'windows': Skip(
+        "Requires the owned Matrix fixture's Unix-domain socket.",
+      ),
     },
   );
 

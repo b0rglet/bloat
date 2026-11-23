@@ -124,7 +124,8 @@ Future<void> main(List<String> args) async {
         await gate.writeAsString('emit');
         await expectedFailure.timeout(const Duration(seconds: 5));
         final watch = Stopwatch()..start();
-        while ((await processIsRunning(child) || await processIsRunning(leaf)) &&
+        while ((await processIsRunning(child) ||
+                await processIsRunning(leaf)) &&
             watch.elapsed < const Duration(seconds: 3)) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
@@ -158,15 +159,23 @@ Future<void> main(List<String> args) async {
 }
 """);
     try {
-      await BuildTools(root: root).logged(
-        [Platform.resolvedExecutable, source.path, marker.path],
-        File('${root.path}/launcher.log'),
-      ).timeout(const Duration(seconds: 10));
-      expect(await processIsRunning(int.parse(await marker.readAsString())), isFalse);
+      await BuildTools(root: root)
+          .logged([
+            Platform.resolvedExecutable,
+            source.path,
+            marker.path,
+          ], File('${root.path}/launcher.log'))
+          .timeout(const Duration(seconds: 10));
+      expect(
+        await processIsRunning(int.parse(await marker.readAsString())),
+        isFalse,
+      );
     } finally {
       if (marker.existsSync()) {
         final leaf = int.parse(marker.readAsStringSync());
-        if (await processIsRunning(leaf)) Process.killPid(leaf, ProcessSignal.sigkill);
+        if (await processIsRunning(leaf)) {
+          Process.killPid(leaf, ProcessSignal.sigkill);
+        }
       }
     }
   }, skip: !Platform.isWindows);
