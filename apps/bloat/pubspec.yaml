@@ -24,6 +24,7 @@ dependencies:
   re_highlight: 0.0.3
 
 dev_dependencies:
+  fake_async: 1.3.3
   flutter_test:
     sdk: flutter
   integration_test:

@@ -570,7 +570,17 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     widget.windows?.onCloseAbout = _closeAboutWindow;
     _watchDisplayPreferences();
     _syncWindowAppearance();
-    _lifecycle = AppLifecycleListener(onExitRequested: _requestExit);
+    _lifecycle = AppLifecycleListener(
+      onExitRequested: _requestExit,
+      onResume: () {
+        if (_exitPending) return;
+        for (final account in _accounts.values) {
+          if (!_signingOut.contains(account.id)) {
+            account.controller.retryRoomSync(onResume: true);
+          }
+        }
+      },
+    );
     widget.quitPresentation.attach(_reopenDuringQuit);
     _aboutMenu.attach(_requestAbout);
     _settingsMenu.attach(_requestSettings);

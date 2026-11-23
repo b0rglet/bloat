@@ -1512,10 +1512,8 @@ class _RoomSidebarState extends State<RoomSidebar> {
                     : switch (status) {
                         ConnectionStatus.online => 'Connected',
                         ConnectionStatus.connecting => 'Connecting…',
-                        ConnectionStatus.reconnecting =>
-                          'Offline · reconnecting…',
-                        ConnectionStatus.expired =>
-                          'Session expired · sign in again',
+                        ConnectionStatus.reconnecting => 'Reconnecting…',
+                        ConnectionStatus.expired => 'Sync paused',
                         ConnectionStatus.stopped => 'Disconnected',
                       };
                 return Padding(
@@ -1540,6 +1538,15 @@ class _RoomSidebarState extends State<RoomSidebar> {
                           ),
                         ),
                       ),
+                      if (status == ConnectionStatus.expired)
+                        BloatIconButton(
+                          tooltip: 'Retry connection',
+                          onPressed: widget.controller.retryRoomSync,
+                          icon: const Icon(
+                            CupertinoIcons.arrow_clockwise,
+                            size: 15,
+                          ),
+                        ),
                     ],
                   ),
                 );

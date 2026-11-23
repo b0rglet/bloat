@@ -1018,12 +1018,26 @@ class _ConversationViewState extends State<ConversationView> {
                             horizontal: 28,
                           ),
                           color: colors.warningSurface.withValues(alpha: .35),
-                          child: Text(
-                            status == ConnectionStatus.expired
-                                ? 'Your session has expired. Sign out and sign in again.'
-                                : 'You’re offline. Messages will stay queued until the connection returns.',
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                          child: status == ConnectionStatus.expired
+                              ? Row(
+                                  children: [
+                                    const Expanded(
+                                      child: Text(
+                                        'Sync is paused. If retrying fails, sign in again.',
+                                        style: TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                    BloatTextButton(
+                                      onPressed:
+                                          widget.controller.retryRoomSync,
+                                      child: const Text('Retry connection'),
+                                    ),
+                                  ],
+                                )
+                              : const Text(
+                                  'Reconnecting. Messages will stay queued until sync resumes.',
+                                  style: TextStyle(fontSize: 12),
+                                ),
                         )
                       : const SizedBox.shrink(),
                 ),

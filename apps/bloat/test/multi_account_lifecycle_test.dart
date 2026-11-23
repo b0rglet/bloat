@@ -27,6 +27,7 @@ class _Backend extends WorkspaceTestBackend implements ProcessExitBackend {
   final int index;
   int starts = 0, closes = 0, commits = 0, snapshots = 0;
   bool signedOut = false;
+  bool rejectSync = false;
   Completer<void>? cleanupGate;
   Completer<void>? snapshotGate;
   @override
@@ -34,6 +35,14 @@ class _Backend extends WorkspaceTestBackend implements ProcessExitBackend {
   @override
   Stream<RoomListUpdate> watchRooms() {
     starts++;
+    if (rejectSync) {
+      return Stream.value(
+        const RoomListUpdate(
+          rooms: [firstRoom],
+          status: ConnectionStatus.expired,
+        ),
+      );
+    }
     return super.watchRooms();
   }
 
@@ -190,6 +199,37 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'returning to Bloat reconnects a paused account while healthy accounts keep syncing',
+    (tester) async {
+      final paused = _Backend(0)..rejectSync = true;
+      final healthy = _Backend(1);
+      await tester.pumpWidget(BloatApp(initialBackends: [paused, healthy]));
+      await tester.pumpAndSettle();
+      final owner = _shell(tester).navigation!.accounts
+          .firstWhere((account) => account.id == paused.userId)
+          .controller!;
+      for (final seconds in [2, 10, 30]) {
+        await tester.pump(Duration(seconds: seconds));
+      }
+      await tester.pump();
+      expect(owner.connection.value, ConnectionStatus.expired);
+      expect(paused.starts, 4);
+      expect(find.text('Retry connection'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      paused.rejectSync = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(owner.connection.value, ConnectionStatus.online);
+      expect(paused.starts, 5);
+      expect(healthy.starts, 1);
+      expect(find.text('Retry connection'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   testWidgets(
     'a stalled or failed account restore does not hold up a ready chat',

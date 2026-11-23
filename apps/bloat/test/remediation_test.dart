@@ -220,21 +220,21 @@ void main() {
   });
 
   test(
-    'rooms errors choose authentication, network and stopped states',
+    'room sync handles authentication, network and nonrecoverable errors',
     () async {
-      for (final (kind, status) in [
-        (ChatFailureKind.sessionExpired, ConnectionStatus.expired),
-        (ChatFailureKind.authentication, ConnectionStatus.expired),
-        (ChatFailureKind.network, ConnectionStatus.reconnecting),
-        (ChatFailureKind.closed, ConnectionStatus.stopped),
-        (ChatFailureKind.storage, ConnectionStatus.stopped),
+      for (final (kind, status, warning) in [
+        (ChatFailureKind.sessionExpired, ConnectionStatus.reconnecting, null),
+        (ChatFailureKind.authentication, ConnectionStatus.reconnecting, null),
+        (ChatFailureKind.network, ConnectionStatus.reconnecting, 'Failure'),
+        (ChatFailureKind.closed, ConnectionStatus.stopped, 'Failure'),
+        (ChatFailureKind.storage, ConnectionStatus.stopped, 'Failure'),
       ]) {
         final controller = ChatController(
           RoomsErrorBackend(ChatFailure('Failure', kind: kind)),
         )..start();
         await Future<void>.delayed(Duration.zero);
         expect(controller.connection.value, status);
-        expect(controller.readWarning.value, 'Failure');
+        expect(controller.readWarning.value, warning);
         await controller.dispose();
       }
     },

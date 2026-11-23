@@ -68,10 +68,11 @@ class ChatController {
 
   void _rememberMessages() {
     final state = timeline.value;
+    final owner = _parent ?? this;
     if (_snapshotCacheable &&
-        connection.value != ConnectionStatus.expired &&
+        !owner._roomSyncRejected &&
         _lastSequence >= 0 &&
-        (_parent ?? this)._rawRooms.any((r) => r.id == state.room?.id)) {
+        owner._rawRooms.any((r) => r.id == state.room?.id)) {
       conversationCache.store(_cacheOwner, state);
     }
   }
@@ -235,7 +236,6 @@ class ChatController {
 
   int get timelineGeneration => _generation;
   List<ChatRoom> _rawRooms = const [];
-  int _lastRoomSequence = -1;
   final selection = ValueNotifier<ChatRoom?>(null);
   ValueNotifier<ConnectionStatus> get connection => _account.connection;
   final timeline = ValueNotifier(const TimelineState());
@@ -828,9 +828,27 @@ class ChatController {
   }
 
   void freezeWorkspaceForShutdown() => _account.freezeWorkspace();
-  void cancelWorkspaceShutdown() => _account.cancelShutdown();
+  void cancelWorkspaceShutdown() {
+    _account.cancelShutdown();
+    (_parent ?? this)._scheduleRoomSyncRetry();
+  }
 
   StreamSubscription<RoomListUpdate>? _roomSubscription;
+  static const _roomSyncBackoff = [
+    Duration(seconds: 2),
+    Duration(seconds: 10),
+    Duration(seconds: 30),
+  ];
+  Timer? _roomSyncRetry;
+  int _roomSyncRetries = 0;
+  bool _roomSyncRejected = false;
+  DateTime? _lastResumeRetry;
+  bool get _canRetryRoomSync =>
+      !_disposed &&
+      !preparingShutdown &&
+      _roomSubscription == null &&
+      _roomSyncRejected;
+
   StreamSubscription<TimelineBatch>? _timelineSubscription;
   int _generation = 0;
   int _lastSequence = -1;
@@ -841,6 +859,7 @@ class ChatController {
   bool _presentationDisposed = false;
 
   void start() {
+    if (_disposed || _parent != null) return;
     if (backend is IncomingVerificationBackend) {
       _verificationSubscription ??= (backend as IncomingVerificationBackend)
           .watchVerificationOffers()
@@ -853,17 +872,34 @@ class ChatController {
             },
           );
     }
-    _roomSubscription ??= backend.watchRooms().listen(
+    if (_roomSubscription == null && !_roomSyncRejected) _listenToRooms();
+  }
+
+  void _listenToRooms() {
+    // Each subscription starts its sequence at zero. The SDK session, sync
+    // position, timeline subscriptions and pending sends all stay in place.
+    var lastSequence = -1;
+    var rejected = false;
+    _roomSubscription = backend.watchRooms().listen(
       (update) {
         if (_disposed) return;
-        if (update.sequence != null && update.sequence! <= _lastRoomSequence) {
+        if (update.sequence != null && update.sequence! <= lastSequence) {
           return;
         }
-        if (update.sequence != null) _lastRoomSequence = update.sequence!;
-        connection.value = update.status;
-        if (update.status == ConnectionStatus.expired) {
-          invalidateConversationCache();
+        if (update.sequence != null) lastSequence = update.sequence!;
+        rejected = update.status == ConnectionStatus.expired;
+        if (rejected) _onRoomSyncRejection();
+        if (update.status == ConnectionStatus.online) {
+          _roomSyncRetries = 0;
+          _roomSyncRejected = false;
+          _lastResumeRetry = null;
         }
+        connection.value =
+            rejected ||
+                (_roomSyncRejected &&
+                    update.status == ConnectionStatus.connecting)
+            ? ConnectionStatus.reconnecting
+            : update.status;
         // A snapshot emitted before a completed membership command cannot undo
         // that command while its newer cached snapshot is crossing the bridge.
         if (update.actionRevision < _minimumRoomRevision) return;
@@ -916,25 +952,71 @@ class ChatController {
       },
       onError: (Object error) {
         if (_disposed) return;
-        connection.value = switch (error) {
-          ChatFailure(
-            kind: ChatFailureKind.sessionExpired ||
-                ChatFailureKind.authentication,
-          ) =>
-            ConnectionStatus.expired,
-          ChatFailure(kind: ChatFailureKind.network) =>
-            ConnectionStatus.reconnecting,
-          _ => ConnectionStatus.stopped,
-        };
-        if (connection.value == ConnectionStatus.expired) {
-          invalidateConversationCache();
+        rejected =
+            error is ChatFailure &&
+            (error.kind == ChatFailureKind.sessionExpired ||
+                error.kind == ChatFailureKind.authentication);
+        if (rejected) {
+          _onRoomSyncRejection();
+          connection.value = ConnectionStatus.reconnecting;
+          return;
         }
+        connection.value =
+            error is ChatFailure && error.kind == ChatFailureKind.network
+            ? ConnectionStatus.reconnecting
+            : ConnectionStatus.stopped;
         readWarning.value = error is ChatFailure
             ? error.message
             : 'The Matrix connection stopped. Reopen the account to reconnect.';
       },
+      onDone: () {
+        if (_disposed || !rejected) return;
+        // The previous native owner has finished. Starting a second watch
+        // while it still owns sync would leave the account disconnected.
+        _roomSubscription = null;
+        _scheduleRoomSyncRetry();
+      },
     );
     _account.pauseIfPreparing(_roomSubscription);
+  }
+
+  void _onRoomSyncRejection() {
+    if (!_roomSyncRejected) invalidateConversationCache();
+    _roomSyncRejected = true;
+  }
+
+  void _scheduleRoomSyncRetry() {
+    if (!_canRetryRoomSync) return;
+    if (_roomSyncRetries >= _roomSyncBackoff.length) {
+      connection.value = ConnectionStatus.expired;
+      return;
+    }
+    _roomSyncRetry ??= Timer(_roomSyncBackoff[_roomSyncRetries], () {
+      _roomSyncRetry = null;
+      retryRoomSync();
+    });
+  }
+
+  void retryRoomSync({bool onResume = false}) {
+    if (_parent case final owner?) {
+      owner.retryRoomSync(onResume: onResume);
+      return;
+    }
+    if (!_canRetryRoomSync) return;
+    if (onResume) {
+      final now = DateTime.now();
+      final last = _lastResumeRetry;
+      if (last != null) {
+        final elapsed = now.difference(last);
+        if (!elapsed.isNegative && elapsed < const Duration(minutes: 1)) return;
+      }
+      _lastResumeRetry = now;
+    }
+    _roomSyncRetry?.cancel();
+    _roomSyncRetry = null;
+    if (_roomSyncRetries < _roomSyncBackoff.length) _roomSyncRetries++;
+    _listenToRooms();
+    connection.value = ConnectionStatus.reconnecting;
   }
 
   String? _readCapacityWarning;
@@ -2516,6 +2598,7 @@ class ChatController {
   void _prepareDisposal() {
     if (_parent != null) _invalidateTimelineTargets();
     _disposed = true;
+    _roomSyncRetry?.cancel();
     if (_parent == null) {
       conversationCache.forgetAccount(_cacheOwner);
       _account.invalidate();
