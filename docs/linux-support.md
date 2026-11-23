@@ -267,7 +267,10 @@ On a Linux desktop, the resulting channel-test binary also has an explicit GTK
 window regression. Run `plugin_channel_test --window-activation` under a test
 display (for example `xvfb-run -a .../plugin_channel_test --window-activation`).
 It uses a private notification daemon and tests real GTK reveal on a fresh
-click, quiet duplicate/replayed actions and revoked-account rejection. It fails
+click, quiet duplicate/replayed actions and revoked-account rejection. It also
+pastes a link-only GTK clipboard through the channel: a request with
+`includeText` receives the links as text, and an ordinary paste receives no
+files. It fails
 if no display is available; the ordinary headless suite does not claim this
 extra check.
 

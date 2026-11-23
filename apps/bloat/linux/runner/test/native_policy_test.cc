@@ -148,6 +148,31 @@ void TestDeadlineCancellation() {
   assert(fired == 1 && cleaned == 0);  // Repeated quit preserves the original deadline.
 }
 
+void TestCommittedQuitRefusesCancel() {
+  // Once named-export cleanup starts, activation can no longer cancel the quit
+  // (the runner then ignores it), and the deadline still ends the process.
+  std::atomic<int> fired{0};
+  std::atomic<bool> cleaning{false};
+  bloat::AppQuitDeadline deadline([&] { ++fired; }, [&] { cleaning = true; }, [] { return true; });
+  const auto armed_at = std::chrono::steady_clock::now();
+  deadline.Arm();
+  while (!cleaning && std::chrono::steady_clock::now() - armed_at < std::chrono::seconds(1))
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  const auto committed_after = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now() - armed_at);
+  assert(cleaning && fired == 0 && committed_after.count() >= 140);
+  assert(!deadline.Cancel());
+  assert(deadline.armed());
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  assert(fired == 1 && !deadline.armed());
+  // The deadline is uncommitted again for the next quit.
+  cleaning = false;
+  deadline.Arm();
+  assert(deadline.Cancel());
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  assert(fired == 1 && !cleaning);
+}
+
 void TestBlockedMainThreadQuit() {
   // The child main thread never services GTK or Dart. The native deadline must
   // still terminate the whole process, retaining no helper after user quit.
@@ -177,6 +202,7 @@ int main() {
   TestUnsafeLeasePaths();
   TestPreferences();
   TestDeadlineCancellation();
+  TestCommittedQuitRefusesCancel();
   TestBlockedMainThreadQuit();
   std::puts("Linux app policy tests passed");
 }

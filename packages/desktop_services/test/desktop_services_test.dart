@@ -986,6 +986,39 @@ void main() {
       );
     },
   );
+  test('only Linux paste asks for link text, and only for a text handler', () async {
+    const link = 'HTTPS://example.invalid/Page';
+    Object? reply = const [];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return reply;
+    });
+    final texts = <String>[];
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(await desktop.files.paste(onText: texts.add), isEmpty);
+      expect(calls.removeAt(0).arguments, isNull);
+    }
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    expect(await desktop.files.paste(), isEmpty);
+    expect(calls.removeAt(0).arguments, isNull);
+    expect(texts, isEmpty);
+
+    // The plugin answers a link-only clipboard with its text instead of files.
+    reply = link;
+    expect(await desktop.files.paste(onText: texts.add), isEmpty);
+    expect(calls.removeAt(0).arguments, {'includeText': true});
+    expect(texts, [link]);
+
+    // Files are still files when the caller would also accept text.
+    reply = [
+      {'name': 'a.txt', 'mime': 'text/plain', 'bytes': Uint8List(1)},
+    ];
+    final files = await desktop.files.paste(onText: texts.add);
+    expect(calls.removeAt(0).arguments, {'includeText': true});
+    expect(files.single.name, 'a.txt');
+    expect(texts, [link]);
+  });
   test('drop context is bound explicitly and retained on successful and failed reads', () async {
     await desktop.files.setDropContext(
       const DesktopDropContext(context: 'owner', epoch: 7),

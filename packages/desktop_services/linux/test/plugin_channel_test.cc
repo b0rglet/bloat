@@ -315,6 +315,9 @@ void TestFileRequests() {
       {"files.read", FileArgs({{"id", fl_value_new_string(std::string(129, 'i').c_str())},
                                {"offset", fl_value_new_int(0)}, {"length", fl_value_new_int(1)}})},
       {"files.closeRead", FileArgs({})},
+      // Link text is an opt-in reply for clipboard paste only.
+      {"files.pick", FileArgs({{"includeText", fl_value_new_bool(true)}})},
+      {"files.paste", FileArgs({{"includeText", fl_value_new_string("true")}})},
       {"files.dropContext", FileArgs({{"context", fl_value_new_string("not a map")}})},
       {"files.dropContext", FileArgs({{"context", FileArgs({{"context", fl_value_new_string("composer")},
                                                              {"epoch", fl_value_new_int(-1)}})}})},
@@ -326,6 +329,10 @@ void TestFileRequests() {
   g_autoptr(FlValue) window = FileArgs({{"viewId", fl_value_new_int(3)}});
   engine.Error(engine.Call("files.pick", window), "unsupported");
   for (const auto* method : {"files.pick", "files.paste"}) engine.Error(engine.Call(method), "notReady");
+  for (const bool include : {true, false}) {
+    g_autoptr(FlValue) text = FileArgs({{"includeText", fl_value_new_bool(include)}});
+    engine.Error(engine.Call("files.paste", text), "notReady");
+  }
   g_autoptr(FlValue) begin = FileArgs({{"name", fl_value_new_string("a.bin")}});
   engine.Error(engine.Call("files.beginSave", begin), "notReady");
   g_autoptr(FlValue) context = FileArgs({{"context", FileArgs({{"context", fl_value_new_string("composer")},
@@ -704,6 +711,32 @@ int TestWindowActivation() {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(80);
         Until([&] { return std::chrono::steady_clock::now() >= deadline; });
         assert(!gtk_widget_get_visible(window) && host.activations == 1);
+
+        // A copied link with no text target: an opted-in paste answers with
+        // the links as text, and an ordinary paste with no files.
+        static const std::string links =
+            "# comment\r\nHTTPS://example.invalid/Page\r\nmailto:someone@example.invalid\r\n";
+        GtkTargetEntry uri_list = {const_cast<gchar*>("text/uri-list"), 0, 0};
+        auto* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+        assert(gtk_clipboard_set_with_data(clipboard, &uri_list, 1,
+            [](GtkClipboard*, GtkSelectionData* selection, guint, gpointer) {
+              gtk_selection_data_set(selection, gdk_atom_intern_static_string("text/uri-list"), 8,
+                                     reinterpret_cast<const guchar*>(links.data()),
+                                     static_cast<gint>(links.size()));
+            }, nullptr, nullptr));
+        g_autoptr(FlValue) include_text = fl_value_new_map();
+        fl_value_set_string_take(include_text, "includeText", fl_value_new_bool(true));
+        g_autoptr(FlMethodResponse) text = engine.Decode(engine.Call("files.paste", include_text));
+        assert(FL_IS_METHOD_SUCCESS_RESPONSE(text));
+        auto* pasted = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(text));
+        assert(fl_value_get_type(pasted) == FL_VALUE_TYPE_STRING);
+        assert(std::string(fl_value_get_string(pasted)) ==
+               "HTTPS://example.invalid/Page\nmailto:someone@example.invalid");
+        g_autoptr(FlMethodResponse) files = engine.Decode(engine.Call("files.paste"));
+        assert(FL_IS_METHOD_SUCCESS_RESPONSE(files));
+        auto* selected = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(files));
+        assert(fl_value_get_type(selected) == FL_VALUE_TYPE_LIST && fl_value_get_length(selected) == 0);
+        gtk_clipboard_clear(clipboard);
         engine.Success(engine.Call("dispose"));
       }
       gtk_widget_destroy(window);
@@ -721,7 +754,7 @@ int TestWindowActivation() {
     Drain();
   }
   g_test_dbus_down(bus);
-  std::puts("Linux native notification click/window activation passed");
+  std::puts("Linux native notification click/window activation and link paste passed");
   return 0;
 }
 

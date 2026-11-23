@@ -65,6 +65,7 @@ void main() {
   late _Desktop desktop;
   int clipboardReads = 0;
   int nativePastes = 0;
+  final pasteArguments = <Object?>[];
   Future<Object?> Function()? nativePaste;
 
   setUp(() {
@@ -72,6 +73,7 @@ void main() {
     desktop = _Desktop();
     clipboardReads = 0;
     nativePastes = 0;
+    pasteArguments.clear();
     nativePaste = () async => const [];
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.getData') {
@@ -83,6 +85,7 @@ void main() {
     messenger.setMockMethodCallHandler(methods, (call) async {
       if (call.method == 'files.paste') {
         nativePastes++;
+        pasteArguments.add(call.arguments);
         return nativePaste!();
       }
       return null;
@@ -196,6 +199,10 @@ void main() {
       );
       await paste(tester);
       expect(nativePastes, 1);
+      // Without this request the plugin returns no link text.
+      expect(pasteArguments, [
+        {'includeText': true},
+      ]);
       expect(clipboardReads, 0);
       expect(text(tester), 'before $link after');
       expect(controller.selection.extentOffset, 7 + link.length);
