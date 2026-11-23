@@ -331,6 +331,12 @@ class _ConversationViewState extends State<ConversationView> {
 
   void _prefetchEarlier() {
     final state = widget.state;
+    // At the edge of a full window, prefetch switches to a historical
+    // timeline. Centering a notification there is not a request to page back.
+    if (!_userMovedSinceNavigation &&
+        widget.controller.messageReveal.value is NotificationRevealRequest) {
+      return;
+    }
     if (state.loading ||
         state.loadingEarlier ||
         state.loadingNewer ||
@@ -464,6 +470,20 @@ class _ConversationViewState extends State<ConversationView> {
                 chat.rowPadding * 2,
             bottomPadding: verticalPadding,
           );
+          final request = widget.controller.messageReveal.value;
+          final notificationIndex =
+              !state.isHistorical &&
+                  request is NotificationRevealRequest &&
+                  _navigationTarget == request.eventId &&
+                  !_userMovedSinceNavigation
+              ? reversed.indexWhere((m) => m.eventId == request.eventId)
+              : -1;
+          final padding = notificationIndex >= 0
+              ? _position.extents.paddingToCenter(
+                  notificationIndex,
+                  constraints.maxHeight,
+                )
+              : (top: verticalPadding, bottom: verticalPadding);
           _reportVisible();
           return SizedBox(
             key: _viewportKey,
@@ -532,9 +552,9 @@ class _ConversationViewState extends State<ConversationView> {
                           ),
                           padding: EdgeInsets.fromLTRB(
                             TimelineLayout.horizontalPadding,
-                            verticalPadding,
+                            padding.top,
                             TimelineLayout.messageRightPadding - 20,
-                            verticalPadding,
+                            padding.bottom,
                           ),
                           history: SelectionContainer.disabled(
                             child: _historyControl(
@@ -1051,6 +1071,50 @@ class _ConversationViewState extends State<ConversationView> {
                         style: TextStyle(color: colors.error, fontSize: 12),
                       ),
                     ),
+                  ),
+                if (!state.isHistorical && !state.loading)
+                  ValueListenableBuilder<MessageRevealRequest?>(
+                    valueListenable: widget.controller.messageReveal,
+                    builder: (context, request, _) {
+                      if (request is! NotificationRevealRequest ||
+                          identical(request, _handledReveal) ||
+                          state.messages.any(
+                            (m) => m.eventId == request.eventId,
+                          )) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                request.preview ??
+                                    'Message from an earlier notification',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            BloatTextButton(
+                              onPressed: () => unawaited(
+                                widget.controller.showMessageInConversation(
+                                  room,
+                                  request.eventId,
+                                ),
+                              ),
+                              child: const Text('View in history'),
+                            ),
+                            BloatIconButton(
+                              tooltip: 'Dismiss notification reference',
+                              icon: const Icon(CupertinoIcons.xmark, size: 14),
+                              onPressed: () =>
+                                  widget.controller.messageReveal.value = null,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 if (_positionUnavailable && state.error == null)
                   Container(

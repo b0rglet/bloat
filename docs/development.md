@@ -1371,9 +1371,11 @@ entrypoint is not left launchable from the Dock.
 Use **Open message link…** in the compose menu or **⌘/Ctrl L** to open a Matrix
 message URL.
 
-Message links, notification clicks and reply quotes use SDK event-focused
-contexts. They preserve the live room's composition and position; read coverage
-resumes only after positioning settles. Opening a link does not join its room.
+Notification clicks reveal the message in the live room or thread so later
+messages continue to appear. An older notification offers **View in history**
+while the conversation stays live. Message links and reply quotes use SDK
+event-focused contexts. They preserve the live room's composition and position.
+Read coverage resumes after positioning settles. Opening a link does not join its room.
 The maintained historical-navigation regression is:
 
 ```sh

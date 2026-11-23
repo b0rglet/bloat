@@ -393,9 +393,26 @@ void main() {
       await tester.pump();
       expect(controller.selection.value?.id, firstRoom.id);
       expect(controller.notificationEvent.value, 'target');
+      final subscription = controller.timelineGeneration;
+      final target = ChatMessage(
+        id: 'row',
+        eventId: 'target',
+        senderId: '@peer:test',
+        senderName: 'Peer',
+        body: 'Notified message',
+        timestamp: now,
+      );
+      backend.timelines[subscription]!.add(
+        TimelineBatch(
+          subscriptionId: subscription,
+          sequence: 0,
+          messages: [target],
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 50));
       expect(controller.threadSidebarOpen.value, isFalse);
-      expect(controller.timeline.value.focusEventId, 'target');
+      expect(controller.timeline.value.isHistorical, isFalse);
+      expect(controller.messageReveal.value?.eventId, 'target');
     },
   );
 }

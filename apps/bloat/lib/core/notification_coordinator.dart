@@ -277,6 +277,9 @@ class NotificationCoordinator {
 
   void _incoming(IncomingMessageNotification event) {
     if (_disposed || _quitting || !_ready || !_seen.add(event.eventId)) return;
+    if (event.threadRootId case final root?) {
+      controller.rememberThreadTarget(event.roomId, event.eventId, root);
+    }
     while (_seen.length > 512) {
       _seen.remove(_seen.first);
     }
@@ -574,7 +577,7 @@ class NotificationCoordinator {
     unawaited(
       event == null
           ? controller.selectRoom(room)
-          : controller.showMessageInConversation(room, event),
+          : controller.showNotificationMessage(room, event),
     );
   }
 

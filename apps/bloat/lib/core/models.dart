@@ -55,6 +55,11 @@ class MessageRevealRequest {
   final String eventId;
 }
 
+class NotificationRevealRequest extends MessageRevealRequest {
+  const NotificationRevealRequest(super.eventId, {this.preview});
+  final String? preview;
+}
+
 typedef UnreadThread = ({
   String root,
   int unread,

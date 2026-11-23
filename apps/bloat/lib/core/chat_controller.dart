@@ -1316,6 +1316,169 @@ class ChatController {
   // A narrow inspector occupies the main pane's space. Revealing the original
   // hides that inspector while retaining the SDK thread, draft and anchor.
   bool inspectorCoversMain = false;
+  Future<void> showNotificationMessage(ChatRoom room, String eventId) async {
+    if (_disposed || preparingShutdown || eventId.isEmpty) return;
+    _cancelNotificationLookup();
+    final navigation = ++_navigationIntent;
+    clearSearchHighlight();
+    final request = NotificationRevealRequest(eventId);
+    final state = timeline.value;
+    void reveal(List<ChatMessage> messages) {
+      if (_disposed || navigation != _navigationIntent) return;
+      messageReveal.value = request;
+      final root = _threadTargets[(room.id, eventId)];
+      if (root != null && canUseThreads) {
+        unawaited(_showNotificationThread(room, root, request));
+      } else if (!messages.any((m) => m.eventId == eventId)) {
+        unawaited(_resolveNotification(room, request, navigation));
+      }
+    }
+
+    if (state.room?.id == room.id &&
+        !state.isReadContext &&
+        !state.loading &&
+        state.error == null) {
+      _uncoverConversation(room, _threadIntent, navigation);
+      reveal(state.messages);
+      return;
+    }
+    saveScrollAnchor(room.id, null);
+    final opening = _openTimeline(
+      room,
+      onFirstMessages: (messages) {
+        scheduleMicrotask(() => reveal(messages));
+      },
+    );
+    _uncoverConversation(room, _threadIntent, navigation);
+    await opening;
+  }
+
+  Completer<void>? _notificationLookup;
+  void _cancelNotificationLookup() {
+    _notificationLookup?.complete();
+    _notificationLookup = null;
+  }
+
+  Future<void> _resolveNotification(
+    ChatRoom room,
+    NotificationRevealRequest request,
+    int navigation,
+  ) async {
+    // A cold-start click carries only a room and event ID. Use the spare
+    // SDK view to recognize an old thread reply without touching live sync.
+    final source = backend;
+    if (source is! ConcurrentTimelineBackend ||
+        threadPanel.value != null ||
+        threadTargetRoot.value != null) {
+      return;
+    }
+    final cancel = _notificationLookup = Completer<void>();
+    final lookup = _readNotificationEvent(
+      source as ConcurrentTimelineBackend,
+      room.id,
+      request.eventId,
+      cancel,
+    );
+    // A thread opened while the lookup is pending gets the same bounded SDK
+    // slot as soon as this short-lived view shuts down.
+    _closingThread = lookup.then<void>((_) {}, onError: (Object _) {});
+    try {
+      final target = await lookup;
+      if (_disposed ||
+          preparingShutdown ||
+          cancel.isCompleted ||
+          navigation != _navigationIntent ||
+          !identical(messageReveal.value, request) ||
+          target == null ||
+          timeline.value.messages.any((m) => m.eventId == request.eventId)) {
+        return;
+      }
+      final root = target.threadRootId;
+      final preview = NotificationRevealRequest(
+        request.eventId,
+        preview:
+            target.authenticity.warning ??
+            '${target.senderName} · ${String.fromCharCodes(target.body.runes.take(160))}',
+      );
+      if (root != null && root != request.eventId && canUseThreads) {
+        rememberThreadTarget(room.id, request.eventId, root);
+        await _showNotificationThread(room, root, preview);
+      } else {
+        messageReveal.value = preview;
+      }
+    } on Exception {
+      // The reader can still open the original in history and retry there.
+    } finally {
+      if (identical(_notificationLookup, cancel)) _notificationLookup = null;
+    }
+  }
+
+  Future<ChatMessage?> _readNotificationEvent(
+    ConcurrentTimelineBackend source,
+    String roomId,
+    String eventId,
+    Completer<void> cancel,
+  ) async {
+    await _closingThread;
+    if (cancel.isCompleted) return null;
+    final view = await source.createTimelineView();
+    StreamSubscription<TimelineBatch>? subscription;
+    try {
+      if (cancel.isCompleted || view is! EventNavigationBackend) return null;
+      final result = Completer<ChatMessage?>();
+      void complete(ChatMessage? message) {
+        if (!result.isCompleted) result.complete(message);
+      }
+
+      subscription = (view as EventNavigationBackend)
+          .watchEvent(roomId, 1, eventId)
+          .listen(
+            (batch) => complete(
+              batch.messages.where((m) => m.eventId == eventId).firstOrNull,
+            ),
+            onError: (Object _) => complete(null),
+            onDone: () => complete(null),
+          );
+      return await Future.any<ChatMessage?>([
+        result.future,
+        cancel.future.then((_) => null),
+      ]).timeout(const Duration(seconds: 10), onTimeout: () => null);
+    } finally {
+      final stopping = subscription?.cancel();
+      try {
+        await view.shutdown();
+      } finally {
+        await stopping;
+      }
+    }
+  }
+
+  Future<void> _showNotificationThread(
+    ChatRoom room,
+    String root,
+    NotificationRevealRequest request,
+  ) async {
+    final opening = openThread(room, root);
+    final navigation = _navigationIntent, thread = _threadIntent;
+    await opening;
+    if (_disposed ||
+        navigation != _navigationIntent ||
+        thread != _threadIntent) {
+      return;
+    }
+    final pane = threadPanel.value ?? this;
+    final state = pane.timeline.value;
+    if (state.room?.id != room.id || state.threadRootId != root) return;
+    if (pane != this) messageReveal.value = null;
+    if (state.isHistorical) {
+      final live = pane._openTimeline(room, threadRootId: root);
+      pane.messageReveal.value = request;
+      await live;
+    } else {
+      pane.messageReveal.value = request;
+    }
+  }
+
   Future<void> showMessageInConversation(ChatRoom room, String eventId) async {
     final beforeThread = _threadIntent, beforeGeneration = _generation;
     final opening = navigateToEvent(room, eventId);
@@ -1515,6 +1678,7 @@ class ChatController {
     String? eventId, {
     bool preservePosition = false,
   }) async {
+    _cancelNotificationLookup();
     _requestedThreadFocus = eventId;
     threadTargetRoot.value = rootEventId;
     threadSidebarPage.value = ThreadSidebarPage.thread;
@@ -1607,6 +1771,7 @@ class ChatController {
 
   Future<void> closeThread({bool keepSidebar = false}) async {
     if (_parent != null) return _parent.closeThread(keepSidebar: keepSidebar);
+    _cancelNotificationLookup();
     ++_threadIntent;
     threadSidebarOpen.value = keepSidebar;
     threadSidebarPage.value = ThreadSidebarPage.overview;
@@ -1724,19 +1889,20 @@ class ChatController {
   }
 
   final _threadTargets = <(String, String), String>{};
+  void rememberThreadTarget(String room, String event, String root) {
+    if (event == root) return;
+    final targets = (_parent ?? this)._threadTargets;
+    final key = (room, event);
+    targets.remove(key);
+    targets[key] = root;
+    if (targets.length > 1000) targets.remove(targets.keys.first);
+  }
+
   void _rememberThreadTargets(String room, List<ChatMessage> messages) {
-    final owner = _parent ?? this;
     for (final message in messages) {
-      if (message.eventId != null &&
-          message.threadRootId != null &&
-          message.eventId != message.threadRootId) {
-        final key = (room, message.eventId!);
-        owner._threadTargets.remove(key);
-        owner._threadTargets[key] = message.threadRootId!;
+      if (message.eventId != null && message.threadRootId != null) {
+        rememberThreadTarget(room, message.eventId!, message.threadRootId!);
       }
-    }
-    while (owner._threadTargets.length > 1000) {
-      owner._threadTargets.remove(owner._threadTargets.keys.first);
     }
   }
 
@@ -1763,6 +1929,7 @@ class ChatController {
     bool preservePosition = false,
     ValueChanged<List<ChatMessage>>? onFirstMessages,
   }) async {
+    _cancelNotificationLookup();
     if (_parent == null && selectedSearchResult.value?.roomId != room.id) {
       clearSearchHighlight();
     }
@@ -2596,6 +2763,7 @@ class ChatController {
       _disposal ??= _dispose().whenComplete(() => _disposal = null);
 
   void _prepareDisposal() {
+    _cancelNotificationLookup();
     if (_parent != null) _invalidateTimelineTargets();
     _disposed = true;
     _roomSyncRetry?.cancel();

@@ -26,7 +26,71 @@ class LinkedPaneBackend extends PaneBackend implements EventNavigationBackend {
   Future<bool> loadNewer(int subscriptionId) async => true;
 }
 
+class _NotificationPanes extends LinkedPaneBackend {
+  @override
+  Future<LinkedPaneBackend> createTimelineView() async {
+    final view = LinkedPaneBackend();
+    views.add(view);
+    return view;
+  }
+}
+
 void main() {
+  test('a cold thread notification resolves into a live thread while the room keeps its subscription', () async {
+    final backend = _NotificationPanes();
+    final main = ChatController(backend)..start();
+    addTearDown(main.dispose);
+    await main.selectRoom(firstRoom);
+    backend.publish(main, 'room');
+    final generation = main.timelineGeneration;
+    await main.showNotificationMessage(firstRoom, r'$reply');
+    await Future<void>.delayed(Duration.zero);
+    final lookup = backend.views.single as LinkedPaneBackend;
+    expect(lookup.focused, [r'$reply']);
+    final reply = ChatMessage(
+      id: 'historical-row',
+      eventId: r'$reply',
+      threadRootId: r'$root',
+      senderName: 'Peer',
+      senderId: '@peer:test',
+      body: 'Thread notification',
+      timestamp: DateTime(2026),
+    );
+    lookup.timelines.values.single.add(
+      TimelineBatch(subscriptionId: 1, sequence: 0, messages: [reply]),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(lookup.shutdowns, 1);
+    final pane = main.threadPanel.value!;
+    expect(main.timelineGeneration, generation);
+    expect(pane.timeline.value.threadRootId, r'$root');
+    expect(pane.timeline.value.isHistorical, isFalse);
+    expect(pane.messageReveal.value?.eventId, r'$reply');
+    final view = backend.views.last;
+    view.publish(pane, 'reply');
+    view.publish(pane, 'next-reply', sequence: 1);
+    expect(pane.timeline.value.messages.last.eventId, r'$next-reply');
+    backend.publish(main, 'next-room', sequence: 1);
+    expect(main.timeline.value.messages.last.eventId, r'$next-room');
+  });
+
+  test('opening another thread cancels a pending notification lookup and releases its view slot', () async {
+    final backend = _NotificationPanes();
+    final main = ChatController(backend)..start();
+    addTearDown(main.dispose);
+    await main.selectRoom(firstRoom);
+    backend.publish(main, 'room');
+    await main.showNotificationMessage(firstRoom, r'$slow');
+    await Future<void>.delayed(Duration.zero);
+    final lookup = backend.views.single;
+    await main
+        .openThread(firstRoom, r'$chosen')
+        .timeout(const Duration(seconds: 2));
+    expect(lookup.shutdowns, 1);
+    expect(lookup.timelines.values.single.hasListener, isFalse);
+    expect(main.threadPanel.value!.timeline.value.threadRootId, r'$chosen');
+  });
+
   test('switching rooms restores their thread, overview, or closed inspector independently', () async {
     final backend = PaneBackend();
     final main = ChatController(backend)..start();

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../../core/models.dart';
@@ -118,6 +120,25 @@ class TimelineExtents extends ChangeNotifier {
       }
     }
     return lo;
+  }
+
+  /// Make room to center a live notification at either end of the list.
+  /// Newer rows take up the space below it as they arrive.
+  ({double top, double bottom}) paddingToCenter(
+    int index,
+    double viewportHeight,
+  ) {
+    final offsets = prefix;
+    final middle = (offsets[index] + offsets[index + 1]) / 2;
+    _bottomPadding = math.max(
+      TimelineLayout.verticalPadding,
+      viewportHeight / 2 - middle,
+    );
+    final top = math.max(
+      TimelineLayout.verticalPadding,
+      viewportHeight / 2 - (offsets.last - middle),
+    );
+    return (top: top, bottom: _bottomPadding);
   }
 
   double? pixelsFor(String id, double top, double viewportHeight) {

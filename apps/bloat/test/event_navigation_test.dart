@@ -114,6 +114,13 @@ class NavigationRoomUpdates extends NavigationBackend {
   Stream<RoomListUpdate> watchRooms() => roomUpdates.stream;
 }
 
+class _NotificationNavigationBackend extends NavigationBackend
+    implements ConcurrentTimelineBackend {
+  final historyView = NavigationBackend();
+  @override
+  Future<NavigationBackend> createTimelineView() async => historyView;
+}
+
 class LateKeysNavigationBackend extends NavigationBackend {
   @override
   Stream<TimelineBatch> watchEvent(
@@ -154,6 +161,107 @@ class SavedNavigationRoomUpdates extends NavigationRoomUpdates
 }
 
 void main() {
+  testWidgets(
+    'a notification centers the latest row and the next message appears below it',
+    (tester) async {
+      final backend = NavigationBackend();
+      await tester.pumpWidget(BloatApp(initialBackend: backend));
+      await tester.pumpAndSettle();
+      final chat = tester
+          .widget<DesktopShell>(find.byType(DesktopShell))
+          .controller;
+      await chat.showNotificationMessage(firstRoom, r'$event-619');
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(
+        find.byKey(const ValueKey('timeline-viewport')),
+      );
+      final target = find.text('Message 619');
+      expect(tester.getCenter(target).dy, closeTo(viewport.center.dy, 20));
+      final generation = chat.timelineGeneration;
+      await chat.showNotificationMessage(firstRoom, r'$event-619');
+      await tester.pumpAndSettle();
+      expect(chat.timelineGeneration, generation);
+      final incoming = ChatMessage(
+        id: 'incoming',
+        eventId: r'$incoming',
+        senderId: '@peer:test',
+        senderName: 'Peer',
+        body: 'Arrived after the click',
+        timestamp: DateTime(2026),
+      );
+      backend.timelines[generation]!.add(
+        TimelineBatch(
+          subscriptionId: generation,
+          sequence: 1,
+          messages: [...chat.timeline.value.messages.skip(1), incoming],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(chat.timelineGeneration, generation);
+      expect(backend.focused, isEmpty);
+      expect(find.text('Message history'), findsNothing);
+      final next = tester.getCenter(find.text(incoming.body)).dy;
+      expect(next, greaterThan(tester.getCenter(target).dy));
+      expect(next, lessThan(viewport.bottom));
+      // Automatic prefetch near the older edge of a full window can open
+      // a historical timeline. A notification click must keep this one live.
+      await chat.showNotificationMessage(firstRoom, r'$event-125');
+      await tester.pumpAndSettle();
+      expect(find.text('Message 125'), findsOneWidget);
+      expect(backend.focused, isEmpty);
+      expect(chat.timelineGeneration, generation);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  testWidgets(
+    'an older notification leaves the room live until its history is explicitly opened',
+    (tester) async {
+      final backend = _NotificationNavigationBackend();
+      await tester.pumpWidget(BloatApp(initialBackend: backend));
+      await tester.pumpAndSettle();
+      final chat = tester
+          .widget<DesktopShell>(find.byType(DesktopShell))
+          .controller;
+      await chat.showNotificationMessage(firstRoom, r'$event-60');
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(backend.focused, isEmpty);
+      expect(backend.historyView.focused.single.$3, r'$event-60');
+      expect(
+        (chat.messageReveal.value as NotificationRevealRequest?)?.preview,
+        'Peer · Message 60',
+      );
+      expect(find.text('Peer · Message 60'), findsOneWidget);
+      final generation = chat.timelineGeneration;
+      final incoming = ChatMessage(
+        id: 'live',
+        eventId: r'$live',
+        senderId: '@peer:test',
+        senderName: 'Peer',
+        body: 'New live message',
+        timestamp: DateTime(2026),
+      );
+      backend.timelines[generation]!.add(
+        TimelineBatch(
+          subscriptionId: generation,
+          sequence: 1,
+          messages: [...chat.timeline.value.messages.skip(1), incoming],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(incoming.body), findsOneWidget);
+      await tester.tap(find.text('View in history'));
+      await tester.pumpAndSettle();
+      expect(chat.timeline.value.focusEventId, r'$event-60');
+      expect(find.text('Message 60'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
   test('opening older history and returning to live keeps the sidebar badge cleared', () async {
     final backend = NavigationRoomUpdates();
     final controller = ChatController(backend)..start();
