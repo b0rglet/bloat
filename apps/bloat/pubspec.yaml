@@ -1,5 +1,5 @@
 name: bloat
-description: "A responsive desktop Matrix client."
+description: "A Matrix client for desktop and iOS."
 publish_to: 'none'
 version: 0.1.0+1
 resolution: workspace
@@ -16,6 +16,7 @@ dependencies:
     sdk: flutter
   bloat_matrix: ^0.1.0
   desktop_services: ^0.1.0
+  duo_ui: ^0.1.0
   glass: ^0.1.0
   flutter_secure_storage: 10.3.1
   html: 0.15.7

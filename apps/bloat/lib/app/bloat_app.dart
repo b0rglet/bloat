@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
+import 'package:duo_ui/duo_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:glass/glass.dart' show GlassThemeData;
@@ -27,6 +28,7 @@ import '../core/account_navigation.dart';
 import '../core/chat_controller.dart';
 import '../core/models.dart';
 import '../core/native_backend.dart';
+import '../core/mobile_push.dart';
 import '../core/native_history_archive.dart';
 import '../core/maintenance_backend.dart';
 import '../features/search/cached_search_dialog.dart';
@@ -44,6 +46,8 @@ import '../platform/session_vault.dart';
 import '../platform/desktop_services.dart';
 import '../platform/quit_presentation.dart';
 import 'desktop_shell.dart';
+import 'mobile_shell.dart';
+import 'mobile_layout.dart';
 
 class BloatApp extends StatefulWidget {
   const BloatApp({
@@ -77,6 +81,67 @@ class BloatApp extends StatefulWidget {
 }
 
 class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
+  MobilePushService? _mobilePush;
+  final _pushAccounts = <String, MobilePushAccount>{};
+  MobilePushTarget? _pendingPush;
+  int _mobileReveal = 0;
+  ({String account, int intent})? _revealedPush;
+  int _pushTapSequence = 0;
+  int _pendingPushIntent = 0;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshMobilePush(request: true);
+  }
+
+  void _refreshMobilePush({bool request = false}) {
+    for (final account in _pushAccounts.values) {
+      unawaited(account.refresh(request: request));
+    }
+  }
+
+  void _routeMobilePush() {
+    final target = _pendingPush;
+    if (target == null || !mounted || _exitPending || _addingAccount) return;
+    if (_navigation.navigationIntent != _pendingPushIntent) {
+      _pendingPush = null;
+      return;
+    }
+    final intent = _pendingPushIntent;
+    final sequence = _pushTapSequence;
+    final controller = _accounts[target.account]?.controller;
+    final room = controller?.rooms.value
+        .where((r) => r.id == target.room)
+        .firstOrNull;
+    if (controller == null || room == null) return;
+    _pendingPush = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _exitPending ||
+          _signingOut.contains(target.account) ||
+          sequence != _pushTapSequence ||
+          _accounts[target.account]?.controller != controller ||
+          _navigation.navigationIntent != intent) {
+        return;
+      }
+      _navigation.selectAccount(target.account, userInitiated: false);
+      _navigator.currentState?.popUntil(
+        (route) => route.settings.name != 'mobile-account-settings',
+      );
+      setState(() {
+        _revealedPush = (account: target.account, intent: intent);
+        _mobileReveal++;
+      });
+      controller.notificationEvent.value = target.event;
+      unawaited(
+        controller
+            .showNotificationMessage(room, target.event)
+            .catchError((Object _) {}),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   final _conversationCache = ConversationCache();
 
   @override
@@ -603,6 +668,21 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       },
     );
     _navigation.addListener(_navigationChanged);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      _navigation.addListener(_routeMobilePush);
+      final service = _mobilePush = MobilePushService();
+      unawaited(
+        service
+            .start(_refreshMobilePush, (target) {
+              if (!mounted) return;
+              _pushTapSequence++;
+              _pendingPush = target;
+              _pendingPushIntent = _navigation.navigationIntent;
+              _routeMobilePush();
+            })
+            .catchError((Object _) {}),
+      );
+    }
     if (widget.initialBackend != null) {
       _attach(widget.initialBackend!);
     } else if (widget.initialBackends.isNotEmpty) {
@@ -639,7 +719,10 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     final controller = ChatController(backend, cache: _conversationCache);
     final account = ConnectedAccount(id, controller, widget.desktopServices);
     _accounts[id] = account;
-    if (backend is NotificationBackend) _notificationRouterAccountIds.add(id);
+    if (backend is NotificationBackend &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      _notificationRouterAccountIds.add(id);
+    }
     _openingAccounts.remove(id);
     _accountErrors.remove(id);
     final migratingPreferences = _preferences == null;
@@ -658,6 +741,11 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       ), userInitiated: false);
       _lastNavigation = _navigationState;
       _updatingAccounts = false;
+    }
+    if (_mobilePush case final service? when backend is MobilePushBackend) {
+      final push = MobilePushAccount(id, backend as MobilePushBackend, service);
+      _pushAccounts[id] = push;
+      unawaited(push.refresh(request: true));
     }
     unawaited(_startNotifications(account));
     unawaited(account.reads.start());
@@ -685,6 +773,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   }
 
   Future<void> _startNotifications(ConnectedAccount account) {
+    if (defaultTargetPlatform == TargetPlatform.iOS) return Future.value();
     if (account.notifications != null) return Future.value();
     // Cancellation can retry a startup that yielded while quit owned the app.
     // Reuse any surviving attempt so only one coordinator attaches per owner.
@@ -1104,6 +1193,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         await (controller.backend as SessionPersistenceBackend)
             .flushSessionChecked();
       }
+      await _pushAccounts[id]?.prepareLogout();
       LogoutCleanupFailure? cleanupFailure;
       try {
         await controller.backend.logout();
@@ -1119,6 +1209,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       // Detach the widgets and navigation listeners before disposing their owner.
       if (mounted) {
         setState(() {
+          _pushAccounts.remove(id)?.dispose();
           _accounts.remove(id);
           _savedAccounts.remove(id);
           _accountErrors.remove(id);
@@ -1151,6 +1242,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       _queuePreferences();
     } finally {
       _signingOut.remove(id);
+      _pushAccounts[id]?.resumeAfterFailedLogout();
       if (mounted) setState(_syncViews);
     }
   }
@@ -1197,6 +1289,11 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _preferenceWriter.removeListener(_preferencesChanged);
     _preferenceWriter.dispose();
     _revealRoute?.call();
+    _mobilePush?.dispose();
+    for (final account in _pushAccounts.values) {
+      account.dispose();
+    }
+    _navigation.removeListener(_routeMobilePush);
     _navigation.removeListener(_navigationChanged);
     _navigation.dispose();
     unawaited(_notificationRouter.dispose().catchError((Object _) {}));
@@ -1341,6 +1438,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     } finally {
       _addingAccount = false;
       reveal?.call();
+      _routeMobilePush();
     }
   }
 
@@ -1561,6 +1659,10 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final glass = _windowTheme;
+    final currentNavigation = (
+      account: _activeId,
+      intent: _navigation.navigationIntent,
+    );
     final main = BloatApplication(
       title: 'Bloat',
       nativeWindow: widget.windows != null,
@@ -1584,7 +1686,14 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              AccountNavigationScope(navigation: _navigation, child: child!),
+              AccountNavigationScope(
+                navigation: _navigation,
+                child: defaultTargetPlatform == TargetPlatform.iOS
+                    ? DuoLayoutScope(
+                        child: MobileDisplayFeatures(child: child!),
+                      )
+                    : child!,
+              ),
               if (_preferenceWarning != null && !_exitPending)
                 _preferenceNotice(),
               if (_reopening)
@@ -1638,33 +1747,47 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                   ),
                 )
               : _controller != null
-              ? DesktopShell(
-                  controller: _controller!,
-                  navigation: _navigation,
-                  onAddAccount: _addAccount,
-                  onLogoutAccount: _logoutAccount,
-                  onRemoveAccount: _removeAccount,
-                  onRetryAccount: _retryAccount,
-                  notificationsForAccount: (id) => _accounts[id]?.notifications,
-                  sidebarWidth: _preferences?.sidebarWidth,
-                  usernameWidth: _preferences?.usernameWidth,
-                  onLayoutChanged: _setLayout,
-                  onAbout: _requestAbout,
-                  onSettings: (section, accountId) =>
-                      _requestSettings(section: section, accountId: accountId),
-                  notifications: _notifications,
-                  reads: _active?.reads,
-                  onLogout: _logout,
-                  appearance: _appearance,
-                  onAppearanceChanged: _setAppearance,
-                  onToggleTheme: () => _setAppearance(
-                    _appearance.copyWith(
-                      palette: glass.isDark
-                          ? BloatPalette.light
-                          : BloatPalette.dark,
-                    ),
-                  ),
-                )
+              ? defaultTargetPlatform == TargetPlatform.iOS
+                    ? MobileShell(
+                        push: _pushAccounts[_activeId],
+                        reveal: _revealedPush == currentNavigation
+                            ? _mobileReveal
+                            : 0,
+                        controller: _controller!,
+                        navigation: _navigation,
+                        onAddAccount: _addAccount,
+                        onLogout: _logout,
+                      )
+                    : DesktopShell(
+                        controller: _controller!,
+                        navigation: _navigation,
+                        onAddAccount: _addAccount,
+                        onLogoutAccount: _logoutAccount,
+                        onRemoveAccount: _removeAccount,
+                        onRetryAccount: _retryAccount,
+                        notificationsForAccount: (id) =>
+                            _accounts[id]?.notifications,
+                        sidebarWidth: _preferences?.sidebarWidth,
+                        usernameWidth: _preferences?.usernameWidth,
+                        onLayoutChanged: _setLayout,
+                        onAbout: _requestAbout,
+                        onSettings: (section, accountId) => _requestSettings(
+                          section: section,
+                          accountId: accountId,
+                        ),
+                        notifications: _notifications,
+                        reads: _active?.reads,
+                        onLogout: _logout,
+                        appearance: _appearance,
+                        onAppearanceChanged: _setAppearance,
+                        onToggleTheme: () => _setAppearance(
+                          _appearance.copyWith(
+                            palette: glass.isDark
+                                ? BloatPalette.light
+                                : BloatPalette.dark,
+                          ),
+                        ),
+                      )
               : _savedAccounts.isNotEmpty
               ? _unavailableAccounts()
               : LoginScreen(

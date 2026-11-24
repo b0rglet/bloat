@@ -91,10 +91,15 @@ Future<void> showCreateRoom(
   BuildContext context,
   ChatController controller, {
   VoidCallback? onOpened,
+  bool allowSpace = true,
 }) => _roomDialog<void>(
   context,
   controller,
-  (_) => CreateRoomDialog(controller: controller, onOpened: onOpened),
+  (_) => CreateRoomDialog(
+    controller: controller,
+    onOpened: onOpened,
+    allowSpace: allowSpace,
+  ),
 );
 
 class RoomEntryDialog extends StatefulWidget {

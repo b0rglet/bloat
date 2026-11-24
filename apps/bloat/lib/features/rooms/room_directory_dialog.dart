@@ -466,7 +466,13 @@ class _RoomDirectoryDialogState extends State<RoomDirectoryDialog> {
 }
 
 class CreateRoomDialog extends StatefulWidget {
-  const CreateRoomDialog({super.key, required this.controller, this.onOpened});
+  const CreateRoomDialog({
+    super.key,
+    required this.controller,
+    this.onOpened,
+    this.allowSpace = true,
+  });
+  final bool allowSpace;
   final ChatController controller;
   final VoidCallback? onOpened;
   @override
@@ -545,12 +551,13 @@ class _CreateRoomDialogState extends State<CreateRoomDialog> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (_options) ...[
-                BloatSwitchTile(
-                  dense: true,
-                  title: const Text('Create a Space'),
-                  value: _space,
-                  onChanged: _busy ? null : (v) => setState(() => _space = v),
-                ),
+                if (widget.allowSpace)
+                  BloatSwitchTile(
+                    dense: true,
+                    title: const Text('Create a Space'),
+                    value: _space,
+                    onChanged: _busy ? null : (v) => setState(() => _space = v),
+                  ),
                 BloatSwitchTile(
                   dense: true,
                   title: const Text('Public and listed in the room directory'),

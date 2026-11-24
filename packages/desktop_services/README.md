@@ -5,6 +5,10 @@ implementations for notifications, window focus/visibility, browser authenticati
 file dialogs, clipboard images/files and file drops. It depends only on the
 Flutter SDK. It does not depend on Matrix, Rust, Glass or a binding generator.
 
+The iOS implementation uses ASWebAuthenticationSession for browser callbacks
+and the system Photos and document pickers for streamed file intake. Bloat's
+iOS Runner owns APNs registration and notification routing.
+
 Linux implements GTK window focus/actions, asynchronous freedesktop
 notifications through GIO, Secret Service storage, launcher-entry badges and a
 launcher for the current desktop's notification settings, plus GTK file

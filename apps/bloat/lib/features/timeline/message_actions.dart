@@ -6,6 +6,7 @@ import 'dart:async';
 import '../../app/native_widgets.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
@@ -180,11 +181,32 @@ class _MessageActionsState extends State<MessageActions> {
       if (entries.isEmpty) return;
       final button =
           _buttonKey.currentContext?.findRenderObject() as RenderBox?;
-      final action = await showBloatMenu<String>(
-        context: context,
-        position: point ?? button!.localToGlobal(Offset(0, button.size.height)),
-        items: entries,
-      );
+      final action = defaultTargetPlatform == TargetPlatform.iOS
+          ? await showCupertinoModalPopup<String>(
+              context: context,
+              anchorPoint: point,
+              builder: (context) => CupertinoActionSheet(
+                actions: [
+                  for (final item in entries.whereType<BloatMenuItem<String>>())
+                    if (item.enabled && item.value != null)
+                      CupertinoActionSheetAction(
+                        isDestructiveAction: item.value == 'redact',
+                        onPressed: () => Navigator.pop(context, item.value),
+                        child: item.child,
+                      ),
+                ],
+                cancelButton: CupertinoActionSheetAction(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+              ),
+            )
+          : await showBloatMenu<String>(
+              context: context,
+              position:
+                  point ?? button!.localToGlobal(Offset(0, button.size.height)),
+              items: entries,
+            );
       if (!mounted || action == null) return;
       if ((action == 'forward' || action == 'pins') && targetRoom != null) {
         await _run(
@@ -339,6 +361,9 @@ class _MessageActionsState extends State<MessageActions> {
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onSecondaryTapUp: (details) => unawaited(_menu(details.globalPosition)),
+        onLongPressStart: defaultTargetPlatform == TargetPlatform.iOS
+            ? (details) => unawaited(_menu(details.globalPosition))
+            : null,
         child: Stack(
           children: [
             widget.child,

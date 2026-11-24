@@ -12,6 +12,7 @@ class BloatScrollBehavior extends ScrollBehavior {
       switch (defaultTargetPlatform) {
         TargetPlatform.linux => TargetPlatform.linux,
         TargetPlatform.windows => TargetPlatform.windows,
+        TargetPlatform.iOS => TargetPlatform.iOS,
         _ => TargetPlatform.macOS,
       };
 

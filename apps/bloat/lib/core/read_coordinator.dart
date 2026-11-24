@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
 import '../platform/desktop_services.dart';
 import 'chat_controller.dart';
 import 'read_state.dart';
@@ -28,7 +31,7 @@ typedef _ThreadReadRequest = ({
 typedef _ReminderRequest = ({String room, bool unread});
 
 /// Visibility and focus drive local progress. Network retries do not gate it.
-class ReadCoordinator {
+class ReadCoordinator with WidgetsBindingObserver {
   ReadCoordinator(
     this.controller, {
     this.desktop = const DesktopServices(),
@@ -63,6 +66,14 @@ class ReadCoordinator {
   StreamSubscription<DesktopEvent>? _events;
   Timer? _sendTimer;
   bool _focused = false, _disposed = false, _sending = false;
+  bool _observingAppFocus = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _focused = state == AppLifecycleState.resumed;
+    _viewChanged();
+  }
+
   int _focusRevision = 0;
   bool _paused = false;
   bool get _inactive => _disposed || _paused;
@@ -116,6 +127,15 @@ class ReadCoordinator {
     controller.reads.addListener(_progressChanged);
     controller.threadReads.addListener(_threadProgressChanged);
     controller.connection.addListener(_connectionChanged);
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _observingAppFocus = true;
+      WidgetsBinding.instance.addObserver(this);
+      _focused =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      _viewChanged();
+      _queueSend();
+      return;
+    }
     _events = desktop.events.listen(
       (event) {
         if (event is DesktopFocusChanged) {
@@ -565,6 +585,7 @@ class ReadCoordinator {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    if (_observingAppFocus) WidgetsBinding.instance.removeObserver(this);
     _declinedThreadRead = null;
     if (sendUpdates) controller.threadPanel.removeListener(_paneChanged);
     final pane = _paneReads;

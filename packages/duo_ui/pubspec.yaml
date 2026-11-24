@@ -1,0 +1,21 @@
+name: duo_ui
+description: View-local iOS reserved regions and adaptive bar placement for Flutter.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.50.1'
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: DuoUiPlugin

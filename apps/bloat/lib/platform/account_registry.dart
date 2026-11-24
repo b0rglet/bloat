@@ -280,6 +280,7 @@ class AccountRegistry {
     _validateStoreId(id);
     await _deletePresent(_accountKey(id));
     await _deletePresent(_preferencesKey(id));
+    await _deletePresent('$namespace.apns.$id.v1');
     final entries = await _catalog();
     if (entries.any((e) => e.storeId == id)) {
       await _writeCatalog(entries.where((e) => e.storeId != id).toList());
@@ -426,6 +427,31 @@ class AccountRegistry {
       jsonEncode({'version': 1, 'preferences': value.toMap()}),
     );
   }
+
+  Future<({String appId, String key})?> readPushBinding(String id) =>
+      _transaction(() async {
+        _validateStoreId(id);
+        final saved = await _storage.read('$namespace.apns.$id.v1');
+        if (saved == null) return null;
+        final data = jsonDecode(saved) as Map;
+        return (appId: data['appId'] as String, key: data['key'] as String);
+      });
+
+  Future<void> writePushBinding(
+    String id,
+    ({String appId, String key})? binding,
+  ) => _transaction(() async {
+    _validateStoreId(id);
+    final key = '$namespace.apns.$id.v1';
+    if (binding == null) return _deletePresent(key);
+    if (!(await _catalog()).any((account) => account.storeId == id)) {
+      throw const FormatException('Account is no longer registered');
+    }
+    await _storage.write(
+      key,
+      jsonEncode({'appId': binding.appId, 'key': binding.key}),
+    );
+  });
 
   Future<void> writeNotificationPreferences(
     String storeId,

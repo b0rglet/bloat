@@ -7,6 +7,7 @@ import 'package:glass/glass.dart';
 import '../../app/glass_widgets.dart';
 
 import '../../app/native_widgets.dart';
+import '../../app/mobile_layout.dart';
 
 import '../../core/chat_backend.dart';
 import '../../core/models.dart';
@@ -65,7 +66,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool get _browserLogin =>
       !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.macOS ||
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
           defaultTargetPlatform == TargetPlatform.windows ||
           _linux && _linuxBrowser);
 
@@ -179,13 +181,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
     final colors = BloatTheme.of(context).colors;
-    return PopScope(
+    final page = PopScope(
       canPop: !_busy,
       child: CupertinoPageScaffold(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(40),
+            padding: EdgeInsets.all(mobile ? 16 : 40),
             child: SizedBox(
               width: 450,
               child: _LoginSurface(
@@ -234,7 +237,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'Your conversations, in one place.\nSign in with your Matrix account.',
+                            mobile ? 'Sign in with your Matrix account.' : 'Your conversations, in one place.\nSign in with your Matrix account.',
                             style: TextStyle(
                               color: colors.secondaryText,
                               height: 1.6,
@@ -448,25 +451,27 @@ class _LoginScreenState extends State<LoginScreen> {
                               height: 1.6,
                             ),
                           ),
-                          const SizedBox(height: 36),
-                          Row(
-                            children: [
-                              Icon(
-                                CupertinoIcons.hammer,
-                                size: 14,
-                                color: colors.secondaryText,
-                              ),
-                              const SizedBox(width: 7),
-                              Text(
-                                'PRIVATE DEVELOPMENT BUILD',
-                                style: TextStyle(
+                          if (!mobile) ...[
+                            const SizedBox(height: 36),
+                            Row(
+                              children: [
+                                Icon(
+                                  CupertinoIcons.hammer,
+                                  size: 14,
                                   color: colors.secondaryText,
-                                  fontSize: 10,
-                                  letterSpacing: 1.3,
                                 ),
-                              ),
-                            ],
-                          ),
+                                const SizedBox(width: 7),
+                                Text(
+                                  'PRIVATE DEVELOPMENT BUILD',
+                                  style: TextStyle(
+                                    color: colors.secondaryText,
+                                    fontSize: 10,
+                                    letterSpacing: 1.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -476,6 +481,12 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
+      ),
+    );
+    if (!mobile) return page;
+    return MobileViewport(
+      builder: (context, layout) => Stack(
+        children: [Positioned.fromRect(rect: layout.primary, child: page)],
       ),
     );
   }

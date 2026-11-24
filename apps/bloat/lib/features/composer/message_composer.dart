@@ -10,6 +10,7 @@ import 'dart:async';
 import '../../app/native_widgets.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import '../../core/chat_controller.dart';
 import '../../core/conversation_tools_backend.dart';
@@ -262,10 +263,51 @@ class _MessageComposerState extends State<MessageComposer> {
   DesktopFile? _transferringAttachment;
 
   Future<void> _pick({bool paste = false}) async {
-    widget.controller.recordComposerInteraction();
+    final owner = widget.controller;
+    final destination = _draftKey;
+    bool current() =>
+        mounted &&
+        widget.active &&
+        widget.controller == owner &&
+        _draftKey == destination;
+    owner.recordComposerInteraction();
     try {
-      _stage(await widget.desktop.pickAttachments(paste: paste));
+      var photos = false;
+      if (!paste && defaultTargetPlatform == TargetPlatform.iOS) {
+        final choice = await showCupertinoModalPopup<bool>(
+          context: context,
+          builder: (context) => CupertinoActionSheet(
+            actions: [
+              CupertinoActionSheetAction(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Photo Library'),
+              ),
+              CupertinoActionSheetAction(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Browse Files'),
+              ),
+            ],
+            cancelButton: CupertinoActionSheetAction(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+          ),
+        );
+        if (choice == null || !current()) return;
+        photos = choice;
+      }
+      final files = photos
+          ? await widget.desktop.pickPhotos()
+          : await widget.desktop.pickAttachments(paste: paste);
+      if (!current()) {
+        for (final file in files) {
+          await file.close();
+        }
+        return;
+      }
+      _stage(files);
     } catch (error) {
+      if (!current()) return;
       _attachmentError(
         error is PlatformException && error.code == 'unsupported'
             ? 'File attachments are unavailable on this platform.'
@@ -306,7 +348,7 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   bool get _canAttach =>
-      widget.desktop.filesAvailable &&
+      widget.desktop.pickerAvailable &&
       widget.controller.backend is MediaBackend &&
       (widget.threadRootId == null ||
           widget.controller.backend is ThreadMediaBackend);
@@ -383,7 +425,7 @@ class _MessageComposerState extends State<MessageComposer> {
     widget.controller.typingPreferences.addListener(_typingPreferenceChanged);
     _watchTypists();
     _focus.addListener(_attachmentFocusChanged);
-    if (_canAttach) {
+    if (_canAttach && widget.desktop.filesAvailable) {
       _desktopEvents = widget.desktop.events.listen(
         (event) {
           final context = switch (event) {
@@ -685,6 +727,7 @@ class _MessageComposerState extends State<MessageComposer> {
   Widget _buildComposer(BuildContext context, bool blocked) {
     final draftKey = _draftKey;
     final theme = BloatTheme.of(context);
+    final touch = defaultTargetPlatform == TargetPlatform.iOS;
     final colors = theme.colors;
     final target = _composition?.target;
     final replyImage =
@@ -968,7 +1011,8 @@ class _MessageComposerState extends State<MessageComposer> {
                             shift: true,
                           ).accepts(event, HardwareKeyboard.instance) &&
                           !_isComposing &&
-                          _canAttach) {
+                          _canAttach &&
+                          widget.desktop.filesAvailable) {
                         unawaited(_pick(paste: true));
                         return KeyEventResult.handled;
                       }
@@ -996,7 +1040,7 @@ class _MessageComposerState extends State<MessageComposer> {
                     },
                     child: Actions(
                       actions: <Type, Action<Intent>>{
-                        if (_canAttach)
+                        if (_canAttach && widget.desktop.filesAvailable)
                           PasteTextIntent: _AttachmentPasteAction(
                             desktop: widget.desktop,
                             onInvoked:
@@ -1049,7 +1093,10 @@ class _MessageComposerState extends State<MessageComposer> {
                               : 'Reply in thread',
                           padding: const EdgeInsets.symmetric(vertical: 7),
                           chrome: false,
-                          style: const TextStyle(fontSize: 13, height: 1.5),
+                          style: TextStyle(
+                            fontSize: touch ? 16 : 13,
+                            height: 1.5,
+                          ),
                         ),
                       ),
                     ),
@@ -1057,31 +1104,38 @@ class _MessageComposerState extends State<MessageComposer> {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
-                  child: BloatIconButton.filled(
-                    key: const ValueKey('send-message'),
-                    tooltip: _composition?.kind == CompositionKind.edit
-                        ? 'Save edit'
-                        : _hasFiles
-                        ? 'Send attachments and caption'
-                        : theme.preferences.sendKey == SendKey.enter
-                        ? 'Send message (Enter)'
-                        : 'Send message (${desktopShortcutLabel('Enter')})',
-                    onPressed:
-                        blocked || _sending || _invalidTarget || !_hasContent
-                        ? null
-                        : _send,
+                  child: ConstrainedBox(
+                    constraints: touch
+                        ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                        : const BoxConstraints(),
+                    child: BloatIconButton.filled(
+                      key: const ValueKey('send-message'),
+                      tooltip: _composition?.kind == CompositionKind.edit
+                          ? 'Save edit'
+                          : _hasFiles
+                          ? 'Send attachments and caption'
+                          : touch
+                          ? 'Send message'
+                          : theme.preferences.sendKey == SendKey.enter
+                          ? 'Send message (Enter)'
+                          : 'Send message (${desktopShortcutLabel('Enter')})',
+                      onPressed:
+                          blocked || _sending || _invalidTarget || !_hasContent
+                          ? null
+                          : _send,
 
-                    icon: _sending
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: BloatActivityIndicator(),
-                          )
-                        : Icon(
-                            _composition?.kind == CompositionKind.edit
-                                ? CupertinoIcons.checkmark
-                                : CupertinoIcons.arrow_up,
-                            size: 17,
-                          ),
+                      icon: _sending
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: BloatActivityIndicator(),
+                            )
+                          : Icon(
+                              _composition?.kind == CompositionKind.edit
+                                  ? CupertinoIcons.checkmark
+                                  : CupertinoIcons.arrow_up,
+                              size: 17,
+                            ),
+                    ),
                   ),
                 ),
               ],

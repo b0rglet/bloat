@@ -27,6 +27,13 @@ Future<void> _show(
 }
 
 void main() {
+  testWidgets('iOS offers system browser sign-in', (tester) async {
+    await _show(tester, browserAvailable: () async => false);
+    expect(find.text('Continue in browser'), findsOneWidget);
+    expect(find.text('Or use your password'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets(
     'Linux without the installed desktop entry offers password login and explains why',
     (tester) async {

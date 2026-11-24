@@ -142,7 +142,8 @@ class _Fixture {
           'device_keys': <String, Object>{},
           'failures': <String, Object>{},
         };
-      } else if (path.endsWith('/read_markers') ||
+      } else if (path.endsWith('/pushers/set') ||
+          path.endsWith('/read_markers') ||
           path.contains('/receipt/') ||
           (request.method == 'PUT' &&
               path.endsWith('/account_data/m.marked_unread'))) {
@@ -219,6 +220,40 @@ void main() {
   setUp(() async {
     fixture = await _Fixture.open();
     addTearDown(fixture.close);
+  });
+
+  test('SDK posts a privacy-preserving pusher, removes it and rejects insecure gateways', () async {
+    fixture.status = HttpStatus.ok;
+    Future<void> configure(String? url) => fixture.session.configureMobilePush(
+      appId: 'example.ios',
+      pushkey: 'opaque',
+      accountScope: 'fixture',
+      gateway: url,
+    );
+    await expectLater(
+      configure('http://push.example/notify'),
+      _error(CoreErrorKind.invalidInput, false),
+    );
+    expect(fixture.writes, isEmpty);
+    await configure('https://push.example/_matrix/push/v1/notify');
+    final write = fixture.writes.single;
+    expect(write.path, endsWith('/pushers/set'));
+    expect(write.body['append'], true);
+    expect(write.body['pushkey'], 'opaque');
+    expect(write.body['data'], {
+      'url': 'https://push.example/_matrix/push/v1/notify',
+      'format': 'event_id_only',
+      'default_payload': {
+        'bloat_account': 'fixture',
+        'aps': {'alert': 'New message', 'sound': 'default'},
+      },
+    });
+    await configure(null);
+    expect(fixture.writes.last.body, {
+      'app_id': 'example.ios',
+      'pushkey': 'opaque',
+      'kind': null,
+    });
   });
 
   for (final operation in _Operation.values) {

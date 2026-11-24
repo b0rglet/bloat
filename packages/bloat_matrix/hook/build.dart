@@ -15,6 +15,7 @@ void main(List<String> args) async {
     final target = nativeTarget(
       code.targetOS.name,
       code.targetArchitecture.name,
+      iosSdk: code.targetOS == OS.iOS ? code.iOS.targetSdk.type : null,
     );
     final root = Directory.fromUri(input.packageRoot);
     try {

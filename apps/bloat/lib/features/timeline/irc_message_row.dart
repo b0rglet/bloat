@@ -197,7 +197,9 @@ class MessageRow extends StatelessWidget {
     );
     final timestamp = SizedBox(
       key: ValueKey('timestamp-column-${message.id}'),
-      width: timestampLayout.aboveMessage
+      width: timestampLayout.senderAboveBody
+          ? null
+          : timestampLayout.aboveMessage
           ? double.infinity
           : timestampLayout.width,
       child: GlassTooltip(
@@ -233,296 +235,277 @@ class MessageRow extends StatelessWidget {
             child: _messageColumns(
               layout: timestampLayout,
               timestamp: timestamp,
-              children: [
-                if (!timestampLayout.aboveMessage) timestamp,
-                SizedBox(
-                  key: ValueKey('username-column-${message.id}'),
-                  width: usernameColumnWidth,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (message.highlighted && !message.isOwn) ...[
-                          GlassTooltip(
-                            message: 'Matched your highlight rules',
-                            child: Icon(
-                              CupertinoIcons.at,
-                              size: 13,
-                              color: colors.accent,
-                              semanticLabel: 'Highlighted message',
-                            ),
-                          ),
-                          const SizedBox(width: 3),
-                        ],
-                        if (message.authenticity.warning
-                            case final warning?) ...[
-                          IgnoreBaseline(
-                            child: MessageWarningIcon(
-                              message: warning,
-                              onPressed: () => showMessageSecurityDetails(
-                                context,
-                                authenticity: message.authenticity,
-                                senderId: message.senderId,
-                                backend: controller?.accountBackend,
-                                controller: controller,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        IgnoreBaseline(
-                          child: MemberAvatar(
-                            user: message.senderId,
-                            name: message.senderName,
-                            room: roomId,
-                            avatar: message.senderAvatar,
-                            directory: members,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: GlassTooltip(
-                            message:
-                                '${message.senderName}\n${message.senderId}',
-                            child: Text(
-                              message.senderName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: TextStyle(
-                                fontSize: (chat.fontSize - 1).clamp(11, 21),
-                                height: 1.5,
-                                fontWeight: FontWeight.w500,
-                                color: _nameColor(
-                                  colors,
-                                  theme.chat.senderColor,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: TimelineLayout.separatorWidth),
-                Expanded(
-                  child: _stackIfNeeded(
+              sender: SizedBox(
+                key: ValueKey('username-column-${message.id}'),
+                width: timestampLayout.senderAboveBody
+                    ? null
+                    : usernameColumnWidth,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: Row(
+                    mainAxisAlignment: timestampLayout.senderAboveBody
+                        ? MainAxisAlignment.start
+                        : MainAxisAlignment.end,
                     children: [
-                      Padding(
-                        padding: EdgeInsets.only(
-                          right: 20 + TimelineLayout.readerGap + readerWidth,
+                      if (message.highlighted && !message.isOwn) ...[
+                        GlassTooltip(
+                          message: 'Matched your highlight rules',
+                          child: Icon(
+                            CupertinoIcons.at,
+                            size: 13,
+                            color: colors.accent,
+                            semanticLabel: 'Highlighted message',
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (searchResult)
-                              SelectionContainer.disabled(
-                                child: Row(
-                                  children: [
-                                    const Icon(CupertinoIcons.search, size: 13),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        'Search result',
-                                        style: theme.text.small.copyWith(
-                                          color: colors.text,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    BloatIconButton(
-                                      tooltip: 'Clear search highlight',
-                                      onPressed: onDismissSearchResult,
-                                      icon: const Icon(
-                                        CupertinoIcons.xmark,
-                                        size: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            if (message.senderName.endsWith(
-                              ' (${message.senderId})',
-                            ))
-                              Text(
-                                message.senderId,
-                                style: TextStyle(
-                                  color: colors.secondaryText,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            _messageContent(theme),
-                            if (message.threadReplyCount > 0 &&
-                                onOpenThread != null)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: CupertinoButton(
-                                  onPressed: onOpenThread,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 3,
-                                  ),
-                                  minimumSize: const Size(0, 24),
-                                  child: controller == null
-                                      ? _threadLabel(context, null)
-                                      : ThreadNameBuilder(
-                                          names: controller!.threadNames,
-                                          roomId: controller!
-                                              .timeline
-                                              .value
-                                              .room
-                                              ?.id,
-                                          rootId: message.eventId,
-                                          builder: (context, name) =>
-                                              _threadLabel(context, name.name),
-                                        ),
-                                ),
-                              ),
-                            if (attachmentView != null && message.reply == null)
-                              IgnoreBaseline(child: attachmentView!),
-                            if (message.editStatus == SendStatus.pending ||
-                                message.editStatus == SendStatus.failed)
-                              Text(
-                                message.editStatus == SendStatus.failed
-                                    ? 'Edit failed — see message actions'
-                                    : 'Edit queued',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: message.editStatus == SendStatus.failed
-                                      ? colors.error
-                                      : colors.secondaryText,
-                                ),
-                              ),
-                            if (message.redactionStatus == SendStatus.pending ||
-                                message.redactionStatus == SendStatus.failed)
-                              Text(
-                                message.redactionStatus == SendStatus.failed
-                                    ? 'Removal failed — cancel it in message actions to try again'
-                                    : 'Removal queued',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color:
-                                      message.redactionStatus ==
-                                          SendStatus.failed
-                                      ? colors.error
-                                      : colors.secondaryText,
-                                ),
-                              ),
-                            if (message.reactions.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Wrap(
-                                  spacing: 4,
-                                  runSpacing: 4,
-                                  children: [
-                                    for (final reaction in message.reactions)
-                                      GlassTooltip(
-                                        message:
-                                            '${reaction.senders.join('\n')}${reaction.count > reaction.senders.length ? '\n…and ${reaction.count - reaction.senders.length} more. Open All reactions for the full list.' : ''}${reaction.failed
-                                                ? '\nReaction waiting to retry'
-                                                : reaction.pending
-                                                ? '\nReaction queued'
-                                                : ''}',
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 160,
-                                          ),
-                                          child: BloatReactionButton(
-                                            key: ValueKey(
-                                              'reaction-${message.id}-${reaction.key}',
-                                            ),
-                                            onPressed: onReaction == null
-                                                ? null
-                                                : () =>
-                                                      onReaction!(reaction.key),
-                                            selected: reaction.selected,
-                                            failed: reaction.failed,
-                                            child: Semantics(
-                                              selected: reaction.selected,
-                                              child: Text(
-                                                '${reaction.key} ${reaction.count}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: (chat.fontSize - 2)
-                                                      .clamp(11, 20),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    if (controller?.backendForMessage(message)
-                                        case final ReactionDetailsBackend
-                                            backend)
-                                      BloatTextButton(
-                                        key: ValueKey(
-                                          'reaction-details-${message.id}',
-                                        ),
-                                        onPressed: () => showBloatDialog<void>(
-                                          context: context,
-                                          builder: (_) => ReactionDetailsDialog(
-                                            backend: backend,
-                                            roomId: controller!
-                                                .timeline
-                                                .value
-                                                .room!
-                                                .id,
-                                            rowId: message.id,
-                                          ),
-                                        ),
-                                        child: const Text('All reactions…'),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            if (message.isOwn &&
-                                message.status != SendStatus.sent)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 2),
-                                child: Text(
-                                  message.status == SendStatus.pending
-                                      ? 'Queued'
-                                      : 'Send failed',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: message.status == SendStatus.failed
-                                        ? colors.error
-                                        : colors.secondaryText,
-                                  ),
-                                ),
-                              ),
-                            if (onRetry != null)
-                              BloatTextButton(
-                                onPressed: onRetry,
-                                child: const Text(
-                                  'Retry send',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (message.readers.isNotEmpty)
-                        Positioned(
-                          top: 0,
-                          right: 20,
-                          child: IgnoreBaseline(
-                            child: MessageReaders(
-                              key: ValueKey('read-receipts-${message.eventId}'),
-                              message: message,
-                              room: roomId,
-                              directory: members,
-                              compact: compactReaders,
+                        const SizedBox(width: 3),
+                      ],
+                      if (message.authenticity.warning case final warning?) ...[
+                        IgnoreBaseline(
+                          child: MessageWarningIcon(
+                            message: warning,
+                            onPressed: () => showMessageSecurityDetails(
+                              context,
+                              authenticity: message.authenticity,
+                              senderId: message.senderId,
+                              backend: controller?.accountBackend,
                               controller: controller,
                             ),
                           ),
                         ),
+                        const SizedBox(width: 4),
+                      ],
+                      IgnoreBaseline(
+                        child: MemberAvatar(
+                          user: message.senderId,
+                          name: message.senderName,
+                          room: roomId,
+                          avatar: message.senderAvatar,
+                          directory: members,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: GlassTooltip(
+                          message: '${message.senderName}\n${message.senderId}',
+                          child: Text(
+                            message.senderName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: TextStyle(
+                              fontSize: (chat.fontSize - 1).clamp(11, 21),
+                              height: 1.5,
+                              fontWeight: FontWeight.w500,
+                              color: _nameColor(colors, theme.chat.senderColor),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ],
+              ),
+              body: _stackIfNeeded(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(
+                      right: 20 + TimelineLayout.readerGap + readerWidth,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (searchResult)
+                          SelectionContainer.disabled(
+                            child: Row(
+                              children: [
+                                const Icon(CupertinoIcons.search, size: 13),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    'Search result',
+                                    style: theme.text.small.copyWith(
+                                      color: colors.text,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                BloatIconButton(
+                                  tooltip: 'Clear search highlight',
+                                  onPressed: onDismissSearchResult,
+                                  icon: const Icon(
+                                    CupertinoIcons.xmark,
+                                    size: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (message.senderName.endsWith(
+                          ' (${message.senderId})',
+                        ))
+                          Text(
+                            message.senderId,
+                            style: TextStyle(
+                              color: colors.secondaryText,
+                              fontSize: 11,
+                            ),
+                          ),
+                        _messageContent(theme),
+                        if (message.threadReplyCount > 0 &&
+                            onOpenThread != null)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: CupertinoButton(
+                              onPressed: onOpenThread,
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              minimumSize: const Size(0, 24),
+                              child: controller == null
+                                  ? _threadLabel(context, null)
+                                  : ThreadNameBuilder(
+                                      names: controller!.threadNames,
+                                      roomId:
+                                          controller!.timeline.value.room?.id,
+                                      rootId: message.eventId,
+                                      builder: (context, name) =>
+                                          _threadLabel(context, name.name),
+                                    ),
+                            ),
+                          ),
+                        if (attachmentView != null && message.reply == null)
+                          IgnoreBaseline(child: attachmentView!),
+                        if (message.editStatus == SendStatus.pending ||
+                            message.editStatus == SendStatus.failed)
+                          Text(
+                            message.editStatus == SendStatus.failed
+                                ? 'Edit failed — see message actions'
+                                : 'Edit queued',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: message.editStatus == SendStatus.failed
+                                  ? colors.error
+                                  : colors.secondaryText,
+                            ),
+                          ),
+                        if (message.redactionStatus == SendStatus.pending ||
+                            message.redactionStatus == SendStatus.failed)
+                          Text(
+                            message.redactionStatus == SendStatus.failed
+                                ? 'Removal failed — cancel it in message actions to try again'
+                                : 'Removal queued',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color:
+                                  message.redactionStatus == SendStatus.failed
+                                  ? colors.error
+                                  : colors.secondaryText,
+                            ),
+                          ),
+                        if (message.reactions.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 4,
+                              runSpacing: 4,
+                              children: [
+                                for (final reaction in message.reactions)
+                                  GlassTooltip(
+                                    message:
+                                        '${reaction.senders.join('\n')}${reaction.count > reaction.senders.length ? '\n…and ${reaction.count - reaction.senders.length} more. Open All reactions for the full list.' : ''}${reaction.failed
+                                            ? '\nReaction waiting to retry'
+                                            : reaction.pending
+                                            ? '\nReaction queued'
+                                            : ''}',
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 160,
+                                      ),
+                                      child: BloatReactionButton(
+                                        key: ValueKey(
+                                          'reaction-${message.id}-${reaction.key}',
+                                        ),
+                                        onPressed: onReaction == null
+                                            ? null
+                                            : () => onReaction!(reaction.key),
+                                        selected: reaction.selected,
+                                        failed: reaction.failed,
+                                        child: Semantics(
+                                          selected: reaction.selected,
+                                          child: Text(
+                                            '${reaction.key} ${reaction.count}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: (chat.fontSize - 2)
+                                                  .clamp(11, 20),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (controller?.backendForMessage(message)
+                                    case final ReactionDetailsBackend backend)
+                                  BloatTextButton(
+                                    key: ValueKey(
+                                      'reaction-details-${message.id}',
+                                    ),
+                                    onPressed: () => showBloatDialog<void>(
+                                      context: context,
+                                      builder: (_) => ReactionDetailsDialog(
+                                        backend: backend,
+                                        roomId:
+                                            controller!.timeline.value.room!.id,
+                                        rowId: message.id,
+                                      ),
+                                    ),
+                                    child: const Text('All reactions…'),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        if (message.isOwn && message.status != SendStatus.sent)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              message.status == SendStatus.pending
+                                  ? 'Queued'
+                                  : 'Send failed',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: message.status == SendStatus.failed
+                                    ? colors.error
+                                    : colors.secondaryText,
+                              ),
+                            ),
+                          ),
+                        if (onRetry != null)
+                          BloatTextButton(
+                            onPressed: onRetry,
+                            child: const Text(
+                              'Retry send',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (message.readers.isNotEmpty)
+                    Positioned(
+                      top: 0,
+                      right: 20,
+                      child: IgnoreBaseline(
+                        child: MessageReaders(
+                          key: ValueKey('read-receipts-${message.eventId}'),
+                          message: message,
+                          room: roomId,
+                          directory: members,
+                          compact: compactReaders,
+                          controller: controller,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
           if (targeted)
@@ -576,12 +559,33 @@ class MessageRow extends StatelessWidget {
 Widget _messageColumns({
   required TimestampLayout layout,
   required Widget timestamp,
-  required List<Widget> children,
+  required Widget sender,
+  required Widget body,
 }) {
+  if (layout.senderAboveBody) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: sender),
+            Flexible(child: timestamp),
+          ],
+        ),
+        const SizedBox(height: 3),
+        body,
+      ],
+    );
+  }
   final row = Row(
     crossAxisAlignment: CrossAxisAlignment.baseline,
     textBaseline: TextBaseline.alphabetic,
-    children: children,
+    children: [
+      if (!layout.aboveMessage) timestamp,
+      sender,
+      const SizedBox(width: TimelineLayout.separatorWidth),
+      Expanded(child: body),
+    ],
   );
   return layout.aboveMessage
       ? Column(

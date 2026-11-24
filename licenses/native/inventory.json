@@ -2,9 +2,12 @@
   "schema": 2,
   "targets": [
     "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
     "aarch64-pc-windows-msvc",
     "aarch64-unknown-linux-gnu",
     "x86_64-apple-darwin",
+    "x86_64-apple-ios",
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu"
   ],
@@ -158,9 +161,12 @@
       "version": "2.0.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -194,9 +200,12 @@
       "version": "0.6.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -225,9 +234,12 @@
       "version": "0.9.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -256,9 +268,12 @@
       "version": "1.1.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -287,9 +302,12 @@
       "version": "0.2.21",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -318,9 +336,12 @@
       "version": "1.0.104",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -349,9 +370,12 @@
       "version": "0.13.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -385,9 +409,12 @@
       "version": "1.9.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -416,9 +443,12 @@
       "version": "1.2.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -442,9 +472,12 @@
       "version": "0.7.8",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -473,9 +506,12 @@
       "version": "1.3.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -500,9 +536,12 @@
       "version": "1.1.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -526,9 +565,12 @@
       "version": "0.4.51",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -557,9 +599,12 @@
       "version": "0.2.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -584,9 +629,12 @@
       "version": "0.3.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -610,9 +658,12 @@
       "version": "0.3.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -636,9 +687,12 @@
       "version": "0.1.92",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -667,9 +721,12 @@
       "version": "0.2.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -693,9 +750,12 @@
       "version": "1.1.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -729,9 +789,12 @@
       "version": "1.5.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -760,9 +823,12 @@
       "version": "1.18.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -786,9 +852,12 @@
       "version": "0.46.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -822,9 +891,12 @@
       "version": "1.6.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -848,9 +920,12 @@
       "version": "1.0.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -879,9 +954,12 @@
       "version": "0.22.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -910,9 +988,12 @@
       "version": "0.23.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -941,9 +1022,12 @@
       "version": "1.8.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -972,9 +1056,12 @@
       "version": "2.13.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1003,9 +1090,12 @@
       "version": "0.9.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1029,9 +1119,12 @@
       "version": "1.8.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1065,9 +1158,12 @@
       "version": "0.1.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1090,9 +1186,12 @@
       "version": "0.10.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1121,9 +1220,12 @@
       "version": "0.12.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1152,9 +1254,12 @@
       "version": "0.4.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1183,9 +1288,12 @@
       "version": "3.9.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1214,9 +1322,12 @@
       "version": "3.9.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1245,9 +1356,12 @@
       "version": "0.5.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1276,9 +1390,12 @@
       "version": "1.25.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1312,9 +1429,12 @@
       "version": "1.5.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1343,9 +1463,12 @@
       "version": "1.12.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1369,9 +1492,12 @@
       "version": "2.7.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1395,9 +1521,12 @@
       "version": "0.2.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1426,9 +1555,12 @@
       "version": "1.10.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1457,9 +1589,12 @@
       "version": "0.4.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1483,9 +1618,12 @@
       "version": "1.0.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1514,9 +1652,12 @@
       "version": "0.10.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1545,9 +1686,12 @@
       "version": "0.11.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1576,9 +1720,12 @@
       "version": "0.4.45",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1602,9 +1749,12 @@
       "version": "0.5.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1633,9 +1783,12 @@
       "version": "0.1.58",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1664,9 +1817,12 @@
       "version": "0.5.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1695,9 +1851,12 @@
       "version": "0.4.46",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1726,9 +1885,12 @@
       "version": "0.4.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1757,9 +1919,12 @@
       "version": "0.10.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1788,9 +1953,12 @@
       "version": "0.2.17",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1814,9 +1982,12 @@
       "version": "0.4.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1850,7 +2021,10 @@
       "version": "0.8.7",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/core-foundation-rs",
@@ -1877,7 +2051,10 @@
       "version": "0.10.1",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/servo/core-foundation-rs",
@@ -1904,9 +2081,12 @@
       "version": "0.1.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1935,9 +2115,12 @@
       "version": "0.2.17",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1966,9 +2149,12 @@
       "version": "0.3.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -1997,9 +2183,12 @@
       "version": "1.5.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2028,9 +2217,12 @@
       "version": "0.5.17",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2064,9 +2256,12 @@
       "version": "0.8.8",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2095,9 +2290,12 @@
       "version": "0.9.21",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2126,9 +2324,12 @@
       "version": "0.8.23",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2157,9 +2358,12 @@
       "version": "0.2.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2183,9 +2387,12 @@
       "version": "0.1.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2214,9 +2421,12 @@
       "version": "0.2.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2245,9 +2455,12 @@
       "version": "0.10.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2276,9 +2489,12 @@
       "version": "0.4.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2307,6 +2523,7 @@
       "version": "0.1.1",
       "targets": [
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2335,9 +2552,12 @@
       "version": "5.0.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2361,9 +2581,12 @@
       "version": "0.21.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2387,9 +2610,12 @@
       "version": "0.21.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2413,9 +2639,12 @@
       "version": "0.21.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2439,9 +2668,12 @@
       "version": "0.2.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2473,9 +2705,12 @@
       "version": "1.0.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2504,9 +2739,12 @@
       "version": "0.3.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2535,9 +2773,12 @@
       "version": "0.2.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2566,9 +2807,12 @@
       "version": "0.13.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2597,9 +2841,12 @@
       "version": "3.3.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2625,9 +2872,12 @@
       "version": "0.5.9",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2656,9 +2906,12 @@
       "version": "0.10.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2687,9 +2940,12 @@
       "version": "0.11.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2718,9 +2974,12 @@
       "version": "0.2.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2749,9 +3008,12 @@
       "version": "2.0.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2780,9 +3042,12 @@
       "version": "1.0.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2806,9 +3071,12 @@
       "version": "3.0.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2832,9 +3100,12 @@
       "version": "3.0.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2863,9 +3134,12 @@
       "version": "1.19.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2894,9 +3168,12 @@
       "version": "0.9.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2930,9 +3207,12 @@
       "version": "1.0.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2961,9 +3241,12 @@
       "version": "0.4.11",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -2992,7 +3275,10 @@
       "version": "0.3.14",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/lambda-fairy/rust-errno",
@@ -3019,9 +3305,12 @@
       "version": "5.4.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3050,9 +3339,12 @@
       "version": "0.11.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3078,9 +3370,12 @@
       "version": "0.9.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3106,9 +3401,12 @@
       "version": "0.8.8",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3135,9 +3433,12 @@
       "version": "0.3.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3166,9 +3467,12 @@
       "version": "0.1.9",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3197,9 +3501,12 @@
       "version": "0.4.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3223,9 +3530,12 @@
       "version": "2.5.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3254,9 +3564,12 @@
       "version": "0.1.15",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3285,9 +3598,12 @@
       "version": "1.1.10",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3316,9 +3632,12 @@
       "version": "1.0.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3347,9 +3666,12 @@
       "version": "0.2.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3373,9 +3695,12 @@
       "version": "1.2.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3404,9 +3729,12 @@
       "version": "0.13.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3435,9 +3763,12 @@
       "version": "1.3.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3461,9 +3792,12 @@
       "version": "0.3.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3492,9 +3826,12 @@
       "version": "0.3.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3523,9 +3860,12 @@
       "version": "0.3.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3554,9 +3894,12 @@
       "version": "0.3.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3585,9 +3928,12 @@
       "version": "0.3.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3616,9 +3962,12 @@
       "version": "0.3.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3647,9 +3996,12 @@
       "version": "0.3.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3673,9 +4025,12 @@
       "version": "0.14.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3699,9 +4054,12 @@
       "version": "0.2.17",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3730,9 +4088,12 @@
       "version": "0.3.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3761,9 +4122,12 @@
       "version": "0.4.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3792,9 +4156,12 @@
       "version": "2.1.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3818,9 +4185,12 @@
       "version": "0.4.20",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3844,9 +4214,12 @@
       "version": "0.16.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3875,9 +4248,12 @@
       "version": "0.17.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3906,9 +4282,12 @@
       "version": "0.12.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3937,9 +4316,12 @@
       "version": "0.4.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3968,9 +4350,12 @@
       "version": "0.13.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -3999,9 +4384,12 @@
       "version": "0.13.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4030,9 +4418,12 @@
       "version": "0.14.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4061,9 +4452,12 @@
       "version": "0.39.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4092,9 +4486,12 @@
       "version": "0.3.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4120,9 +4517,12 @@
       "version": "0.1.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4146,9 +4546,12 @@
       "version": "1.1.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4172,9 +4575,12 @@
       "version": "1.5.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4203,9 +4609,12 @@
       "version": "1.10.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4234,9 +4643,12 @@
       "version": "0.4.15",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4265,9 +4677,12 @@
       "version": "0.27.10",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4301,9 +4716,12 @@
       "version": "0.1.21",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4327,9 +4745,12 @@
       "version": "1.12.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4353,8 +4774,11 @@
       "version": "0.1.65",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "MIT OR Apache-2.0",
@@ -4382,9 +4806,12 @@
       "version": "2.4.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4408,9 +4835,12 @@
       "version": "2.4.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4434,9 +4864,12 @@
       "version": "2.4.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4460,9 +4893,12 @@
       "version": "2.4.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4486,9 +4922,12 @@
       "version": "2.4.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4512,9 +4951,12 @@
       "version": "2.4.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4538,9 +4980,12 @@
       "version": "2.4.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4564,9 +5009,12 @@
       "version": "1.0.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4590,9 +5038,12 @@
       "version": "1.1.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4621,9 +5072,12 @@
       "version": "1.2.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4652,9 +5106,12 @@
       "version": "0.2.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4679,9 +5136,12 @@
       "version": "7.0.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4706,9 +5166,12 @@
       "version": "2.14.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4737,9 +5200,12 @@
       "version": "0.2.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4768,9 +5234,12 @@
       "version": "0.3.25",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4799,9 +5268,12 @@
       "version": "2.12.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4830,9 +5302,12 @@
       "version": "0.14.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4861,9 +5336,12 @@
       "version": "0.15.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4892,9 +5370,12 @@
       "version": "1.0.18",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4923,9 +5404,12 @@
       "version": "0.1.35",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4954,9 +5438,12 @@
       "version": "0.2.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -4980,9 +5467,12 @@
       "version": "0.2.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5006,9 +5496,12 @@
       "version": "0.4.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5032,9 +5525,12 @@
       "version": "0.3.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5058,9 +5554,12 @@
       "version": "0.2.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5084,9 +5583,12 @@
       "version": "0.2.191",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5115,9 +5617,12 @@
       "version": "0.39.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5178,9 +5683,12 @@
       "version": "0.8.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5204,9 +5712,12 @@
       "version": "0.4.14",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5235,9 +5746,12 @@
       "version": "0.4.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5266,9 +5780,12 @@
       "version": "0.16.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5292,9 +5809,12 @@
       "version": "0.13.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5318,9 +5838,12 @@
       "version": "1.0.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5349,9 +5872,12 @@
       "version": "0.39.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5380,9 +5906,12 @@
       "version": "0.2.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5407,9 +5936,12 @@
       "version": "0.2.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5434,9 +5966,12 @@
       "version": "0.19.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5461,9 +5996,12 @@
       "version": "0.19.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5489,9 +6027,12 @@
       "version": "0.19.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5516,9 +6057,12 @@
       "version": "0.19.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5544,9 +6088,12 @@
       "version": "0.19.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5572,9 +6119,12 @@
       "version": "0.19.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5599,9 +6149,12 @@
       "version": "0.19.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5627,9 +6180,12 @@
       "version": "0.19.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5655,9 +6211,12 @@
       "version": "0.9.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5681,9 +6240,12 @@
       "version": "2.8.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5712,9 +6274,12 @@
       "version": "0.9.12",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5743,9 +6308,12 @@
       "version": "0.1.54",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5774,9 +6342,12 @@
       "version": "0.3.17",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5805,9 +6376,12 @@
       "version": "0.2.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5841,9 +6415,12 @@
       "version": "0.9.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5882,9 +6459,12 @@
       "version": "1.2.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5908,9 +6488,12 @@
       "version": "0.3.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5934,9 +6517,12 @@
       "version": "1.0.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5960,9 +6546,12 @@
       "version": "7.1.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -5986,9 +6575,12 @@
       "version": "0.2.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6017,9 +6609,12 @@
       "version": "0.2.19",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6048,9 +6643,12 @@
       "version": "1.17.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6079,9 +6677,12 @@
       "version": "0.1.0-alpha.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6107,9 +6708,12 @@
       "version": "5.0.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6138,9 +6742,12 @@
       "version": "1.21.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6169,9 +6776,12 @@
       "version": "0.1.13",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6227,9 +6837,12 @@
       "version": "5.4.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6253,9 +6866,12 @@
       "version": "0.9.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6288,9 +6904,12 @@
       "version": "2.2.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6324,9 +6943,12 @@
       "version": "0.12.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6355,9 +6977,12 @@
       "version": "0.9.12",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6386,9 +7011,12 @@
       "version": "0.13.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6417,9 +7045,12 @@
       "version": "2.3.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6448,9 +7079,12 @@
       "version": "0.13.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6474,9 +7108,12 @@
       "version": "0.13.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6500,9 +7137,12 @@
       "version": "0.13.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6526,9 +7166,12 @@
       "version": "0.13.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6552,9 +7195,12 @@
       "version": "0.2.17",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6583,9 +7229,12 @@
       "version": "0.3.34",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6614,9 +7263,12 @@
       "version": "0.9.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6645,9 +7297,12 @@
       "version": "0.1.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6671,9 +7326,12 @@
       "version": "0.2.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6702,9 +7360,12 @@
       "version": "0.2.21",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6733,9 +7394,12 @@
       "version": "0.1.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6759,9 +7423,12 @@
       "version": "0.2.37",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6790,9 +7457,12 @@
       "version": "3.5.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6821,9 +7491,12 @@
       "version": "1.0.107",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6852,9 +7525,12 @@
       "version": "0.14.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6878,9 +7554,12 @@
       "version": "0.14.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6904,9 +7583,12 @@
       "version": "0.11.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6930,9 +7612,12 @@
       "version": "0.13.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6956,9 +7641,12 @@
       "version": "1.0.47",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -6987,9 +7675,12 @@
       "version": "0.10.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7023,9 +7714,12 @@
       "version": "0.8.8",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7059,9 +7753,12 @@
       "version": "0.3.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7095,9 +7792,12 @@
       "version": "0.10.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7131,9 +7831,12 @@
       "version": "0.6.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7167,9 +7870,12 @@
       "version": "0.9.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7203,9 +7909,12 @@
       "version": "0.7.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7239,9 +7948,12 @@
       "version": "1.12.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7270,9 +7982,12 @@
       "version": "1.10.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7301,9 +8016,12 @@
       "version": "0.1.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7329,9 +8047,12 @@
       "version": "0.1.11",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7357,9 +8078,12 @@
       "version": "0.4.18",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7388,9 +8112,12 @@
       "version": "0.8.11",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7424,9 +8151,12 @@
       "version": "1.13.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7455,9 +8185,12 @@
       "version": "0.13.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7486,9 +8219,12 @@
       "version": "1.3.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7512,9 +8248,12 @@
       "version": "0.8.15",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7538,9 +8277,12 @@
       "version": "0.25.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7566,9 +8308,12 @@
       "version": "0.20.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7594,9 +8339,12 @@
       "version": "0.35.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7622,9 +8370,12 @@
       "version": "0.9.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7650,9 +8401,12 @@
       "version": "0.14.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7678,9 +8432,12 @@
       "version": "0.20.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7706,9 +8463,12 @@
       "version": "0.17.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7734,9 +8494,12 @@
       "version": "0.41.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7760,9 +8523,12 @@
       "version": "1.2.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7796,9 +8562,12 @@
       "version": "2.1.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7827,9 +8596,12 @@
       "version": "0.4.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7858,8 +8630,11 @@
       "version": "1.1.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-unknown-linux-gnu"
       ],
       "license_expression": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
@@ -7934,9 +8709,12 @@
       "version": "1.15.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7965,9 +8743,12 @@
       "version": "0.7.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -7996,9 +8777,12 @@
       "version": "0.103.16",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8022,9 +8806,12 @@
       "version": "0.23.46",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8058,9 +8845,12 @@
       "version": "1.0.23",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8089,9 +8879,12 @@
       "version": "0.7.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8125,9 +8918,12 @@
       "version": "1.2.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8156,7 +8952,10 @@
       "version": "2.17.0",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/kornelski/rust-security-framework",
@@ -8183,7 +8982,10 @@
       "version": "3.7.0",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "repository": "https://github.com/kornelski/rust-security-framework",
@@ -8210,9 +9012,12 @@
       "version": "1.0.28",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8241,9 +9046,12 @@
       "version": "1.0.229",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8272,9 +9080,12 @@
       "version": "0.11.19",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8303,9 +9114,12 @@
       "version": "1.0.229",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8334,9 +9148,12 @@
       "version": "1.0.229",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8365,9 +9182,12 @@
       "version": "0.4.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8391,9 +9211,12 @@
       "version": "1.0.154",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8422,9 +9245,12 @@
       "version": "0.1.20",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8453,9 +9279,12 @@
       "version": "1.1.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8484,9 +9313,12 @@
       "version": "0.4.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8515,9 +9347,12 @@
       "version": "0.10.9",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8546,9 +9381,12 @@
       "version": "0.11.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8577,9 +9415,12 @@
       "version": "2.0.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8608,9 +9449,12 @@
       "version": "3.0.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8639,9 +9483,12 @@
       "version": "0.3.10",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8665,9 +9512,12 @@
       "version": "1.0.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8701,9 +9551,12 @@
       "version": "0.4.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8727,9 +9580,12 @@
       "version": "0.4.12",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8753,9 +9609,12 @@
       "version": "1.16.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8784,9 +9643,12 @@
       "version": "0.6.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8815,9 +9677,12 @@
       "version": "1.2.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8846,9 +9711,12 @@
       "version": "0.9.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8877,9 +9745,12 @@
       "version": "0.6.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8908,9 +9779,12 @@
       "version": "0.11.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8934,9 +9808,12 @@
       "version": "2.6.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8960,9 +9837,12 @@
       "version": "2.0.119",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -8991,9 +9871,12 @@
       "version": "3.0.9",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9022,9 +9905,12 @@
       "version": "1.0.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9048,9 +9934,12 @@
       "version": "0.14.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9074,9 +9963,12 @@
       "version": "0.10.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9109,9 +10001,12 @@
       "version": "0.7.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9144,9 +10039,12 @@
       "version": "0.11.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9179,9 +10077,12 @@
       "version": "0.5.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9210,9 +10111,12 @@
       "version": "0.26.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9245,9 +10149,12 @@
       "version": "0.7.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9280,9 +10187,12 @@
       "version": "0.7.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9315,9 +10225,12 @@
       "version": "0.7.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9350,9 +10263,12 @@
       "version": "0.26.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9376,9 +10292,12 @@
       "version": "3.27.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9407,9 +10326,12 @@
       "version": "0.5.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9438,9 +10360,12 @@
       "version": "1.0.69",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9469,9 +10394,12 @@
       "version": "2.0.21",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9500,9 +10428,12 @@
       "version": "1.0.69",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9531,9 +10462,12 @@
       "version": "2.0.21",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9562,9 +10496,12 @@
       "version": "1.1.10",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9593,9 +10530,12 @@
       "version": "0.1.9",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9624,9 +10564,12 @@
       "version": "0.3.55",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9655,9 +10598,12 @@
       "version": "0.8.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9681,9 +10627,12 @@
       "version": "1.13.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9717,9 +10666,12 @@
       "version": "2.7.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9743,9 +10695,12 @@
       "version": "0.26.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9774,9 +10729,12 @@
       "version": "0.1.19",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9800,9 +10758,12 @@
       "version": "0.7.20",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9826,9 +10787,12 @@
       "version": "1.54.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9852,9 +10816,12 @@
       "version": "1.1.8+spec-1.1.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9883,9 +10850,12 @@
       "version": "1.1.2+spec-1.1.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9914,9 +10884,12 @@
       "version": "0.25.17+spec-1.1.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9945,9 +10918,12 @@
       "version": "1.1.5+spec-1.1.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -9976,9 +10952,12 @@
       "version": "0.6.11",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10002,9 +10981,12 @@
       "version": "0.3.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10028,9 +11010,12 @@
       "version": "0.3.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10054,9 +11039,12 @@
       "version": "0.5.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10080,9 +11068,12 @@
       "version": "0.1.31",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10106,9 +11097,12 @@
       "version": "0.1.36",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10137,9 +11131,12 @@
       "version": "0.1.44",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10163,9 +11160,12 @@
       "version": "0.2.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10189,9 +11189,12 @@
       "version": "1.0.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10220,9 +11223,12 @@
       "version": "1.20.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10256,9 +11262,12 @@
       "version": "0.2.21",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10287,9 +11296,12 @@
       "version": "0.2.21",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10318,9 +11330,12 @@
       "version": "1.15.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10344,9 +11359,12 @@
       "version": "3.0.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10370,9 +11388,12 @@
       "version": "2.10.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10401,9 +11422,12 @@
       "version": "1.0.27",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10437,9 +11461,12 @@
       "version": "0.1.26",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10478,9 +11505,12 @@
       "version": "1.13.3",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10514,9 +11544,12 @@
       "version": "0.6.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10545,9 +11578,12 @@
       "version": "0.9.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10571,9 +11607,12 @@
       "version": "2.5.9",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10602,9 +11641,12 @@
       "version": "1.0.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10633,9 +11675,12 @@
       "version": "1.0.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10669,9 +11714,12 @@
       "version": "1.29.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10700,9 +11748,12 @@
       "version": "0.2.15",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10731,9 +11782,12 @@
       "version": "0.9.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10762,9 +11816,12 @@
       "version": "0.11.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10788,9 +11845,12 @@
       "version": "0.3.2",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10814,9 +11874,12 @@
       "version": "1.1.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10845,9 +11908,12 @@
       "version": "0.2.6",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10876,9 +11942,12 @@
       "version": "0.7.33",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -10902,9 +11971,12 @@
       "version": "2.7.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11142,9 +12214,12 @@
       "version": "1.0.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11168,9 +12243,12 @@
       "version": "0.6.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11194,9 +12272,12 @@
       "version": "3.0.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11220,9 +12301,12 @@
       "version": "0.8.19",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11246,9 +12330,12 @@
       "version": "0.8.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11272,9 +12359,12 @@
       "version": "0.8.4",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11298,9 +12388,12 @@
       "version": "0.8.63",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11334,9 +12427,12 @@
       "version": "0.1.8",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11360,9 +12456,12 @@
       "version": "0.1.8",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11386,9 +12485,12 @@
       "version": "1.9.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11417,9 +12519,12 @@
       "version": "1.5.0",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11448,9 +12553,12 @@
       "version": "0.2.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11474,9 +12582,12 @@
       "version": "0.11.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11500,9 +12611,12 @@
       "version": "0.11.9",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11526,9 +12640,12 @@
       "version": "1.0.23",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11552,9 +12669,12 @@
       "version": "7.4.1",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11578,9 +12698,12 @@
       "version": "2.1.3+zstd.1.5.7",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
@@ -11624,9 +12747,12 @@
       "version": "0.13.5",
       "targets": [
         "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
         "aarch64-pc-windows-msvc",
         "aarch64-unknown-linux-gnu",
         "x86_64-apple-darwin",
+        "x86_64-apple-ios",
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
