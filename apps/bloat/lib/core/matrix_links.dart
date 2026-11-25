@@ -70,6 +70,43 @@ final matrixTextLink = RegExp(
   caseSensitive: false,
 );
 
+final _localPartEnd = RegExp(r'[\s#@:<>?]');
+final _serverName = RegExp(_server, unicode: true, caseSensitive: false);
+
+/// The matches of [matrixTextLink] in [text], in order.
+///
+/// `matrixTextLink.allMatches` retries the address pattern at every sigil and
+/// rescans the rest of the run each time, so untrusted text such as a long run
+/// of "!" costs quadratic time on the UI thread. This scan reads each run once
+/// and tries an address only where its local part ends in a colon and a server
+/// name. A web or matrix: link cannot fail after a long scan.
+Iterable<Match> matrixTextLinks(String text) sync* {
+  var stop = -1; // First index after the current sigil that ends a local part.
+  var server = false; // Whether a colon and a server name start at [stop].
+  for (var i = 0; i < text.length; i++) {
+    switch (text.codeUnitAt(i)) {
+      case 0x21 || 0x23 || 0x40: // ! # @
+        if (stop <= i) {
+          stop = text.indexOf(_localPartEnd, i + 1);
+          if (stop < 0) stop = text.length;
+          server =
+              stop < text.length &&
+              text.codeUnitAt(stop) == 0x3a &&
+              _serverName.matchAsPrefix(text, stop + 1) != null;
+        }
+        if (!server || stop == i + 1) continue;
+      case 0x48 || 0x68 || 0x4d || 0x6d: // H h M m
+        break;
+      default:
+        continue;
+    }
+    final match = matrixTextLink.matchAsPrefix(text, i);
+    if (match == null) continue;
+    yield match;
+    i = match.end - 1;
+  }
+}
+
 final _userId = RegExp(r'^@[^:\s<>]+:' + _server + r'$');
 String? matrixMentionUser(String permalink) {
   final uri = Uri.tryParse(permalink);

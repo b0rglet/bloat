@@ -203,8 +203,15 @@ class _MessageTextState extends State<MessageText> {
     if (!links) return [TextSpan(text: value, style: style)];
     final result = <InlineSpan>[];
     var offset = 0;
-    for (final match in matrixTextLink.allMatches(value).take(32)) {
-      var link = match.group(0)!.replaceFirst(RegExp(r'[,.;!?:]+$'), '');
+    for (final match in matrixTextLinks(value).take(32)) {
+      var link = match.group(0)!;
+      // Trim by hand: the equivalent pattern backtracks quadratically over a
+      // long punctuation run inside the link.
+      var trimmed = link.length;
+      while (trimmed > 0 && ',.;!?:'.contains(link[trimmed - 1])) {
+        trimmed--;
+      }
+      link = link.substring(0, trimmed);
       for (final pair in const [('(', ')'), ('[', ']'), ('{', '}')]) {
         var excess =
             pair.$2.allMatches(link).length - pair.$1.allMatches(link).length;

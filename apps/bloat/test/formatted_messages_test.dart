@@ -441,6 +441,19 @@ void main() {
     );
   });
 
+  testWidgets('long punctuation runs do not stall link detection', (
+    tester,
+  ) async {
+    final run = '!' * 20000;
+    for (final body in [run, 'https://example.org/${run}a', '$run:a']) {
+      final watch = Stopwatch()..start();
+      await showMessage(tester, body: body);
+      // Each of these took more than fifteen seconds before the linear scan.
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+      expect(paragraph(tester).text.toPlainText(), body);
+    }
+  });
+
   testWidgets('spoilers hide nested content and keep independent reveal state', (
     tester,
   ) async {
