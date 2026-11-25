@@ -8,6 +8,7 @@ import '../rooms/invitation_view.dart';
 import '../timeline/conversation_view.dart';
 import '../timeline/timeline_layout.dart';
 import 'conversation_inspector.dart';
+import 'mobile_thread_header.dart';
 
 /// Both SDK timelines stay subscribed. Only painted panes report read exposure.
 class ConversationPanes extends StatefulWidget {
@@ -17,11 +18,14 @@ class ConversationPanes extends StatefulWidget {
     required this.layout,
     this.onSearch,
     this.showRoomHeader = true,
+    this.mobileHeader,
+    this.expandInspector = false,
   });
   final ChatController controller;
   final TimelineLayout layout;
   final VoidCallback? onSearch;
-  final bool showRoomHeader;
+  final Widget? mobileHeader;
+  final bool showRoomHeader, expandInspector;
   @override
   State<ConversationPanes> createState() => _ConversationPanesState();
 }
@@ -52,7 +56,7 @@ class _ConversationPanesState extends State<ConversationPanes> {
     valueListenable: widget.controller.threadSidebarOpen,
     builder: (context, open, _) => LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 780;
+        final compact = widget.expandInspector || constraints.maxWidth < 780;
         widget.controller.inspectorCoversMain = open && compact;
         const minWidth = 340.0;
         final maxWidth = constraints.maxWidth - 365;
@@ -81,10 +85,21 @@ class _ConversationPanesState extends State<ConversationPanes> {
                         return invite != null
                             ? ColoredBox(
                                 color: BloatTheme.of(context).colors.background,
-                                child: InvitationView(
-                                  key: ValueKey((widget.controller, invite.id)),
-                                  controller: widget.controller,
-                                  invitation: invite,
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom:
+                                        MobileThreadNavigation.maybeOf(context)
+                                            ?.bottomInset ??
+                                        0,
+                                  ),
+                                  child: InvitationView(
+                                    key: ValueKey((
+                                      widget.controller,
+                                      invite.id,
+                                    )),
+                                    controller: widget.controller,
+                                    invitation: invite,
+                                  ),
                                 ),
                               )
                             : ConversationView(
@@ -98,6 +113,7 @@ class _ConversationPanesState extends State<ConversationPanes> {
                                 visible: !open || !compact,
                                 showHeader: widget.showRoomHeader,
                                 onSearch: widget.onSearch,
+                                mobileHeader: widget.mobileHeader,
                               );
                       },
                     ),

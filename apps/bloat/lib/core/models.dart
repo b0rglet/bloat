@@ -330,6 +330,7 @@ class ChatMessage {
     bool? canEdit,
     bool? canRedact,
     bool? canReact,
+    int? threadReplyCount,
     List<PendingChange>? pendingChanges,
     SendStatus? editStatus,
     SendStatus? redactionStatus,
@@ -366,9 +367,9 @@ class ChatMessage {
     pendingChanges: pendingChanges ?? this.pendingChanges,
     editStatus: editStatus ?? this.editStatus,
     redactionStatus: redactionStatus ?? this.redactionStatus,
-    attachment: attachment,
+    attachment: kind == MessageKind.redacted ? null : attachment,
     threadRootId: threadRootId,
-    threadReplyCount: threadReplyCount,
+    threadReplyCount: threadReplyCount ?? this.threadReplyCount,
   );
 }
 

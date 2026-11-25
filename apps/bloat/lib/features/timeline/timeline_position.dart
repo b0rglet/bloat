@@ -69,6 +69,10 @@ class TimelinePosition {
   bool get settling => _pending != null;
   int _passes = 0, _seekPasses = 0;
   double viewportHeight = 0;
+  EdgeInsets overlay = EdgeInsets.zero;
+  double _centeredTop(double height, double rowHeight) =>
+      overlay.top +
+      ((height - overlay.vertical - rowHeight) / 2).clamp(0.0, double.infinity);
 
   void reveal(String eventId) {
     _pending = [
@@ -92,7 +96,7 @@ class TimelinePosition {
     return extents
         .pixelsFor(
           message.id,
-          _centerTarget ? viewportHeight / 2 - 14 : saved.top,
+          _centerTarget ? _centeredTop(viewportHeight, 28) : saved.top,
           viewportHeight,
         )
         ?.clamp(0, double.infinity);
@@ -181,10 +185,7 @@ class TimelinePosition {
         // If the anchored row itself shrinks, keep some of its content visible.
         final top =
             (_centerTarget
-                    ? ((match.viewportHeight - match.height) / 2).clamp(
-                        0,
-                        double.infinity,
-                      )
+                    ? _centeredTop(match.viewportHeight, match.height)
                     : anchor.top)
                 .clamp(
                   -((match.height - .1).clamp(0, double.infinity)),
@@ -200,7 +201,9 @@ class TimelinePosition {
         final message = _messages.firstWhere((m) => _matches(saved, m));
         target = extents.pixelsFor(
           message.id,
-          _centerTarget ? rows.first.viewportHeight / 2 - 14 : saved.top,
+          _centerTarget
+              ? _centeredTop(rows.first.viewportHeight, 28)
+              : saved.top,
           rows.first.viewportHeight,
         );
         if (target != null) target += _userDelta;

@@ -4,6 +4,7 @@ import 'package:glass/glass.dart';
 
 import '../../app/native_widgets.dart';
 import '../../app/chrome.dart';
+import 'mobile_thread_header.dart';
 
 /// Shared inspector chrome; content owns its own navigation and scroll state.
 class ConversationSidebar extends StatelessWidget {
@@ -14,13 +15,36 @@ class ConversationSidebar extends StatelessWidget {
     required this.actions,
     required this.child,
     this.leading,
+    this.mobileHeader,
+    this.floatingHeader = false,
   });
   final String title, subtitle;
-  final Widget? leading;
+  final Widget? leading, mobileHeader;
+  final bool floatingHeader;
   final List<Widget> actions;
   final Widget child;
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    if (mobileHeader case final header?) {
+      return ColoredBox(
+        color: BloatTheme.of(context).colors.background,
+        child: Column(
+          children: [
+            if (!floatingHeader) header,
+            Expanded(child: child),
+            if (!floatingHeader)
+              SizedBox(
+                height:
+                    MobileThreadNavigation.maybeOf(context)?.bottomInset ?? 0,
+              ),
+          ],
+        ),
+      );
+    }
+    return _desktop(context);
+  }
+
+  Widget _desktop(BuildContext context) => Column(
     children: [
       BloatChromeSurface(
         role: BloatChromeRole.toolbar,

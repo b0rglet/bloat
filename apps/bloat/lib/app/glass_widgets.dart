@@ -95,17 +95,20 @@ class BloatIconButton extends StatelessWidget {
     required this.icon,
     this.tooltip,
     this.filled = false,
+    this.borderRadius,
   });
   const BloatIconButton.filled({
     super.key,
     required this.onPressed,
     required this.icon,
     this.tooltip,
+    this.borderRadius,
   }) : filled = true;
   final VoidCallback? onPressed;
   final Widget icon;
   final String? tooltip;
   final bool filled;
+  final BorderRadius? borderRadius;
   @override
   Widget build(BuildContext context) {
     final theme = GlassTheme.of(context);
@@ -121,9 +124,11 @@ class BloatIconButton extends StatelessWidget {
         semanticLabel: tooltip,
         padding: const EdgeInsets.all(5),
         size: GlassControlSize.small,
-        borderRadius: BorderRadius.circular(
-          GlassTheme.platformOf(context) == TargetPlatform.macOS ? 8 : 5,
-        ),
+        borderRadius:
+            borderRadius ??
+            BorderRadius.circular(
+              GlassTheme.platformOf(context) == TargetPlatform.macOS ? 8 : 5,
+            ),
         style: filled ? GlassButtonStyle.filled : GlassButtonStyle.plain,
         child: icon,
       ),
@@ -277,6 +282,9 @@ class BloatDialog extends StatelessWidget {
         24 + MediaQuery.viewInsetsOf(context).bottom,
       ),
       child: Center(
+        // A dialog route measures the panel before choosing its safe position.
+        widthFactor: 1,
+        heightFactor: 1,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: requested == null

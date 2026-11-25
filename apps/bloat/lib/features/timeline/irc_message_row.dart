@@ -13,6 +13,7 @@ import '../account/user_verification.dart';
 import '../threads/thread_name_widgets.dart';
 import 'timeline_layout.dart';
 import 'message_text.dart';
+import 'mobile_message_selection.dart';
 import 'member_avatars.dart';
 import '../../core/member_directory.dart';
 import 'reaction_details_dialog.dart';
@@ -72,8 +73,8 @@ class MessageRow extends StatelessWidget {
     ),
   );
 
-  Widget _messageContent(BloatThemeData theme) {
-    final body =
+  Widget _messageContent(BuildContext context, BloatThemeData theme) {
+    final content =
         pollView ??
         MessageText(
           previewBackend: controller?.accountBackend is ConversationToolsBackend
@@ -97,6 +98,9 @@ class MessageRow extends StatelessWidget {
                 : FontStyle.italic,
           ),
         );
+    final body = message.kind == MessageKind.text
+        ? MobileMessageSelection.body(context, content)
+        : content;
     final reply = message.reply;
     if (reply == null) return body;
 
@@ -220,7 +224,9 @@ class MessageRow extends StatelessWidget {
               : 1,
           softWrap: timestampLayout.aboveMessage,
           style: timestampLayout.style.copyWith(
-            color: colors.secondaryText.withValues(alpha: .65),
+            color: timestampLayout.senderAboveBody
+                ? colors.secondaryText
+                : colors.secondaryText.withValues(alpha: .65),
           ),
         ),
       ),
@@ -241,8 +247,13 @@ class MessageRow extends StatelessWidget {
                     ? null
                     : usernameColumnWidth,
                 child: Padding(
-                  padding: const EdgeInsets.only(right: 10),
+                  padding: timestampLayout.senderAboveBody
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.only(right: 10),
                   child: Row(
+                    mainAxisSize: timestampLayout.senderAboveBody
+                        ? MainAxisSize.min
+                        : MainAxisSize.max,
                     mainAxisAlignment: timestampLayout.senderAboveBody
                         ? MainAxisAlignment.start
                         : MainAxisAlignment.end,
@@ -350,7 +361,7 @@ class MessageRow extends StatelessWidget {
                               fontSize: 11,
                             ),
                           ),
-                        _messageContent(theme),
+                        _messageContent(context, theme),
                         if (message.threadReplyCount > 0 &&
                             onOpenThread != null)
                           Align(
@@ -566,11 +577,11 @@ Widget _messageColumns({
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(child: sender),
-            Flexible(child: timestamp),
-          ],
+        Wrap(
+          spacing: 8,
+          runSpacing: 2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [sender, timestamp],
         ),
         const SizedBox(height: 3),
         body,

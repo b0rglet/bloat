@@ -75,6 +75,9 @@ class _PlatformLayout extends ChangeNotifier
         ),
         supportsReservedRegions: data['supported'] as bool,
         barEdge: DuoBarEdge.values.byName(data['barEdge'] as String),
+        hingeStatus: DuoHingeStatus.values.byName(
+          data['hingeStatus'] as String? ?? 'unknown',
+        ),
         occlusions: _rects(data['occlusions']),
         divisions: _rects(data['divisions']),
       ),

@@ -161,6 +161,104 @@ void main() {
     },
   );
   testWidgets(
+    'a long iOS result list scrolls inside the sheet with the query in place',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 450);
+      addTearDown(tester.view.reset);
+      final backend = _PagedSearch();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Align(
+            alignment: Alignment.bottomCenter,
+            child: CachedSearchDialog(
+              backend: backend,
+              room: const ChatRoom(id: '!r:test', name: 'Room'),
+              conversationOnly: true,
+            ),
+          ),
+        ),
+      );
+      final query = find.byKey(const ValueKey('cached-search-query'));
+      await tester.enterText(query, 'needle');
+      await tester.pump(const Duration(milliseconds: 200));
+      final editor = tester.state<EditableTextState>(find.byType(EditableText));
+      backend.stream.add(
+        CachedSearchSnapshot(
+          results: List.generate(
+            100,
+            (index) => _page(index, 'Needle $index').results.single,
+          ),
+          scannedRooms: 1,
+          scannedEvents: 100,
+          complete: true,
+          limited: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final last = find.text('Needle 99');
+      expect(last, findsNothing);
+      final field = tester.getRect(query);
+      expect(
+        tester.state<EditableTextState>(find.byType(EditableText)),
+        same(editor),
+      );
+      expect(editor.widget.focusNode.hasFocus, isTrue);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      expect(scroll.position.maxScrollExtent, greaterThan(0));
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(last.hitTestable(), findsOneWidget);
+      expect(tester.getRect(query), field);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      unawaited(backend.stream.close());
+      await tester.pump();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets('a thread search continues past unrelated room hits', (
+    tester,
+  ) async {
+    final backend = _PagedSearch();
+    await tester.pumpWidget(
+      BloatApplication(
+        home: CachedSearchDialog(
+          backend: backend,
+          room: const ChatRoom(id: '!r:test', name: 'Room'),
+          threadRoot: r'$page2',
+          conversationOnly: true,
+        ),
+      ),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('cached-search-query')),
+      'needle',
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    backend.stream.add(_page(0, 'room needle'));
+    await tester.pump();
+    await tester.pump();
+    expect(backend.requests, [9]);
+    expect(find.text('room needle'), findsNothing);
+    backend.stream.add(_page(1, 'another room needle'));
+    await tester.pump();
+    await tester.pump();
+    expect(backend.requests, [9, 9]);
+    backend.stream.add(_page(2, 'thread original needle', more: false));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('thread original needle'), findsOneWidget);
+    expect(find.text('1 match'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    unawaited(backend.stream.close());
+    await tester.pump();
+  });
+
+  testWidgets(
     'a late multiline match remains visible in a narrow three-line preview',
     (tester) async {
       final body = '${'x\n' * 200}needle${' trailing context' * 40}';

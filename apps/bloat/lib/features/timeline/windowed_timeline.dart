@@ -20,6 +20,7 @@ class WindowedTimeline extends StatefulWidget {
     required this.itemBuilder,
     required this.history,
     required this.revision,
+    this.shrinkWrap = false,
   });
   final ScrollController controller;
   final List<ChatMessage> messages;
@@ -28,6 +29,7 @@ class WindowedTimeline extends StatefulWidget {
   final IndexedWidgetBuilder itemBuilder;
   final Widget history;
   final Object revision;
+  final bool shrinkWrap;
 
   @override
   State<WindowedTimeline> createState() => _WindowedTimelineState();
@@ -99,6 +101,7 @@ class _WindowedTimelineState extends State<WindowedTimeline> {
         .toList(growable: false),
     controller: widget.controller,
     reverse: true,
+    shrinkWrap: widget.shrinkWrap,
     semanticChildCount: widget.messages.length + 1,
     // Reselect the destination during this frame's layout, without constructing
     // extra offscreen rows on every cold room switch or history jump.
@@ -216,6 +219,7 @@ class _OrderedScrollView extends CustomScrollView {
     required this.messageIds,
     required super.controller,
     required super.reverse,
+    required super.shrinkWrap,
     required super.semanticChildCount,
     required super.scrollCacheExtent,
     required super.slivers,

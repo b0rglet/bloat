@@ -1,6 +1,12 @@
 import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException;
+import 'package:glass/glass.dart';
 
 import '../../app/glass_widgets.dart';
+import '../../app/mobile_sheet.dart';
 import '../../app/native_widgets.dart';
 
 typedef ReactionEmoji = ({
@@ -57,13 +63,16 @@ Future<List<ReactionEmoji>> loadReactionEmoji(AssetBundle bundle) =>
     });
 
 class ReactionPicker extends StatefulWidget {
-  const ReactionPicker({super.key, required this.selected});
+  const ReactionPicker({super.key, required this.selected, this.sheet = false});
   final Set<String> selected;
+  final bool sheet;
   @override
   State<ReactionPicker> createState() => _ReactionPickerState();
 }
 
 class _ReactionPickerState extends State<ReactionPicker> {
+  static const _emoji = MethodChannel('dev.slopbot.bloat/emoji');
+  static Set<int>? _missingBases;
   AssetBundle? _bundle;
   late Future<List<ReactionEmoji>> _catalog;
   final _search = TextEditingController();
@@ -77,8 +86,34 @@ class _ReactionPickerState extends State<ReactionPicker> {
     final bundle = DefaultAssetBundle.of(context);
     if (!identical(bundle, _bundle)) {
       _bundle = bundle;
-      _catalog = loadReactionEmoji(bundle);
+      _catalog = _loadCatalog(bundle);
     }
+  }
+
+  // The Unicode catalog can include emoji newer than the installed iOS font.
+  // Check the base symbols once, including the bases of skin-tone variants.
+  static Future<Set<int>> _missingGlyphs(List<ReactionEmoji> entries) async {
+    final bases = {for (final emoji in entries) emoji.glyph.runes.first}
+        .where((base) => base >= 0x1f000 && base <= 0x1faff)
+        .toList();
+    try {
+      return (await _emoji.invokeListMethod<int>(
+        'missingBases',
+        bases,
+      ))!.toSet();
+    } on MissingPluginException {
+      return {};
+    }
+  }
+
+  Future<List<ReactionEmoji>> _loadCatalog(AssetBundle bundle) async {
+    final sheet = widget.sheet;
+    final entries = await loadReactionEmoji(bundle);
+    if (!sheet) return entries;
+    final missing = _missingBases ??= await _missingGlyphs(entries);
+    return entries
+        .where((e) => !missing.contains(e.glyph.runes.first))
+        .toList();
   }
 
   @override
@@ -121,153 +156,178 @@ class _ReactionPickerState extends State<ReactionPicker> {
           utf8.encode(query).length <= 128 &&
           !query.contains(RegExp(r'[\x00-\x1f\x7f-\x9f]'));
       void choose(String glyph) => Navigator.pop(context, glyph);
-      return BloatDialog(
-        title: const Text('React to message'),
-        content: SizedBox(
-          width: 420,
-          height: 358,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              BloatTextField(
+      final customButton = BloatTextButton(
+        onPressed: () => choose(query),
+        child: const Text('Use as text reaction'),
+      );
+      final browser = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.sheet)
+            MobileSheetHeader(
+              closeLabel: 'Close emoji picker',
+              child: CupertinoSearchTextField(
                 controller: _search,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                label: 'Search emoji',
-                showLabel: false,
                 placeholder: 'Search emoji',
-                leading: const Icon(CupertinoIcons.search, size: 16),
-                trailing: searching
-                    ? BloatIconButton(
-                        tooltip: 'Clear search',
-                        icon: const Icon(CupertinoIcons.xmark_circle, size: 16),
-                        onPressed: () => _update(_search.clear),
-                      )
-                    : null,
                 onChanged: (_) => _update(() {}),
                 onSubmitted: (_) {
-                  if (results.isNotEmpty) {
-                    choose(results.first.glyph);
-                  } else if (custom) {
-                    choose(query);
-                  }
+                  if (results.isNotEmpty) choose(results.first.glyph);
                 },
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: searching
-                    ? Text(
-                        '${results.length} ${results.length == 1 ? 'match' : 'matches'}',
-                        style: BloatTheme.of(context).text.small,
-                      )
-                    : Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          BloatMenuButton<String>(
-                            tooltip: 'Emoji category',
-                            itemBuilder: (_) => [
-                              for (final group
-                                  in entries.map((e) => e.group).toSet())
-                                BloatMenuItem(value: group, child: Text(group)),
-                            ],
-                            onSelected: (group) =>
-                                _update(() => _group = group),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(_group),
-                                const SizedBox(width: 5),
-                                const Icon(
-                                  CupertinoIcons.chevron_down,
-                                  size: 12,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (_group == 'People & Body')
-                            BloatTextButton(
-                              onPressed: () =>
-                                  _update(() => _showVariants = !_showVariants),
-                              child: Text(
-                                _showVariants
-                                    ? 'Hide skin tones'
-                                    : 'Show skin tones',
-                              ),
-                            ),
+            )
+          else
+            BloatTextField(
+              controller: _search,
+              autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              label: 'Search emoji',
+              showLabel: false,
+              placeholder: 'Search emoji',
+              leading: const Icon(CupertinoIcons.search, size: 16),
+              trailing: searching
+                  ? BloatIconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(CupertinoIcons.xmark_circle, size: 16),
+                      onPressed: () => _update(_search.clear),
+                    )
+                  : null,
+              onChanged: (_) => _update(() {}),
+              onSubmitted: (_) {
+                if (results.isNotEmpty) {
+                  choose(results.first.glyph);
+                } else if (custom) {
+                  choose(query);
+                }
+              },
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: searching
+                ? Text(
+                    '${results.length} ${results.length == 1 ? 'match' : 'matches'}',
+                    style: BloatTheme.of(context).text.small,
+                  )
+                : Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      BloatMenuButton<String>(
+                        tooltip: 'Emoji category',
+                        itemBuilder: (_) => [
+                          for (final group
+                              in entries.map((e) => e.group).toSet())
+                            BloatMenuItem(value: group, child: Text(group)),
                         ],
-                      ),
-              ),
-              Expanded(
-                child: snapshot.hasError
-                    ? Center(
-                        child: BloatTextButton(
-                          onPressed: () => setState(
-                            () => _catalog = loadReactionEmoji(_bundle!),
-                          ),
-                          child: const Text('Retry loading emoji'),
+                        onSelected: (group) => _update(() => _group = group),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_group),
+                            const SizedBox(width: 5),
+                            const Icon(CupertinoIcons.chevron_down, size: 12),
+                          ],
                         ),
-                      )
-                    : !snapshot.hasData
-                    ? const Center(child: BloatProgress())
-                    : results.isEmpty
-                    ? const Center(child: Text('No matching emoji'))
-                    : GridView.builder(
-                        controller: _scroll,
-                        itemCount: results.length,
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                      ),
+                      if (_group == 'People & Body')
+                        BloatTextButton(
+                          onPressed: () =>
+                              _update(() => _showVariants = !_showVariants),
+                          child: Text(
+                            _showVariants
+                                ? 'Hide skin tones'
+                                : 'Show skin tones',
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          Expanded(
+            child: snapshot.hasError
+                ? Center(
+                    child: BloatTextButton(
+                      onPressed: () =>
+                          setState(() => _catalog = _loadCatalog(_bundle!)),
+                      child: const Text('Retry loading emoji'),
+                    ),
+                  )
+                : !snapshot.hasData
+                ? const Center(child: BloatProgress())
+                : results.isEmpty
+                ? const Center(child: Text('No matching emoji'))
+                : LayoutBuilder(
+                    builder: (context, bounds) => GridView.builder(
+                      controller: _scroll,
+                      itemCount: results.length,
+                      gridDelegate: widget.sheet
+                          ? SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: math.max(
+                                1,
+                                (bounds.maxWidth / 44).floor(),
+                              ),
+                              mainAxisExtent: 46,
+                            )
+                          : const SliverGridDelegateWithMaxCrossAxisExtent(
                               maxCrossAxisExtent: 43,
                               mainAxisExtent: 40,
                             ),
-                        itemBuilder: (context, index) {
-                          final emoji = results[index];
-                          final selected = widget.selected.contains(
-                            emoji.glyph,
-                          );
-                          final label = selected
-                              ? 'Remove ${emoji.name}'
-                              : emoji.name;
-                          return GlassTooltip(
-                            message: label,
-                            excludeFromSemantics: true,
-                            child: Semantics(
-                              label: label,
-                              selected: selected,
-                              child: CupertinoButton(
-                                key: ValueKey(emoji.glyph),
-                                padding: EdgeInsets.zero,
-                                minimumSize: Size.zero,
-                                color: selected
-                                    ? BloatTheme.of(context).colors.selection
-                                    : null,
-                                onPressed: () => choose(emoji.glyph),
-                                child: ExcludeSemantics(
-                                  child: Text(
-                                    emoji.glyph,
-                                    style: const TextStyle(fontSize: 24),
-                                  ),
+                      itemBuilder: (context, index) {
+                        final emoji = results[index];
+                        final selected = widget.selected.contains(emoji.glyph);
+                        final label = selected
+                            ? 'Remove ${emoji.name}'
+                            : emoji.name;
+                        return GlassTooltip(
+                          message: label,
+                          excludeFromSemantics: true,
+                          child: Semantics(
+                            label: label,
+                            selected: selected,
+                            child: CupertinoButton(
+                              key: ValueKey(emoji.glyph),
+                              padding: EdgeInsets.zero,
+                              minimumSize: Size.zero,
+                              color: selected
+                                  ? BloatTheme.of(context).colors.selection
+                                  : null,
+                              onPressed: () => choose(emoji.glyph),
+                              child: ExcludeSemantics(
+                                child: Text(
+                                  emoji.glyph,
+                                  style: const TextStyle(fontSize: 24),
                                 ),
                               ),
                             ),
-                          );
-                        },
-                      ),
-              ),
-            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
           ),
-        ),
+          if (widget.sheet && custom) customButton,
+        ],
+      );
+      if (widget.sheet) {
+        return MobileSheetSurface(
+          key: const ValueKey('emoji-sheet'),
+          material: GlassMaterial.clear,
+          width: 600,
+          height: 364,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 14, 12),
+            child: browser,
+          ),
+        );
+      }
+      return BloatDialog(
+        title: const Text('React to message'),
+        content: SizedBox(width: 420, height: 358, child: browser),
         actions: [
           BloatTextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
-          if (custom)
-            BloatTextButton(
-              onPressed: () => choose(query),
-              child: const Text('Use as text reaction'),
-            ),
+          if (custom) customButton,
         ],
       );
     },

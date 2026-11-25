@@ -18,6 +18,7 @@ import 'quit_coordinator.dart';
 import 'connected_account.dart';
 import 'conversation_route_observer.dart';
 import 'settings_panel.dart';
+import 'mobile_side_navigation.dart';
 import 'app_windows.dart';
 import 'preferences_writer.dart';
 
@@ -255,7 +256,11 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     _settingsAppearanceUnavailable.value = _appearanceUnavailable;
   }
 
-  bool _requestSettings({SettingsSection? section, String? accountId}) {
+  bool _requestSettings({
+    SettingsSection? section,
+    String? accountId,
+    ValueChanged<MobileDestination>? onMobileDestination,
+  }) {
     final context = _navigator.currentContext;
     // Never replace preferences that are still loading or could not be read.
     if (!mounted ||
@@ -297,8 +302,9 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     unawaited(
       _showSettings(
         context,
-        section ?? SettingsSection.appearance,
+        section,
         accountId ?? _activeId,
+        onMobileDestination,
       ),
     );
     return true;
@@ -358,32 +364,52 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
 
   Future<void> _showSettings(
     BuildContext context,
-    SettingsSection section,
+    SettingsSection? section,
     String? accountId,
+    ValueChanged<MobileDestination>? onMobileDestination,
   ) async {
     try {
-      await showBloatDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => ValueListenableBuilder<bool>(
-          valueListenable: _auxiliaryWindowsBlocked,
-          builder: (_, blocked, child) => ExcludeFocus(
-            excluding: blocked,
-            child: AbsorbPointer(absorbing: blocked, child: child),
-          ),
-          child: SettingsPanel(
-            experimental: _settingsExperimental,
-            onExperimentalChanged: _setExperimental,
-            appearance: _settingsAppearance,
-            appearanceUnavailable: _settingsAppearanceUnavailable,
-            onAppearanceChanged: _setAppearance,
-            navigation: _navigation,
-            notificationsForAccount: (id) => _accounts[id]?.notifications,
-            initialSection: section,
-            initialAccountId: accountId,
-          ),
+      final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+      final panel = ValueListenableBuilder<bool>(
+        valueListenable: _auxiliaryWindowsBlocked,
+        builder: (_, blocked, child) => ExcludeFocus(
+          excluding: blocked,
+          child: AbsorbPointer(absorbing: blocked, child: child),
+        ),
+        child: SettingsPanel(
+          standalone: mobile,
+          experimental: _settingsExperimental,
+          onExperimentalChanged: _setExperimental,
+          appearance: _settingsAppearance,
+          appearanceUnavailable: _settingsAppearanceUnavailable,
+          onAppearanceChanged: _setAppearance,
+          navigation: _navigation,
+          notificationsForAccount: (id) =>
+              mobile ? null : _accounts[id]?.notifications,
+          mobilePushForAccount: (id) => _pushAccounts[id],
+          initialSection: section ?? SettingsSection.appearance,
+          openMobileSection: section != null,
+          initialAccountId: accountId,
         ),
       );
+      if (mobile) {
+        final destination = await Navigator.of(context, rootNavigator: true)
+            .push<MobileDestination>(
+              CupertinoPageRoute<MobileDestination>(
+                settings: const RouteSettings(name: 'mobile-settings'),
+                builder: (_) => panel,
+              ),
+            );
+        if (mounted && destination != null) {
+          onMobileDestination?.call(destination);
+        }
+      } else {
+        await showBloatDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => panel,
+        );
+      }
     } catch (_) {
       if (mounted && context.mounted && !_exitPending) {
         showBloatNotice(context, 'Could not open settings. Try again.');
@@ -690,7 +716,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         _attach(backend, select: _accounts.isEmpty);
       }
     } else if (const bool.fromEnvironment('BLOAT_PREVIEW')) {
-      _attach(PreviewBackend());
+      _attach(ThreadedPreviewBackend());
     } else {
       unawaited(_restore());
     }
@@ -1449,8 +1475,9 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   );
 
   void _watchDisplayPreferences() {
-    if (widget.windows == null ||
-        defaultTargetPlatform != TargetPlatform.macOS) {
+    if (defaultTargetPlatform != TargetPlatform.iOS &&
+        (widget.windows == null ||
+            defaultTargetPlatform != TargetPlatform.macOS)) {
       return;
     }
     const desktop = os.DesktopServices();
@@ -1603,55 +1630,53 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     }
   }
 
-  Widget _unavailableAccounts() => CupertinoPageScaffold(
-    child: Center(
-      child: SizedBox(
-        width: 480,
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.all(24),
-          children: [
-            const BloatMark(size: 48),
-            for (final entry in _savedAccounts.values) ...[
-              const SizedBox(height: 24),
-              Text(entry.userId),
-              const SizedBox(height: 8),
-              Text(
-                _signingOut.contains(entry.id)
-                    ? 'Removing saved sign-in…'
-                    : _accountErrors[entry.id] ?? 'Opening account…',
-              ),
-              const SizedBox(height: 8),
-              if (_openingAccounts.contains(entry.id) ||
-                  _signingOut.contains(entry.id))
-                const BloatActivityIndicator()
-              else
-                Row(
-                  children: [
-                    BloatButton(
-                      onPressed: () => _retryAccount(entry.id),
-                      child: const Text('Retry'),
-                    ),
-                    const SizedBox(width: 12),
-                    BloatTextButton(
-                      onPressed: () => _confirmRemoveAccount(entry),
-                      child: const Text('Remove saved sign-in'),
-                    ),
-                  ],
-                ),
-            ],
-            if (_hasArchiveSearch)
-              BloatTextButton(
-                onPressed: _openArchives,
-                child: const Text('Search archived messages'),
-              ),
+  Widget _unavailableAccounts() => BloatCenteredPage(
+    child: SizedBox(
+      width: 480,
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.all(24),
+        children: [
+          const BloatMark(size: 48),
+          for (final entry in _savedAccounts.values) ...[
             const SizedBox(height: 24),
-            BloatTextButton(
-              onPressed: _addAccount,
-              child: const Text('Add another account'),
+            Text(entry.userId),
+            const SizedBox(height: 8),
+            Text(
+              _signingOut.contains(entry.id)
+                  ? 'Removing saved sign-in…'
+                  : _accountErrors[entry.id] ?? 'Opening account…',
             ),
+            const SizedBox(height: 8),
+            if (_openingAccounts.contains(entry.id) ||
+                _signingOut.contains(entry.id))
+              const BloatActivityIndicator()
+            else
+              Row(
+                children: [
+                  BloatButton(
+                    onPressed: () => _retryAccount(entry.id),
+                    child: const Text('Retry'),
+                  ),
+                  const SizedBox(width: 12),
+                  BloatTextButton(
+                    onPressed: () => _confirmRemoveAccount(entry),
+                    child: const Text('Remove saved sign-in'),
+                  ),
+                ],
+              ),
           ],
-        ),
+          if (_hasArchiveSearch)
+            BloatTextButton(
+              onPressed: _openArchives,
+              child: const Text('Search archived messages'),
+            ),
+          const SizedBox(height: 24),
+          BloatTextButton(
+            onPressed: _addAccount,
+            child: const Text('Add another account'),
+          ),
+        ],
       ),
     ),
   );
@@ -1675,30 +1700,25 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         preferences: _appearance,
         glass: glass,
       ),
-      builder: (context, child) => CallbackShortcuts(
-        bindings: {desktopShortcut(LogicalKeyboardKey.comma): _requestSettings},
-        child: MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            disableAnimations:
-                _appearance.reduceMotion ||
-                MediaQuery.disableAnimationsOf(context),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AccountNavigationScope(
-                navigation: _navigation,
-                child: defaultTargetPlatform == TargetPlatform.iOS
-                    ? DuoLayoutScope(
-                        child: MobileDisplayFeatures(child: child!),
-                      )
-                    : child!,
-              ),
-              if (_preferenceWarning != null && !_exitPending)
-                _preferenceNotice(),
-              if (_reopening)
-                const CupertinoPageScaffold(
-                  child: Center(
+      builder: (context, child) {
+        final content = CallbackShortcuts(
+          bindings: {
+            desktopShortcut(LogicalKeyboardKey.comma): _requestSettings,
+          },
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations:
+                  _appearance.reduceMotion ||
+                  MediaQuery.disableAnimationsOf(context),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AccountNavigationScope(navigation: _navigation, child: child!),
+                if (_preferenceWarning != null && !_exitPending)
+                  _preferenceNotice(),
+                if (_reopening)
+                  const BloatCenteredPage(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1708,47 +1728,50 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+        return defaultTargetPlatform == TargetPlatform.iOS
+            ? MobileDisplayFeatures(child: content)
+            : content;
+      },
       home: ExcludeFocus(
         excluding: _exitPending,
         child: AbsorbPointer(
           absorbing: _exitPending,
           child: _restoring
-              ? const CupertinoPageScaffold(
-                  child: Center(child: BloatActivityIndicator()),
-                )
+              ? const BloatCenteredPage(child: BloatActivityIndicator())
               : _restoreError != null
-              ? CupertinoPageScaffold(
-                  child: Center(
-                    child: SizedBox(
-                      width: 400,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const BloatMark(size: 48),
-                          const SizedBox(height: 24),
-                          Text(_restoreError!, textAlign: TextAlign.center),
-                          const SizedBox(height: 20),
-                          BloatButton(
-                            onPressed: _retryingLogoutCleanup
-                                ? null
-                                : _logoutCleanup != null
-                                ? _retryLogoutCleanup
-                                : _restore,
-                            child: const Text('Retry'),
-                          ),
-                        ],
-                      ),
+              ? BloatCenteredPage(
+                  child: SizedBox(
+                    width: 400,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const BloatMark(size: 48),
+                        const SizedBox(height: 24),
+                        Text(_restoreError!, textAlign: TextAlign.center),
+                        const SizedBox(height: 20),
+                        BloatButton(
+                          onPressed: _retryingLogoutCleanup
+                              ? null
+                              : _logoutCleanup != null
+                              ? _retryLogoutCleanup
+                              : _restore,
+                          child: const Text('Retry'),
+                        ),
+                      ],
                     ),
                   ),
                 )
               : _controller != null
               ? defaultTargetPlatform == TargetPlatform.iOS
                     ? MobileShell(
+                        onSettings: (section, select) => _requestSettings(
+                          section: section,
+                          onMobileDestination: select,
+                        ),
                         push: _pushAccounts[_activeId],
                         reveal: _revealedPush == currentNavigation
                             ? _mobileReveal
@@ -1801,7 +1824,11 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       ),
     );
     final windows = widget.windows;
-    if (windows == null) return main;
+    if (windows == null) {
+      return defaultTargetPlatform == TargetPlatform.iOS
+          ? DuoLayoutScope(child: main)
+          : main;
+    }
     return windows.buildWindows(
       main: main,
       settings: BloatApplication(
@@ -1889,7 +1916,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     ),
   );
 
-  Widget _preferenceNotice() => Align(
+  Widget _preferenceNotice() => BloatOverlayAlignment(
     alignment: Alignment.topCenter,
     child: SafeArea(
       child: BloatTextButton(

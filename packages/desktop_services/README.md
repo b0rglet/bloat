@@ -114,12 +114,12 @@ within the engine. Drops belong to the primary window. Explicit view targeting
 is currently macOS-only and rejects unavailable views rather than falling back
 to another window. Only the default client may dispose engine services.
 
-macOS also provides `displayPreferences.read()` and
-`DesktopDisplayPreferencesChanged` for Reduce Transparency and Show Scroll Bars.
-`window.setGlass(true)` installs a native material behind that window's Flutter
-scene, preserving its controller and drop host; `false` restores opaque backing.
-The app chooses which parts of its scene are transparent. These APIs return
-`unsupported` on Windows and Linux and should be called only on macOS.
+On iOS and macOS, `displayPreferences.read()` and
+`DesktopDisplayPreferencesChanged` report Reduce Transparency. macOS also
+reports Show Scroll Bars. On macOS, `window.setGlass(true)` installs a native
+material behind the window’s Flutter scene and preserves its controller and
+drop host. Passing `false` restores opaque backing. The app chooses which parts
+of its scene are transparent.
 
 `DesktopMediaPlayer` embeds macOS AVPlayer controls for an allowlisted audio or
 video format. Callers fetch and decrypt attachments themselves, then pass at

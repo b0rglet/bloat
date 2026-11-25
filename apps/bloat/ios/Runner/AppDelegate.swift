@@ -1,3 +1,4 @@
+import CoreText
 import Flutter
 import UIKit
 import UserNotifications
@@ -16,7 +17,21 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    push.bind(engineBridge.applicationRegistrar.messenger())
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    push.bind(messenger)
+    FlutterMethodChannel(name: "dev.slopbot.bloat/emoji", binaryMessenger: messenger)
+      .setMethodCallHandler { call, reply in
+        guard call.method == "missingBases", let bases = call.arguments as? [Int] else {
+          reply(FlutterMethodNotImplemented)
+          return
+        }
+        let font = CTFontCreateWithName("AppleColorEmoji" as CFString, 24, nil)
+        let characters = CTFontCopyCharacterSet(font)
+        reply(bases.filter { base in
+          guard let scalar = Unicode.Scalar(base) else { return true }
+          return !CFCharacterSetIsLongCharacterMember(characters, scalar.value)
+        })
+      }
   }
 
   override func application(

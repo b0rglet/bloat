@@ -89,6 +89,27 @@ for app in NSWorkspace.shared.runningApplications {
       "roles": Dictionary(grouping: all, by: { attr($0, kAXRoleAttribute) as? String ?? "unknown" }).mapValues(\.count)]); exit(0)
     continue
   }
+  // macOS can present web sign-in consent in an unfocused system window.
+  if id == "com.apple.UserNotificationCenter" {
+    let prompt = "“\(name)” Wants to Use “127.0.0.1” to Sign In"
+    for window in attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+      let nodes = elements(window)
+      guard nodes.contains(where: { node in
+        attr(node, kAXRoleAttribute) as? String == kAXStaticTextRole &&
+          [kAXValueAttribute, kAXDescriptionAttribute].contains { key in
+            attr(node, key) as? String == prompt
+          }
+      }) else { continue }
+      let buttons = nodes.filter {
+        attr($0, kAXRoleAttribute) as? String == kAXButtonRole &&
+          (attr($0, kAXTitleAttribute) as? String ?? attr($0, kAXDescriptionAttribute) as? String) == "Continue"
+      }
+      if buttons.count == 1 && press(buttons[0]) {
+        output(["acted": true, "stage": "system_consent"]); exit(0)
+      }
+    }
+    continue
+  }
   guard id == "com.apple.Safari" || id.localizedCaseInsensitiveContains("AuthenticationServices") ||
     app.localizedName == name else { continue }
   guard let window = attr(root, kAXFocusedWindowAttribute) else { continue }

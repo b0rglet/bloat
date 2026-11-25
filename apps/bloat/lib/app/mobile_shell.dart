@@ -1,18 +1,28 @@
+import 'package:duo_ui/duo_ui.dart';
+
 import '../core/account_backend.dart';
 import '../core/mobile_push.dart';
+import '../core/maintenance_backend.dart';
 import '../core/account_navigation.dart';
 import '../core/chat_controller.dart';
+import '../core/thread_backend.dart';
 import '../core/models.dart';
 import '../core/read_state.dart';
 import '../core/room_directory_backend.dart';
 import '../core/room_list_filter.dart';
-import '../features/account/account_panel.dart';
+import '../features/rooms/mobile_spaces.dart';
+import '../features/search/mobile_search_button.dart';
+import 'settings_panel.dart';
 import '../features/account/device_verification_notice.dart';
 import '../features/rooms/room_dialogs.dart';
 import '../features/threads/conversation_panes.dart';
+import '../features/threads/mobile_thread_header.dart';
 import '../features/timeline/timeline_layout.dart';
-import 'chrome.dart';
+import 'glass_widgets.dart';
 import 'mobile_layout.dart';
+import 'mobile_sheet.dart';
+import 'mobile_side_navigation.dart';
+import 'mobile_push_tile.dart';
 import 'native_widgets.dart';
 
 class MobileShell extends StatefulWidget {
@@ -22,6 +32,7 @@ class MobileShell extends StatefulWidget {
     required this.navigation,
     required this.onAddAccount,
     required this.onLogout,
+    required this.onSettings,
     this.push,
     this.reveal = 0,
   });
@@ -29,6 +40,11 @@ class MobileShell extends StatefulWidget {
   final int reveal;
   final ChatController controller;
   final AccountNavigation navigation;
+  final void Function(
+    SettingsSection? section,
+    ValueChanged<MobileDestination> onDestination,
+  )
+  onSettings;
   final VoidCallback onAddAccount;
   final Future<void> Function() onLogout;
 
@@ -39,6 +55,10 @@ class MobileShell extends StatefulWidget {
 class _MobileShellState extends State<MobileShell> {
   final _timeline = TimelineLayout()..resizeUsernameColumn(84);
   final _filter = TextEditingController();
+  final _railSpaceMenu = MenuController();
+  // Move the live pane between the phone route and the wide split on a fold.
+  final _conversation = GlobalKey();
+  final _threadHeader = GlobalKey<MobileThreadHeaderState>();
   final _phoneNavigation = GlobalKey<NavigatorState>();
   bool _opened = false, _account = false;
   String _query = '';
@@ -72,22 +92,25 @@ class _MobileShellState extends State<MobileShell> {
     }
   }
 
-  Future<void> _signOut() async {
+  Future<void> _signOut(BuildContext source) async {
     final account = widget.controller;
-    final confirm = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (context) => CupertinoAlertDialog(
+    final confirm = await showBloatDialog<bool>(
+      context: source,
+      barrierDismissible: false,
+      builder: (context) => BloatDialog(
         title: const Text('Sign out?'),
-        content: Text(account.backend.userId),
+        content: SizedBox(width: 260, child: Text(account.backend.userId)),
         actions: [
-          CupertinoDialogAction(
+          BloatTextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
           ),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
+          BloatTextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Sign out'),
+            child: Text(
+              'Sign out',
+              style: TextStyle(color: BloatTheme.of(context).colors.error),
+            ),
           ),
         ],
       ),
@@ -105,62 +128,109 @@ class _MobileShellState extends State<MobileShell> {
     }
   }
 
-  Future<void> _accountSettings() {
-    final controller = widget.controller;
-    return Navigator.of(context, rootNavigator: true).push<void>(
-      CupertinoPageRoute<void>(
-        settings: const RouteSettings(name: 'mobile-account-settings'),
-        builder: (_) => _MobileAccountSettings(controller: controller),
-      ),
-    );
+  Future<void> _accountSettings() async =>
+      widget.onSettings(SettingsSection.accounts, _selectDestination);
+
+  void _selectDestination(MobileDestination destination) {
+    if (!mounted) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (destination == MobileDestination.settings) {
+      widget.onSettings(null, _selectDestination);
+      return;
+    }
+    setState(() {
+      _account = destination == MobileDestination.account;
+      _opened = false;
+    });
   }
 
-  Future<void> _newConversation() async {
-    final controller = widget.controller;
-    final accountId = widget.navigation.activeAccountId;
-    if (accountId == null) return;
-    final choice = await showCupertinoModalPopup<String>(
-      context: context,
-      builder: (context) => CupertinoActionSheet(
-        title: Text(controller.backend.userId),
+  Future<void> _sortConversations(BuildContext source) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final recentFirst = widget.navigation.recentRoomsFirst;
+    final choice = await showBloatActionSheet<bool>(
+      context: source,
+      builder: (sheet) => MobileChoiceSheet(
+        title: 'Sort conversations',
+        message: 'Recent activity hides muted conversations.',
         actions: [
-          for (final action in [
-            if (controller.canManageRooms) ...['Direct message', 'Join a room'],
-            if (controller.backend is RoomDirectoryBackend) 'Create a room',
-          ])
-            CupertinoActionSheetAction(
-              onPressed: () => Navigator.pop(context, action),
-              child: Text(action),
+          for (final recent in [true, false])
+            MobileSheetAction(
+              recent ? 'Recent activity' : 'Favourites first',
+              icon: recent ? CupertinoIcons.clock : CupertinoIcons.star,
+              selected: recentFirst == recent,
+              onPressed: () => Navigator.pop(sheet, recent),
             ),
         ],
-        cancelButton: CupertinoActionSheetAction(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
       ),
     );
-    if (choice == null || !mounted || widget.controller != controller) return;
+    if (mounted && choice != null) {
+      widget.navigation.setRecentRoomsFirst(choice);
+    }
+  }
+
+  Future<void> _newConversation(
+    BuildContext source,
+    AccountView account,
+  ) async {
+    final controller = account.controller;
+    if (controller == null) return;
+    final accountId = account.id;
+    final priorSpace = controller.selectedSpace.value;
+    final choice = await showBloatActionSheet<String>(
+      context: source,
+      builder: (context) => MobileChoiceSheet(
+        title: 'New conversation',
+        message: controller.backend.userId,
+        actions: [
+          for (final (action, icon) in [
+            if (controller.canManageRooms) ...[
+              ('Direct message', CupertinoIcons.person),
+              ('Join a room', CupertinoIcons.link),
+            ],
+            if (controller.backend is RoomDirectoryBackend)
+              ('Create a room', CupertinoIcons.plus_bubble),
+          ])
+            MobileSheetAction(
+              action,
+              icon: icon,
+              onPressed: () => Navigator.pop(context, action),
+            ),
+        ],
+      ),
+    );
+    if (choice == null ||
+        !mounted ||
+        widget.navigation.account(accountId)?.controller != controller) {
+      return;
+    }
+    // Folding can rebuild the initiating button while the sheet stays open.
+    final presenter = source.mounted ? source : context;
+    if (!presenter.mounted) return;
     void opened() {
-      if (!mounted || widget.controller != controller) return;
-      widget.navigation.selectAccount(accountId, revealSelection: true);
+      if (!mounted ||
+          widget.navigation.account(accountId)?.controller != controller) {
+        return;
+      }
+      final space = controller.selectedSpace.value;
+      final openSpace = space != null && space != priorSpace;
+      widget.navigation.selectAccount(accountId, revealSelection: !openSpace);
+      if (openSpace) {
+        widget.navigation.selectSpace((accountId: accountId, spaceId: space));
+      }
+
       setState(() {
         _query = '';
         _filter.clear();
-        _opened = true;
+        _opened = !openSpace;
         _account = false;
       });
     }
 
     if (choice == 'Create a room') {
-      await showCreateRoom(
-        context,
-        controller,
-        allowSpace: false,
-        onOpened: opened,
-      );
+      await showCreateRoom(presenter, controller, onOpened: opened);
     } else {
       await showRoomEntry(
-        context,
+        presenter,
         controller,
         joining: choice == 'Join a room',
         onOpened: opened,
@@ -181,25 +251,131 @@ class _MobileShellState extends State<MobileShell> {
     detailOpen: _opened && !_account,
     builder: (context, layout) {
       final split = layout.detail != null;
+      final sideBySide = split && layout.primary.right <= layout.detail!.left;
       final showChat = split || _opened && !_account;
+      final chatSideBar = showChat && layout.hasSideBar;
+      final secondSideAction = showChat && layout.fitsSideActions(2);
+      final roomBackInRail = !split && chatSideBar;
+      final roomBackSlots = split ? 0 : 1;
+      final hasThreads = widget.controller.canUseThreadSidebar;
+      final roomThreadsInRail =
+          showChat && hasThreads && layout.fitsSideActions(roomBackSlots + 1);
+      final supportsSearch = widget.controller.backend is CachedSearchBackend;
+      final roomSearchInRail =
+          showChat &&
+          supportsSearch &&
+          layout.fitsSideActions(roomBackSlots + (hasThreads ? 2 : 1));
+      final threadSearchInRail =
+          showChat && supportsSearch && layout.fitsSideActions(3);
+
+      void search({String? threadRoot}) {
+        final pane = _conversation.currentContext;
+        if (pane != null) {
+          showMobileConversationSearch(
+            pane,
+            widget.controller,
+            threadRoot: threadRoot,
+          );
+        }
+      }
+
       void back() {
         FocusManager.instance.primaryFocus?.unfocus();
         setState(() => _opened = false);
       }
 
-      final master = _account ? _accounts() : _rooms();
-      Widget conversation() => _MobileConversation(
-        key: ObjectKey(widget.controller),
-        controller: widget.controller,
-        timeline: _timeline,
-        onAccountSettings: _accountSettings,
-        onBack: split ? null : back,
+      final spaceColumn = sideBySide && layout.primary.width >= 296;
+      final display = View.of(context).display;
+      final phoneDrawer =
+          !split &&
+          display.size.shortestSide / display.devicePixelRatio < 600 &&
+          layout.barAxis == Axis.horizontal &&
+          DuoLayoutScope.of(context).hingeStatus == DuoHingeStatus.unknown;
+      // Let the edge gesture start at the glass edge in landscape. The
+      // controls on both pages still sit inside the system's safe area.
+      final leftInset = phoneDrawer ? layout.primary.left : 0.0;
+      Widget rooms([VoidCallback? openDrawer]) => _rooms(
+        showSelection: split,
+        railMenu: spaceColumn || phoneDrawer ? _railSpaceMenu : null,
+        paneHeight: layout.primary.height,
+        openDrawer: openDrawer,
+      );
+      final master = _account
+          ? Padding(
+              padding: EdgeInsets.only(left: leftInset),
+              child: _accounts(),
+            )
+          : phoneDrawer
+          ? ListenableBuilder(
+              listenable: widget.navigation,
+              builder: (context, _) => PhoneSpacesDrawer(
+                navigation: widget.navigation,
+                enabled:
+                    !showChat &&
+                    widget.navigation.accounts.any(
+                      (a) => a.controller?.joinedSpaces.isNotEmpty == true,
+                    ),
+                paneTop: layout.primary.top,
+                leftInset: leftInset,
+                onShowNames: _railSpaceMenu.open,
+                rooms: rooms,
+              ),
+            )
+          : spaceColumn
+          ? Row(
+              textDirection: TextDirection.ltr,
+              children: [
+                MobileSpacesColumn(
+                  navigation: widget.navigation,
+                  paneTop: layout.primary.top,
+                  onShowNames: _railSpaceMenu.open,
+                ),
+                Expanded(child: rooms()),
+              ],
+            )
+          : rooms();
+      Widget conversation() => MobileThreadNavigation(
+        key: _conversation,
+        headerKey: _threadHeader,
+        bottomInset: layout.chatBottomInset,
+        backInRail: chatSideBar,
+        moreInRail: secondSideAction,
+        searchInRail: threadSearchInRail,
+        child: _MobileConversation(
+          key: ObjectKey(widget.controller),
+          controller: widget.controller,
+          timeline: _timeline,
+          onAccountSettings: _accountSettings,
+          threadsInHeader: !roomThreadsInRail,
+          searchInRail: roomSearchInRail,
+          onBack: split || roomBackInRail ? null : back,
+        ),
+      );
+      final pane = layout.detail ?? layout.primary;
+      final chatBounds = Rect.fromLTRB(
+        pane.left,
+        pane.top,
+        pane.right,
+        pane.bottom + layout.chatBottomInset,
       );
       return Stack(
         children: [
+          if (sideBySide)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              left: layout.primary.left,
+              width: layout.primary.width,
+              child: ColoredBox(color: BloatTheme.of(context).colors.surface),
+            ),
           if (!split)
             Positioned.fromRect(
-              rect: layout.primary,
+              rect: Rect.fromLTRB(
+                chatBounds.left - leftInset,
+                chatBounds.top,
+                chatBounds.right,
+                chatBounds.bottom,
+              ),
               child: NavigatorPopHandler<Object?>(
                 enabled: showChat,
                 onPopWithResult: (_) =>
@@ -209,12 +385,25 @@ class _MobileShellState extends State<MobileShell> {
                   pages: [
                     CupertinoPage<void>(
                       key: const ValueKey('mobile-master'),
-                      child: master,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: layout.chatBottomInset,
+                        ),
+                        child: master,
+                      ),
                     ),
                     if (showChat)
                       CupertinoPage<void>(
                         key: const ValueKey('mobile-detail'),
-                        child: conversation(),
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: widget.controller.inspectorBusy,
+                          child: Padding(
+                            padding: EdgeInsets.only(left: leftInset),
+                            child: conversation(),
+                          ),
+                          builder: (_, busy, child) =>
+                              PopScope(canPop: !busy, child: child!),
+                        ),
                       ),
                   ],
                   onDidRemovePage: (page) {
@@ -231,11 +420,16 @@ class _MobileShellState extends State<MobileShell> {
             Positioned.fromRect(
               key: const ValueKey('mobile-master'),
               rect: layout.primary,
-              child: master,
+              child: sideBySide
+                  ? master
+                  : ColoredBox(
+                      color: BloatTheme.of(context).colors.surface,
+                      child: master,
+                    ),
             ),
             Positioned.fromRect(
               key: const ValueKey('mobile-detail'),
-              rect: layout.detail!,
+              rect: chatBounds,
               child: Listener(
                 onPointerDown: (_) {
                   if (!_opened || _account) {
@@ -252,16 +446,93 @@ class _MobileShellState extends State<MobileShell> {
           if (layout.bar case final rect?)
             Positioned.fromRect(
               rect: rect,
-              child: BloatChromeSurface(
-                role: BloatChromeRole.toolbar,
-                child: Flex(
-                  direction: layout.barAxis,
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _tab('Chats', CupertinoIcons.chat_bubble_2, false),
-                    _tab('Account', CupertinoIcons.person_crop_circle, true),
-                  ],
-                ),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([
+                  widget.controller.selection,
+                  widget.controller.invitation,
+                  widget.controller.threadSidebarOpen,
+                  widget.controller.inspectorPage,
+                  widget.controller.inspectorBusy,
+                  widget.controller.threadSidebarPage,
+                  widget.controller.threadTargetRoot,
+                ]),
+                builder: (context, _) {
+                  final controller = widget.controller;
+                  final actions = <MobileSideAction>[];
+                  if (roomBackInRail &&
+                      (!controller.threadSidebarOpen.value ||
+                          controller.invitation.value != null ||
+                          controller.selection.value == null)) {
+                    actions.add((
+                      label: 'Back to chats',
+                      icon: CupertinoIcons.chevron_back,
+                      onPressed: back,
+                    ));
+                  }
+                  if (chatSideBar &&
+                      controller.selection.value != null &&
+                      controller.invitation.value == null) {
+                    if (!controller.threadSidebarOpen.value) {
+                      if (roomSearchInRail) {
+                        actions.add((
+                          label: 'Search room',
+                          icon: CupertinoIcons.search,
+                          onPressed: () => search(),
+                        ));
+                      }
+                      if (roomThreadsInRail) {
+                        actions.add((
+                          label: 'Threads',
+                          icon: CupertinoIcons.bubble_left_bubble_right,
+                          onPressed: controller.showThreads,
+                        ));
+                      }
+                    } else if (controller.inspectorPage.value ==
+                        ConversationInspectorPage.threads) {
+                      actions.add((
+                        label: mobileThreadBackLabel(controller),
+                        icon: CupertinoIcons.chevron_back,
+                        onPressed: () => mobileThreadBack(controller),
+                      ));
+                      final root = controller.threadTargetRoot.value;
+                      if (threadSearchInRail &&
+                          controller.threadSidebarPage.value ==
+                              ThreadSidebarPage.thread &&
+                          root != null) {
+                        actions.add((
+                          label: 'Search thread',
+                          icon: CupertinoIcons.search,
+                          onPressed: () => search(threadRoot: root),
+                        ));
+                      }
+                      if (secondSideAction) {
+                        actions.add((
+                          label: 'Thread options',
+                          icon: CupertinoIcons.ellipsis,
+                          onPressed: () =>
+                              _threadHeader.currentState?.showOptions(),
+                        ));
+                      }
+                    } else {
+                      actions.add((
+                        label: mobileRoomInfoBackLabel(controller),
+                        icon: CupertinoIcons.chevron_back,
+                        onPressed: controller.inspectorBusy.value
+                            ? null
+                            : controller.backFromRoomInfo,
+                      ));
+                    }
+                  }
+                  return MobileSideNavigation(
+                    onLeft: rect.right <= layout.primary.left,
+                    axis: layout.barAxis,
+                    selected: _account
+                        ? MobileDestination.account
+                        : MobileDestination.chats,
+                    onSelected: _selectDestination,
+                    actions: actions,
+                  );
+                },
               ),
             ),
         ],
@@ -269,116 +540,144 @@ class _MobileShellState extends State<MobileShell> {
     },
   );
 
-  Widget _tab(String label, IconData icon, bool account) {
-    final colors = BloatTheme.of(context).colors;
-    final color = _account == account ? colors.accent : colors.secondaryText;
-    return Semantics(
-      selected: _account == account,
-      child: CupertinoButton(
-        onPressed: () => setState(() {
-          _account = account;
-          _opened = false;
-        }),
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: color, size: 22),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: color, fontSize: 11),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _accounts() => ListenableBuilder(
     listenable: widget.navigation,
-    builder: (context, _) => ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text('Accounts', style: BloatTheme.of(context).text.largeHeading),
-        const SizedBox(height: 16),
-        for (final account in widget.navigation.accounts)
-          CupertinoListTile(
-            title: Text(account.userId),
-            trailing: account.id == widget.navigation.activeAccountId
-                ? const Icon(CupertinoIcons.check_mark)
-                : null,
-            subtitle: account.error == null ? null : Text(account.error!),
-            onTap: account.controller == null
-                ? null
-                : () => widget.navigation.selectAccount(account.id),
-          ),
-        if (widget.push case final push?)
-          ListenableBuilder(
-            listenable: push,
-            builder: (context, _) => CupertinoListTile(
-              title: const Text('Background notifications'),
-              subtitle: Text(push.status),
-              trailing: CupertinoSwitch(
-                value: push.enabled && push.service.configured,
-                onChanged: push.service.configured
-                    ? (v) => push.refresh(request: v, enable: v)
-                    : null,
-              ),
-              onTap: push.denied
-                  ? push.service.settings
-                  : push.service.configured
-                  ? () => push.refresh(request: true)
-                  : null,
-            ),
-          ),
-        if (widget.controller.backend is AccountBackend)
-          CupertinoListTile(
-            title: const Text('Account settings'),
-            subtitle: const Text('Profile, verification and recovery'),
-            onTap: _accountSettings,
-          ),
-        CupertinoListTile(
-          title: const Text('Add account'),
-          leading: const Icon(CupertinoIcons.person_add),
-          onTap: widget.onAddAccount,
+    builder: (context, _) {
+      final colors = BloatTheme.of(context).colors;
+      Widget group(List<Widget> rows) => CupertinoListSection.insetGrouped(
+        topMargin: 0,
+        margin: EdgeInsets.zero,
+        backgroundColor: CupertinoColors.transparent,
+        decoration: BoxDecoration(
+          color: colors.mutedSurface,
+          borderRadius: BorderRadius.circular(16),
         ),
-        CupertinoListTile(title: const Text('Sign out'), onTap: _signOut),
-      ],
-    ),
+        clipBehavior: Clip.antiAlias,
+        hasLeading: false,
+        children: rows,
+      );
+      return ListView(
+        key: const PageStorageKey('mobile-account-list'),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        children: [
+          Text('Accounts', style: BloatTheme.of(context).text.largeHeading),
+          const SizedBox(height: 16),
+          group([
+            for (final account in widget.navigation.accounts)
+              Semantics(
+                selected: account.id == widget.navigation.activeAccountId,
+                child: CupertinoListTile(
+                  title: Text(account.userId),
+                  trailing: account.id == widget.navigation.activeAccountId
+                      ? const Icon(CupertinoIcons.check_mark)
+                      : null,
+                  subtitle: account.error == null ? null : Text(account.error!),
+                  onTap: account.controller == null
+                      ? null
+                      : () => widget.navigation.selectAccount(account.id),
+                ),
+              ),
+            CupertinoListTile(
+              title: const Text('Add account'),
+              leading: const Icon(CupertinoIcons.person_add),
+              onTap: widget.onAddAccount,
+            ),
+          ]),
+          if (widget.push != null ||
+              widget.controller.backend is AccountBackend) ...[
+            const SizedBox(height: 16),
+            group([
+              if (widget.push case final push?) MobilePushTile(push: push),
+              if (widget.controller.backend is AccountBackend)
+                CupertinoListTile(
+                  title: const Text('Account settings'),
+                  subtitle: const Text('Profile, verification and recovery'),
+                  trailing: const CupertinoListTileChevron(),
+                  onTap: _accountSettings,
+                ),
+            ]),
+          ],
+          const SizedBox(height: 16),
+          group([
+            CupertinoListTile(
+              title: Text('Sign out', style: TextStyle(color: colors.error)),
+              onTap: () => _signOut(context),
+            ),
+          ]),
+        ],
+      );
+    },
   );
 
-  Widget _rooms() => Column(
+  Widget _rooms({
+    required bool showSelection,
+    required MenuController? railMenu,
+    required double paneHeight,
+    VoidCallback? openDrawer,
+  }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Chats',
-                style: BloatTheme.of(context).text.largeHeading,
-              ),
-            ),
-            if (widget.controller.canManageRooms ||
-                widget.controller.backend is RoomDirectoryBackend)
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                onPressed: _newConversation,
-                child: const Icon(
-                  CupertinoIcons.square_pencil,
-                  semanticLabel: 'New conversation',
+        padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+        child: ListenableBuilder(
+          listenable: widget.navigation,
+          builder: (context, _) {
+            final nav = widget.navigation;
+            final selected = nav.selectedSpace;
+            final owner = nav.account(
+              selected?.accountId ?? nav.activeAccountId,
+            );
+            final controller = owner?.controller;
+            final space = selected == null
+                ? null
+                : controller?.rooms.value
+                      .where((r) => r.id == selected.spaceId)
+                      .firstOrNull;
+            return Row(
+              children: [
+                Expanded(
+                  child: MobileSpacesTitle(
+                    navigation: nav,
+                    title: space?.name ?? 'Chats',
+                    paneHeight: paneHeight,
+                    railMenu: railMenu,
+                    openDrawer: openDrawer,
+                  ),
                 ),
-              ),
-          ],
+                MobileToolbarButton(
+                  key: const ValueKey('conversation-sort'),
+                  onPressed: () => _sortConversations(context),
+                  icon: CupertinoIcons.arrow_up_arrow_down,
+                  label: 'Sort conversations',
+                ),
+                if (owner != null &&
+                    controller != null &&
+                    (controller.canManageRooms ||
+                        controller.backend is RoomDirectoryBackend)) ...[
+                  const SizedBox(width: 4),
+                  Builder(
+                    builder: (source) => MobileToolbarButton(
+                      onPressed: () => _newConversation(source, owner),
+                      icon: CupertinoIcons.square_pencil,
+                      label: 'New conversation',
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         child: CupertinoSearchTextField(
           controller: _filter,
+          style: TextStyle(
+            fontSize: 16,
+            color: BloatTheme.of(context).colors.text,
+          ),
+          borderRadius: BorderRadius.circular(24),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           placeholder: 'Filter rooms',
           onChanged: (value) =>
               setState(() => _query = value.trim().toLowerCase()),
@@ -389,7 +688,7 @@ class _MobileShellState extends State<MobileShell> {
           listenable: widget.navigation,
           builder: (context, _) {
             final nav = widget.navigation;
-            final matches = nav.allRooms.where(
+            final matches = nav.visibleRooms.where(
               (entry) => entry.room.name.toLowerCase().contains(_query),
             );
             final rooms = nav.recentRoomsFirst
@@ -409,6 +708,26 @@ class _MobileShellState extends State<MobileShell> {
                 .where((e) => e.invitation.name.toLowerCase().contains(_query))
                 .toList();
             if (rooms.isEmpty && invites.isEmpty) {
+              if (nav.recentRoomsFirst && matches.isNotEmpty) {
+                return Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Muted conversations are hidden from Recent activity.',
+                          textAlign: TextAlign.center,
+                        ),
+                        CupertinoButton(
+                          onPressed: () => nav.setRecentRoomsFirst(false),
+                          child: const Text('Switch to Favourites first'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
               return Center(
                 child: Text(
                   _query.isNotEmpty
@@ -416,11 +735,17 @@ class _MobileShellState extends State<MobileShell> {
                       : widget.controller.connection.value ==
                             ConnectionStatus.connecting
                       ? 'Loading rooms…'
+                      : nav.selectedSpace != null
+                      ? 'No rooms in this Space'
                       : 'No rooms',
                 ),
               );
             }
             return ListView.builder(
+              key: _query.isEmpty
+                  ? PageStorageKey(('mobile-room-list', nav.selectedSpace))
+                  : ValueKey((nav.selectedSpace, _query)),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               itemCount: invites.length + rooms.length,
               itemBuilder: (context, index) {
                 if (index < invites.length) {
@@ -433,33 +758,75 @@ class _MobileShellState extends State<MobileShell> {
                 }
                 final entry = rooms[index - invites.length], room = entry.room;
                 final unread = RoomListFilter.unread.includes(room);
-                return CupertinoListTile(
+                final selected =
+                    showSelection &&
+                    entry.account.id == nav.activeAccountId &&
+                    widget.controller.selection.value?.id == room.id;
+                return Semantics(
                   key: ValueKey(entry.ref),
-                  title: Text(
-                    room.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: unread ? FontWeight.bold : FontWeight.normal,
+                  selected: showSelection ? selected : null,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: CupertinoListTile(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      leadingSize: 36,
+                      leadingToTitle: 10,
+                      leading: ExcludeSemantics(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: BloatTheme.of(context).colors.accent
+                                .withValues(alpha: .24),
+                          ),
+                          child: Center(
+                            child: Text(
+                              room.name
+                                      .trim()
+                                      .characters
+                                      .firstOrNull
+                                      ?.toUpperCase() ??
+                                  '#',
+                              textScaler: TextScaler.noScaling,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: BloatTheme.of(context).colors.text,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      backgroundColor: selected
+                          ? BloatTheme.of(context).colors.selection
+                          : null,
+                      title: Text(
+                        room.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: unread
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      additionalInfo: unread ? _MobileUnreadBadge(room) : null,
+                      subtitle: nav.multiple
+                          ? Text(entry.account.userId)
+                          : room.topic.isEmpty
+                          ? null
+                          : Text(
+                              room.topic,
+                              style: const TextStyle(fontSize: 13),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                      onTap: () => _open(() => nav.openRoom(entry.ref)),
                     ),
                   ),
-                  additionalInfo: unread
-                      ? Text(
-                          room.unreadCount > 0
-                              ? '${room.unreadCount}'
-                              : 'Unread',
-                        )
-                      : null,
-                  subtitle: nav.multiple
-                      ? Text(entry.account.userId)
-                      : room.topic.isEmpty
-                      ? null
-                      : Text(
-                          room.topic,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                  onTap: () => _open(() => nav.openRoom(entry.ref)),
                 );
               },
             );
@@ -470,53 +837,61 @@ class _MobileShellState extends State<MobileShell> {
   );
 }
 
-class _MobileAccountSettings extends StatefulWidget {
-  const _MobileAccountSettings({required this.controller});
-  final ChatController controller;
-  @override
-  State<_MobileAccountSettings> createState() => _MobileAccountSettingsState();
-}
+class _MobileUnreadBadge extends StatelessWidget {
+  const _MobileUnreadBadge(this.room);
+  final ChatRoom room;
 
-class _MobileAccountSettingsState extends State<_MobileAccountSettings> {
-  bool _busy = false;
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
-    child: MobileViewport(
-      builder: (context, layout) => Stack(
-        children: [
-          Positioned.fromRect(
-            rect: layout.primary,
-            child: CupertinoPageScaffold(
-              navigationBar: CupertinoNavigationBar(
-                automaticallyImplyLeading: false,
-                middle: const Text('Account settings'),
-                trailing: CupertinoButton(
-                  padding: EdgeInsets.zero,
-                  onPressed: _busy
-                      ? null
-                      : () => Navigator.of(context).maybePop(),
-                  child: const Text('Done'),
-                ),
-              ),
-              child: SafeArea(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    AccountContent(
-                      backend: widget.controller.backend,
-                      controller: widget.controller,
-                      onBusyChanged: (value) => setState(() => _busy = value),
+  Widget build(BuildContext context) {
+    final colors = BloatTheme.of(context).colors;
+    final count = room.unreadCount, threads = room.unreadThreads.length;
+    final mention = RoomListFilter.mentions.includes(room);
+    final color = mention ? colors.error : colors.accent;
+    final icon = mention
+        ? CupertinoIcons.at
+        : count > 0
+        ? null
+        : threads > 0
+        ? CupertinoIcons.bubble_left_bubble_right
+        : CupertinoIcons.bookmark;
+    return Semantics(
+      label: [
+        if (count > 0) '$count unread ${count == 1 ? 'message' : 'messages'}',
+        if (threads > 0)
+          '$threads unread ${threads == 1 ? 'thread' : 'threads'}',
+        if (mention) 'Unread mention',
+        if (room.markedUnread) 'Marked unread',
+      ].join(', '),
+      child: ExcludeSemantics(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .14),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) Icon(icon, color: color, size: 14),
+                if (count > 0) ...[
+                  if (icon != null) const SizedBox(width: 3),
+                  Text(
+                    count > 999 ? '999+' : '$count',
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                ],
+              ],
             ),
           ),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _MobileConversation extends StatefulWidget {
@@ -525,12 +900,15 @@ class _MobileConversation extends StatefulWidget {
     required this.controller,
     required this.timeline,
     required this.onAccountSettings,
+    required this.threadsInHeader,
+    required this.searchInRail,
     this.onBack,
   });
   final ChatController controller;
   final TimelineLayout timeline;
   final Future<void> Function() onAccountSettings;
   final VoidCallback? onBack;
+  final bool threadsInHeader, searchInRail;
 
   @override
   State<_MobileConversation> createState() => _MobileConversationState();
@@ -556,49 +934,79 @@ class _MobileConversationState extends State<_MobileConversation> {
     listenable: Listenable.merge([
       widget.controller.selection,
       widget.controller.invitation,
+      widget.controller.threadSidebarOpen,
     ]),
     builder: (context, _) {
       final room = widget.controller.selection.value;
-      final title = widget.controller.invitation.value?.name ?? room?.name;
-      return Column(
-        children: [
-          BloatChromeSurface(
-            role: BloatChromeRole.toolbar,
-            child: Row(
-              children: [
-                if (widget.onBack != null)
-                  CupertinoButton(
-                    key: const ValueKey('back-to-chats'),
-                    padding: const EdgeInsets.all(10),
-                    onPressed: widget.onBack,
-                    child: const Icon(
-                      CupertinoIcons.chevron_back,
-                      semanticLabel: 'Back to chats',
-                    ),
-                  ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      title ?? 'Conversation',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+      final invite = widget.controller.invitation.value;
+      final title = invite?.name ?? room?.name;
+      final headerThreads =
+          widget.threadsInHeader &&
+          room != null &&
+          invite == null &&
+          widget.controller.canUseThreadSidebar;
+      final canSearch =
+          room != null &&
+          invite == null &&
+          widget.controller.backend is CachedSearchBackend;
+      final name = Text(
+        title ?? '',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: BloatTheme.of(context).text.title.copyWith(fontSize: 17),
+      );
+      final header = MobileConversationHeader(
+        back: widget.onBack == null
+            ? null
+            : MobileToolbarButton(
+                key: const ValueKey('back-to-chats'),
+                onPressed: widget.onBack,
+                icon: CupertinoIcons.chevron_back,
+                label: 'Back to chats',
+              ),
+        title: room == null || invite != null
+            ? name
+            : MobileGlassTitle(
+                child: Semantics(
+                  label: 'Room details for ${room.name}',
+                  button: true,
+                  child: CupertinoButton(
+                    key: const ValueKey('mobile-room-title'),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    onPressed: () => openMobileRoomDetails(widget.controller),
+                    child: ExcludeSemantics(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(child: name),
+                          const SizedBox(width: 6),
+                          Icon(
+                            CupertinoIcons.info_circle,
+                            size: 17,
+                            color: BloatTheme.of(context).colors.secondaryText,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-                if (room != null && widget.controller.canUseThreads)
-                  CupertinoButton(
-                    padding: const EdgeInsets.all(10),
-                    onPressed: widget.controller.showThreads,
-                    child: const Icon(
-                      CupertinoIcons.bubble_left_bubble_right,
-                      semanticLabel: 'Threads',
-                    ),
-                  ),
-              ],
+              ),
+        actions: [
+          if (canSearch && !widget.searchInRail)
+            MobileSearchButton(controller: widget.controller),
+          if (headerThreads)
+            MobileToolbarButton(
+              onPressed: widget.controller.showThreads,
+              icon: CupertinoIcons.bubble_left_bubble_right,
+              label: 'Threads',
             ),
-          ),
+        ],
+      );
+      return Column(
+        children: [
+          if (!widget.controller.threadSidebarOpen.value &&
+              (room == null || invite != null))
+            header,
           if (widget.controller.backend case final AccountBackend account
               when room != null && !widget.controller.backend.isPreview)
             DeviceVerificationNotice(
@@ -614,6 +1022,8 @@ class _MobileConversationState extends State<_MobileConversation> {
                     controller: widget.controller,
                     layout: widget.timeline,
                     showRoomHeader: false,
+                    mobileHeader: header,
+                    expandInspector: true,
                   ),
           ),
         ],

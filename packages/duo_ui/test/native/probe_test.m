@@ -38,6 +38,7 @@ int main(void) {
     NSCAssert([events.lastObject[@"supported"] boolValue], @"Expected UIKit 27.1 or later");
     NSCAssert([events.lastObject[@"divisions"] count] == 0, @"Mac has no hinge");
     NSCAssert([events.lastObject[@"barEdge"] isEqual:@"bottom"], @"Default bar");
+    NSCAssert([events.lastObject[@"hingeStatus"] isEqual:@"unknown"], @"No hinge on Mac");
 
     PostureFixture *fixture = [[PostureFixture alloc] initWithFrame:frame];
     fixture.sink = record;

@@ -57,6 +57,9 @@ class TimelineExtents extends ChangeNotifier {
         m.kind,
         m.timestamp,
         m.timestampKnown,
+        m.senderName,
+        m.highlighted,
+        m.authenticity.warning != null,
         m.edited,
         m.isOwn,
         m.status,
@@ -126,17 +129,22 @@ class TimelineExtents extends ChangeNotifier {
   /// Newer rows take up the space below it as they arrive.
   ({double top, double bottom}) paddingToCenter(
     int index,
-    double viewportHeight,
-  ) {
+    double viewportHeight, {
+    double coveredTop = 0,
+    double coveredBottom = 0,
+  }) {
     final offsets = prefix;
     final middle = (offsets[index] + offsets[index + 1]) / 2;
+    final center =
+        coveredTop +
+        math.max(0.0, viewportHeight - coveredTop - coveredBottom) / 2;
     _bottomPadding = math.max(
-      TimelineLayout.verticalPadding,
-      viewportHeight / 2 - middle,
+      coveredBottom + TimelineLayout.verticalPadding,
+      viewportHeight - center - middle,
     );
     final top = math.max(
-      TimelineLayout.verticalPadding,
-      viewportHeight / 2 - (offsets.last - middle),
+      coveredTop + TimelineLayout.verticalPadding,
+      center - (offsets.last - middle),
     );
     return (top: top, bottom: _bottomPadding);
   }

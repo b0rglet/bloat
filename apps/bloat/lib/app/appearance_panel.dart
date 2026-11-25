@@ -5,6 +5,7 @@ import 'package:glass/glass.dart';
 
 import '../core/appearance.dart';
 import 'glass_widgets.dart';
+import 'mobile_sheet.dart';
 import 'settings_form.dart';
 import '../platform/desktop_shortcuts.dart';
 
@@ -80,6 +81,79 @@ class _AppearanceContentState extends State<AppearanceContent> {
     widget.onChanged(next);
   }
 
+  Widget _choice<T extends Object>({
+    Key? key,
+    required String label,
+    required T selected,
+    required Map<T, String> options,
+    required ValueChanged<T> onChanged,
+  }) {
+    if (GlassTheme.platformOf(context) != TargetPlatform.iOS) {
+      return BloatSettingsRow(
+        label: label,
+        control: GlassSegmentedControl<T>(
+          semanticLabel: label,
+          segments: options.map((value, text) => MapEntry(value, Text(text))),
+          selected: selected,
+          onChanged: onChanged,
+        ),
+      );
+    }
+    final theme = BloatTheme.of(context);
+    return CupertinoButton(
+      key: key,
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(0, 44),
+      onPressed: () async {
+        final choice = await showBloatActionSheet<T>(
+          context: context,
+          builder: (sheet) => MobileChoiceSheet(
+            title: label,
+            actions: [
+              for (final entry in options.entries)
+                MobileSheetAction(
+                  entry.value,
+                  selected: entry.key == selected,
+                  onPressed: () => Navigator.pop(sheet, entry.key),
+                ),
+            ],
+          ),
+        );
+        if (mounted && choice != null) onChanged(choice);
+      },
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Text(label, style: theme.text.body.copyWith(fontSize: 16)),
+          ),
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      options[selected]!,
+                      textAlign: TextAlign.end,
+                      style: theme.text.body.copyWith(
+                        fontSize: 16,
+                        color: theme.colors.secondaryText,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const CupertinoListTileChevron(),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => GlassTheme(
     platform: GlassTheme.platformOf(context),
@@ -91,19 +165,30 @@ class _AppearanceContentState extends State<AppearanceContent> {
         BloatSettingsGroup(
           title: 'Theme',
           children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 12,
-              children: [
-                for (final palette in BloatPalette.values)
-                  _ThemeChoice(
-                    palette: palette,
-                    selected: _preferences.palette == palette,
-                    onSelected: () =>
-                        _change(_preferences.copyWith(palette: palette)),
-                  ),
-              ],
-            ),
+            if (GlassTheme.platformOf(context) == TargetPlatform.iOS)
+              _choice<BloatPalette>(
+                key: const ValueKey('mobile-theme-picker'),
+                label: 'Color scheme',
+                selected: _preferences.palette,
+                options: {for (final p in BloatPalette.values) p: p.label},
+                onChanged: (palette) =>
+                    _change(_preferences.copyWith(palette: palette)),
+              )
+            else
+              Wrap(
+                spacing: 10,
+
+                runSpacing: 12,
+                children: [
+                  for (final palette in BloatPalette.values)
+                    _ThemeChoice(
+                      palette: palette,
+                      selected: _preferences.palette == palette,
+                      onSelected: () =>
+                          _change(_preferences.copyWith(palette: palette)),
+                    ),
+                ],
+              ),
           ],
         ),
         if (widget.onGroupingChanged != null)
@@ -164,31 +249,27 @@ class _AppearanceContentState extends State<AppearanceContent> {
                 ),
               ),
             ),
-            BloatSettingsRow(
+            _choice<MessageDensity>(
               label: 'Message spacing',
-              control: GlassSegmentedControl<MessageDensity>(
-                semanticLabel: 'Message spacing',
-                segments: const {
-                  MessageDensity.compact: Text('Compact'),
-                  MessageDensity.comfortable: Text('Comfortable'),
-                },
-                selected: _preferences.density,
-                onChanged: (value) =>
-                    _change(_preferences.copyWith(density: value)),
-              ),
+              options: const {
+                MessageDensity.compact: 'Compact',
+                MessageDensity.comfortable: 'Comfortable',
+              },
+              selected: _preferences.density,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(density: value)),
             ),
-            BloatSettingsRow(
-              label: 'Send a message with',
-              control: GlassSegmentedControl<SendKey>(
-                semanticLabel: 'Send a message with',
-                segments: {
-                  SendKey.enter: const Text('Enter'),
-                  SendKey.modifiedEnter: Text(desktopShortcutLabel('Enter')),
-                },
-                selected: _preferences.sendKey,
-                onChanged: (value) =>
-                    _change(_preferences.copyWith(sendKey: value)),
-              ),
+            _choice<SendKey>(
+              label: GlassTheme.platformOf(context) == TargetPlatform.iOS
+                  ? 'Keyboard send shortcut'
+                  : 'Send a message with',
+              options: {
+                SendKey.enter: 'Enter',
+                SendKey.modifiedEnter: desktopShortcutLabel('Enter'),
+              },
+              selected: _preferences.sendKey,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(sendKey: value)),
             ),
           ],
         ),
@@ -221,19 +302,16 @@ class _AppearanceContentState extends State<AppearanceContent> {
               onChanged: (value) =>
                   _change(_preferences.copyWith(showMessageSeconds: value)),
             ),
-            BloatSettingsRow(
+            _choice<ClockFormat>(
               label: 'Time format',
-              control: GlassSegmentedControl<ClockFormat>(
-                semanticLabel: 'Time format',
-                segments: const {
-                  ClockFormat.twentyFourHour: Text('24-hour'),
-                  ClockFormat.twelveHour: Text('12-hour'),
-                  ClockFormat.system: Text('System'),
-                },
-                selected: _preferences.clockFormat,
-                onChanged: (value) =>
-                    _change(_preferences.copyWith(clockFormat: value)),
-              ),
+              options: const {
+                ClockFormat.twentyFourHour: '24-hour',
+                ClockFormat.twelveHour: '12-hour',
+                ClockFormat.system: 'System',
+              },
+              selected: _preferences.clockFormat,
+              onChanged: (value) =>
+                  _change(_preferences.copyWith(clockFormat: value)),
             ),
           ],
         ),
@@ -270,27 +348,40 @@ class _AppearanceContentState extends State<AppearanceContent> {
             'Recently viewed chats and threads share this memory across accounts. Older windows are released as the cache fills.',
           ),
           children: [
-            BloatSettingsRow(
-              label: 'Conversation cache limit',
-              control: BloatMenuButton<ConversationCacheLimit>(
-                tooltip: 'Conversation cache limit',
-                onSelected: (limit) => _change(
+            if (GlassTheme.platformOf(context) == TargetPlatform.iOS)
+              _choice<ConversationCacheLimit>(
+                label: 'Conversation cache limit',
+                selected: _preferences.conversationCacheLimit,
+                options: {
+                  for (final limit in ConversationCacheLimit.values)
+                    limit: limit.label,
+                },
+                onChanged: (limit) => _change(
                   _preferences.copyWith(conversationCacheLimit: limit),
                 ),
-                itemBuilder: (_) => [
-                  for (final limit in ConversationCacheLimit.values)
-                    BloatMenuItem(value: limit, child: Text(limit.label)),
-                ],
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(_preferences.conversationCacheLimit.label),
-                    const SizedBox(width: 8),
-                    const Icon(CupertinoIcons.chevron_down, size: 12),
+              )
+            else
+              BloatSettingsRow(
+                label: 'Conversation cache limit',
+                control: BloatMenuButton<ConversationCacheLimit>(
+                  tooltip: 'Conversation cache limit',
+                  onSelected: (limit) => _change(
+                    _preferences.copyWith(conversationCacheLimit: limit),
+                  ),
+                  itemBuilder: (_) => [
+                    for (final limit in ConversationCacheLimit.values)
+                      BloatMenuItem(value: limit, child: Text(limit.label)),
                   ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_preferences.conversationCacheLimit.label),
+                      const SizedBox(width: 8),
+                      const Icon(CupertinoIcons.chevron_down, size: 12),
+                    ],
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ],

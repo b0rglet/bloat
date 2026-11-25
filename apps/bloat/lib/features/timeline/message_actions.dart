@@ -1,20 +1,21 @@
-import '../../app/glass_widgets.dart';
-import 'reaction_picker.dart';
-
 import 'dart:async';
 
-import '../../app/native_widgets.dart';
-
-import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/services.dart';
+import 'package:glass/glass.dart' show GlassTheme;
 
+import '../../app/glass_widgets.dart';
+import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
-import '../../core/models.dart';
-import '../account/user_verification.dart';
-import '../../core/room_features_backend.dart';
-import '../rooms/member_safety_dialog.dart';
-import '../rooms/conversation_tools_dialog.dart';
 import '../../core/conversation_tools_backend.dart';
+import '../../core/models.dart';
+import '../../core/room_features_backend.dart';
+import '../account/user_verification.dart';
+import '../rooms/conversation_tools_dialog.dart';
+import '../rooms/member_safety_dialog.dart';
+import 'mobile_message_menu.dart';
+import 'mobile_message_selection.dart';
+import 'reaction_picker.dart';
 
 /// Context actions stay outside the IRC columns. The button occupies the
 /// existing right gutter; pointer scrolling and text selection remain native.
@@ -37,7 +38,7 @@ class MessageActions extends StatefulWidget {
 }
 
 class _MessageActionsState extends State<MessageActions> {
-  bool _hover = false, _focus = false, _open = false;
+  bool _hover = false, _focus = false, _open = false, _selecting = false;
   final _buttonKey = GlobalKey();
   final _actionFocus = FocusNode(debugLabel: 'Message actions');
   static const _reactions = ['👍', '❤️', '😂', '🎉', '👀', '✅'];
@@ -85,6 +86,8 @@ class _MessageActionsState extends State<MessageActions> {
     final targetRoom = controller.rooms.value
         .where((r) => r.id == room)
         .firstOrNull;
+    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+    final canReact = controller.canActOnMessages && message.canReact;
     final entries = <BloatMenuEntry<String>>[
       if (targetRoom != null &&
           message.eventId != null &&
@@ -113,6 +116,8 @@ class _MessageActionsState extends State<MessageActions> {
         const BloatMenuItem(value: 'verify-user', child: Text('Verify user…')),
       if (message.kind == MessageKind.text)
         const BloatMenuItem(value: 'copy', child: Text('Copy text')),
+      if (mobile && message.kind == MessageKind.text && message.body.isNotEmpty)
+        const BloatMenuItem(value: 'select', child: Text('Select text')),
       if (_canOpenThread)
         BloatMenuItem(
           value: 'thread',
@@ -127,7 +132,7 @@ class _MessageActionsState extends State<MessageActions> {
           const BloatMenuItem(value: 'reply', child: Text('Reply')),
         if (message.canEdit)
           const BloatMenuItem(value: 'edit', child: Text('Edit message')),
-        if (message.canReact) ...[
+        if (!mobile && message.canReact) ...[
           const BloatMenuDivider(),
           const BloatMenuItem(value: 'custom', child: Text('Choose emoji…')),
           for (final key in _reactions)
@@ -178,36 +183,48 @@ class _MessageActionsState extends State<MessageActions> {
       ],
     ];
     try {
-      if (entries.isEmpty) return;
+      if (entries.isEmpty && !canReact) return;
       final button =
           _buttonKey.currentContext?.findRenderObject() as RenderBox?;
-      final action = defaultTargetPlatform == TargetPlatform.iOS
-          ? await showCupertinoModalPopup<String>(
-              context: context,
-              anchorPoint: point,
-              builder: (context) => CupertinoActionSheet(
-                actions: [
-                  for (final item in entries.whereType<BloatMenuItem<String>>())
-                    if (item.enabled && item.value != null)
-                      CupertinoActionSheetAction(
-                        isDestructiveAction: item.value == 'redact',
-                        onPressed: () => Navigator.pop(context, item.value),
-                        child: item.child,
-                      ),
-                ],
-                cancelButton: CupertinoActionSheetAction(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-              ),
-            )
-          : await showBloatMenu<String>(
-              context: context,
-              position:
-                  point ?? button!.localToGlobal(Offset(0, button.size.height)),
-              items: entries,
-            );
-      if (!mounted || action == null) return;
+      final anchor =
+          point ?? button!.localToGlobal(Offset(0, button.size.height));
+      final String? choice;
+      if (mobile) {
+        final route = MobileMessageMenu(
+          touch: anchor,
+          rowBounds: () {
+            if (!mounted) return null;
+            final row = context.findRenderObject();
+            return row is RenderBox && row.attached && row.hasSize
+                ? row.localToGlobal(Offset.zero) & row.size
+                : null;
+          },
+          items: entries.whereType<BloatMenuItem<String>>().toList(),
+          message: message,
+          reactions: canReact ? _reactions : const [],
+          reducedMotion: GlassTheme.reduceMotionOf(context),
+          barrierLabel: CupertinoLocalizations.of(context)
+              .modalBarrierDismissLabel,
+        );
+        choice = await Navigator.of(context, rootNavigator: true).push(route);
+        // Wait for the overlay to release focus before presenting selection
+        // handles, another sheet or a composer on the original message.
+        await route.completed;
+      } else {
+        choice = await showBloatMenu<String>(
+          context: context,
+          position: anchor,
+          items: entries,
+        );
+      }
+      if (!mounted ||
+          choice == null ||
+          widget.message.id != message.id ||
+          widget.roomId != room ||
+          !identical(widget.controller, controller)) {
+        return;
+      }
+      final String action = choice;
       if ((action == 'forward' || action == 'pins') && targetRoom != null) {
         await _run(
           () => showConversationTool(
@@ -218,6 +235,8 @@ class _MessageActionsState extends State<MessageActions> {
             message: message,
           ),
         );
+      } else if (action == 'select') {
+        setState(() => _selecting = true);
       } else if (action == 'copy') {
         await Clipboard.setData(ClipboardData(text: message.body));
       } else if (action == 'security') {
@@ -275,15 +294,23 @@ class _MessageActionsState extends State<MessageActions> {
           () => controller.toggleReaction(room, message, action.substring(6)),
         );
       } else if (action == 'custom') {
-        final key = await showBloatDialog<String>(
-          context: context,
-          builder: (_) => ReactionPicker(
-            selected: {
-              for (final r in message.reactions)
-                if (r.selected) r.key,
-            },
-          ),
+        final picker = ReactionPicker(
+          sheet: mobile,
+          selected: {
+            for (final r in message.reactions)
+              if (r.selected) r.key,
+          },
         );
+        final key = mobile
+            ? await showBloatActionSheet<String>(
+                context: context,
+                anchorPoint: anchor,
+                builder: (_) => picker,
+              )
+            : await showBloatDialog<String>(
+                context: context,
+                builder: (_) => picker,
+              );
         if (mounted &&
             key != null &&
             identical(controller, widget.controller) &&
@@ -361,12 +388,24 @@ class _MessageActionsState extends State<MessageActions> {
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onSecondaryTapUp: (details) => unawaited(_menu(details.globalPosition)),
-        onLongPressStart: defaultTargetPlatform == TargetPlatform.iOS
-            ? (details) => unawaited(_menu(details.globalPosition))
+        onLongPressStart:
+            defaultTargetPlatform == TargetPlatform.iOS && !_selecting
+            ? (details) {
+                unawaited(HapticFeedback.selectionClick());
+                unawaited(_menu(details.globalPosition));
+              }
             : null,
         child: Stack(
           children: [
-            widget.child,
+            if (defaultTargetPlatform == TargetPlatform.iOS)
+              MobileMessageSelection(
+                onFinished: _selecting
+                    ? () => setState(() => _selecting = false)
+                    : null,
+                child: widget.child,
+              )
+            else
+              widget.child,
             Positioned(top: 0, right: 0, child: _actionButton(context)),
           ],
         ),

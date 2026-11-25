@@ -35,28 +35,32 @@ struct RunnerTests {
     }
     func invoke(
       _ method: String, _ args: [String: Any]? = nil,
-      choose: @escaping @MainActor () async -> Void = {}
-    ) async
-      -> Any?
-    {
-      await withCheckedContinuation { continuation in
-        plugin.handle(FlutterMethodCall(methodName: method, arguments: args)) {
-          continuation.resume(returning: $0)
-        }
-        Task { await choose() }
+      choose: @MainActor () async throws -> Void = {}
+    ) async throws -> Any? {
+      var replied = false
+      var value: Any?
+      plugin.handle(FlutterMethodCall(methodName: method, arguments: args)) { reply in
+        #expect(!replied)
+        value = reply
+        replied = true
       }
+      try await choose()
+      for _ in 0..<100 where !replied { try await Task.sleep(nanoseconds: 50_000_000) }
+      try #require(replied, "Timed out waiting for \(method)")
+      return value
     }
     let file = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString).appendingPathExtension("txt")
     defer { try? FileManager.default.removeItem(at: file) }
     try Data("abcdef".utf8).write(to: file)
+    var previousPicker: UIDocumentPickerViewController?
     let records =
-      await invoke("files.pick") {
-        let picker = await presented(UIDocumentPickerViewController.self)
-        #expect(picker != nil)
-        plugin.documentPicker(
-          picker ?? UIDocumentPickerViewController(forOpeningContentTypes: [.data]),
-          didPickDocumentsAt: [file])
+      try await invoke("files.pick") {
+        let presentedPicker = await presented(UIDocumentPickerViewController.self)
+        let picker = try #require(presentedPicker)
+        previousPicker = picker
+        plugin.documentPicker(picker, didPickDocumentsAt: [file])
+        plugin.documentPickerWasCancelled(picker)
       } as? [[String: Any]]
     if let picker = host.presentedViewController {
       await withCheckedContinuation { continuation in
@@ -69,18 +73,24 @@ struct RunnerTests {
     #expect(record["mime"] as? String == "text/plain")
     #expect(record["size"] as? Int == 6)
     let range: [String: Any] = ["id": id, "offset": 2, "length": 3]
-    let read = await invoke("files.read", range) as? FlutterStandardTypedData
+    let read = try await invoke("files.read", range) as? FlutterStandardTypedData
     #expect(read?.data == Data("cde".utf8))
-    _ = await invoke("files.closeRead", ["id": id])
-    let closed = await invoke("files.read", range)
+    _ = try await invoke("files.closeRead", ["id": id])
+    let closed = try await invoke("files.read", range)
     #expect(closed is FlutterError)
     let cancelled =
-      await invoke("files.pickPhotos") {
-        let picker = await presented(PHPickerViewController.self)
-        #expect(picker != nil)
-        plugin.picker(
-          picker ?? PHPickerViewController(configuration: PHPickerConfiguration()),
-          didFinishPicking: [])
+      try await invoke("files.pickPhotos") {
+        let presentedPicker = await presented(PHPickerViewController.self)
+        let picker = try #require(presentedPicker)
+        if let previousPicker {
+          plugin.documentPickerWasCancelled(previousPicker)
+          var overlap: FlutterError?
+          plugin.handle(FlutterMethodCall(methodName: "files.pick", arguments: nil)) {
+            overlap = $0 as? FlutterError
+          }
+          #expect(overlap?.code == "busy")
+        }
+        plugin.picker(picker, didFinishPicking: [])
       } as? [[String: Any]]
     #expect(cancelled?.isEmpty == true)
   }

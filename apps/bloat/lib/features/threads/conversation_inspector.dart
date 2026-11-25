@@ -15,6 +15,7 @@ import '../rooms/room_directory_dialog.dart';
 import '../timeline/timeline_layout.dart';
 import 'conversation_sidebar.dart';
 import 'thread_sidebar.dart';
+import 'mobile_thread_header.dart';
 
 /// One inspector host. Visited pages retain forms, selection and scroll state.
 class ConversationInspector extends StatefulWidget {
@@ -50,6 +51,7 @@ class _ConversationInspectorState extends State<ConversationInspector> {
       final controller = widget.controller,
           page = controller.inspectorPage.value;
       final room = controller.selection.value;
+      final mobile = MobileThreadNavigation.maybeOf(context);
       if (room == null) return const SizedBox.shrink();
       if (_room != room.id) {
         _media?.dispose();
@@ -90,13 +92,14 @@ class _ConversationInspectorState extends State<ConversationInspector> {
                                     page == ConversationInspectorPage.threads,
                               )
                             : ConversationSidebar(
-                                title: switch (section) {
-                                  ConversationInspectorPage.details =>
-                                    'Room details',
-                                  ConversationInspectorPage.members =>
-                                    'People and settings',
-                                  _ => 'Shared media',
-                                },
+                                title: _sectionTitle(section),
+                                mobileHeader: mobile == null
+                                    ? null
+                                    : MobileRoomInfoHeader(
+                                        title: _sectionTitle(section),
+                                        controller: controller,
+                                        backInRail: mobile.backInRail,
+                                      ),
                                 subtitle: room.name,
                                 leading:
                                     section == ConversationInspectorPage.details
@@ -135,9 +138,12 @@ class _ConversationInspectorState extends State<ConversationInspector> {
                                       controller: controller,
                                       room: room,
                                       embedded: true,
+                                      mobile: mobile != null,
                                       onBeginOperation: () => controller
                                           .beginInspectorOperation(room.id),
-                                      onThreads: controller.showThreads,
+                                      onThreads: controller.canUseThreadSidebar
+                                          ? controller.showThreads
+                                          : null,
                                       onMembers: () => controller.showInspector(
                                         ConversationInspectorPage.members,
                                       ),
@@ -187,6 +193,13 @@ class _ConversationInspectorState extends State<ConversationInspector> {
     },
   );
 }
+
+String _sectionTitle(ConversationInspectorPage section) => switch (section) {
+  ConversationInspectorPage.details => 'Room details',
+  ConversationInspectorPage.members => 'People and settings',
+  ConversationInspectorPage.media => 'Shared media',
+  ConversationInspectorPage.threads => 'Threads',
+};
 
 class _SharedMedia extends StatelessWidget {
   const _SharedMedia({required this.controller, required this.room});

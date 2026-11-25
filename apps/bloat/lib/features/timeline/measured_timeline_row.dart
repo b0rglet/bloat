@@ -82,6 +82,30 @@ class RenderTimelineRow extends RenderProxyBox {
       if (parent is RenderViewport) {
         return (top, parent.constraints.maxHeight);
       }
+      if (parent is RenderShrinkWrappingViewport &&
+          current is RenderSliver &&
+          data is SliverLogicalParentData) {
+        // The compact thread viewport sets its scroll dimension before it
+        // assigns its own box size. Row restoration runs during that layout.
+        final position = parent.offset;
+        final layoutOffset = data.layoutOffset;
+        final geometry = current.geometry;
+        if (position is! ScrollPosition ||
+            !position.hasViewportDimension ||
+            layoutOffset == null ||
+            geometry == null) {
+          return null;
+        }
+        final height = position.viewportDimension;
+        return switch (parent.axisDirection) {
+          AxisDirection.up => (
+            top + height - layoutOffset - geometry.paintExtent,
+            height,
+          ),
+          AxisDirection.down => (top + layoutOffset, height),
+          _ => null,
+        };
+      }
       current = parent;
     }
   }

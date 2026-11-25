@@ -11,16 +11,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show firstRoom;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 
-ChatMessage _message(int index, {bool known = true, DateTime? timestamp}) =>
-    ChatMessage(
-      id: 'timestamp-row-$index',
-      eventId: '\$timestamp-event-$index',
-      senderId: '@peer:test',
-      senderName: 'Peer',
-      body: 'Message ${index.toString().padLeft(3, '0')}',
-      timestamp: timestamp ?? DateTime(2025, 10, index + 1, 13, 10, 37),
-      timestampKnown: known,
-    );
+ChatMessage _message(
+  int index, {
+  bool known = true,
+  DateTime? timestamp,
+  String sender = 'Peer',
+}) => ChatMessage(
+  id: 'timestamp-row-$index',
+  eventId: '\$timestamp-event-$index',
+  senderId: '@peer:test',
+  senderName: sender,
+  body: 'Message ${index.toString().padLeft(3, '0')}',
+  timestamp: timestamp ?? DateTime(2025, 10, index + 1, 13, 10, 37),
+  timestampKnown: known,
+);
 
 class _TimelineFixture {
   _TimelineFixture(this.tester, {this.width = 900});
@@ -148,6 +152,31 @@ void main() {
     name,
     body,
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'iOS keeps the time next to the sender and wraps a crowded header',
+    (tester) async {
+      final fixture = _TimelineFixture(tester, width: 700);
+      final short = _message(0);
+      final long = _message(
+        1,
+        sender: 'A long display name for a narrow conversation pane',
+      );
+      await fixture.open([short, long]);
+      final label = tester.getRect(find.text('Peer'));
+      final time = tester.getRect(fixture.timestamp(short.id));
+      expect(time.left - label.right, closeTo(8, .1));
+      expect(time.center.dy, closeTo(label.center.dy, 1));
+      await fixture.configure(width: 260);
+      expect(
+        tester.getTopLeft(fixture.timestamp(long.id)).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(fixture.name(long.id)).dy),
+      );
+      fixture.expectTimestampFits(long.id);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
   macTest(

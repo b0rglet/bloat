@@ -138,6 +138,25 @@ void main() {
     expect(main.threadTargetRoot.value, r'$different');
     await main.dispose();
   });
+  test('room details keeps its return destination scoped to the room', () async {
+    final main = ChatController(PaneBackend())..start();
+    addTearDown(main.dispose);
+    await main.selectRoom(firstRoom);
+    main.showThreads();
+    main.showInspector(ConversationInspectorPage.details);
+    expect(main.roomInfoOrigin, ThreadSidebarPage.overview);
+
+    await main.selectRoom(secondRoom);
+    expect(main.inspectorPage.value, ConversationInspectorPage.details);
+    expect(main.roomInfoOrigin, isNull);
+    await main.backFromRoomInfo();
+    expect(main.threadSidebarOpen.value, isFalse);
+
+    await main.selectRoom(firstRoom);
+    expect(main.inspectorPage.value, ConversationInspectorPage.threads);
+    expect(main.threadSidebarPage.value, ThreadSidebarPage.overview);
+    expect(main.threadSidebarOpen.value, isTrue);
+  });
   test(
     'a late thread restore cannot reclaim the pane after another room switch',
     () async {

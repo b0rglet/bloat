@@ -20,6 +20,8 @@ import '../../core/chat_backend.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/notification_coordinator.dart';
+import '../../core/mobile_push.dart';
+import '../../app/mobile_push_tile.dart';
 
 class _AccountSecretDialog extends StatefulWidget {
   const _AccountSecretDialog({
@@ -154,12 +156,14 @@ class AccountContent extends StatefulWidget {
     super.key,
     required this.backend,
     this.notifications,
+    this.mobilePush,
     this.controller,
     this.onBusyChanged,
   });
   final ChatBackend backend;
   final ChatController? controller;
   final NotificationCoordinator? notifications;
+  final MobilePushAccount? mobilePush;
   final ValueChanged<bool>? onBusyChanged;
 
   @override
@@ -704,7 +708,13 @@ class _AccountContentState extends State<AccountContent> {
               ),
             ],
           ),
-        if (notifications == null || account == null)
+        if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+          if (widget.mobilePush case final push?)
+            BloatSettingsGroup(
+              title: 'Notifications',
+              children: [MobilePushTile(push: push)],
+            ),
+        ] else if (notifications == null || account == null)
           BloatSettingsGroup(
             title: 'Desktop notifications',
             children: [

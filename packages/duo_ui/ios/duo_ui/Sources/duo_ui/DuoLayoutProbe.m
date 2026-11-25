@@ -2,6 +2,7 @@
 
 @interface DuoLayoutProbe ()
 @property(nonatomic, copy) NSDictionary *lastLayout;
+@property(nonatomic, copy) NSString *hingeStatus;
 @end
 
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
@@ -32,6 +33,21 @@ static NSArray *Frames(UIView *view, UIViewReservedRegionKind *kind) API_AVAILAB
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
   if (self) {
     if (@available(iOS 27.1, *)) {
+      __weak DuoLayoutProbe *weakSelf = self;
+      [self addInteraction:[[UIHingeInteraction alloc] initWithUpdateHandler:^(UIHingeInteraction *interaction, UIHingeInteractionUpdate *update) {
+        DuoLayoutProbe *probe = weakSelf;
+        NSString *status = @"unknown";
+        switch (update.hinge.status) {
+          case UIHingeStatusClosed: status = @"closed"; break;
+          case UIHingeStatusPartiallyOpen: status = @"partiallyOpen"; break;
+          case UIHingeStatusFullyOpen: status = @"fullyOpen"; break;
+          default: break;
+        }
+        if (![status isEqual:probe.hingeStatus]) {
+          probe.hingeStatus = status;
+          [probe setNeedsUpdateConstraints];
+        }
+      }]];
       [self registerForTraitChanges:UITraitCollection.systemTraitsAffectingVerticalBarEdge
                         withHandler:^(DuoLayoutProbe *view, UITraitCollection *previous) {
         [view setNeedsUpdateConstraints];
@@ -59,6 +75,7 @@ static NSArray *Frames(UIView *view, UIViewReservedRegionKind *kind) API_AVAILAB
   NSDictionary *layout = @{
     @"width": @(self.bounds.size.width), @"height": @(self.bounds.size.height),
     @"supported": @(supported), @"barEdge": edge,
+    @"hingeStatus": self.hingeStatus ?: @"unknown",
     @"occlusions": occlusions, @"divisions": divisions
   };
   if (![layout isEqual:self.lastLayout]) {

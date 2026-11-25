@@ -161,6 +161,10 @@ class ChatController {
     _saveWorkspace();
   }
 
+  List<ChatRoom> get joinedSpaces =>
+      rooms.value.where((room) => room.isSpace).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
   List<ChatRoom> get visibleRooms => roomsInSpace(selectedSpace.value);
 
   List<ChatRoom> roomsInSpace(String? id) {
@@ -1532,11 +1536,40 @@ class ChatController {
     }
   }
 
+  ThreadSidebarPage? _roomInfoOrigin;
+  ThreadSidebarPage? get roomInfoOrigin => _roomInfoOrigin;
+
+  Future<void> backFromRoomInfo() async {
+    final room = selection.value;
+    if (_disposed ||
+        room == null ||
+        inspectorBusy.value ||
+        !threadSidebarOpen.value) {
+      return;
+    }
+    if (inspectorPage.value == ConversationInspectorPage.threads) return;
+    if (inspectorPage.value != ConversationInspectorPage.details) {
+      showInspector(ConversationInspectorPage.details);
+    } else if (_roomInfoOrigin == ThreadSidebarPage.thread &&
+        threadTargetRoot.value != null) {
+      await openThread(room, threadTargetRoot.value!);
+    } else if (_roomInfoOrigin != null) {
+      showThreads();
+    } else {
+      await closeThread();
+    }
+  }
+
   void showInspector(ConversationInspectorPage page) {
     if (_disposed || inspectorBusy.value || selection.value == null) return;
     if (page == ConversationInspectorPage.threads) {
       showThreads();
       return;
+    }
+    if (!threadSidebarOpen.value) {
+      _roomInfoOrigin = null;
+    } else if (inspectorPage.value == ConversationInspectorPage.threads) {
+      _roomInfoOrigin = threadSidebarPage.value;
     }
     ++_threadIntent;
     ++_navigationIntent;
@@ -1608,7 +1641,8 @@ class ChatController {
     final room = selection.value?.id;
     if (room == null || !canUseThreadSidebar) return;
     if (!threadSidebarOpen.value ||
-        inspectorPage.value != ConversationInspectorPage.threads) {
+        (inspectorPage.value != ConversationInspectorPage.threads &&
+            _roomInfoOrigin == null)) {
       _roomThreadViews.remove(room);
       return;
     }
@@ -1773,6 +1807,7 @@ class ChatController {
     if (_parent != null) return _parent.closeThread(keepSidebar: keepSidebar);
     _cancelNotificationLookup();
     ++_threadIntent;
+    _roomInfoOrigin = null;
     threadSidebarOpen.value = keepSidebar;
     threadSidebarPage.value = ThreadSidebarPage.overview;
     final pane = threadPanel.value;

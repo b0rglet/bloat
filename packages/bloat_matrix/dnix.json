@@ -12,8 +12,8 @@
   },
   "toolchains": {
     "rust": "1.99.1",
-    "xcode": "27.0",
-    "xcodeBuild": "27A266a"
+    "xcode": "27.2",
+    "xcodeBuild": "27B52"
   },
   "targets": [
     "aarch64-apple-darwin",

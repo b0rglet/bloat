@@ -1,14 +1,10 @@
-import 'dart:typed_data';
-
 import 'package:glass/glass.dart';
-
-import '../../core/models.dart';
-import '../../core/room_features_backend.dart';
 
 import '../../app/native_widgets.dart';
 import '../../app/chrome.dart';
 import '../../core/chat_controller.dart';
 import '../../core/account_navigation.dart';
+import 'space_avatar.dart';
 
 /// Joined Matrix Spaces are organizational groups, not separate accounts.
 class SpacesRail extends StatelessWidget {
@@ -30,10 +26,7 @@ class SpacesRail extends StatelessWidget {
         builder: (context, _) {
           if (navigation?.multiple == true) return _accounts(context);
           final colors = BloatTheme.of(context).colors;
-          final spaces = controller.rooms.value.where((r) => r.isSpace).toList()
-            ..sort(
-              (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-            );
+          final spaces = controller.joinedSpaces;
           Widget item(
             String? id,
             String label,
@@ -130,7 +123,7 @@ class SpacesRail extends StatelessWidget {
                     return item(
                       space.id,
                       space.name,
-                      _spaceIcon(controller, space),
+                      spaceIcon(controller, space),
                       unread: controller
                           .roomsInSpace(space.id)
                           .any(
@@ -188,14 +181,7 @@ class SpacesRail extends StatelessWidget {
     }
     final rows = <Object>[];
     for (final account in owner.accounts) {
-      final spaces =
-          account.controller?.rooms.value
-              .where((room) => room.isSpace)
-              .toList() ??
-          [];
-      spaces.sort(
-        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-      );
+      final spaces = account.controller?.joinedSpaces ?? const [];
       if (spaces.isEmpty) continue;
       rows.add(account);
       rows.addAll(spaces.map((space) => AccountRoomEntry(account, space)));
@@ -237,7 +223,7 @@ class SpacesRail extends StatelessWidget {
                       child: _ink(
                         context,
                         selected,
-                        _spaceIcon(entry.account.controller!, entry.room),
+                        spaceIcon(entry.account.controller!, entry.room),
                       ),
                     ),
                   ),
@@ -334,79 +320,4 @@ class SpacesRail extends StatelessWidget {
       ],
     );
   }
-}
-
-Widget _spaceIcon(ChatController owner, ChatRoom room) {
-  final name = room.name.trim();
-  final fallback = Text(
-    name.isEmpty ? '#' : name.characters.first.toUpperCase(),
-    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-  );
-  final source = owner.accountBackend, avatar = room.spaceAvatar;
-  if (source is! SpaceAvatarBackend || avatar == null) return fallback;
-  return _SpaceAvatar(
-    key: ValueKey((owner, room.id, avatar)),
-    controller: owner,
-    load: () => (source as SpaceAvatarBackend).spaceThumbnail(room.id, avatar),
-    fallback: fallback,
-  );
-}
-
-class _SpaceAvatar extends StatefulWidget {
-  const _SpaceAvatar({
-    super.key,
-    required this.controller,
-    required this.load,
-    required this.fallback,
-  });
-  final ChatController controller;
-  final Future<Uint8List?> Function() load;
-  final Widget fallback;
-
-  @override
-  State<_SpaceAvatar> createState() => _SpaceAvatarState();
-}
-
-class _SpaceAvatarState extends State<_SpaceAvatar> {
-  late Future<Uint8List?> _image;
-  @override
-  void initState() {
-    super.initState();
-    _image = widget.load();
-    widget.controller.connection.addListener(_connectionChanged);
-  }
-
-  void _connectionChanged() {
-    if (widget.controller.connection.value == ConnectionStatus.online) {
-      setState(() => _image = widget.load());
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.connection.removeListener(_connectionChanged);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-    future: _image,
-    builder: (context, snapshot) {
-      final bytes = snapshot.data;
-      if (bytes == null || bytes.isEmpty) return widget.fallback;
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(7),
-        child: Image.memory(
-          bytes,
-          width: 32,
-          height: 32,
-          fit: BoxFit.cover,
-          cacheWidth: 96,
-          cacheHeight: 96,
-          excludeFromSemantics: true,
-          errorBuilder: (_, _, _) => widget.fallback,
-        ),
-      );
-    },
-  );
 }

@@ -55,6 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
   BrowserLoginAttempt? _browser;
   bool _busy = false;
   bool _obscure = true;
+  bool _showBrowserSettings = false;
   String? _error;
 
   bool get _nativeLogin =>
@@ -179,302 +180,286 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  Widget _header(BuildContext context) => Row(
+    children: [
+      if (widget.onCancel != null)
+        BloatIconButton(
+          tooltip: 'Back to conversations',
+          onPressed: _busy ? null : widget.onCancel,
+          icon: const Icon(CupertinoIcons.chevron_back),
+        ),
+      ExcludeSemantics(
+        child: MediaQuery.withNoTextScaling(child: const BloatMark(size: 34)),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Semantics(
+          header: true,
+          child: Text(
+            widget.onCancel == null ? 'Sign in to Bloat' : 'Add an account',
+            style: BloatTheme.of(context).text.heading,
+          ),
+        ),
+      ),
+      if (defaultTargetPlatform != TargetPlatform.macOS)
+        BloatIconButton(
+          tooltip: 'About Bloat',
+          onPressed:
+              widget.onAbout ?? () => unawaited(showLicensesPanel(context)),
+          icon: const Icon(CupertinoIcons.info_circle, size: 18),
+        ),
+    ],
+  );
+
+  Widget _browserActions(bool mobile) {
+    final attempt = _browser;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: mobile ? 44 : 0),
+                child: BloatButton.icon(
+                  style: GlassButtonStyle.secondary,
+                  onPressed: _busy ? null : _browserSignIn,
+                  icon: attempt == null
+                      ? const Icon(CupertinoIcons.globe, size: 17)
+                      : const BloatActivityIndicator(),
+                  label: const Text('Continue in browser'),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Semantics(
+              expanded: _showBrowserSettings,
+              child: SizedBox.square(
+                dimension: mobile ? 44 : 34,
+                child: BloatIconButton(
+                  tooltip: 'Advanced browser settings',
+                  icon: const Icon(
+                    CupertinoIcons.slider_horizontal_3,
+                    size: 18,
+                  ),
+                  onPressed: _busy
+                      ? null
+                      : () => setState(
+                          () => _showBrowserSettings = !_showBrowserSettings,
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_showBrowserSettings)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: BloatTextField(
+              controller: _clientId,
+              enabled: !_busy,
+              label: 'Registered OAuth client ID (optional)',
+              helper:
+                  'Only needed if your homeserver requires pre-registration.',
+              autocorrect: false,
+            ),
+          ),
+        if (attempt != null)
+          ValueListenableBuilder<bool>(
+            valueListenable: attempt.canCancel,
+            builder: (context, available, _) => BloatTextButton(
+              onPressed: available
+                  ? () async {
+                      try {
+                        await attempt.cancel();
+                      } catch (_) {
+                        if (mounted) {
+                          setState(
+                            () => _error = 'Could not cancel browser sign-in. Please try again.',
+                          );
+                        }
+                      }
+                    }
+                  : null,
+              child: const Text('Cancel browser sign-in'),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final mobile = defaultTargetPlatform == TargetPlatform.iOS;
     final colors = BloatTheme.of(context).colors;
-    final page = PopScope(
+    return PopScope(
       canPop: !_busy,
-      child: CupertinoPageScaffold(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(mobile ? 16 : 40),
-            child: SizedBox(
-              width: 450,
-              child: _LoginSurface(
-                child: ColoredBox(
-                  color: CupertinoColors.transparent,
-                  child: Form(
-                    key: _form,
-                    child: AutofillGroup(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
+      child: BloatCenteredPage(
+        child: SingleChildScrollView(
+          primary: false,
+          physics: const _LoginScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: SizedBox(
+            width: 420,
+            child: _LoginSurface(
+              child: Form(
+                key: _form,
+                child: AutofillGroup(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _header(context),
+                      const SizedBox(height: 16),
+                      BloatTextFormField(
+                        controller: _server,
+                        enabled: !_busy,
+                        label: 'Homeserver',
+                        leading: const Icon(CupertinoIcons.cloud, size: 18),
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        textInputAction: TextInputAction.next,
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? 'Enter your homeserver.'
+                            : null,
+                      ),
+                      const SizedBox(height: 10),
+                      if (_nativeLogin)
+                        FormField<bool>(
+                          initialValue: false,
+                          validator: (_) {
+                            if (_username.text.trim().isEmpty) {
+                              return 'Enter your username.';
+                            }
+                            if (_password.text.isEmpty) {
+                              return 'Enter your password.';
+                            }
+                            return null;
+                          },
+                          builder: (field) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (widget.onCancel != null)
-                                BloatIconButton(
-                                  tooltip: 'Back to conversations',
-                                  onPressed: _busy ? null : widget.onCancel,
-                                  icon: const Icon(CupertinoIcons.chevron_back),
-                                ),
-                              const BloatMark(size: 56),
-                              const Spacer(),
-                              if (defaultTargetPlatform != TargetPlatform.macOS)
-                                BloatIconButton(
-                                  tooltip: 'About Bloat',
-                                  onPressed:
-                                      widget.onAbout ??
-                                      () =>
-                                          unawaited(showLicensesPanel(context)),
-                                  icon: const Icon(
-                                    CupertinoIcons.info_circle,
-                                    size: 18,
+                              os.DesktopCredentialFields(
+                                controller: _nativeCredentials,
+                                usernameController: _username,
+                                passwordController: _password,
+                                usernameLabel: 'Username or Matrix ID',
+                                passwordLabel: 'Password',
+                                enabled: !_busy,
+                                dark: colors.brightness == Brightness.dark,
+                                backgroundColor: colors.background,
+                                textColor: colors.text,
+                                borderColor: colors.border,
+                                accentColor: colors.accent,
+                                onChanged: (_) => field.didChange(true),
+                                onSubmitted: _submit,
+                                onError: (_) {
+                                  if (!mounted) return;
+                                  setState(
+                                    () => _error = 'Could not prepare the sign-in fields. Please try again.',
+                                  );
+                                },
+                              ),
+                              if (field.errorText != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 5),
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      field.errorText!,
+                                      style: TextStyle(color: colors.error),
+                                    ),
                                   ),
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 30),
-                          Text(
-                            widget.onCancel == null
-                                ? 'Welcome to Bloat'
-                                : 'Add an account',
-                            style: BloatTheme.of(context).text.largeHeading
-                                .copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -.8,
-                                ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            mobile ? 'Sign in with your Matrix account.' : 'Your conversations, in one place.\nSign in with your Matrix account.',
-                            style: TextStyle(
-                              color: colors.secondaryText,
-                              height: 1.6,
+                        )
+                      else ...[
+                        BloatTextFormField(
+                          controller: _username,
+                          enabled: !_busy,
+                          label: 'Username or Matrix ID',
+                          leading: Icon(CupertinoIcons.at, size: 19),
+                          autofillHints: const [AutofillHints.username],
+                          autocorrect: false,
+                          textInputAction: TextInputAction.next,
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? 'Enter your username.'
+                              : null,
+                        ),
+                        const SizedBox(height: 10),
+                        BloatTextFormField(
+                          controller: _password,
+                          enabled: !_busy,
+                          obscureText: _obscure,
+                          label: 'Password',
+                          leading: const Icon(CupertinoIcons.lock, size: 19),
+                          trailing: BloatIconButton(
+                            tooltip: _obscure
+                                ? 'Show password'
+                                : 'Hide password',
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() => _obscure = !_obscure),
+                            icon: Icon(
+                              _obscure
+                                  ? CupertinoIcons.eye
+                                  : CupertinoIcons.eye_slash,
+                              size: 19,
                             ),
                           ),
-                          const SizedBox(height: 32),
-                          BloatTextFormField(
-                            controller: _server,
-                            enabled: !_busy,
-                            label: 'Homeserver',
-                            leading: Icon(CupertinoIcons.cloud, size: 19),
-                            keyboardType: TextInputType.url,
-                            autocorrect: false,
-                            textInputAction: TextInputAction.next,
-                            validator: (value) =>
-                                value == null || value.trim().isEmpty
-                                ? 'Enter your homeserver.'
-                                : null,
-                          ),
-                          const SizedBox(height: 16),
-                          if (_browserLogin)
-                            BloatButton.icon(
-                              onPressed: _busy ? null : _browserSignIn,
-                              icon: const Icon(CupertinoIcons.globe, size: 18),
-                              label: const Text('Continue in browser'),
-                            ),
-                          if (_browser != null)
-                            ValueListenableBuilder<bool>(
-                              valueListenable: _browser!.canCancel,
-                              builder: (context, available, _) =>
-                                  BloatTextButton(
-                                    onPressed: available
-                                        ? () async {
-                                            try {
-                                              await _browser?.cancel();
-                                            } catch (_) {
-                                              if (mounted) {
-                                                setState(
-                                                  () => _error = 'Could not cancel browser sign-in. Please try again.',
-                                                );
-                                              }
-                                            }
-                                          }
-                                        : null,
-                                    child: const Text('Cancel browser sign-in'),
-                                  ),
-                            ),
-                          if (_browserLogin)
-                            BloatDisclosure(
-                              tilePadding: EdgeInsets.zero,
-                              title: const Text(
-                                'Advanced browser settings',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                              children: [
-                                BloatTextField(
-                                  controller: _clientId,
-                                  enabled: !_busy,
-                                  label:
-                                      'Registered OAuth client ID (optional)',
-                                  helper: 'Only needed if your homeserver requires pre-registration.',
-                                  autocorrect: false,
-                                ),
-                              ],
-                            ),
-                          const SizedBox(height: 16),
-                          Text(
-                            _browserLogin
-                                ? 'Or use your password'
-                                : _linux
-                                ? 'Sign in with your password. Browser sign-in becomes available once Bloat is installed for this desktop.'
-                                : 'Sign in with your password. Browser sign-in is not yet available on this platform.',
-                            style: TextStyle(
-                              color: colors.secondaryText,
-                              fontSize: 12,
+                          autofillHints: const [AutofillHints.password],
+                          onFieldSubmitted: (_) => _submit(),
+                          validator: (value) => value == null || value.isEmpty
+                              ? 'Enter your password.'
+                              : null,
+                        ),
+                      ],
+
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              _error!,
+                              style: TextStyle(color: colors.error),
                             ),
                           ),
-                          const SizedBox(height: 16),
-                          if (_nativeLogin)
-                            FormField<bool>(
-                              initialValue: false,
-                              validator: (_) {
-                                if (_username.text.trim().isEmpty) {
-                                  return 'Enter your username.';
-                                }
-                                if (_password.text.isEmpty) {
-                                  return 'Enter your password.';
-                                }
-                                return null;
-                              },
-                              builder: (field) => Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  os.DesktopCredentialFields(
-                                    controller: _nativeCredentials,
-                                    usernameController: _username,
-                                    passwordController: _password,
-                                    usernameLabel: 'Username or Matrix ID',
-                                    passwordLabel: 'Password',
-                                    enabled: !_busy,
-                                    dark: colors.brightness == Brightness.dark,
-                                    backgroundColor: colors.background,
-                                    textColor: colors.text,
-                                    borderColor: colors.border,
-                                    accentColor: colors.accent,
-                                    onChanged: (_) => field.didChange(true),
-                                    onSubmitted: _submit,
-                                    onError: (_) {
-                                      if (!mounted) return;
-                                      setState(
-                                        () => _error = 'Could not prepare the sign-in fields. Please try again.',
-                                      );
-                                    },
-                                  ),
-                                  if (field.errorText != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 5),
-                                      child: Semantics(
-                                        liveRegion: true,
-                                        child: Text(
-                                          field.errorText!,
-                                          style: TextStyle(color: colors.error),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            )
-                          else ...[
-                            BloatTextFormField(
-                              controller: _username,
-                              enabled: !_busy,
-                              label: 'Username or Matrix ID',
-                              leading: Icon(CupertinoIcons.at, size: 19),
-                              autofillHints: const [AutofillHints.username],
-                              autocorrect: false,
-                              textInputAction: TextInputAction.next,
-                              validator: (value) =>
-                                  value == null || value.trim().isEmpty
-                                  ? 'Enter your username.'
-                                  : null,
-                            ),
-                            const SizedBox(height: 16),
-                            BloatTextFormField(
-                              controller: _password,
-                              enabled: !_busy,
-                              obscureText: _obscure,
-                              label: 'Password',
-                              leading: const Icon(
-                                CupertinoIcons.lock,
-                                size: 19,
-                              ),
-                              trailing: BloatIconButton(
-                                tooltip: _obscure
-                                    ? 'Show password'
-                                    : 'Hide password',
-                                onPressed: _busy
-                                    ? null
-                                    : () =>
-                                          setState(() => _obscure = !_obscure),
-                                icon: Icon(
-                                  _obscure
-                                      ? CupertinoIcons.eye
-                                      : CupertinoIcons.eye_slash,
-                                  size: 19,
-                                ),
-                              ),
-                              autofillHints: const [AutofillHints.password],
-                              onFieldSubmitted: (_) => _submit(),
-                              validator: (value) =>
-                                  value == null || value.isEmpty
-                                  ? 'Enter your password.'
-                                  : null,
-                            ),
-                          ],
-                          if (_error != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 18),
-                              child: Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  _error!,
-                                  style: TextStyle(
-                                    color: colors.error,
-                                    height: 1.5,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          const SizedBox(height: 24),
-                          BloatButton(
-                            onPressed: _busy ? null : _submit,
-                            child: _busy
-                                ? const SizedBox.square(
-                                    dimension: 18,
-                                    child: BloatActivityIndicator(),
-                                  )
-                                : const Text('Sign in'),
-                          ),
-                          if (widget.onArchives != null)
-                            BloatTextButton(
-                              onPressed: widget.onArchives,
-                              child: const Text('Search archived messages'),
-                            ),
-                          const SizedBox(height: 22),
-                          Text(
-                            'After signing in, open Account settings to verify this device or restore your encryption keys.',
-                            style: TextStyle(
-                              color: colors.secondaryText,
-                              fontSize: 12,
-                              height: 1.6,
-                            ),
-                          ),
-                          if (!mobile) ...[
-                            const SizedBox(height: 36),
-                            Row(
-                              children: [
-                                Icon(
-                                  CupertinoIcons.hammer,
-                                  size: 14,
-                                  color: colors.secondaryText,
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  'PRIVATE DEVELOPMENT BUILD',
-                                  style: TextStyle(
-                                    color: colors.secondaryText,
-                                    fontSize: 10,
-                                    letterSpacing: 1.3,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
+                        ),
+                      const SizedBox(height: 14),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: mobile ? 44 : 0),
+                        child: BloatButton(
+                          onPressed: _busy ? null : _submit,
+                          child: _busy && _browser == null
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: BloatActivityIndicator(),
+                                )
+                              : const Text('Sign in'),
+                        ),
                       ),
-                    ),
+                      if (_browserLogin) ...[
+                        const SizedBox(height: 6),
+                        _browserActions(mobile),
+                      ] else if (_linux)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            'Install Bloat for this desktop to enable browser sign-in.',
+                            style: BloatTheme.of(context).text.small
+                                .copyWith(color: colors.secondaryText),
+                          ),
+                        ),
+                      if (widget.onArchives != null)
+                        BloatTextButton(
+                          onPressed: widget.onArchives,
+                          child: const Text('Search archived messages'),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -483,13 +468,20 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
     );
-    if (!mobile) return page;
-    return MobileViewport(
-      builder: (context, layout) => Stack(
-        children: [Positioned.fromRect(rect: layout.primary, child: page)],
-      ),
-    );
   }
+}
+
+// Preserve the platform's input physics when the form overflows, including on
+// macOS where Bloat's chat views normally allow scrolling at any content size.
+class _LoginScrollPhysics extends ScrollPhysics {
+  const _LoginScrollPhysics({super.parent});
+  @override
+  _LoginScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _LoginScrollPhysics(parent: buildParent(ancestor));
+  @override
+  bool shouldAcceptUserOffset(ScrollMetrics position) =>
+      position.maxScrollExtent > position.minScrollExtent &&
+      super.shouldAcceptUserOffset(position);
 }
 
 /// Paint the entire card below its controls. A foreground glass edge creates a
@@ -506,12 +498,12 @@ class _LoginSurface extends StatelessWidget {
       children: [
         Positioned.fill(
           child: GlassSurface(
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: BorderRadius.circular(16),
             child: const SizedBox.expand(),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.all(28),
+          padding: const EdgeInsets.all(20),
           child: DefaultTextStyle.merge(
             style: TextStyle(color: foreground),
             child: IconTheme.merge(

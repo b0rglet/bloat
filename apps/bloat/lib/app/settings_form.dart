@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+
 import 'native_widgets.dart';
 
 /// A solid preference group. The enclosing window owns any glass treatment.
@@ -15,6 +17,7 @@ class BloatSettingsGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context);
+    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     return Padding(
       padding: const EdgeInsets.only(bottom: 22),
@@ -24,18 +27,25 @@ class BloatSettingsGroup extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 12, bottom: 8),
-            child: Text(title, style: theme.text.title),
+            child: Text(
+              title,
+              style: mobile
+                  ? theme.text.small.copyWith(fontSize: 13)
+                  : theme.text.title,
+            ),
           ),
           DecoratedBox(
             decoration: BoxDecoration(
               color: theme.colors.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: highContrast
-                    ? theme.colors.text
-                    : theme.colors.border.withValues(alpha: .6),
-                width: highContrast ? 1 : .5,
-              ),
+              borderRadius: BorderRadius.circular(mobile ? 14 : 10),
+              border: mobile && !highContrast
+                  ? null
+                  : Border.all(
+                      color: highContrast
+                          ? theme.colors.text
+                          : theme.colors.border.withValues(alpha: .6),
+                      width: highContrast ? 1 : .5,
+                    ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -51,11 +61,21 @@ class BloatSettingsGroup extends StatelessWidget {
                       ),
                     ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: mobile ? 16 : 12,
+                      vertical: mobile ? 4 : 10,
                     ),
-                    child: child,
+                    child: mobile
+                        ? ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [child],
+                            ),
+                          )
+                        : child,
                   ),
                 ],
               ],
@@ -108,8 +128,10 @@ class BloatSettingsRow extends StatelessWidget {
             ),
         ],
       );
+      final compactSwitch =
+          defaultTargetPlatform == TargetPlatform.iOS && controlWidth <= 72;
       final stacked =
-          constraints.maxWidth < 460 ||
+          constraints.maxWidth < (compactSwitch ? 240 : 460) ||
           MediaQuery.textScalerOf(context).scale(13) > 18;
       // Keep the same widget parents across a resize: a field's focus, editing
       // selection and IME composition belong to its state, not its arrangement.

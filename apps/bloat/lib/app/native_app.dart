@@ -6,6 +6,7 @@ import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:glass/glass.dart';
 
 import 'chrome.dart';
+import 'mobile_layout.dart';
 import 'theme.dart';
 import 'scroll_behavior.dart';
 
@@ -184,10 +185,13 @@ Future<T?> showBloatDialog<T>({
   bool barrierDismissible = true,
 }) {
   final reduced = GlassTheme.reduceMotionOf(context);
+  final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+  final anchor = mobile ? mobilePopupAnchor(context) : null;
   return Navigator.of(context, rootNavigator: true).push<T>(
     RawDialogRoute<T>(
-      pageBuilder: (routeContext, _, _) =>
-          SafeArea(child: builder(routeContext)),
+      pageBuilder: (routeContext, _, _) => mobile
+          ? Builder(builder: builder)
+          : SafeArea(child: builder(routeContext)),
       barrierDismissible: barrierDismissible,
       barrierLabel: CupertinoLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: GlassTheme.of(context).palette.shadow
@@ -196,8 +200,78 @@ Future<T?> showBloatDialog<T>({
       transitionDuration: reduced
           ? Duration.zero
           : const Duration(milliseconds: 100),
-      transitionBuilder: (_, animation, _, child) =>
-          FadeTransition(opacity: animation, child: child),
+      // Place the entire mobile route before RawDialogRoute's sub-screen
+      // wrapper. The shared layout consumes the fold and keyboard once.
+      transitionBuilder: (_, animation, _, child) => FadeTransition(
+        opacity: animation,
+        child: mobile
+            ? BloatOverlayAlignment(anchorPoint: anchor, child: child)
+            : child,
+      ),
+    ),
+  );
+}
+
+Future<T?> showBloatActionSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  Offset? anchorPoint,
+}) {
+  final route = _BloatActionSheetRoute<T>(
+    builder: builder,
+    anchorPoint: anchorPoint ?? mobilePopupAnchor(context),
+    reduceMotion: GlassTheme.reduceMotionOf(context),
+    barrierLabel: CupertinoLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: CupertinoDynamicColor.resolve(
+      kCupertinoModalBarrierColor,
+      context,
+    ),
+  );
+  return Navigator.of(context, rootNavigator: true).push(route);
+}
+
+class _BloatActionSheetRoute<T> extends PopupRoute<T> {
+  _BloatActionSheetRoute({
+    required this.builder,
+    required this.anchorPoint,
+    required this.barrierColor,
+    required this.barrierLabel,
+    required this.reduceMotion,
+  });
+  final bool reduceMotion;
+  final WidgetBuilder builder;
+  final Offset? anchorPoint;
+  @override
+  final Color barrierColor;
+  @override
+  final String barrierLabel;
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 280);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => BloatOverlayAlignment(
+    alignment: Alignment.bottomCenter,
+    anchorPoint: anchorPoint,
+    child: SlideTransition(
+      position: animation
+          .drive(CurveTween(curve: Curves.easeOutCubic))
+          .drive(Tween(begin: const Offset(0, 1), end: Offset.zero)),
+      child: CupertinoUserInterfaceLevel(
+        data: CupertinoUserInterfaceLevelData.elevated,
+        child: Semantics(
+          scopesRoute: true,
+          explicitChildNodes: true,
+          child: Builder(builder: builder),
+        ),
+      ),
     ),
   );
 }
@@ -231,36 +305,37 @@ class _BloatNoticeHostState extends State<BloatNoticeHost> {
     children: [
       widget.child,
       if (_message != null)
-        Positioned(
-          left: 20,
-          right: 20,
-          bottom: 20,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Semantics(
-                liveRegion: true,
-                child: GlassSurface(
-                  borderRadius: BorderRadius.circular(8),
-                  padding: const EdgeInsets.fromLTRB(12, 8, 5, 8),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(child: Text(_message!)),
-                      CupertinoButton(
-                        padding: const EdgeInsets.all(5),
-                        minimumSize: Size.zero,
-                        onPressed: () {
-                          _timer?.cancel();
-                          setState(() => _message = null);
-                        },
-                        child: Icon(
-                          CupertinoIcons.xmark,
-                          size: 14,
-                          color: GlassTheme.of(context).secondaryForeground,
+        Positioned.fill(
+          child: BloatOverlayAlignment(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Semantics(
+                  liveRegion: true,
+                  child: GlassSurface(
+                    borderRadius: BorderRadius.circular(8),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 5, 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(child: Text(_message!)),
+                        CupertinoButton(
+                          padding: const EdgeInsets.all(5),
+                          minimumSize: Size.zero,
+                          onPressed: () {
+                            _timer?.cancel();
+                            setState(() => _message = null);
+                          },
+                          child: Icon(
+                            CupertinoIcons.xmark,
+                            size: 14,
+                            color: GlassTheme.of(context).secondaryForeground,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -13,6 +13,8 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import '../test/support/glass_finders.dart';
+
 class ObservedBrowserAttempt extends BrowserLoginAttempt {
   ObservedBrowserAttempt({
     required super.vault,
@@ -77,7 +79,7 @@ void main() {
           'Homeserver',
         );
         await tester.enterText(serverField, server);
-        await tester.tap(find.text('Advanced browser settings'));
+        await tester.tap(findGlassTooltip('Advanced browser settings'));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.widgetWithText(

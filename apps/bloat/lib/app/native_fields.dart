@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import 'theme.dart';
 
@@ -113,6 +114,7 @@ class BloatTextField extends StatefulWidget {
     this.maxLines = 1,
     this.maxLength,
     this.style,
+    this.placeholderStyle,
     this.keyboardType,
     this.textInputAction,
     this.autofillHints,
@@ -134,7 +136,7 @@ class BloatTextField extends StatefulWidget {
       enableSuggestions,
       chrome;
   final int? minLines, maxLines, maxLength;
-  final TextStyle? style;
+  final TextStyle? style, placeholderStyle;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final Iterable<String>? autofillHints;
@@ -215,7 +217,9 @@ class _BloatTextFieldState extends State<BloatTextField> {
             theme.text.body.copyWith(
               color: widget.enabled ? colors.text : colors.secondaryText,
             ),
-        placeholderStyle: theme.text.body.copyWith(color: colors.secondaryText),
+        placeholderStyle:
+            widget.placeholderStyle ??
+            theme.text.body.copyWith(color: colors.secondaryText),
         decoration: widget.chrome
             ? BoxDecoration(
                 color: colors.background,
@@ -343,7 +347,9 @@ class _BloatSelectionAreaState extends State<BloatSelectionArea> {
   @override
   Widget build(BuildContext context) => SelectableRegion(
     focusNode: _focus,
-    selectionControls: cupertinoDesktopTextSelectionControls,
+    selectionControls: defaultTargetPlatform == TargetPlatform.iOS
+        ? cupertinoTextSelectionHandleControls
+        : cupertinoDesktopTextSelectionControls,
     contextMenuBuilder: (context, state) =>
         CupertinoAdaptiveTextSelectionToolbar.buttonItems(
           anchors: state.contextMenuAnchors,

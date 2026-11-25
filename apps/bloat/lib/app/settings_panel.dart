@@ -9,11 +9,16 @@ import '../core/appearance.dart';
 import '../core/experimental_preferences.dart';
 import '../core/chat_controller.dart';
 import '../core/notification_coordinator.dart';
+import '../core/mobile_push.dart';
 import '../features/account/account_panel.dart';
 import 'appearance_panel.dart';
 import 'experimental_panel.dart';
 import 'glass_widgets.dart';
 import 'native_widgets.dart';
+import 'mobile_layout.dart';
+import 'mobile_side_navigation.dart';
+
+part 'mobile_settings.dart';
 
 enum SettingsSection { appearance, accounts, experimental }
 
@@ -25,11 +30,13 @@ class SettingsPanel extends StatefulWidget {
     required this.onAppearanceChanged,
     required this.navigation,
     required this.notificationsForAccount,
+    this.mobilePushForAccount,
     this.experimental,
     this.onExperimentalChanged,
     this.initialSection = SettingsSection.appearance,
     this.initialAccountId,
     this.standalone = false,
+    this.openMobileSection = false,
     this.onDismiss,
     this.onBusyChanged,
   });
@@ -41,9 +48,10 @@ class SettingsPanel extends StatefulWidget {
   final ValueChanged<ExperimentalPreferences>? onExperimentalChanged;
   final AccountNavigation navigation;
   final NotificationCoordinator? Function(String id) notificationsForAccount;
+  final MobilePushAccount? Function(String id)? mobilePushForAccount;
   final SettingsSection initialSection;
   final String? initialAccountId;
-  final bool standalone;
+  final bool standalone, openMobileSection;
   final VoidCallback? onDismiss;
   final ValueChanged<bool>? onBusyChanged;
 
@@ -184,6 +192,7 @@ class SettingsPanelState extends State<SettingsPanel> {
         backend: identity.$2.backend,
         controller: identity.$2,
         notifications: widget.notificationsForAccount(selected.id),
+        mobilePush: widget.mobilePushForAccount?.call(selected.id),
         onBusyChanged: (busy) => _setBusy(identity, busy),
       );
     }
@@ -222,7 +231,10 @@ class SettingsPanelState extends State<SettingsPanel> {
         child: Focus(
           autofocus: true,
           skipTraversal: true,
-          child: widget.standalone
+          child:
+              widget.standalone && defaultTargetPlatform == TargetPlatform.iOS
+              ? _mobilePage(accounts, selected)
+              : widget.standalone
               ? CupertinoPageScaffold(
                   backgroundColor: BloatTheme.of(context).colors.background,
                   child: SafeArea(
@@ -270,40 +282,61 @@ class SettingsPanelState extends State<SettingsPanel> {
     );
   }
 
+  Widget _mobilePage(List<AccountView> accounts, AccountView? selected) =>
+      _MobileSettingsWorkspace(
+        section: _section,
+        openSection: widget.openMobileSection,
+        busy: _busy,
+        onSection: (section) => setState(() => _section = section),
+        onBack: _dismiss,
+        onDestination: (destination) {
+          if (canDismiss && ModalRoute.of(context)?.isCurrent == true) {
+            Navigator.of(context).pop(destination);
+          }
+        },
+        detail: _content(accounts, selected, mobile: true),
+      );
+
   Widget _done() => BloatButton(
     key: const ValueKey('settings-done'),
     onPressed: _busy ? null : _dismiss,
     child: const Text('Done'),
   );
 
-  Widget _content(List<AccountView> accounts, AccountView? selected) => Column(
+  Widget _content(
+    List<AccountView> accounts,
+    AccountView? selected, {
+    bool mobile = false,
+  }) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Align(
-        alignment: Alignment.center,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 480 * MediaQuery.textScalerOf(context).scale(13) / 13,
-          ),
-          child: GlassSegmentedControl<SettingsSection>(
-            key: const ValueKey('settings-section'),
-            semanticLabel: 'Settings section',
-            segments: const {
-              SettingsSection.appearance: Text('Appearance'),
-              SettingsSection.accounts: Text('Accounts'),
-              SettingsSection.experimental: Text('Experimental'),
-            },
-            selected: _section,
-            onChanged: _busy
-                ? null
-                : (value) {
-                    if (!_busy) setState(() => _section = value);
-                  },
+      if (!mobile) ...[
+        Align(
+          alignment: Alignment.center,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 480 * MediaQuery.textScalerOf(context).scale(13) / 13,
+            ),
+            child: GlassSegmentedControl<SettingsSection>(
+              key: const ValueKey('settings-section'),
+              semanticLabel: 'Settings section',
+              segments: const {
+                SettingsSection.appearance: Text('Appearance'),
+                SettingsSection.accounts: Text('Accounts'),
+                SettingsSection.experimental: Text('Experimental'),
+              },
+              selected: _section,
+              onChanged: _busy
+                  ? null
+                  : (value) {
+                      if (!_busy) setState(() => _section = value);
+                    },
+            ),
           ),
         ),
-      ),
-      const SizedBox(height: 20),
+        const SizedBox(height: 20),
+      ],
       if (_section == SettingsSection.accounts && accounts.length > 1) ...[
         DecoratedBox(
           decoration: BoxDecoration(
@@ -363,7 +396,9 @@ class SettingsPanelState extends State<SettingsPanel> {
                             preferences: preferences,
                             onChanged: widget.onAppearanceChanged,
                             groupedConversations: widget.navigation.grouped,
-                            onGroupingChanged: widget.navigation.multiple
+                            onGroupingChanged:
+                                defaultTargetPlatform != TargetPlatform.iOS &&
+                                    widget.navigation.multiple
                                 ? (value) {
                                     if (widget.appearanceUnavailable.value ==
                                         null) {

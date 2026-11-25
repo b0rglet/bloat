@@ -1,0 +1,216 @@
+import 'dart:ui' show Tristate;
+
+import 'package:bloat/app/bloat_app.dart';
+import 'package:bloat/app/mobile_shell.dart';
+import 'package:bloat/app/native_widgets.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/preview_backend.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _LongRoomList extends PreviewBackend {
+  _LongRoomList([this.userId = '@reader:test']);
+  @override
+  final String userId;
+  @override
+  Stream<RoomListUpdate> watchRooms() => Stream.value(
+    RoomListUpdate(
+      status: ConnectionStatus.online,
+      rooms: List.generate(
+        80,
+        (i) => ChatRoom(
+          id: '!r$i:test',
+          name: 'Room ${i.toString().padLeft(2, '0')}',
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  void phoneTest(String name, WidgetTesterCallback body) =>
+      testWidgets(name, (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.viewPadding = const FakeViewPadding(top: 54, bottom: 34);
+        addTearDown(tester.view.reset);
+        final messenger = tester.binding.defaultBinaryMessenger;
+        const channel = EventChannel('duo_ui/layout');
+        messenger.setMockStreamHandler(
+          channel,
+          MockStreamHandler.inline(onListen: (_, _) {}),
+        );
+        addTearDown(() => messenger.setMockStreamHandler(channel, null));
+        await body(tester);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  phoneTest('Chats restores its list position after Account and filtering', (
+    tester,
+  ) async {
+    await tester.pumpWidget(BloatApp(initialBackend: _LongRoomList()));
+    await tester.pumpAndSettle();
+    final room = find.text('Room 24');
+    final list = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(room, 270, scrollable: list);
+    await tester.pumpAndSettle();
+    final position = tester.getTopLeft(room);
+    Future<void> tab(String name) async {
+      await tester.tap(find.byKey(ValueKey('mobile-tab-$name')));
+      await tester.pumpAndSettle();
+    }
+
+    await tab('Account');
+    expect(find.text('Add account').hitTestable(), findsOneWidget);
+    await tab('Chats');
+    expect(tester.getTopLeft(room), position);
+    final filter = find.byType(CupertinoSearchTextField);
+    await tester.enterText(filter, 'Room 02');
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(CupertinoListTile, 'Room 02').hitTestable(),
+      findsOneWidget,
+    );
+    await tester.enterText(filter, '');
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(room), position);
+  });
+
+  phoneTest(
+    'VoiceOver identifies the selected account after switching accounts',
+    (tester) async {
+      await tester.pumpWidget(
+        BloatApp(
+          initialBackends: [
+            _LongRoomList('@first:test'),
+            _LongRoomList('@second:test'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-Account')));
+      await tester.pumpAndSettle();
+      Tristate selected(String name) =>
+          tester.getSemantics(find.text(name)).flagsCollection.isSelected;
+      expect(selected('@first:test'), Tristate.isTrue);
+      expect(selected('@second:test'), Tristate.isFalse);
+      await tester.tap(find.text('@second:test'));
+      await tester.pumpAndSettle();
+      expect(selected('@second:test'), Tristate.isTrue);
+      expect(selected('@first:test'), Tristate.isFalse);
+    },
+  );
+
+  phoneTest(
+    'Appearance choices stay reachable with large text on a small phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.viewPadding = const FakeViewPadding(top: 20);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        BloatApp(initialBackend: ThreadedPreviewBackend()),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile-tab-Settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('mobile-settings-appearance')),
+      );
+      await tester.pumpAndSettle();
+      final row = find.text('Time format');
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row.hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('12-hour').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('12-hour').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  phoneTest(
+    'edge swipe cannot leave a room while a room details change is pending',
+    (tester) async {
+      await tester.pumpWidget(
+        BloatApp(initialBackend: ThreadedPreviewBackend()),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('General'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile-room-title')));
+      await tester.pumpAndSettle();
+      final owner = tester
+          .widget<MobileShell>(find.byType(MobileShell))
+          .controller;
+      final finish = owner.beginInspectorOperation(owner.selection.value!.id);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(1, 340), const Offset(340, 0));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('copy-room-id')).hitTestable(),
+        findsOneWidget,
+      );
+      finish();
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Back to room'));
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(1, 340), const Offset(340, 0));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(CupertinoSearchTextField).hitTestable(),
+        findsOneWidget,
+      );
+    },
+  );
+
+  phoneTest(
+    'a wide landscape phone keeps the room and draft in one pane when the keyboard opens',
+    (tester) async {
+      await tester.pumpWidget(
+        BloatApp(initialBackend: ThreadedPreviewBackend()),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('General'));
+      await tester.pumpAndSettle();
+      final bar = find.byKey(const ValueKey('composer-glass'));
+      final input = find.descendant(
+        of: bar,
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(input, 'Landscape draft');
+      final editor = tester.state<EditableTextState>(input);
+      tester.view.physicalSize = const Size(956, 440);
+      tester.view.viewPadding = const FakeViewPadding(
+        left: 62,
+        right: 62,
+        bottom: 21,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile-tab-Chats')).hitTestable(),
+        findsNothing,
+      );
+      for (final bottom in [200.0, 0.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: bottom);
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(CupertinoSearchTextField).hitTestable(),
+          findsNothing,
+        );
+        expect(tester.state<EditableTextState>(input), same(editor));
+        expect(editor.widget.focusNode.hasFocus, isTrue);
+        expect(editor.widget.controller.text, 'Landscape draft');
+        expect(tester.getBottomLeft(bar).dy, lessThanOrEqualTo(440 - bottom));
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+}

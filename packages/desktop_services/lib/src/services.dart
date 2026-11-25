@@ -71,6 +71,7 @@ Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {
       defaultTargetPlatform == TargetPlatform.iOS &&
       const {
         'capabilities',
+        'display.preferences',
         'authentication.start',
         'authentication.cancel',
         'files.pick',
@@ -128,7 +129,8 @@ class DesktopServices {
   DesktopStorage get storage => const DesktopStorage._();
   DesktopDisplayPreferences get displayPreferences =>
       const DesktopDisplayPreferences._();
-  Stream<DesktopEvent> get events => !_supported
+  Stream<DesktopEvent> get events =>
+      !_supported && (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)
       ? const Stream.empty()
       : _events.where(
           (event) =>
@@ -371,13 +373,14 @@ class DesktopWindow {
 class DesktopDisplayPreferences {
   const DesktopDisplayPreferences._();
 
-  /// macOS currently supplies these preferences. Unsupported hosts fail
-  /// explicitly instead of pretending to have read the operating system.
+  /// macOS and iOS report their native accessibility display preferences.
   Future<DisplayPreferences> read() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.macOS &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
       throw const DesktopException(
         DesktopErrorCode.unsupported,
-        'Native display preferences are only available on macOS.',
+        'Native display preferences are available on macOS and iOS.',
       );
     }
     return DisplayPreferences.decode(

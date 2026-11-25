@@ -131,8 +131,12 @@ void main() {
     messenger.setMockMethodCallHandler(legacyChannel, null);
   });
 
-  Future<void> showLogin(WidgetTester tester, {VoidCallback? onCancel}) async {
-    tester.view.physicalSize = const Size(1000, 1200);
+  Future<void> showLogin(
+    WidgetTester tester, {
+    VoidCallback? onCancel,
+    Size size = const Size(1000, 1200),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -179,7 +183,14 @@ void main() {
   testMacWidgets('macOS presents the credential pair directly in the form', (
     tester,
   ) async {
-    await showLogin(tester);
+    await showLogin(tester, size: const Size(800, 480));
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(position.maxScrollExtent, 0);
+    expect(position.physics.shouldAcceptUserOffset(position), isFalse);
+    expect(find.text('Sign in').hitTestable(), findsOneWidget);
+    expect(find.text('Continue in browser').hitTestable(), findsOneWidget);
     expect(find.byType(AppKitView), findsOneWidget);
     expect(find.byType(os.DesktopCredentialFields), findsOneWidget);
     expect(find.byType(BloatTextFormField), findsOneWidget);

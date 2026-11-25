@@ -2,14 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bloat/app/bloat_app.dart';
-import 'package:bloat/app/glass_widgets.dart' show BloatIconButton;
+import 'package:bloat/app/glass_widgets.dart' show BloatDialog, BloatIconButton;
 import 'package:bloat/app/mobile_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/native_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/media_backend.dart';
+import 'package:bloat/features/search/cached_search_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
+import 'package:duo_ui/duo_ui.dart';
 import 'package:bloat/platform/account_registry.dart';
 import 'package:bloat/platform/session_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -164,7 +166,7 @@ void main() {
       expect(find.text('Direct message'), findsOneWidget);
       expect(find.text('Join a room'), findsOneWidget);
       expect(find.text('Create a room'), findsOneWidget);
-      await tap(find.text('Cancel'));
+      await tap(find.bySemanticsLabel('Cancel'));
       await finishTransition();
       await tap(find.text('iOS test room').first);
       final input = find.byKey(const ValueKey('message-input'));
@@ -205,8 +207,16 @@ void main() {
         () => find.text('This device is verified').evaluate().isNotEmpty,
         'Cross-signed device',
       );
-      await tap(find.text('Done').first);
-      await finishTransition();
+      // Back returns through the Settings index on compact layouts.
+      for (
+        var step = 0;
+        step < 2 && input.hitTestable().evaluate().isEmpty;
+        step++
+      ) {
+        await tap(find.bySemanticsLabel('Back').hitTestable());
+        await finishTransition();
+      }
+      expect(input.hitTestable(), findsOneWidget);
       await tester.enterText(
         find.descendant(of: input, matching: fields),
         'Message from iOS',
@@ -235,6 +245,25 @@ void main() {
         event['type'],
         'm.room.encrypted',
         reason: 'Wire event for this exact message',
+      );
+      await tap(find.bySemanticsLabel('Search room'));
+      final query = find.byKey(const ValueKey('cached-search-query'));
+      await until(() => query.evaluate().isNotEmpty, 'Room search opened');
+      await tester.enterText(query, 'from iOS');
+      final match = find.descendant(
+        of: find.byType(CachedSearchDialog),
+        matching: find.text('Message from iOS'),
+      );
+      await until(
+        () => match.evaluate().isNotEmpty,
+        'Indexed encrypted message found',
+      );
+      await tap(match);
+      await until(
+        () =>
+            owner.selectedSearchResult.value?.eventId == sent()?.eventId &&
+            find.text('Search result').hitTestable().evaluate().isNotEmpty,
+        'Search highlighted the exact decrypted message in the room',
       );
       // Supply a selected file at the OS boundary. Everything after selection
       // uses the production composer, encrypted upload and server acknowledgement.
@@ -439,14 +468,53 @@ void main() {
         'Live timeline delivered the next acknowledged message',
       );
       expect(conversation.timelineGeneration, generation);
-      // Exercise the ordinary sign-out path, which also removes the test session.
-      final back = find.byKey(const ValueKey('back-to-chats'));
-      if (back.evaluate().isNotEmpty) await tap(back);
+      // The keyboard hides navigation and can change whether both panes fit.
+      // Let the send finish, then dismiss the keyboard before choosing a route.
       await finishTransition();
-      await tap(find.text('Account'));
+      FocusManager.instance.primaryFocus?.unfocus();
+      await finishTransition();
+      final back = find.byKey(const ValueKey('back-to-chats')).hitTestable();
+      final accountTab = find
+          .byKey(const ValueKey('mobile-tab-Account'))
+          .hitTestable();
+      await until(
+        () => accountTab.evaluate().isNotEmpty || back.evaluate().isNotEmpty,
+        'Chat navigation available',
+      );
+      if (accountTab.evaluate().isEmpty) {
+        await tester.tap(back);
+        await until(
+          () => accountTab.evaluate().isNotEmpty,
+          'Account tab available',
+        );
+      }
+      await tester.tap(accountTab);
       await finishTransition();
       await tap(find.text('Sign out'));
       await finishTransition();
+      final dialog = find.byType(BloatDialog);
+      final box = tester.getRect(dialog);
+      final dialogContext = tester.element(dialog);
+      final media = MediaQueryData.fromView(View.of(dialogContext));
+      final display = Offset.zero & media.size;
+      final visible = media.viewInsets.deflateRect(display);
+      final safe = visible
+          .intersect(media.viewPadding.deflateRect(display))
+          .inflate(.5);
+      final geometry = DuoLayoutScope.of(dialogContext);
+      final obstacles = [...geometry.divisions, ...geometry.occlusions];
+      expect(safe.intersect(box), box);
+      expect(obstacles.any(box.overlaps), isFalse);
+      final centered = Rect.fromCenter(
+        center: visible.center,
+        width: box.width,
+        height: box.height,
+      );
+      if (geometry.divisions.isEmpty &&
+          safe.intersect(centered) == centered &&
+          !obstacles.any(centered.overlaps)) {
+        expect((box.center - visible.center).distance, lessThan(.5));
+      }
       await tap(find.text('Sign out').last);
       await until(
         () => find.byType(MobileShell).evaluate().isEmpty,

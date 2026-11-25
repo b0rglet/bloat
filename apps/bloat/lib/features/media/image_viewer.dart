@@ -116,6 +116,8 @@ class _ImageViewerState extends State<ImageViewer> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
             child: ConstrainedBox(
               constraints: const BoxConstraints(
                 maxWidth: 1400,

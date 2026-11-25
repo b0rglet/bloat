@@ -21,6 +21,7 @@ import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/read_state.dart';
 import '../composer/message_composer.dart';
+import '../threads/mobile_thread_header.dart';
 import '../rooms/room_dialogs.dart';
 import '../rooms/message_link_dialog.dart';
 import 'irc_message_row.dart';
@@ -47,12 +48,17 @@ class ConversationView extends StatefulWidget {
     this.onSearch,
     this.visible = true,
     this.showHeader = true,
+    this.alignShortHistoryToTop = false,
+    this.mobileHeader,
+    this.mobileOrigin,
   });
   final ChatController controller;
   final TimelineState state;
   final TimelineLayout layout;
+  final Widget? mobileHeader;
+  final Widget? Function(bool visible)? mobileOrigin;
   final VoidCallback? onCloseThread, onSearch;
-  final bool visible, showHeader;
+  final bool visible, showHeader, alignShortHistoryToTop;
 
   @override
   State<ConversationView> createState() => _ConversationViewState();
@@ -63,6 +69,49 @@ class _ConversationViewState extends State<ConversationView> {
   ScrollController get _scroll => _position.scroll;
   bool _awayFromLatest = false;
   final _viewportKey = GlobalKey();
+  final _headerKey = GlobalKey(), _composerKey = GlobalKey();
+  double _headerHeight = 0, _composerHeight = 0, _scrollTravel = 0;
+  bool _headerHidden = false;
+
+  void _measureChrome() {
+    if (widget.mobileHeader == null) return;
+    final header = _headerKey.currentContext?.size?.height ?? 0;
+    final composer = _composerKey.currentContext?.size?.height ?? 0;
+    if (header != _headerHeight || composer != _composerHeight) {
+      setState(() {
+        _headerHeight = header;
+        _composerHeight = composer;
+      });
+    }
+  }
+
+  void _trackHeader(ScrollNotification notice) {
+    if (widget.mobileHeader == null ||
+        notice.depth != 0 ||
+        notice.metrics.axisDirection != AxisDirection.up ||
+        MediaQuery.accessibleNavigationOf(context)) {
+      return;
+    }
+    final metrics = notice.metrics;
+    if (metrics.pixels <= metrics.minScrollExtent + 1) {
+      _scrollTravel = 0;
+      if (_headerHidden) setState(() => _headerHidden = false);
+    } else if (notice is ScrollUpdateNotification &&
+        !metrics.outOfRange &&
+        (notice.dragDetails != null ||
+            _scroll.position.userScrollDirection != ScrollDirection.idle)) {
+      final delta = notice.scrollDelta ?? 0;
+      if (delta == 0) return;
+      _scrollTravel =
+          (delta.sign == _scrollTravel.sign ? _scrollTravel : 0) + delta;
+      if (_scrollTravel.abs() >= 16 && _headerHidden != (delta > 0)) {
+        setState(() => _headerHidden = delta > 0);
+      }
+    } else if (notice is ScrollEndNotification) {
+      _scrollTravel = 0;
+    }
+  }
+
   bool _reportPending = false;
   bool _restoring = false, _positionUnavailable = false;
   bool _historyControlReady = false;
@@ -77,6 +126,15 @@ class _ConversationViewState extends State<ConversationView> {
   void _revealMessage() {
     final request = widget.controller.messageReveal.value;
     final event = request?.eventId;
+    if (_headerHidden &&
+        widget.visible &&
+        event != null &&
+        event == widget.state.threadRootId &&
+        !identical(request, _handledReveal)) {
+      _handledReveal = request;
+      setState(() => _headerHidden = false);
+      return;
+    }
     if (!mounted ||
         identical(request, _handledReveal) ||
         !widget.visible ||
@@ -90,6 +148,7 @@ class _ConversationViewState extends State<ConversationView> {
       _revealedEvent = event;
       _navigationTarget = event;
       _userMovedSinceNavigation = false;
+      _headerHidden = false;
       _position.reveal(event);
       _restoring = true;
     });
@@ -133,6 +192,8 @@ class _ConversationViewState extends State<ConversationView> {
     _historyControlReady = false;
     _revealTimer?.cancel();
     _revealedEvent = null;
+    _headerHidden = false;
+    _scrollTravel = 0;
     _navigationTarget = widget.state.focusEventId;
     _userMovedSinceNavigation = false;
     _position = TimelinePosition(
@@ -155,6 +216,7 @@ class _ConversationViewState extends State<ConversationView> {
   @override
   void didUpdateWidget(covariant ConversationView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!oldWidget.visible && widget.visible) _headerHidden = false;
     if (oldWidget.state.navigationId != widget.state.navigationId) {
       final previous = _position;
       previous.scroll.removeListener(_scrollChanged);
@@ -220,6 +282,7 @@ class _ConversationViewState extends State<ConversationView> {
         widget.controller.viewAtLiveEnd.value = false;
         return;
       }
+      _measureChrome();
       if (widget.state.room == null ||
           widget.state.loading ||
           widget.state.awaitingThreadHistory) {
@@ -270,27 +333,28 @@ class _ConversationViewState extends State<ConversationView> {
         controller.viewAtLiveEnd.value = false;
         return;
       }
-      var clip = viewport.localToGlobal(Offset.zero) & viewport.size;
-      // The floating jump button can cover text at the bottom while reading
-      // history. Do not count the obscured strip as viewed.
-      if (_awayFromLatest) {
-        clip = Rect.fromLTRB(clip.left, clip.top, clip.right, clip.bottom - 48);
-      }
-      if (!clip.isFinite || clip.isEmpty) {
+      final origin = viewport.localToGlobal(Offset.zero);
+      // A message underneath a floating control has not been fully seen.
+      final header = _headerKey.currentContext?.findRenderObject();
+      final coveredTop = header is RenderBox && header.hasSize
+          ? math.max(
+              0.0,
+              header.localToGlobal(Offset(0, header.size.height)).dy -
+                  origin.dy,
+            )
+          : 0.0;
+      final clip = Rect.fromLTRB(
+        0,
+        coveredTop,
+        viewport.size.width,
+        viewport.size.height - _composerHeight - (_awayFromLatest ? 48 : 0),
+      );
+      if (!origin.isFinite || !clip.isFinite || clip.isEmpty) {
         controller.visibility.value = const ConversationVisibility();
         controller.viewAtLiveEnd.value = false;
         return;
       }
       controller.viewAtLiveEnd.value = atLiveEnd;
-      // Use the sliver's measured coordinates for each row. The one global
-      // transform above rejects unpaintable viewports; individual rows do not
-      // need GlobalKeys or repeated render-tree matrix walks on every frame.
-      clip = Rect.fromLTWH(
-        0,
-        0,
-        viewport.size.width,
-        viewport.size.height - (_awayFromLatest ? 48 : 0),
-      );
       final slices = <MessageVisibility>[];
       for (final row in visibleRows) {
         final message = row.message;
@@ -373,7 +437,10 @@ class _ConversationViewState extends State<ConversationView> {
     super.dispose();
   }
 
-  Widget _buildTimeline(BuildContext context) {
+  Widget _buildTimeline(
+    BuildContext context, [
+    EdgeInsets overlay = EdgeInsets.zero,
+  ]) {
     final state = widget.state;
     final room = state.room!;
     final source = widget.controller.accountBackend;
@@ -382,17 +449,20 @@ class _ConversationViewState extends State<ConversationView> {
         : null;
     final colors = BloatTheme.of(context).colors;
     if (state.loading || state.awaitingThreadHistory) {
-      return CachedConversationView(
-        controller: widget.controller,
-        layout: widget.layout,
-        room: room.id,
-        thread: state.threadRootId,
-        focus: state.focusEventId,
-        showOriginal:
-            !widget.controller.isThreadPane ||
-            !widget.controller.timeline.value.messages.any(
-              (m) => m.eventId == state.threadRootId,
-            ),
+      return Padding(
+        padding: overlay,
+        child: CachedConversationView(
+          controller: widget.controller,
+          layout: widget.layout,
+          room: room.id,
+          thread: state.threadRootId,
+          focus: state.focusEventId,
+          showOriginal:
+              !widget.controller.isThreadPane ||
+              !widget.controller.timeline.value.messages.any(
+                (m) => m.eventId == state.threadRootId,
+              ),
+        ),
       );
     }
     return ListenableBuilder(
@@ -425,6 +495,7 @@ class _ConversationViewState extends State<ConversationView> {
           );
           final reversed = _position.reversedMessages;
           _position.viewportHeight = constraints.maxHeight;
+          _position.overlay = overlay;
           final firstUnread = widget.controller.unreadDivider.value;
           final hit = widget.controller.selectedSearchResult.value;
           final selectedEvent = hit?.roomId == room.id ? hit?.eventId : null;
@@ -449,10 +520,16 @@ class _ConversationViewState extends State<ConversationView> {
             Localizations.localeOf(context),
           );
           if (!_position.extents.hasShape(shape)) _position.preserve();
-          // Allow a permalink at either boundary to reach the viewport center.
-          final verticalPadding = state.isHistorical
-              ? constraints.maxHeight / 2
+          // Leave scrolling room to reveal an endpoint between the floating controls.
+          final visibleHeight = math.max(
+            0.0,
+            constraints.maxHeight - overlay.vertical,
+          );
+          final endPadding = state.isHistorical
+              ? visibleHeight / 2
               : TimelineLayout.verticalPadding;
+          final topPadding = overlay.top + endPadding,
+              bottomPadding = overlay.bottom + endPadding;
           _position.extents.configure(
             reversed,
             shape,
@@ -468,7 +545,7 @@ class _ConversationViewState extends State<ConversationView> {
                         timestamps.height,
                       )) +
                 chat.rowPadding * 2,
-            bottomPadding: verticalPadding,
+            bottomPadding: bottomPadding,
           );
           final request = widget.controller.messageReveal.value;
           final notificationIndex =
@@ -482,13 +559,18 @@ class _ConversationViewState extends State<ConversationView> {
               ? _position.extents.paddingToCenter(
                   notificationIndex,
                   constraints.maxHeight,
+                  coveredTop: overlay.top,
+                  coveredBottom: overlay.bottom,
                 )
-              : (top: verticalPadding, bottom: verticalPadding);
+              : (top: topPadding, bottom: bottomPadding);
           _reportVisible();
           return SizedBox(
             key: _viewportKey,
             child: NotificationListener<Notification>(
               onNotification: (notification) {
+                if (notification is ScrollNotification) {
+                  _trackHeader(notification);
+                }
                 if (notification is SizeChangedLayoutNotification) {
                   _position.preserve();
                   _reportVisible();
@@ -540,6 +622,7 @@ class _ConversationViewState extends State<ConversationView> {
                           )),
                           controller: _scroll,
                           messages: reversed,
+                          shrinkWrap: widget.alignShortHistoryToTop,
                           extents: _position.extents,
                           revision: (
                             state.messages,
@@ -556,13 +639,17 @@ class _ConversationViewState extends State<ConversationView> {
                             TimelineLayout.messageRightPadding - 20,
                             padding.bottom,
                           ),
-                          history: SelectionContainer.disabled(
-                            child: _historyControl(
-                              context,
-                              nameWidth,
-                              timestamps.width,
-                            ),
-                          ),
+                          history:
+                              widget.alignShortHistoryToTop &&
+                                  !state.canLoadEarlier
+                              ? const SizedBox.shrink()
+                              : SelectionContainer.disabled(
+                                  child: _historyControl(
+                                    context,
+                                    nameWidth,
+                                    timestamps.width,
+                                  ),
+                                ),
                           itemBuilder: (context, index) {
                             final message = reversed[index];
                             return TimelineSelectionRow(
@@ -734,7 +821,7 @@ class _ConversationViewState extends State<ConversationView> {
                     ),
                   if (_awayFromLatest)
                     Positioned(
-                      bottom: 8,
+                      bottom: 8 + overlay.bottom,
                       right: 20,
                       child: BloatSecondaryButton.icon(
                         onPressed: () {
@@ -837,6 +924,75 @@ class _ConversationViewState extends State<ConversationView> {
     }
   }
 
+  Widget _mobileTimeline(BuildContext context, Widget composer) {
+    final hidden = _headerHidden && !MediaQuery.accessibleNavigationOf(context);
+    final inset = MobileThreadNavigation.maybeOf(context)!.bottomInset;
+    final heading = AnimatedSlide(
+      offset: hidden ? const Offset(0, -1) : Offset.zero,
+      duration: GlassTheme.reduceMotionOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      onEnd: _reportVisible,
+      child: SizeChangedLayoutNotifier(
+        child: Column(
+          key: _headerKey,
+          mainAxisSize: MainAxisSize.min,
+          children: [widget.mobileHeader!, ?widget.mobileOrigin?.call(!hidden)],
+        ),
+      ),
+    );
+    _reportVisible();
+    return NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (_) {
+        _reportVisible();
+        return false;
+      },
+      child: ClipRect(
+        child: ColoredBox(
+          color: GlassTheme.of(context).palette.background,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: _buildTimeline(
+                  context,
+                  EdgeInsets.only(
+                    top: hidden ? 0 : _headerHeight,
+                    bottom: _composerHeight,
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  ignoring: hidden,
+                  child: ExcludeFocus(
+                    excluding: hidden,
+                    child: ExcludeSemantics(excluding: hidden, child: heading),
+                  ),
+                ),
+              ),
+              Positioned(
+                bottom: 0,
+                left: 0,
+                right: 0,
+                child: SizeChangedLayoutNotifier(
+                  child: Padding(
+                    key: _composerKey,
+                    padding: EdgeInsets.only(bottom: math.max(4, inset)),
+                    child: composer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = BloatTheme.of(context).colors;
@@ -882,6 +1038,14 @@ class _ConversationViewState extends State<ConversationView> {
       );
     }
 
+    final composer = MessageComposer(
+      key: ValueKey('composer-${state.draftKey}'),
+      draftKey: state.draftKey,
+      active: widget.visible,
+      threadRootId: state.threadRootId,
+      controller: widget.controller,
+      room: room,
+    );
     return Column(
       children: [
         if (widget.showHeader)
@@ -1216,20 +1380,17 @@ class _ConversationViewState extends State<ConversationView> {
                       },
                     ),
                   ),
-                Expanded(
-                  child: ColoredBox(
-                    color: GlassTheme.of(context).palette.background,
-                    child: _buildTimeline(context),
+                if (widget.mobileHeader != null)
+                  Expanded(child: _mobileTimeline(context, composer))
+                else ...[
+                  Expanded(
+                    child: ColoredBox(
+                      color: GlassTheme.of(context).palette.background,
+                      child: _buildTimeline(context),
+                    ),
                   ),
-                ),
-                MessageComposer(
-                  key: ValueKey('composer-${state.draftKey}'),
-                  draftKey: state.draftKey,
-                  active: widget.visible,
-                  threadRootId: state.threadRootId,
-                  controller: widget.controller,
-                  room: room,
-                ),
+                  composer,
+                ],
               ],
             ),
           ),

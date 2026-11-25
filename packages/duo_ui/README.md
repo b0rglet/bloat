@@ -34,8 +34,13 @@ Read the current snapshot with `DuoLayoutScope.of(context)`. Geometry uses logic
 | API | When to use it |
 | --- | --- |
 | `panesIn(contentBounds)` | Get the rectangles on either side of a division that spans the content. A flat view returns the supplied rectangle. |
+| `DuoSafeCenter(child: panel)` | Center a dialog-sized panel in a full-screen view or fold pane. Supply the whole viewport so the widget can account for system controls and the keyboard once. |
+| `DuoSafeAlign(alignment: ..., child: panel)` | Place edge notices or action sheets in the same coordinate system. The optional `anchorPoint` selects the pane nearest the control that opened a popup. |
+| `clearRectsIn(pane)` | Find all maximal rectangles free of cameras and folds within a pane. These rectangles can overlap. |
 | `clearRunsIn(barBounds, axis)` | Find uninterrupted segments of a custom control strip around cameras and folds. Place controls within segments large enough to hold them. |
+| `navigationBarIn(viewport, safeArea, thickness: …, minimumLength: …)` | Place a custom navigation bar below a reported system corner on either side, with room for its touch targets. Pass the full keyboard-visible viewport and its inset safe area in view coordinates. |
 | `occlusions`, `divisions` | Inspect active rectangles for custom placement. The package clips them to the view and preserves UIKit’s margins. |
+| `hingeStatus` | Read UIKit’s reported hinge status. A view without hinge data reports `unknown`. Orientation policy belongs to the host app. |
 | `viewSize`, `supportsReservedRegions` | Distinguish the initial empty snapshot, an older SDK/runtime, and a supported view with zero active regions. |
 
 For a nested panel, pass its bounds in view coordinates, including its offset from safe areas or navigation chrome. Flutter’s `SafeArea` and `MediaQuery.viewInsetsOf` continue to handle screen edges and the keyboard. The native observer reads regions during UIKit constraint updates so changes at a fixed view size can reach Flutter. [UIKit reserved regions](https://developer.apple.com/documentation/uikit/uiview/reservedregion)
@@ -62,7 +67,7 @@ The device tests build a temporary stock Flutter iOS host. On an ordinary iPhone
 tool/test_ios.sh DEVICE_ID --dart-define=DUO_TEST_ROTATION=true
 ```
 
-For the Duo simulator, set its posture before launch and specify the expected result. Repeat with `horizontal` and `flat` to check the other postures.
+For the Duo simulator, select **Partially Open** in Device Hub and rotate the device until the fold runs vertically. Run the test below. Use **Rotate Right** to turn the fold horizontally and repeat with `horizontal`. Select **Open** and repeat with `flat`. Device Hub drives the actual simulated device orientation. [Apple’s simulator controls](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub)
 
 ```sh
 tool/test_ios.sh DUO_DEVICE_ID --dart-define=DUO_EXPECT_REGIONS=true --dart-define=DUO_EXPECT_FOLD=vertical

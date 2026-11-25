@@ -41,8 +41,10 @@ class RouterDesktop extends TestDesktop {
   final configurationAttempts = <Map<String, dynamic>>[];
   Future<void>? suspensionGate;
   bool failSuspension = false;
+  void Function(int count)? onBadge;
   @override
   Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
+    if (method == 'badge') onBadge?.call(args!['count'] as int);
     if (method == 'accounts') await accountsGate;
     if (method == 'accountPreferences') {
       configurationAttempts.add(Map.of(args!));
@@ -274,9 +276,13 @@ void main() {
   test('mute, badges, privacy and logout affect only their account', () async {
     setUpFixture();
     await attachBoth();
+    final combinedBadge = Completer<void>();
+    desktop.onBadge = (count) {
+      if (count == 8 && !combinedBadge.isCompleted) combinedBadge.complete();
+    };
     counts(a, 3);
     counts(b, 5);
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await combinedBadge.future.timeout(const Duration(seconds: 5));
     expect(desktop.calls.where((c) => c.$1 == 'badge').last.$2!['count'], 8);
     counts(a, 3, muted: true);
     incoming(aBackend, 'muted', root: 'thread');

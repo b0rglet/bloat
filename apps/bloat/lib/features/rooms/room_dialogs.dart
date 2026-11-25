@@ -9,6 +9,7 @@ import '../../core/room_directory_backend.dart';
 import '../../core/room_features_backend.dart';
 import '../../core/thread_backend.dart';
 import 'room_directory_dialog.dart';
+import 'mobile_room_details.dart';
 import 'conversation_tools_dialog.dart';
 import '../../core/conversation_tools_backend.dart';
 import 'room_discovery_dialog.dart';
@@ -269,6 +270,7 @@ class RoomDetailsDialog extends StatefulWidget {
     required this.controller,
     required this.room,
     this.embedded = false,
+    this.mobile = false,
     this.onThreads,
     this.onMembers,
     this.onMedia,
@@ -276,7 +278,7 @@ class RoomDetailsDialog extends StatefulWidget {
   });
   final ChatController controller;
   final ChatRoom room;
-  final bool embedded;
+  final bool embedded, mobile;
   final VoidCallback? onThreads, onMembers, onMedia;
   final VoidCallback Function()? onBeginOperation;
   @override
@@ -366,222 +368,248 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
-  }) => BloatListRow(
-    key: ValueKey('room-info-$id'),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-    leading: Icon(icon, size: 20),
-    title: Text(
-      title,
-      textAlign: TextAlign.start,
-      style: BloatTheme.of(context).text.title,
-    ),
-    subtitle: Text(
-      subtitle,
-      textAlign: TextAlign.start,
-      style: BloatTheme.of(context).text.small
-          .copyWith(fontWeight: FontWeight.w400, height: 1.4),
-    ),
-    trailing: Icon(
-      CupertinoIcons.chevron_right,
-      size: 13,
-      color: BloatTheme.of(context).colors.secondaryText,
-    ),
-    onTap: _busy ? null : onTap,
-  );
+  }) => widget.mobile
+      ? CupertinoListTile(
+          key: ValueKey('room-info-$id'),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+          leading: Icon(
+            icon,
+            size: 20,
+            color: BloatTheme.of(context).colors.accent,
+          ),
+          title: Text(
+            title,
+            style: BloatTheme.of(context).text.body.copyWith(fontSize: 16),
+          ),
+          trailing: const CupertinoListTileChevron(),
+          onTap: _busy ? null : onTap,
+        )
+      : BloatListRow(
+          key: ValueKey('room-info-$id'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          leading: Icon(icon, size: 20),
+          title: Text(
+            title,
+            textAlign: TextAlign.start,
+            style: BloatTheme.of(context).text.title,
+          ),
+          subtitle: Text(
+            subtitle,
+            textAlign: TextAlign.start,
+            style: BloatTheme.of(context).text.small
+                .copyWith(fontWeight: FontWeight.w400, height: 1.4),
+          ),
+          trailing: Icon(
+            CupertinoIcons.chevron_right,
+            size: 13,
+            color: BloatTheme.of(context).colors.secondaryText,
+          ),
+          onTap: _busy ? null : onTap,
+        );
+
+  List<Widget> _links(BuildContext context) => [
+    if (widget.onThreads != null)
+      _navigationRow(
+        id: 'threads',
+        icon: CupertinoIcons.bubble_left_bubble_right,
+        title: 'Threads',
+        subtitle: 'Browse conversations in this room',
+        onTap: widget.onThreads!,
+      ),
+    if (widget.controller.accountBackend is ConversationToolsBackend) ...[
+      _navigationRow(
+        id: 'notifications',
+        icon: CupertinoIcons.bell,
+        title: 'Room notifications',
+        subtitle: 'Messages, mentions and mute',
+        onTap: () => showConversationTool(
+          context,
+          widget.controller,
+          widget.room,
+          RoomTool.notifications,
+        ),
+      ),
+      _navigationRow(
+        id: 'policy',
+        icon: CupertinoIcons.lock,
+        title: 'Access and permissions',
+        subtitle: 'Membership, history and power levels',
+        onTap: () => showConversationTool(
+          context,
+          widget.controller,
+          widget.room,
+          RoomTool.policy,
+        ),
+      ),
+      _navigationRow(
+        id: 'pins',
+        icon: CupertinoIcons.pin,
+        title: 'Pinned messages',
+        subtitle: 'Open a shared room pin',
+        onTap: () => showConversationTool(
+          context,
+          widget.controller,
+          widget.room,
+          RoomTool.pins,
+          onOpenedPin: () {
+            if (!mounted || widget.embedded) return;
+            final route = ModalRoute.of(context);
+            if (route == null || route.isFirst || !route.isActive) {
+              return;
+            }
+            final navigator = Navigator.of(context);
+            if (route.isCurrent) {
+              navigator.pop();
+            } else {
+              navigator.removeRoute(route);
+            }
+          },
+        ),
+      ),
+    ],
+    if (widget.controller.backend is RoomDirectoryBackend) ...[
+      _navigationRow(
+        id: 'members',
+        icon: CupertinoIcons.person_2,
+        title: widget.embedded ? 'People' : 'Members and room settings…',
+        subtitle: 'Members and room settings',
+        onTap:
+            widget.onMembers ??
+            () => _roomDialog<void>(
+              context,
+              widget.controller,
+              (_) => RoomDirectoryDialog(
+                controller: widget.controller,
+                backend: widget.controller.backend as RoomDirectoryBackend,
+                room: widget.room,
+              ),
+            ),
+      ),
+    ],
+    if (widget.onMedia != null)
+      _navigationRow(
+        id: 'media',
+        icon: CupertinoIcons.photo_on_rectangle,
+        title: 'Shared media',
+        subtitle: 'Photos, videos and files',
+        onTap: widget.onMedia!,
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
-    child: _frame(
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (widget.embedded) ...[
-                Center(
-                  child: Container(
-                    width: 60,
-                    height: 60,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: BloatTheme.of(context).colors.accent
-                          .withValues(alpha: .12),
-                    ),
-                    child: Icon(
-                      CupertinoIcons.bubble_left_bubble_right,
-                      color: BloatTheme.of(context).colors.accent,
-                      size: 28,
-                    ),
+    child: widget.mobile
+        ? MobileRoomDetails(
+            room: widget.room,
+            links: _links(context),
+            busy: _busy,
+            error: _error,
+            onLeave: widget.controller.canManageRooms ? _leave : null,
+          )
+        : _desktopDetails(context),
+  );
+
+  Widget _desktopDetails(BuildContext context) => _frame(
+    content: SizedBox(
+      width: 440,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.embedded) ...[
+              Center(
+                child: Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: BloatTheme.of(context).colors.accent
+                        .withValues(alpha: .12),
+                  ),
+                  child: Icon(
+                    CupertinoIcons.bubble_left_bubble_right,
+                    color: BloatTheme.of(context).colors.accent,
+                    size: 28,
                   ),
                 ),
-                const SizedBox(height: 14),
-                Center(
-                  child: Text(
-                    widget.room.name,
-                    textAlign: TextAlign.center,
-                    style: BloatTheme.of(context).text.heading,
-                  ),
-                ),
-                const SizedBox(height: 20),
-              ],
-              if (widget.room.topic.isNotEmpty) ...[
-                Text(widget.room.topic),
-                const SizedBox(height: 16),
-              ],
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    widget.room.encrypted
-                        ? CupertinoIcons.lock
-                        : CupertinoIcons.lock_open,
-                    size: 16,
-                    color: BloatTheme.of(context).colors.secondaryText,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.room.encrypted
-                          ? 'This room uses end-to-end encryption.'
-                          : 'This room is not end-to-end encrypted.',
-                      style: BloatTheme.of(context).text.small
-                          .copyWith(height: 1.5),
-                    ),
-                  ),
-                ],
               ),
-              const SizedBox(height: 24),
-              if (widget.onThreads != null)
-                _navigationRow(
-                  id: 'threads',
-                  icon: CupertinoIcons.bubble_left_bubble_right,
-                  title: 'Threads',
-                  subtitle: 'Browse conversations in this room',
-                  onTap: widget.onThreads!,
+              const SizedBox(height: 14),
+              Center(
+                child: Text(
+                  widget.room.name,
+                  textAlign: TextAlign.center,
+                  style: BloatTheme.of(context).text.heading,
                 ),
-              if (widget.controller.accountBackend
-                  is ConversationToolsBackend) ...[
-                _navigationRow(
-                  id: 'notifications',
-                  icon: CupertinoIcons.bell,
-                  title: 'Room notifications',
-                  subtitle: 'Messages, mentions and mute',
-                  onTap: () => showConversationTool(
-                    context,
-                    widget.controller,
-                    widget.room,
-                    RoomTool.notifications,
-                  ),
-                ),
-                _navigationRow(
-                  id: 'policy',
-                  icon: CupertinoIcons.lock,
-                  title: 'Access and permissions',
-                  subtitle: 'Membership, history and power levels',
-                  onTap: () => showConversationTool(
-                    context,
-                    widget.controller,
-                    widget.room,
-                    RoomTool.policy,
-                  ),
-                ),
-                _navigationRow(
-                  id: 'pins',
-                  icon: CupertinoIcons.pin,
-                  title: 'Pinned messages',
-                  subtitle: 'Open a shared room pin',
-                  onTap: () => showConversationTool(
-                    context,
-                    widget.controller,
-                    widget.room,
-                    RoomTool.pins,
-                    onOpenedPin: () {
-                      if (!mounted || widget.embedded) return;
-                      final route = ModalRoute.of(context);
-                      if (route == null || route.isFirst || !route.isActive) {
-                        return;
-                      }
-                      final navigator = Navigator.of(context);
-                      if (route.isCurrent) {
-                        navigator.pop();
-                      } else {
-                        navigator.removeRoute(route);
-                      }
-                    },
-                  ),
-                ),
-              ],
-              if (widget.controller.backend is RoomDirectoryBackend) ...[
-                _navigationRow(
-                  id: 'members',
-                  icon: CupertinoIcons.person_2,
-                  title: widget.embedded
-                      ? 'People'
-                      : 'Members and room settings…',
-                  subtitle: 'Members and room settings',
-                  onTap:
-                      widget.onMembers ??
-                      () => _roomDialog<void>(
-                        context,
-                        widget.controller,
-                        (_) => RoomDirectoryDialog(
-                          controller: widget.controller,
-                          backend:
-                              widget.controller.backend as RoomDirectoryBackend,
-                          room: widget.room,
-                        ),
-                      ),
-                ),
-              ],
-              if (widget.onMedia != null)
-                _navigationRow(
-                  id: 'media',
-                  icon: CupertinoIcons.photo_on_rectangle,
-                  title: 'Shared media',
-                  subtitle: 'Photos, videos and files',
-                  onTap: widget.onMedia!,
-                ),
-              const SizedBox(height: 24),
-              Text('Room ID', style: BloatTheme.of(context).text.small),
-              const SizedBox(height: 6),
-              BloatSelectableText(
-                widget.room.id,
-                style: BloatTheme.of(context).text.small
-                    .copyWith(fontSize: 11, height: 1.5),
               ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: BloatTheme.of(context).colors.error,
-                      ),
-                    ),
-                  ),
-                ),
+              const SizedBox(height: 20),
             ],
-          ),
+            if (widget.room.topic.isNotEmpty) ...[
+              Text(widget.room.topic),
+              const SizedBox(height: 16),
+            ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  widget.room.encrypted
+                      ? CupertinoIcons.lock
+                      : CupertinoIcons.lock_open,
+                  size: 16,
+                  color: BloatTheme.of(context).colors.secondaryText,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    widget.room.encrypted
+                        ? 'This room uses end-to-end encryption.'
+                        : 'This room is not end-to-end encrypted.',
+                    style: BloatTheme.of(context).text.small
+                        .copyWith(height: 1.5),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            ..._links(context),
+            const SizedBox(height: 24),
+            Text('Room ID', style: BloatTheme.of(context).text.small),
+            const SizedBox(height: 6),
+            BloatSelectableText(
+              widget.room.id,
+              style: BloatTheme.of(context).text.small
+                  .copyWith(fontSize: 11, height: 1.5),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: BloatTheme.of(context).colors.error,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
-      actions: [
-        if (widget.controller.canManageRooms)
-          BloatTextButton.icon(
-            key: const ValueKey('leave-room'),
-            onPressed: _busy ? null : _leave,
-            icon: const Icon(CupertinoIcons.arrow_right_square, size: 18),
-            label: const Text('Leave room'),
-          ),
-        BloatTextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('Done'),
-        ),
-      ],
     ),
+    actions: [
+      if (widget.controller.canManageRooms)
+        BloatTextButton.icon(
+          key: const ValueKey('leave-room'),
+          onPressed: _busy ? null : _leave,
+          icon: const Icon(CupertinoIcons.arrow_right_square, size: 18),
+          label: const Text('Leave room'),
+        ),
+      BloatTextButton(
+        onPressed: _busy ? null : () => Navigator.pop(context),
+        child: const Text('Done'),
+      ),
+    ],
   );
 }

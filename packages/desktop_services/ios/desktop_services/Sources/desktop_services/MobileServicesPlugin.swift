@@ -4,7 +4,7 @@ import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
-public final class MobileServicesPlugin: NSObject, FlutterPlugin,
+public final class MobileServicesPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
   ASWebAuthenticationPresentationContextProviding,
   UIDocumentPickerDelegate, PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate
 {
@@ -13,14 +13,44 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin,
   private var browserID: UUID?
   private var browserReply: FlutterResult?
   private var selection: FlutterResult?
+  private var activePicker: UIViewController?
+  private var displayObserver: NSObjectProtocol?
   private let io = DispatchQueue(label: "desktop_services.ios.files")
   private var sources: [String: SelectedFile] = [:]  // accessed on io
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
       name: "dev.slopbot.desktop_services/methods", binaryMessenger: registrar.messenger())
-    registrar.addMethodCallDelegate(MobileServicesPlugin(), channel: channel)
+    let plugin = MobileServicesPlugin()
+    registrar.addMethodCallDelegate(plugin, channel: channel)
+    FlutterEventChannel(name: "dev.slopbot.desktop_services/events", binaryMessenger: registrar.messenger())
+      .setStreamHandler(plugin)
   }
+
+  public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    stopWatchingDisplay()
+    let publish = {
+      events(["type": "displayPreferences", "reduceTransparency": UIAccessibility.isReduceTransparencyEnabled])
+    }
+    displayObserver = NotificationCenter.default.addObserver(
+      forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+      object: nil, queue: .main
+    ) { _ in publish() }
+    publish()
+    return nil
+  }
+
+  public func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    stopWatchingDisplay()
+    return nil
+  }
+
+  private func stopWatchingDisplay() {
+    if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
+    displayObserver = nil
+  }
+
+  deinit { stopWatchingDisplay() }
 
   private var presenter: UIViewController? {
     let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -37,6 +67,8 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin,
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
+    case "display.preferences":
+      result(["reduceTransparency": UIAccessibility.isReduceTransparencyEnabled])
     case "capabilities":
       result(["authentication": true])
     case "authentication.start": authenticate(args, result)
@@ -67,8 +99,9 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin,
         picker = files
       }
       selection = result
-      picker.presentationController?.delegate = self
+      activePicker = picker
       controller.present(picker, animated: true)
+      picker.presentationController?.delegate = self
     case "files.closeRead":
       io.async {
         if let id = args["id"] as? String { self.sources.removeValue(forKey: id) }
@@ -156,10 +189,20 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin,
     reply?(value)
   }
 
+  // UIKit may report dismissal after a delegate has already delivered the
+  // selection. Only the first callback from this presentation owns the reply.
+  private func claim(_ picker: UIViewController) -> Bool {
+    guard activePicker === picker else { return false }
+    activePicker = nil
+    return true
+  }
+
   public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    guard claim(controller) else { return }
     finish([])
   }
   public func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    guard claim(presentationController.presentedViewController) else { return }
     finish([])
   }
 
@@ -231,6 +274,7 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin,
   public func documentPicker(
     _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
   ) {
+    guard claim(controller) else { return }
     guard urls.count <= 4 else {
       finish(failure("invalidInput", "Choose up to four files."))
       return
@@ -245,6 +289,7 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin,
   }
 
   public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    guard claim(picker) else { return }
     picker.dismiss(animated: true)
     func load(_ index: Int, _ files: [SelectedFile]) {
       guard index < results.count else {

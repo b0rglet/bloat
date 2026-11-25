@@ -4,6 +4,7 @@ import 'package:glass/glass.dart';
 
 import '../../app/glass_widgets.dart';
 import '../../app/message_warning_icon.dart';
+import '../../app/mobile_sheet.dart';
 import '../../app/native_widgets.dart';
 import '../../app/symbols.dart';
 import '../../core/account_navigation.dart';
@@ -22,10 +23,16 @@ Future<void> showCachedSearch(
   BuildContext context,
   ChatController controller, {
   AccountNavigation? navigation,
+  bool conversationOnly = false,
+  String? threadRoot,
 }) async {
+  assert(threadRoot == null || conversationOnly);
   final backend = controller.backend;
   if (backend is! CachedSearchBackend) return;
-  final room = controller.timeline.value.room;
+  final room = conversationOnly
+      ? controller.selection.value
+      : controller.timeline.value.room;
+  if (conversationOnly && room == null) return;
   final accountId = navigation?.accounts
       .where((account) => identical(account.controller, controller))
       .firstOrNull
@@ -33,20 +40,29 @@ Future<void> showCachedSearch(
   final reveal = controller.obscureConversation();
   Object? result;
   try {
-    result = await showBloatDialog<Object>(
-      context: context,
-      builder: (_) => CachedSearchDialog(
-        backend: backend as CachedSearchBackend,
-        controller: controller,
-        room: room,
-        navigation: navigation,
-        accountId: accountId,
-      ),
+    Widget dialog(BuildContext _) => CachedSearchDialog(
+      backend: backend as CachedSearchBackend,
+      controller: controller,
+      room: room,
+      navigation: navigation,
+      accountId: accountId,
+      conversationOnly: conversationOnly,
+      threadRoot: threadRoot,
     );
+    result =
+        conversationOnly && GlassTheme.platformOf(context) == TargetPlatform.iOS
+        ? await showBloatActionSheet<Object>(context: context, builder: dialog)
+        : await showBloatDialog<Object>(context: context, builder: dialog);
   } finally {
     reveal();
   }
   if (result == null) return;
+  if (conversationOnly &&
+      (controller.selection.value?.id != room?.id ||
+          threadRoot != null &&
+              controller.threadTargetRoot.value != threadRoot)) {
+    return;
+  }
   if (result case (String accountId, CachedMessageMatch match)) {
     try {
       await navigation!.openRoom(
@@ -74,6 +90,12 @@ Future<void> showCachedSearch(
       throw const ChatFailure(
         'This conversation is no longer available in this account.',
       );
+    }
+    if (threadRoot != null && match.eventId == threadRoot) {
+      // The original has its own pinned row and reveal indicator in a thread.
+      controller.clearSearchHighlight();
+      await controller.openThread(rooms.first, threadRoot, eventId: threadRoot);
+      return;
     }
     await controller.navigateToCachedEvent(
       rooms.first,
@@ -114,13 +136,16 @@ class CachedSearchDialog extends StatefulWidget {
     super.key,
     this.backend,
     this.initialAllAccounts = false,
+    this.conversationOnly = false,
+    this.threadRoot,
     this.room,
     this.navigation,
     this.accountId,
     this.controller,
   });
   final CachedSearchBackend? backend;
-  final bool initialAllAccounts;
+  final bool initialAllAccounts, conversationOnly;
+  final String? threadRoot;
   final ChatRoom? room;
   final AccountNavigation? navigation;
   final String? accountId;
@@ -142,6 +167,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   List<CachedMessageMatch>? _singlePageRows;
   String? _error;
   bool _allRooms = false, _searching = false;
+  double _previousViewportHeight = 0;
   int _generation = 0;
   bool _allAccounts = false;
   bool _loadingMore = false, _pageCheckScheduled = false;
@@ -299,7 +325,8 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     if (oldWidget.navigation != widget.navigation ||
         oldWidget.backend != widget.backend ||
         oldWidget.accountId != widget.accountId ||
-        oldWidget.room?.id != widget.room?.id) {
+        oldWidget.room?.id != widget.room?.id ||
+        oldWidget.threadRoot != widget.threadRoot) {
       oldWidget.navigation?.removeListener(_accountsChanged);
       _observeAccounts();
       _accountId = widget.accountId;
@@ -505,6 +532,9 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
 
   void _changed(String input, {bool immediate = false, bool preserve = false}) {
     final query = _query = input.trim();
+    if (_scroll.hasClients && _scroll.position.hasViewportDimension) {
+      _previousViewportHeight = _scroll.position.viewportDimension;
+    }
     if (!preserve && _scroll.hasClients) _scroll.jumpTo(0);
     _debounce?.cancel();
     unawaited(_subscription?.cancel());
@@ -604,7 +634,10 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                     if (snapshot.complete &&
                         snapshot.limited &&
                         snapshot.searchId != 0 &&
-                        (restoring || page.results.isEmpty)) {
+                        (restoring ||
+                            page.results.isEmpty ||
+                            widget.threadRoot != null &&
+                                page.results.length < 30)) {
                       unawaited(_loadMore());
                     } else {
                       _checkNextPage();
@@ -814,6 +847,23 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   }
 
   CachedSearchSnapshot _mergeSinglePage(CachedSearchSnapshot incoming) {
+    // Filter each incoming page once, before retaining rows. Keep the native
+    // cursor even if this room page contained only matches from other threads.
+    if (widget.threadRoot case final root?) {
+      incoming = CachedSearchSnapshot(
+        results: [
+          for (final hit in incoming.results)
+            if (hit.eventId == root || hit.threadRoot == root) hit,
+        ],
+        scannedEvents: incoming.scannedEvents,
+        scannedRooms: incoming.scannedRooms,
+        complete: incoming.complete,
+        limited: incoming.limited,
+        searchId: incoming.searchId,
+        page: incoming.page,
+        pendingEvents: incoming.pendingEvents,
+      );
+    }
     final previous = _singlePage;
     if (previous == null ||
         incoming.searchId == 0 ||
@@ -868,355 +918,569 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => BloatDialog(
-    title: const Text('Search messages'),
-    content: SizedBox(
-      width: 620,
-      height: _canLoadRoomHistory ? 570 : 470,
+  Widget build(BuildContext context) {
+    final compact = widget.conversationOnly;
+    final sheet =
+        compact && GlassTheme.platformOf(context) == TargetPlatform.iOS;
+    const maxSheetHeight = 560.0;
+    // Once even the minimum tap targets fill the sheet, use the ordinary
+    // lazy viewport. Short result lists can size the sheet to their content.
+    final fitContents =
+        sheet &&
+        (_snapshot?.results.length ?? 0) * kMinInteractiveDimensionCupertino <
+            maxSheetHeight;
+    final historyActions =
+        _historyPaused ||
+        _loadingHistory ||
+        const DesktopServices().filesAvailable;
+    final scope = widget.threadRoot == null ? 'room' : 'thread';
+    final snapshot = _snapshot;
+    final matchCount = compact && snapshot != null && snapshot.complete
+        ? '${snapshot.results.length} ${snapshot.results.length == 1 ? 'match' : 'matches'}${snapshot.limited ? ' so far' : ''}'
+        : null;
+    void sort(bool oldest) {
+      if (oldest == _combined.oldestFirst) return;
+      _combined = CombinedSearchResults(oldestFirst: oldest);
+      _changed(_input.text, immediate: true);
+    }
+
+    void changeQuery(String input) {
+      if (input.trim() != _query) _changed(input);
+    }
+
+    void submitQuery(String input) {
+      if (_debounce?.isActive == true) _changed(input, immediate: true);
+    }
+
+    final content = SizedBox(
+      width: compact ? null : 620,
+      height: compact ? null : (_canLoadRoomHistory ? 570 : 470),
       child: Column(
+        mainAxisSize: sheet ? MainAxisSize.min : MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          BloatTextField(
-            key: const ValueKey('cached-search-query'),
-            controller: _input,
-            autofocus: true,
-            maxLength: 256,
-            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            placeholder: _canLoadRoomHistory
-                ? 'Search this room…'
-                : 'Search cached messages…',
-            leading: BloatSymbolIcon(BloatSymbol.search, size: 16),
-            onChanged: (input) {
-              if (input.trim() != _query) _changed(input);
-            },
-            onSubmitted: (value) {
-              if (_debounce?.isActive == true) _changed(value, immediate: true);
-            },
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: CustomScrollView(
-              controller: _scroll,
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (widget.navigation != null &&
-                          (_owners.length > 1 ||
-                              _allAccounts ||
-                              _backend == null &&
-                                  widget.navigation!.accounts.isNotEmpty)) ...[
-                        BloatMenuButton<String>(
-                          key: const ValueKey('search-account'),
-                          tooltip: 'Search account',
-                          icon: Text(
-                            _allAccounts ? 'All accounts' : _label(_accountId),
-                          ),
-                          itemBuilder: (_) => [
-                            const BloatMenuItem(
-                              value: '',
-                              child: Text('All accounts'),
-                            ),
-                            for (final id in _owners.keys)
-                              BloatMenuItem(
-                                value: id,
-                                enabled: _owners[id] != null,
-                                child: Text(_label(id)),
-                              ),
-                          ],
-                          onSelected: (id) {
-                            setState(() {
-                              _clearHistory();
-                              _allAccounts = id.isEmpty;
-                              if (id.isNotEmpty) _accountId = id;
-                              _allRooms = true;
-                            });
-                            _changed(_input.text);
-                          },
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                      if (!_allAccounts && _room != null)
-                        GlassSegmentedControl<bool>(
-                          selected: _allRooms,
-                          segments: {
-                            false: Text(
-                              _room!.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            true: const Text('All rooms'),
-                          },
-                          onChanged: (value) {
-                            setState(() {
-                              _clearHistory();
-                              _allRooms = value;
-                            });
-                            _changed(_input.text);
-                          },
-                        ),
-                      const SizedBox(height: 10),
-                      BloatMenuButton<bool>(
-                        key: const ValueKey('search-order'),
-                        tooltip: 'Sort results',
-                        icon: Text(
-                          _combined.oldestFirst
-                              ? 'Oldest first'
-                              : 'Newest first',
-                        ),
-                        itemBuilder: (_) => const [
-                          BloatMenuItem(
-                            value: false,
-                            child: Text('Newest first'),
-                          ),
-                          BloatMenuItem(
-                            value: true,
-                            child: Text('Oldest first'),
-                          ),
-                        ],
-                        onSelected: (oldest) {
-                          if (oldest == _combined.oldestFirst) return;
-                          _combined = CombinedSearchResults(
-                            oldestFirst: oldest,
-                          );
-                          _changed(_input.text, immediate: true);
-                        },
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _canLoadRoomHistory
-                            ? 'Search stays on this device. Older messages are fetched automatically from this room.'
-                            : 'Search stays on this device and covers cached text. Older history and messages without keys may be missing.',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      const SizedBox(height: 8),
-                      if (_canLoadRoomHistory) ...[
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 6,
-                          children: [
-                            if (_historyPaused)
-                              BloatSecondaryButton(
-                                onPressed: _loadHistory,
-                                child: const Text('Resume history search'),
-                              ),
-                            if (_loadingHistory)
-                              BloatTextButton(
-                                onPressed: _stopHistory,
-                                child: const Text('Cancel history loading'),
-                              ),
-                            if (const DesktopServices().filesAvailable)
-                              BloatTextButton(
-                                onPressed: _loadingHistory
-                                    ? null
-                                    : _exportHistory,
-                                child: const Text('Export cached text…'),
-                              ),
-                          ],
-                        ),
-                        if (_loadingHistory || _historyMessage != null) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            _loadingHistory
-                                ? 'Loading older history… ${_checkedEvents + (_historyProgress?.events ?? 0)} events checked'
-                                : _historyMessage!,
-                            style: BloatTheme.of(context).text.small,
-                          ),
-                        ],
-                        const SizedBox(height: 10),
-                      ],
-                      if (widget.navigation?.archiveError
-                          case final warning?) ...[
-                        Text(warning),
-                        if (widget.navigation?.retryArchives != null)
-                          BloatTextButton(
-                            onPressed: widget.navigation?.retryArchives,
-                            child: const Text('Retry archives'),
-                          ),
-                      ],
-                      if (_searching) const BloatProgress(),
-                      if (_error != null)
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            _error!,
-                            style: TextStyle(
-                              color: BloatTheme.of(context).colors.error,
-                            ),
-                          ),
-                        ),
-                      if (_error != null)
-                        BloatTextButton(
-                          onPressed: _retrySearch,
-                          child: const Text('Retry search'),
-                        ),
-                      if (!_searching && _error == null && _snapshot == null)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 20),
-                          child: Text(
-                            'Type at least two characters to search.',
-                          ),
-                        ),
-                      if (_snapshot case final snapshot?)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            snapshot.complete
-                                ? '${snapshot.results.length} ${snapshot.results.length == 1 ? 'match' : 'matches'} loaded · ${snapshot.scannedRooms} ${snapshot.scannedRooms == 1 ? 'room' : 'rooms'} searched · ${snapshot.scannedEvents} indexed messages on device'
-                                : _allAccounts && snapshot.results.isNotEmpty
-                                ? '${snapshot.results.length} matches so far · searching ${_pendingAccounts.length} more ${_pendingAccounts.length == 1 ? "account" : "accounts"}'
-                                : 'Preparing local search: ${snapshot.scannedEvents} indexed · ${snapshot.pendingEvents} stored changes remaining',
-                            key: const ValueKey('cached-search-coverage'),
-                            style: BloatTheme.of(context).text.small,
-                          ),
-                        ),
-                    ],
+          if (sheet)
+            MobileSheetHeader(
+              closeLabel: 'Close search',
+              closeAtEnd: true,
+              child: CupertinoTextField(
+                key: const ValueKey('cached-search-query'),
+                controller: _input,
+                autofocus: true,
+                autocorrect: false,
+                style: BloatTheme.of(context).text.body.copyWith(fontSize: 16),
+                placeholderStyle: BloatTheme.of(context).text.body.copyWith(
+                  fontSize: 16,
+                  color: BloatTheme.of(context).colors.secondaryText,
+                ),
+                maxLength: 256,
+                textInputAction: TextInputAction.search,
+                clearButtonMode: OverlayVisibilityMode.editing,
+                padding: const EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 8,
+                ),
+                prefix: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 10),
+                  child: Icon(
+                    CupertinoIcons.search,
+                    size: 17,
+                    color: BloatTheme.of(context).colors.secondaryText,
                   ),
                 ),
-                if (!_loadingMore &&
-                    _snapshot?.complete == true &&
-                    _snapshot?.results.isEmpty == true)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 20),
-                      child: Text(_emptyMessage),
-                    ),
+                decoration: BoxDecoration(
+                  color: CupertinoDynamicColor.resolve(
+                    CupertinoColors.tertiarySystemFill,
+                    context,
                   ),
-                if (_snapshot?.results.isNotEmpty == true)
-                  SliverList(
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      if (index.isOdd) return const BloatDivider(height: 1);
-                      index = index ~/ 2;
-                      final match = _snapshot!.results[index];
-                      final accountId = _allAccounts
-                          ? _resultAccounts[index]
-                          : _accountId;
-                      final owner = widget.navigation == null
-                          ? widget.controller
-                          : widget.navigation?.account(accountId)?.controller;
-                      final securityBackend =
-                          owner?.accountBackend ??
-                          (widget.navigation == null &&
-                                  widget.backend is ChatBackend
-                              ? widget.backend as ChatBackend
-                              : null);
-                      return GlassButton(
-                        key: ValueKey(
-                          '$accountId/${match.roomId}/${match.eventId}',
-                        ),
-                        borderRadius: BorderRadius.circular(6),
-                        style: GlassButtonStyle.plain,
-                        onPressed: () {
-                          final source = _owners[accountId];
-                          if (source is ArchivedHistoryBackend) {
-                            showBloatDialog<void>(
-                              context: context,
-                              builder: (_) => ArchivedMessageDialog(
-                                archive: source,
-                                match: match,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                placeholder: 'Search this $scope…',
+                onChanged: changeQuery,
+                onSubmitted: submitQuery,
+              ),
+            )
+          else
+            BloatTextField(
+              key: const ValueKey('cached-search-query'),
+              controller: _input,
+              autofocus: true,
+              maxLength: 256,
+              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              placeholder: compact || _canLoadRoomHistory
+                  ? 'Search this $scope…'
+                  : 'Search cached messages…',
+              leading: BloatSymbolIcon(BloatSymbol.search, size: 16),
+              onChanged: changeQuery,
+              onSubmitted: submitQuery,
+            ),
+          SizedBox(height: sheet ? 2 : 10),
+          Flexible(
+            fit: fitContents ? FlexFit.loose : FlexFit.tight,
+            child: ConstrainedBox(
+              // Keep the query still while replacing results after an edit or sort.
+              constraints: BoxConstraints(
+                minHeight: sheet && _searching && snapshot == null
+                    ? _previousViewportHeight
+                    : 0,
+              ),
+              child: CustomScrollView(
+                shrinkWrap: fitContents,
+                controller: _scroll,
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (widget.navigation != null &&
+                            (_owners.length > 1 ||
+                                _allAccounts ||
+                                _backend == null &&
+                                    widget
+                                        .navigation!
+                                        .accounts
+                                        .isNotEmpty)) ...[
+                          BloatMenuButton<String>(
+                            key: const ValueKey('search-account'),
+                            tooltip: 'Search account',
+                            icon: Text(
+                              _allAccounts
+                                  ? 'All accounts'
+                                  : _label(_accountId),
+                            ),
+                            itemBuilder: (_) => [
+                              const BloatMenuItem(
+                                value: '',
+                                child: Text('All accounts'),
                               ),
-                            );
-                          } else if (widget.navigation == null ||
-                              source != null) {
-                            Navigator.pop(
-                              context,
-                              accountId == null ? match : (accountId, match),
-                            );
-                          }
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (_allAccounts && accountId != null)
-                                Text(
-                                  _label(accountId),
-                                  style: BloatTheme.of(context).text.small,
+                              for (final id in _owners.keys)
+                                BloatMenuItem(
+                                  value: id,
+                                  enabled: _owners[id] != null,
+                                  child: Text(_label(id)),
                                 ),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      '${match.roomName} · ${match.senderId}',
-                                      textAlign: TextAlign.left,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                            ],
+                            onSelected: (id) {
+                              setState(() {
+                                _clearHistory();
+                                _allAccounts = id.isEmpty;
+                                if (id.isNotEmpty) _accountId = id;
+                                _allRooms = true;
+                              });
+                              _changed(_input.text);
+                            },
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (!compact && !_allAccounts && _room != null)
+                          GlassSegmentedControl<bool>(
+                            selected: _allRooms,
+                            segments: {
+                              false: Text(
+                                _room!.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              true: const Text('All rooms'),
+                            },
+                            onChanged: (value) {
+                              setState(() {
+                                _clearHistory();
+                                _allRooms = value;
+                              });
+                              _changed(_input.text);
+                            },
+                          ),
+                        if (compact)
+                          OverflowBar(
+                            alignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              CupertinoButton(
+                                key: const ValueKey('search-order'),
+                                padding: EdgeInsets.zero,
+                                onPressed: () => sort(!_combined.oldestFirst),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      CupertinoIcons.arrow_up_arrow_down,
+                                      size: 15,
                                     ),
-                                  ),
-                                  if (match.authenticity.warning
-                                      case final warning?) ...[
-                                    const SizedBox(width: 4),
-                                    MessageWarningIcon(
-                                      message: warning,
-                                      onPressed: () =>
-                                          showMessageSecurityDetails(
-                                            context,
-                                            authenticity: match.authenticity,
-                                            senderId: match.senderId,
-                                            backend: securityBackend,
-                                            controller: owner,
-                                          ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      _combined.oldestFirst
+                                          ? 'Oldest first'
+                                          : 'Newest first',
+                                      style: BloatTheme.of(context).text.small,
                                     ),
                                   ],
-                                ],
+                                ),
                               ),
-                              const SizedBox(height: 4),
-                              _SearchExcerpt(body: match.body, query: _query),
-                              const SizedBox(height: 4),
-                              Text(
-                                match.timestampKnown
-                                    ? bloatTimestamp(context, match.timestamp)
-                                    : 'Unknown message time',
-                                style: BloatTheme.of(context).text.small,
+                              if (sheet && matchCount != null)
+                                Text(
+                                  matchCount,
+                                  key: const ValueKey('cached-search-coverage'),
+                                  style: BloatTheme.of(context).text.small,
+                                ),
+                            ],
+                          )
+                        else ...[
+                          const SizedBox(height: 10),
+                          BloatMenuButton<bool>(
+                            key: const ValueKey('search-order'),
+                            tooltip: 'Sort results',
+                            icon: Text(
+                              _combined.oldestFirst
+                                  ? 'Oldest first'
+                                  : 'Newest first',
+                            ),
+                            itemBuilder: (_) => const [
+                              BloatMenuItem(
+                                value: false,
+                                child: Text('Newest first'),
+                              ),
+                              BloatMenuItem(
+                                value: true,
+                                child: Text('Oldest first'),
                               ),
                             ],
+                            onSelected: sort,
                           ),
-                        ),
-                      );
-                    }, childCount: _snapshot!.results.length * 2 - 1),
-                  ),
-                if (_snapshot?.limited == true &&
-                    (_allAccounts ||
-                        _error == null &&
-                            _snapshot!.searchId != 0 &&
-                            _backend is PagedCachedSearchBackend))
-                  SliverToBoxAdapter(
-                    child: BloatTextButton(
-                      key: const ValueKey('cached-search-load-more'),
-                      onPressed: _loadingMore || _searching ? null : _loadMore,
-                      child: Text(
-                        _loadingMore ? 'Loading matches…' : 'Load more matches',
-                      ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _canLoadRoomHistory
+                                ? 'Search stays on this device. Older messages are fetched automatically from this room.'
+                                : 'Search stays on this device and covers cached text. Older history and messages without keys may be missing.',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                        if (!sheet) const SizedBox(height: 8),
+                        if (_canLoadRoomHistory) ...[
+                          if (historyActions)
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 6,
+                              children: [
+                                if (_historyPaused)
+                                  BloatSecondaryButton(
+                                    onPressed: _loadHistory,
+                                    child: const Text('Resume history search'),
+                                  ),
+                                if (_loadingHistory)
+                                  BloatTextButton(
+                                    onPressed: _stopHistory,
+                                    child: const Text('Cancel history loading'),
+                                  ),
+                                if (const DesktopServices().filesAvailable)
+                                  BloatTextButton(
+                                    onPressed: _loadingHistory
+                                        ? null
+                                        : _exportHistory,
+                                    child: const Text('Export cached text…'),
+                                  ),
+                              ],
+                            ),
+                          if (_loadingHistory || _historyMessage != null) ...[
+                            if (historyActions) const SizedBox(height: 6),
+                            Text(
+                              _loadingHistory
+                                  ? 'Loading older history… ${_checkedEvents + (_historyProgress?.events ?? 0)} events checked'
+                                  : _historyMessage!,
+                              style: BloatTheme.of(context).text.small,
+                            ),
+                          ],
+                          if (!sheet ||
+                              historyActions ||
+                              _historyMessage != null)
+                            const SizedBox(height: 10),
+                        ],
+                        if (widget.navigation?.archiveError
+                            case final warning?) ...[
+                          Text(warning),
+                          if (widget.navigation?.retryArchives != null)
+                            BloatTextButton(
+                              onPressed: widget.navigation?.retryArchives,
+                              child: const Text('Retry archives'),
+                            ),
+                        ],
+                        if (_searching) const BloatProgress(),
+                        if (_error != null)
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              _error!,
+                              style: TextStyle(
+                                color: BloatTheme.of(context).colors.error,
+                              ),
+                            ),
+                          ),
+                        if (_error != null)
+                          BloatTextButton(
+                            onPressed: _retrySearch,
+                            child: const Text('Retry search'),
+                          ),
+                        if (!_searching && _error == null && _snapshot == null)
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              vertical: sheet ? 4 : 20,
+                            ),
+                            child: const Text(
+                              'Type at least two characters to search.',
+                            ),
+                          ),
+                        if (snapshot != null && !(sheet && matchCount != null))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              matchCount ??
+                                  (snapshot.complete
+                                      ? '${snapshot.results.length} ${snapshot.results.length == 1 ? 'match' : 'matches'} loaded · ${snapshot.scannedRooms} ${snapshot.scannedRooms == 1 ? 'room' : 'rooms'} searched · ${snapshot.scannedEvents} indexed messages on device'
+                                      : _allAccounts &&
+                                            snapshot.results.isNotEmpty
+                                      ? '${snapshot.results.length} matches so far · searching ${_pendingAccounts.length} more ${_pendingAccounts.length == 1 ? "account" : "accounts"}'
+                                      : 'Preparing local search: ${snapshot.scannedEvents} indexed · ${snapshot.pendingEvents} stored changes remaining'),
+                              key: const ValueKey('cached-search-coverage'),
+                              style: BloatTheme.of(context).text.small,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-              ],
+                  if (!_loadingMore &&
+                      _snapshot?.complete == true &&
+                      _snapshot?.results.isEmpty == true &&
+                      !(widget.threadRoot != null &&
+                          _snapshot!.limited &&
+                          _snapshot!.searchId != 0 &&
+                          _backend is PagedCachedSearchBackend))
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: sheet ? 4 : 20),
+                        child: Text(_emptyMessage),
+                      ),
+                    ),
+                  if (_snapshot?.results.isNotEmpty == true)
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        if (index.isOdd) return const BloatDivider(height: 1);
+                        index = index ~/ 2;
+                        final match = _snapshot!.results[index];
+                        final accountId = _allAccounts
+                            ? _resultAccounts[index]
+                            : _accountId;
+                        final owner = widget.navigation == null
+                            ? widget.controller
+                            : widget.navigation?.account(accountId)?.controller;
+                        final securityBackend =
+                            owner?.accountBackend ??
+                            (widget.navigation == null &&
+                                    widget.backend is ChatBackend
+                                ? widget.backend as ChatBackend
+                                : null);
+                        return GlassButton(
+                          key: ValueKey(
+                            '$accountId/${match.roomId}/${match.eventId}',
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                          style: GlassButtonStyle.plain,
+                          padding: sheet ? EdgeInsets.zero : null,
+                          onPressed: () {
+                            final source = _owners[accountId];
+                            if (source is ArchivedHistoryBackend) {
+                              showBloatDialog<void>(
+                                context: context,
+                                builder: (_) => ArchivedMessageDialog(
+                                  archive: source,
+                                  match: match,
+                                ),
+                              );
+                            } else if (widget.navigation == null ||
+                                source != null) {
+                              Navigator.pop(
+                                context,
+                                accountId == null ? match : (accountId, match),
+                              );
+                            }
+                          },
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              vertical: sheet ? 12 : 8,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (_allAccounts && accountId != null)
+                                  Text(
+                                    _label(accountId),
+                                    style: BloatTheme.of(context).text.small,
+                                  ),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        compact
+                                            ? match.senderId
+                                            : '${match.roomName} · ${match.senderId}',
+                                        textAlign: TextAlign.left,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    if (match.authenticity.warning
+                                        case final warning?) ...[
+                                      const SizedBox(width: 4),
+                                      MessageWarningIcon(
+                                        message: warning,
+                                        onPressed: () =>
+                                            showMessageSecurityDetails(
+                                              context,
+                                              authenticity: match.authenticity,
+                                              senderId: match.senderId,
+                                              backend: securityBackend,
+                                              controller: owner,
+                                            ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                DefaultTextStyle.merge(
+                                  style: sheet
+                                      ? BloatTheme.of(context).text.body
+                                            .copyWith(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.normal,
+                                            )
+                                      : null,
+                                  child: _SearchExcerpt(
+                                    body: match.body,
+                                    query: _query,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  match.timestampKnown
+                                      ? bloatTimestamp(context, match.timestamp)
+                                      : 'Unknown message time',
+                                  style: BloatTheme.of(context).text.small,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }, childCount: _snapshot!.results.length * 2 - 1),
+                    ),
+                  if (_snapshot?.limited == true &&
+                      (_allAccounts ||
+                          _error == null &&
+                              _snapshot!.searchId != 0 &&
+                              _backend is PagedCachedSearchBackend))
+                    SliverToBoxAdapter(
+                      child: BloatTextButton(
+                        key: const ValueKey('cached-search-load-more'),
+                        onPressed: _loadingMore || _searching
+                            ? null
+                            : _loadMore,
+                        child: Text(
+                          _loadingMore
+                              ? 'Loading matches…'
+                              : 'Load more matches',
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ],
       ),
-    ),
-    actions: [
-      if (_snapshot?.complete == true)
-        BloatTextButton(
-          onPressed: () {
-            if (_canLoadRoomHistory && _historyProgress?.reachedStart == true) {
-              _clearHistory();
-            }
-            _changed(_input.text);
-          },
-          child: const Text('Refresh results'),
+    );
+    if (sheet) {
+      return AnimatedSize(
+        alignment: Alignment.bottomCenter,
+        duration: GlassTheme.reduceMotionOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        child: MobileSheetSurface(
+          width: 560,
+          height: fitContents ? null : maxSheetHeight,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: maxSheetHeight),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: content,
+            ),
+          ),
         ),
-      BloatTextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Done'),
-      ),
-    ],
-  );
+      );
+    }
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.all(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 490, maxHeight: 560),
+          child: GlassSurface(
+            borderRadius: BorderRadius.circular(20),
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        namesRoute: true,
+                        header: true,
+                        child: Text(
+                          'Search $scope',
+                          style: BloatTheme.of(context).text.heading,
+                        ),
+                      ),
+                    ),
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      onPressed: () => Navigator.pop(context),
+                      child: const Icon(
+                        CupertinoIcons.xmark,
+                        size: 18,
+                        semanticLabel: 'Close search',
+                      ),
+                    ),
+                  ],
+                ),
+                Expanded(child: content),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return BloatDialog(
+      title: const Text('Search messages'),
+      content: content,
+      actions: [
+        if (_snapshot?.complete == true)
+          BloatTextButton(
+            onPressed: () {
+              if (_canLoadRoomHistory &&
+                  _historyProgress?.reachedStart == true) {
+                _clearHistory();
+              }
+              _changed(_input.text);
+            },
+            child: const Text('Refresh results'),
+          ),
+        BloatTextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
 }
 
 // Formatting a long paste can scan its entire body. Keep the excerpt for

@@ -18,12 +18,101 @@ DuoLayout layout({
 );
 
 void main() {
+  test('an app can place a side rail while UIKit prefers the bottom', () {
+    final snapshot = layout(occlusions: [const Rect.fromLTWH(820, 0, 80, 100)]);
+    Rect? bar([DuoBarEdge? edge]) => snapshot.navigationBarIn(
+      room,
+      room,
+      thickness: 62,
+      minimumLength: 88,
+      edge: edge,
+    );
+    expect(bar(DuoBarEdge.right), const Rect.fromLTRB(838, 100, 900, 600));
+    expect(bar(), const Rect.fromLTRB(0, 538, 900, 600));
+  });
+
+  test('a side bar fits under the system controls on either edge', () {
+    const size = Size(951, 669);
+    final viewport = Offset.zero & size;
+    for (final left in [false, true]) {
+      final safe = Rect.fromLTRB(left ? 84 : 0, 0, left ? 951 : 867, 635);
+      final side = left ? 0.0 : 867.0;
+      Rect? bar(List<Rect> occlusions) => DuoLayout(
+        viewSize: size,
+        supportsReservedRegions: true,
+        barEdge: left ? DuoBarEdge.left : DuoBarEdge.right,
+        occlusions: occlusions,
+      ).navigationBarIn(viewport, safe, thickness: 62, minimumLength: 88);
+      expect(
+        bar([Rect.fromLTWH(side, 0, 84, 124)]),
+        Rect.fromLTWH(side, 124, 84, 511),
+      );
+      // An unexplained inset or a full-height obstruction stays reserved.
+      final inner = Rect.fromLTWH(left ? 84 : 805, 0, 62, 635);
+      expect(bar([]), inner);
+      expect(bar([Rect.fromLTWH(side, 0, 84, 580)]), inner);
+    }
+  });
+  test(
+    'Flutter fold and camera bounds are merged with the current native view',
+    () {
+      const camera = Rect.fromLTWH(830, 0, 70, 90);
+      const hinge = Rect.fromLTWH(450, 0, 0, 600);
+      const cutout = DisplayFeature(
+        bounds: camera,
+        type: DisplayFeatureType.cutout,
+        state: DisplayFeatureState.unknown,
+      );
+      const folded = DisplayFeature(
+        bounds: hinge,
+        type: DisplayFeatureType.fold,
+        state: DisplayFeatureState.postureHalfOpened,
+      );
+      const flat = DisplayFeature(
+        bounds: hinge,
+        type: DisplayFeatureType.fold,
+        state: DisplayFeatureState.postureFlat,
+      );
+      final native = layout(occlusions: [camera]);
+      expect(
+        identical(native.forViewport(view, [cutout, flat]), native),
+        isTrue,
+      );
+      final merged = native.forViewport(view, [cutout, folded]);
+      expect(merged.divisions, [hinge]);
+      expect(merged.occlusions, [camera]);
+      final rotated = merged.forViewport(view.flipped, [folded]);
+      expect(rotated.viewSize, view.flipped);
+      expect(rotated.occlusions, isEmpty);
+      expect(rotated.divisions, [hinge]);
+    },
+  );
+
   test('a flat view has one pane even with an active inner camera', () {
     final snapshot = layout(
       occlusions: [const Rect.fromLTRB(860, -10, 950, 120)],
     );
     expect(snapshot.panesIn(room), [room]);
     expect(snapshot.occlusions, [const Rect.fromLTRB(860, 0, 900, 120)]);
+  });
+
+  test('clear rectangles preserve alternative placements around a camera and a partial fold', () {
+    const pane = Rect.fromLTRB(100, 50, 800, 550);
+    final snapshot = layout(
+      occlusions: const [Rect.fromLTRB(700, 0, 850, 100)],
+      divisions: const [Rect.fromLTRB(400, 50, 400, 300)],
+    );
+    expect(
+      snapshot.clearRectsIn(pane),
+      unorderedEquals(const [
+        Rect.fromLTRB(100, 50, 400, 550),
+        Rect.fromLTRB(400, 50, 700, 550),
+        Rect.fromLTRB(400, 100, 800, 550),
+        Rect.fromLTRB(100, 300, 800, 550),
+      ]),
+    );
+    expect(snapshot.clearRectsIn(Rect.zero), isEmpty);
+    expect(layout(occlusions: [room]).clearRectsIn(pane), isEmpty);
   });
 
   test('book posture splits an inset content area in view coordinates', () {
