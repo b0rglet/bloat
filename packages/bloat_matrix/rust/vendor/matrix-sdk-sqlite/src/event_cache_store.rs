@@ -92,9 +92,85 @@ struct Encryption {
     cipher: Option<StoreCipher>,
 }
 
+/// The identifying fields of an event with a chosen content and nothing else.
+#[derive(serde::Serialize)]
+struct ReducedEvent<'a> {
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    event_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sender: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    room_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin_server_ts: Option<MilliSecondsSinceUnixEpoch>,
+    content: &'a serde_json::value::RawValue,
+}
+
+/// A copy of `event` that the SDK can read back from the store. It first drops
+/// everything but the identifying fields and the content, because `unsigned`
+/// can bundle another sender's event. If that is not enough it drops the
+/// content as well.
+fn readable_copy(event: &TimelineEvent) -> Result<TimelineEvent> {
+    use serde_json::value::RawValue;
+    let raw = event.raw();
+    let text = |field| raw.get_field::<String>(field).ok().flatten();
+    let reduce = |content: &RawValue| -> Result<TimelineEvent> {
+        let reduced = ReducedEvent {
+            kind: text("type"),
+            event_id: text("event_id"),
+            sender: text("sender"),
+            room_id: text("room_id"),
+            state_key: text("state_key"),
+            origin_server_ts: raw.get_field("origin_server_ts").ok().flatten(),
+            content,
+        };
+        let mut copy = event.clone();
+        copy.replace_raw(ruma::serde::Raw::new(&reduced)?.cast_unchecked());
+        Ok(copy)
+    };
+    if let Ok(Some(content)) = raw.get_field::<Box<RawValue>>("content") {
+        let copy = reduce(&content)?;
+        if can_be_read_back(&serde_json::to_vec(&copy)?) {
+            return Ok(copy);
+        }
+    }
+    reduce(&RawValue::from_string("{}".to_owned())?)
+}
+
+/// Whether the SDK can deserialize this serialized event again, also where a
+/// derived document nests it deeper than the store does: the search index
+/// wraps a stored event in one more JSON level, and serde_json stops at 128.
+fn can_be_read_back(serialized: &[u8]) -> bool {
+    const EXTRA_LEVELS: usize = 8;
+    let mut nested = vec![b'['; EXTRA_LEVELS];
+    nested.extend_from_slice(serialized);
+    nested.resize(nested.len() + EXTRA_LEVELS, b']');
+    serde_json::from_slice::<Event>(serialized).is_ok()
+        && serde_json::from_slice::<serde_json::Value>(&nested).is_ok()
+}
+
 impl Encryption {
     fn encode_event(&self, event: &TimelineEvent) -> Result<EncodedEvent> {
-        let serialized = serde_json::to_vec(event)?;
+        let mut serialized = serde_json::to_vec(event)?;
+
+        // Bloat: the SDK keeps any event as raw JSON, but reading a stored event
+        // back builds a `serde_json::Value`, which fails for JSON nested deeper
+        // than 128 levels or holding a number such as 1e999. A room member can
+        // send either, also inside an encrypted payload. Stored as it is, the
+        // event would fail every later load of its chunk, which the event cache
+        // answers by clearing the room. Store a copy that can be read back.
+        let readable;
+        let event = if can_be_read_back(&serialized) {
+            event
+        } else {
+            readable = readable_copy(event)?;
+            serialized = serde_json::to_vec(&readable)?;
+            &readable
+        };
 
         // Extract the relationship info here.
         let raw_event = event.raw();

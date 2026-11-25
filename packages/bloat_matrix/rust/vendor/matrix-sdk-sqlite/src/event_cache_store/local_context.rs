@@ -72,7 +72,9 @@ impl SqliteEventCacheStore {
             for event in events {
                 let (Some(id), Some(ty)) = (event.event_id(), event.kind.event_type()) else { continue };
                 let key = encryption.encode_event_id(keys::EVENTS, id);
-                let redacted = event.raw().get_field::<serde_json::Value>("unsigned")?
+                // An `unsigned` object that serde_json cannot build as a `Value`
+                // is not evidence of a redaction; it must not fail the batch.
+                let redacted = event.raw().get_field::<serde_json::Value>("unsigned").ok().flatten()
                     .is_some_and(|unsigned| unsigned.get("redacted_because").is_some_and(|value| !value.is_null()));
                 if !redacted && known.exists([&key])? {
                     continue;
@@ -622,5 +624,65 @@ mod tests {
             extract_thread_root(context.target.raw()).as_deref(),
             Some(root_id)
         );
+    }
+
+    // The SDK keeps an event as raw JSON even when it cannot read it back from
+    // the store: nested deeper than serde_json's 128 levels, or holding a
+    // number outside f64. One of them must not reject the events retained in
+    // the same transaction, and each stored copy must be readable.
+    #[async_test]
+    async fn test_retaining_events_the_sdk_cannot_read_back_keeps_the_batch() {
+        use ruma::serde::Raw;
+        let root = tempfile::tempdir().unwrap();
+        let store = SqliteEventCacheStore::open(root.path(), Some("synthetic-offline-context-key"))
+            .await
+            .unwrap();
+        let room = room_id!("!history:test");
+        let nested = format!("{}{{}}{}", "{\"a\":".repeat(130), "}".repeat(130));
+        let event = |id: &str, fields: String| {
+            let json = format!(
+                r#"{{"event_id":"{id}","sender":"@peer:test","origin_server_ts":1,{fields}}}"#
+            );
+            TimelineEvent::from_plaintext(Raw::from_json(
+                serde_json::value::RawValue::from_string(json).unwrap(),
+            ))
+        };
+        let text = r#""type":"m.room.message","content":{"msgtype":"m.text","body":"text"}"#;
+        let events = [
+            event("$before", text.to_owned()),
+            event("$content", format!(r#""type":"org.example.custom","content":{nested}"#)),
+            event("$unsigned", format!(r#"{text},"unsigned":{nested}"#)),
+            event(
+                "$number",
+                r#""type":"m.room.message","content":{"msgtype":"m.text","body":"n","n":1e999}"#
+                    .to_owned(),
+            ),
+            event("$after", text.to_owned()),
+        ];
+        for unparseable in &events[1..4] {
+            assert!(serde_json::from_str::<serde_json::Value>(unparseable.raw().json().get()).is_err());
+        }
+        store.retain_focused_events(room, &events).await.unwrap();
+        let stored = |id: &'static str| {
+            let store = &store;
+            async move {
+                let id = EventId::parse(id).unwrap();
+                let event = store.find_event(room, &id).await.unwrap().unwrap();
+                serde_json::from_str::<serde_json::Value>(event.raw().json().get()).unwrap()
+            }
+        };
+        for id in ["$before", "$after"] {
+            assert_eq!(stored(id).await["content"]["body"], "text", "{id}");
+        }
+        // Unreadable `unsigned` data does not cost the message its own text.
+        let unsigned = stored("$unsigned").await;
+        assert_eq!(unsigned["content"]["body"], "text");
+        assert!(unsigned.get("unsigned").is_none());
+        for (id, kind) in [("$content", "org.example.custom"), ("$number", "m.room.message")] {
+            let event = stored(id).await;
+            assert_eq!(event["content"], serde_json::json!({}), "{id}");
+            assert_eq!(event["type"], kind, "{id}");
+            assert_eq!(event["sender"], "@peer:test", "{id}");
+        }
     }
 }

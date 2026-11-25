@@ -6104,7 +6104,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite",
         "upstream_archive_sha256": "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-sqlite/matrix-sdk-sqlite-0.19.1.crate",
-        "source_tree_sha256": "505d611bda2d47a1e3cf549127600e120f2b8a7f5400579f0984cfad143db6ff"
+        "source_tree_sha256": "a7f0091abc00661e7ad353e2d2499dad18fe0e05f07c16306147aeaa8fdb0578"
       },
       "notices": [
         {

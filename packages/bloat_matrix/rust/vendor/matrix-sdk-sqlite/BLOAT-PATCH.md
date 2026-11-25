@@ -61,6 +61,21 @@ history, age, or total-result cap. A keyed semantic digest separates sensitive
 body/authenticity changes from unchanged ciphertext rewrites and timeline
 relinking; the adapter invalidates open search views for those changes.
 
+The SDK keeps any event as raw JSON, but both the semantic digest and the SDK's
+own reader of stored events build a serde_json value, which fails for JSON
+nested deeper than 128 levels or holding a number outside f64. Any room member
+can send such an event, also inside an encrypted payload. The store therefore
+checks that each event it writes can be read back, with headroom for derived
+documents such as the search index that nest it deeper. One that cannot is stored
+with its type, IDs, sender, state key, timestamp and content but without
+`unsigned`, which can bundle another sender's event; if it still cannot be read
+its content is stored empty. It then no longer rejects the transaction that
+carries its whole batch and cannot make a later load of its chunk fail, which
+the event cache answers by clearing the room. Focused-history retention treats
+an `unsigned` object it cannot read as not redacted. Regressions store such
+events through the sync and focused-history paths, read them back and index
+their neighbours. Rows written by an earlier build are not rewritten.
+
 SDK-created persistent event caches retain encrypted event content when resetting
 all timeline links after ignored-user changes or missed broadcasts. Explicit
 per-room deletion still removes source history and schedules index deletion.

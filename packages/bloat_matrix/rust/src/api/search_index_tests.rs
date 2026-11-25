@@ -2,7 +2,7 @@
 //! index; the opt-in large corpus test measures Release, not debug latency.
 use super::*;
 use matrix_sdk::{
-    linked_chunk::{ChunkIdentifier, LinkedChunkId, Position, Update},
+    linked_chunk::{ChunkContent, ChunkIdentifier, LinkedChunkId, Position, Update},
     local_search::{LocalSearchIndex, LocalSearchSnapshot},
 };
 use std::{collections::HashSet, time::Instant};
@@ -588,6 +588,141 @@ fn initial_index_resumes_after_restore_and_rebuilds_missing_derived_data() {
         }
     }
     check_tree(directory.path());
+}
+
+// A room member can send an event the SDK keeps as raw JSON but cannot read
+// back from the store: nested deeper than serde_json's 128 levels, or holding
+// a number such as 1e999. The store must accept it with every event written
+// in the same transaction, keep its chunk loadable, and index its neighbours.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn events_the_sdk_cannot_read_back_keep_their_batch_and_chunk_usable() {
+    let fixture = Fixture::new(30, 40);
+    let directory = tempfile::tempdir().unwrap();
+    let client = client(&fixture, directory.path(), true).await;
+    let raw = |json: String| {
+        TimelineEvent::from_plaintext(Raw::from_json(
+            serde_json::value::RawValue::from_string(json).unwrap(),
+        ))
+    };
+    let mut events = vec![event(&message("$before", 1, "neighbour heron"))];
+    // Cross the limit one level at a time, once as a custom event and once as
+    // a text message carrying the nesting in an extra field. The stored form
+    // nests an event three levels deeper and the search document one more.
+    for depth in 100..=132 {
+        let nested = format!("{}{{}}{}", "{\"a\":".repeat(depth), "}".repeat(depth));
+        events.push(raw(format!(
+            r#"{{"type":"org.example.custom","event_id":"$custom{depth}","sender":"@peer:test","origin_server_ts":2,"content":{nested}}}"#
+        )));
+        events.push(raw(format!(
+            r#"{{"type":"m.room.message","event_id":"$text{depth}","sender":"@peer:test","origin_server_ts":2,"content":{{"msgtype":"m.text","body":"sweep plover","x":{nested}}}}}"#
+        )));
+    }
+    events.push(raw(concat!(
+        r#"{"type":"m.room.message","event_id":"$number","sender":"@peer:test","#,
+        r#""origin_server_ts":3,"content":{"msgtype":"m.text","body":"outofrange","n":1e999}}"#
+    )
+    .into()));
+    // `unsigned` can bundle another sender's event, such as an edit. The
+    // message that carries it must keep its own text.
+    events.push(raw(format!(
+        r#"{{"type":"m.room.message","event_id":"$bundled","sender":"@peer:test","origin_server_ts":3,"content":{{"msgtype":"m.text","body":"kept osprey"}},"unsigned":{}{{}}{}}}"#,
+        "{\"a\":".repeat(130),
+        "}".repeat(130)
+    )));
+    events.push(event(&message("$after", 4, "neighbour egret")));
+    {
+        let lock = client.event_cache_store().lock().await.unwrap();
+        let store = lock.as_clean().unwrap();
+        let chunk = ChunkIdentifier::new(0);
+        store
+            .handle_linked_chunk_updates(
+                LinkedChunkId::Room(room()),
+                vec![
+                    Update::Clear,
+                    Update::NewItemsChunk {
+                        previous: None,
+                        new: chunk,
+                        next: None,
+                    },
+                    Update::PushItems {
+                        at: Position::new(chunk, 0),
+                        items: events.clone(),
+                    },
+                ],
+            )
+            .await
+            .unwrap();
+        // The load the event cache performs when a room is opened.
+        let (last, _) = store
+            .load_last_chunk(LinkedChunkId::Room(room()))
+            .await
+            .unwrap();
+        let ChunkContent::Items(stored) = last.unwrap().content else {
+            panic!("the stored chunk holds events");
+        };
+        assert_eq!(
+            stored
+                .iter()
+                .map(TimelineEvent::event_id)
+                .collect::<Vec<_>>(),
+            events
+                .iter()
+                .map(TimelineEvent::event_id)
+                .collect::<Vec<_>>()
+        );
+        let mut kept = Vec::new();
+        for (original, stored) in events.iter().zip(&stored) {
+            let id = stored.event_id().unwrap().to_string();
+            let json: Value = serde_json::from_str(stored.raw().json().get()).unwrap();
+            // The SDK's reader re-orders keys, so compare values, not text.
+            if serde_json::from_str::<Value>(original.raw().json().get()).ok() == Some(json.clone())
+            {
+                kept.push(id);
+            } else if id == "$bundled" {
+                assert_eq!(json["content"]["body"], "kept osprey");
+                assert!(json.get("unsigned").is_none());
+            } else {
+                assert_eq!(json["content"], json!({}), "{id}");
+                assert_eq!(json["sender"], "@peer:test", "{id}");
+                assert_eq!(
+                    json["type"].as_str(),
+                    original
+                        .raw()
+                        .get_field::<String>("type")
+                        .unwrap()
+                        .as_deref(),
+                    "{id}"
+                );
+            }
+        }
+        for id in ["$before", "$custom100", "$text100", "$after"] {
+            assert!(kept.iter().any(|kept| kept == id), "{id} was reduced");
+        }
+        for id in ["$custom132", "$text132", "$number", "$bundled"] {
+            assert!(!kept.iter().any(|kept| kept == id), "{id} was kept");
+        }
+    }
+    let index = prepared(&client).await;
+    for (query, expected) in [
+        ("heron", vec!["$before"]),
+        ("egret", vec!["$after"]),
+        ("osprey", vec!["$bundled"]),
+        ("outofrange", vec![]),
+    ] {
+        let mut snapshot = index
+            .snapshot_newest(vec![room().to_owned()], query.into())
+            .await
+            .unwrap();
+        assert_eq!(drain(&mut snapshot), expected, "{query}");
+    }
+    // Every indexed message near the limit can be read back out of the index.
+    let mut snapshot = index
+        .snapshot_newest(vec![room().to_owned()], "plover".into())
+        .await
+        .unwrap();
+    let found = drain(&mut snapshot);
+    assert!(found.iter().any(|id| id == "$text100"));
+    assert!(!found.iter().any(|id| id == "$text132"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
