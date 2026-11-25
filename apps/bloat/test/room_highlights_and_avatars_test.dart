@@ -213,7 +213,7 @@ void main() {
           mentionedRoom,
           const ChatRoom(
             id: '!space:test',
-            name: 'Changed',
+            name: 'Changed studio',
             isSpace: true,
             spaceAvatar: 'second',
           ),
@@ -229,7 +229,7 @@ void main() {
           );
         }
         await tester.pumpAndSettle();
-        expect(find.text('C'), findsOneWidget);
+        expect(find.text('CS'), findsOneWidget);
         expect(find.byType(Image), findsNWidgets(accounts - 1));
       },
     );

@@ -1129,22 +1129,45 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                           BloatMenuButton<bool>(
                             key: const ValueKey('search-order'),
                             tooltip: 'Sort results',
-                            icon: Text(
-                              _combined.oldestFirst
-                                  ? 'Oldest first'
-                                  : 'Newest first',
-                            ),
-                            itemBuilder: (_) => const [
-                              BloatMenuItem(
-                                value: false,
-                                child: Text('Newest first'),
-                              ),
-                              BloatMenuItem(
-                                value: true,
-                                child: Text('Oldest first'),
-                              ),
+                            itemBuilder: (_) => [
+                              for (final (oldest, label) in const [
+                                (false, 'Newest first'),
+                                (true, 'Oldest first'),
+                              ])
+                                BloatMenuItem(
+                                  value: oldest,
+                                  searchLabel: label,
+                                  child: Semantics(
+                                    selected: oldest == _combined.oldestFirst,
+                                    child: Row(
+                                      children: [
+                                        Expanded(child: Text(label)),
+                                        if (oldest == _combined.oldestFirst)
+                                          const Icon(
+                                            CupertinoIcons.check_mark,
+                                            size: 14,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                             ],
                             onSelected: sort,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _combined.oldestFirst
+                                      ? 'Oldest first'
+                                      : 'Newest first',
+                                ),
+                                const SizedBox(width: 5),
+                                const Icon(
+                                  CupertinoIcons.chevron_up_chevron_down,
+                                  size: 12,
+                                ),
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 6),
                           Text(

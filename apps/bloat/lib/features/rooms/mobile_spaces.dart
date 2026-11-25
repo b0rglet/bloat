@@ -11,18 +11,6 @@ List<AccountRoomEntry> _spaces(AccountNavigation navigation) => [
       AccountRoomEntry(account, room),
 ];
 
-String _initials(String name) {
-  final initials = name
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((part) => part.isNotEmpty)
-      .take(2)
-      .map((part) => part.characters.first)
-      .join()
-      .toUpperCase();
-  return initials.isEmpty ? '#' : initials;
-}
-
 /// The title opens the phone drawer or anchors the named Space choices.
 class MobileSpacesTitle extends StatelessWidget {
   const MobileSpacesTitle({
@@ -80,10 +68,7 @@ class MobileSpacesTitle extends StatelessWidget {
                 : spaceIcon(
                     entry.account.controller!,
                     entry.room,
-                    placeholder: Text(
-                      _initials(label),
-                      style: theme.text.small,
-                    ),
+                    initialsStyle: theme.text.small,
                   ),
           ),
         ),
@@ -391,9 +376,8 @@ class MobileSpacesColumn extends StatelessWidget {
                       : spaceIcon(
                           entry.account.controller!,
                           entry.room,
-                          placeholder: Text(
-                            _initials(name),
-                            style: theme.text.title.copyWith(fontSize: 14),
+                          initialsStyle: theme.text.title.copyWith(
+                            fontSize: 14,
                           ),
                         ),
                 ),

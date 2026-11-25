@@ -259,6 +259,29 @@ void main() {
     }),
   );
 
+  testWidgets(
+    'theme previews fit the default Mac Settings window and wrap when narrowed',
+    (tester) async {
+      await _Fixture().open(
+        tester,
+        section: SettingsSection.appearance,
+        standalone: true,
+      );
+      tester.view.physicalSize = const Size(620, 740);
+      await tester.pumpAndSettle();
+      final first = find.text('Light'), last = find.text('Orange');
+      expect(tester.getTopLeft(last).dy, tester.getTopLeft(first).dy);
+      tester.view.physicalSize = const Size(460, 560);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(last).dy,
+        greaterThan(tester.getTopLeft(first).dy),
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
   testWidgets('in-app Settings keeps its heading on macOS', (tester) async {
     await _Fixture().open(tester);
     expect(find.byType(BloatDialog), findsOneWidget);

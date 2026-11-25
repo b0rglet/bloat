@@ -175,19 +175,33 @@ class _AppearanceContentState extends State<AppearanceContent> {
                     _change(_preferences.copyWith(palette: palette)),
               )
             else
-              Wrap(
-                spacing: 10,
-
-                runSpacing: 12,
-                children: [
-                  for (final palette in BloatPalette.values)
-                    _ThemeChoice(
-                      palette: palette,
-                      selected: _preferences.palette == palette,
-                      onSelected: () =>
-                          _change(_preferences.copyWith(palette: palette)),
-                    ),
-                ],
+              LayoutBuilder(
+                builder: (context, bounds) {
+                  const spacing = 8.0;
+                  final count = BloatPalette.values.length;
+                  final width =
+                      ((bounds.maxWidth - spacing * (count - 1)) / count).clamp(
+                        92.0,
+                        108.0,
+                      );
+                  return Wrap(
+                    spacing: spacing,
+                    runSpacing: 12,
+                    children: [
+                      for (final palette in BloatPalette.values)
+                        SizedBox(
+                          width: width,
+                          child: _ThemeChoice(
+                            palette: palette,
+                            selected: _preferences.palette == palette,
+                            onSelected: () => _change(
+                              _preferences.copyWith(palette: palette),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
           ],
         ),
@@ -412,78 +426,75 @@ class _ThemeChoice extends StatelessWidget {
         padding: const EdgeInsets.all(3),
         borderRadius: BorderRadius.circular(7),
         onPressed: onSelected,
-        child: SizedBox(
-          width: 96,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ExcludeSemantics(
-                child: Container(
-                  height: 58,
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                    color: colors.background,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: selected ? current.accent : current.border,
-                      width: selected ? 2 : 1,
-                    ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(
+              child: Container(
+                height: 58,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: colors.background,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: selected ? current.accent : current.border,
+                    width: selected ? 2 : 1,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 22,
-                          decoration: BoxDecoration(
-                            color: colors.material,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 22,
+                        decoration: BoxDecoration(
+                          color: colors.material,
+                          borderRadius: BorderRadius.circular(3),
                         ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 23,
-                                height: 4,
-                                color: colors.accent,
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 23,
+                              height: 4,
+                              color: colors.accent,
+                            ),
+                            const SizedBox(height: 5),
+                            Container(
+                              height: 3,
+                              color: colors.foreground.withValues(alpha: .6),
+                            ),
+                            const SizedBox(height: 5),
+                            Container(
+                              width: 32,
+                              height: 3,
+                              color: colors.secondaryForeground.withValues(
+                                alpha: .5,
                               ),
-                              const SizedBox(height: 5),
-                              Container(
-                                height: 3,
-                                color: colors.foreground.withValues(alpha: .6),
-                              ),
-                              const SizedBox(height: 5),
-                              Container(
-                                width: 32,
-                                height: 3,
-                                color: colors.secondaryForeground.withValues(
-                                  alpha: .5,
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(height: 7),
-              Text(
-                palette.label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w400,
-                  color: current.text,
-                ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              palette.label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w400,
+                color: current.text,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

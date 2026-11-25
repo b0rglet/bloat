@@ -3,6 +3,7 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/app/glass_widgets.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/core/maintenance_backend.dart';
+import 'package:bloat/features/rooms/room_switcher.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/glass_finders.dart';
 
 class _KeyboardBackend extends PreviewBackend implements CachedSearchBackend {
+  _KeyboardBackend({super.roomCount});
   @override
   Stream<CachedSearchSnapshot> searchCachedMessages(
     String query, {
@@ -27,12 +29,14 @@ LogicalKeyboardKey get _primary => defaultTargetPlatform == TargetPlatform.macOS
     ? LogicalKeyboardKey.metaLeft
     : LogicalKeyboardKey.controlLeft;
 
-Future<void> _show(WidgetTester tester) async {
+Future<void> _show(WidgetTester tester, {int roomCount = 8}) async {
   tester.view.physicalSize = const Size(1180, 780);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(BloatApp(initialBackend: _KeyboardBackend()));
+  await tester.pumpWidget(
+    BloatApp(initialBackend: _KeyboardBackend(roomCount: roomCount)),
+  );
   await tester.pumpAndSettle();
   await tester.tap(find.text('General'));
   await tester.pumpAndSettle();
@@ -105,6 +109,53 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   }, variant: _platforms);
+  testWidgets(
+    'room switcher keeps the highlighted match visible and opens it with Return',
+    (tester) async {
+      await _show(tester, roomCount: 50);
+      await tester.sendKeyDownEvent(_primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(_primary);
+      await tester.pumpAndSettle();
+      final switcher = find.byType(RoomSwitcher);
+      final input = find.descendant(
+        of: switcher,
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(input, 'no such room');
+      await tester.pump();
+      expect(find.text('No matching conversations'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(input).focusNode.hasFocus, isTrue);
+      await tester.enterText(input, '  Conversation  ');
+      await tester.pumpAndSettle();
+      for (int i = 0; i < 18; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final target = find.descendant(
+        of: switcher,
+        matching: find.text('Conversation 26'),
+      );
+      expect(target.hitTestable(), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(switcher, findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('conversation-toolbar')),
+          matching: find.text('Conversation 26'),
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+    variant: _platforms,
+  );
+
   testWidgets('Windows AltGr and Windows-key chords do not open app commands', (
     tester,
   ) async {

@@ -26,6 +26,7 @@ import '../core/read_coordinator.dart';
 import '../features/account/account_panel.dart';
 import '../features/about/licenses_panel.dart';
 import '../features/rooms/room_sidebar.dart';
+import '../features/rooms/room_switcher.dart';
 import '../features/rooms/spaces_rail.dart';
 import '../features/rooms/room_dialogs.dart';
 import '../features/rooms/message_link_dialog.dart';
@@ -130,18 +131,18 @@ class _DesktopShellState extends State<DesktopShell> {
     final controller = widget.controller;
     final navigation = widget.navigation;
     final reveal = controller.obscureConversation();
-    var query = '';
     AccountRoomEntry? entry;
     try {
       entry = await showBloatDialog<AccountRoomEntry>(
         context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setDialogState) {
-            final entries =
+        builder: (context) => ListenableBuilder(
+          listenable: navigation ?? controller.rooms,
+          builder: (_, _) => RoomSwitcher(
+            rooms:
                 navigation?.allRooms ??
                 [
                   for (final room in controller.rooms.value.where(
-                    (room) => !room.isSpace,
+                    (r) => !r.isSpace,
                   ))
                     AccountRoomEntry(
                       AccountView(
@@ -151,62 +152,9 @@ class _DesktopShellState extends State<DesktopShell> {
                       ),
                       room,
                     ),
-                ];
-            final matches = entries
-                .where(
-                  (entry) =>
-                      entry.room.name.toLowerCase().contains(
-                        query.toLowerCase(),
-                      ) ||
-                      entry.account.userId.toLowerCase().contains(
-                        query.toLowerCase(),
-                      ),
-                )
-                .toList();
-            return BloatDialog(
-              content: SizedBox(
-                width: 480,
-                height: 420,
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: BloatTextField(
-                        autofocus: true,
-                        placeholder: 'Go to a conversation…',
-                        leading: Icon(CupertinoIcons.search),
-                        onChanged: (value) =>
-                            setDialogState(() => query = value),
-                        onSubmitted: (_) {
-                          if (matches.isNotEmpty) {
-                            Navigator.pop(context, matches.first);
-                          }
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: matches.length,
-                        itemBuilder: (context, index) => BloatListRow(
-                          leading: Icon(
-                            matches[index].room.encrypted
-                                ? CupertinoIcons.lock
-                                : CupertinoIcons.number,
-                            size: 19,
-                          ),
-                          title: Text(matches[index].room.name),
-                          subtitle: navigation?.multiple == true
-                              ? Text(matches[index].account.userId)
-                              : null,
-                          onTap: () => Navigator.pop(context, matches[index]),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
+                ],
+            showAccounts: navigation?.multiple == true,
+          ),
         ),
       );
     } finally {

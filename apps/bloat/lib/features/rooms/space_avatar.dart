@@ -5,14 +5,30 @@ import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/room_features_backend.dart';
 
-Widget spaceIcon(ChatController owner, ChatRoom room, {Widget? placeholder}) {
-  final name = room.name.trim();
-  final fallback =
-      placeholder ??
-      Text(
-        name.isEmpty ? '#' : name.characters.first.toUpperCase(),
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-      );
+String _initials(String name) {
+  final initials = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty)
+      .take(2)
+      .map((part) => part.characters.first)
+      .join()
+      .toUpperCase();
+  return initials.isEmpty ? '#' : initials;
+}
+
+Widget spaceIcon(
+  ChatController owner,
+  ChatRoom room, {
+  TextStyle? initialsStyle,
+}) {
+  final fallback = Text(
+    _initials(room.name),
+    maxLines: 1,
+    style:
+        initialsStyle ??
+        const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+  );
   final source = owner.accountBackend, avatar = room.spaceAvatar;
   if (source is! SpaceAvatarBackend || avatar == null) return fallback;
   return _SpaceAvatar(
