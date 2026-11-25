@@ -23,6 +23,7 @@ import '../../core/read_state.dart';
 import '../composer/message_composer.dart';
 import '../threads/mobile_thread_header.dart';
 import '../rooms/room_dialogs.dart';
+import '../rooms/conversation_tools_dialog.dart';
 import '../rooms/message_link_dialog.dart';
 import 'irc_message_row.dart';
 import 'cached_conversation_view.dart';
@@ -732,6 +733,18 @@ class _ConversationViewState extends State<ConversationView> {
                                         ),
                                         room.id,
                                         message,
+                                        onForward:
+                                            message.attachment != null &&
+                                                widget.controller
+                                                    .canForwardMessage(message)
+                                            ? () => showConversationTool(
+                                                context,
+                                                widget.controller,
+                                                room,
+                                                RoomTool.forwarding,
+                                                message: message,
+                                              )
+                                            : null,
                                         autoPreview: BloatTheme.of(context)
                                             .preferences
                                             .showInlineImages,

@@ -9,6 +9,15 @@ import '../../app/glass_widgets.dart';
 import '../../app/mobile_sheet.dart';
 import '../../app/native_widgets.dart';
 
+const quickMessageReactions = {
+  '👍': 'thumbs up',
+  '❤️': 'heart',
+  '😂': 'tears of joy',
+  '🎉': 'party popper',
+  '👀': 'eyes',
+  '✅': 'check mark',
+};
+
 typedef ReactionEmoji = ({
   String glyph,
   String name,

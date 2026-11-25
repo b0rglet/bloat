@@ -1,6 +1,6 @@
 import 'support/glass_finders.dart';
 
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -146,6 +146,71 @@ void main() {
     expect(backend.calls.single, ('redact', firstRoom.id, 'one', null));
     expect(controller.conversationObscured.value, isFalse);
   });
+
+  testWidgets(
+    'Reply is first and quick reactions share one keyboard-accessible row',
+    (tester) async {
+      await showMessage(
+        tester,
+        actionMessage('one').copyWith(
+          reactions: const [
+            MessageReaction(
+              key: '👍',
+              count: 1,
+              senders: ['You'],
+              selected: true,
+            ),
+          ],
+        ),
+      );
+      await openMenu(tester, 'one');
+      final thumbs = find.bySemanticsLabel('Remove thumbs up');
+      final heart = find.bySemanticsLabel('React with heart');
+      final more = find.bySemanticsLabel('Choose emoji…');
+      expect(
+        tester.getSemantics(thumbs).flagsCollection.isToggled,
+        Tristate.isTrue,
+      );
+      expect(
+        tester.getSemantics(heart).flagsCollection.isToggled,
+        Tristate.isFalse,
+      );
+      final rowY = tester.getCenter(thumbs).dy;
+      expect(tester.getCenter(find.text('Reply')).dy, lessThan(rowY));
+      expect(tester.getCenter(heart).dy, rowY);
+      expect(tester.getCenter(more).dy, rowY);
+      expect(tester.getCenter(find.text('Copy text')).dy, greaterThan(rowY));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Replying to You'), findsOneWidget);
+      expect(controller.conversationObscured.value, isFalse);
+
+      await openMenu(tester, 'one');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(
+        tester
+            .getSemantics(find.text('Edit message'))
+            .flagsCollection
+            .isFocused,
+        Tristate.isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(backend.calls.single, ('react', firstRoom.id, 'one', '❤️'));
+      await openMenu(tester, 'one');
+      await tester.tap(thumbs);
+      await tester.pumpAndSettle();
+      expect(backend.calls.last, ('react', firstRoom.id, 'one', '👍'));
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   testWidgets(
     'failed hidden removals expose cancellation without a false retry',

@@ -60,7 +60,19 @@ class ConversationPolicy {
 
 typedef WebPreview = ({String title, String description});
 
-abstract interface class ConversationToolsBackend {
+abstract interface class MessageForwardingBackend {
+  Future<void> forwardMessage(String room, String row, String destination);
+}
+
+abstract interface class RoomPinsBackend {
+  Future<bool> canPinMessages(String room);
+  Future<List<String>> pinnedMessages(String room);
+  Future<String?> messagePreview(String room, String event);
+  Future<void> setMessagePin(String room, String event, bool pin);
+}
+
+abstract interface class ConversationToolsBackend
+    implements MessageForwardingBackend, RoomPinsBackend {
   Future<NotificationOverride> notificationOverride(String room);
   Future<RoomChange> setNotificationOverride(
     String room,
@@ -70,7 +82,6 @@ abstract interface class ConversationToolsBackend {
   Future<void> setNotificationDefault(bool encrypted, bool direct, bool all);
   Future<List<String>> notificationKeywords();
   Future<void> changeNotificationKeyword(String keyword, bool add);
-  Future<void> forwardMessage(String room, String row, String destination);
   Future<void> typingNotice(String room, bool typing);
   Stream<List<String>> watchTyping(String room);
   Future<RoomChange> createConversation(
@@ -89,8 +100,5 @@ abstract interface class ConversationToolsBackend {
     String value,
   );
   Future<void> setSpaceChild(String room, String child, bool add);
-  Future<List<String>> pinnedMessages(String room);
-  Future<String?> messagePreview(String room, String event);
-  Future<void> setMessagePin(String room, String event, bool pin);
   Future<WebPreview> urlPreview(String url);
 }

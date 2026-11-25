@@ -1118,7 +1118,7 @@ Future<void> main() async {
         'encrypted reply with edited target preview',
       );
       await actionMenu(original);
-      await tester.tap(find.text('Choose emoji…'));
+      await tester.tap(find.bySemanticsLabel('Choose emoji…'));
       final emojiSearch = find.byWidgetPredicate(
         (w) => w is BloatTextField && w.label == 'Search emoji',
       );

@@ -119,12 +119,16 @@ void main() {
     'opening an image reuses verified preview bytes without another download',
     (tester) async {
       var downloads = 0;
+      var forwards = 0;
       final desktop = _Desktop();
       await tester.pumpWidget(
         BloatApplication(
           home: Center(
             child: AttachmentView(
               desktop: desktop,
+              onForward: () async {
+                forwards++;
+              },
               attachment: Attachment(
                 name: 'Picture.png',
                 mime: 'image/png',
@@ -153,6 +157,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(desktop.copied, same(bytes));
       expect(find.text('Image copied.'), findsOneWidget);
+      await tester.tap(find.byType(Image), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Forward…'));
+      await tester.pumpAndSettle();
+      expect(forwards, 1);
+      expect(downloads, 1);
       await tester.tap(find.byType(Image));
       await tester.pumpAndSettle();
       expect(find.byType(ImageViewer), findsOneWidget);
