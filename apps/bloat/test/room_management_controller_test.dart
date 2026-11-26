@@ -51,6 +51,31 @@ void main() {
       expect(controller.timeline.value, same(timeline));
     },
   );
+  test(
+    'concurrent room joins and DMs coalesce only identical destinations',
+    () async {
+      backend.actionGate = Completer<void>();
+      final actions = [
+        controller.startDirectMessage('@a:test'),
+        controller.startDirectMessage('@b:test'),
+        controller.startDirectMessage(' @a:test '),
+        controller.joinRoom('#one:test'),
+        controller.joinRoom('#two:test'),
+        controller.joinRoom(' #two:test '),
+      ];
+      await Future<void>.delayed(Duration.zero);
+      final submitted = [...backend.actions];
+      backend.actionGate!.complete();
+      await Future.wait(actions);
+      expect(submitted, [
+        'dm:@a:test',
+        'dm:@b:test',
+        'join:#one:test',
+        'join:#two:test',
+      ]);
+      expect(controller.roomActions.value, isEmpty);
+    },
+  );
   test('invitations never open a timeline until explicitly accepted', () async {
     await controller.selectInvitation(incomingInvite);
     expect(controller.selection.value, isNull);

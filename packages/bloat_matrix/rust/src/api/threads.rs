@@ -363,7 +363,7 @@ pub(super) async fn thread_preview(
     let event = bundled_replacement(room, &event).await.unwrap_or(event);
     let authenticity = super::presentation::event_authenticity(&event, room);
     let (body, kind) = match TimelineItemContent::from_event(room, event).await {
-        Some(content) => super::presentation::message_body(&content)
+        Some(content) => super::presentation::preview_body(&content)
             .unwrap_or_else(|| ("Message unavailable".to_owned(), MessageKind::Unsupported)),
         None => ("Message unavailable".to_owned(), MessageKind::Unsupported),
     };

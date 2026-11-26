@@ -673,6 +673,12 @@ impl Worker {
                 .await
                 .map(|bytes| json!(bytes))
                 .map_err(core),
+            "failed_room_send" => {
+                let failed = session.failed_room_send(text(args, "room")?.to_owned()).await.map_err(core)?;
+                Ok(json!(failed.map(|entry| json!({
+                    "kind": entry.kind, "transaction": entry.transaction_id, "retry": entry.can_retry
+                }))))
+            }
             "queue" => {
                 let room = session.room(text(args, "room")?).map_err(core)?;
                 let (echoes, _) = room

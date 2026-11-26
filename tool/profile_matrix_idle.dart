@@ -13,7 +13,7 @@ Future<void> main() => cli(
       'Invalid idle build mode.',
     );
     final output = await evidenceDirectory('performance', '-idle'),
-        environment = desktopEnvironment();
+        environment = profileEnvironment();
     try {
       await withMatrixAcceptance('bloat-normal-idle-', (fixture) async {
         for (var index = 0; index < 100; index++) {

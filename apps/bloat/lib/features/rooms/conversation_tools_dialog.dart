@@ -8,7 +8,7 @@ import '../../core/models.dart';
 import '../../core/room_directory_backend.dart';
 import 'room_directory_dialog.dart';
 
-enum RoomTool { notifications, policy, pins, children, forwarding }
+enum RoomTool { notifications, policy, pins, children, forwarding, failedSends }
 
 Future<T?> conversationToolDialog<T>(
   BuildContext context,
@@ -79,6 +79,7 @@ class _ConversationToolsState extends State<_ConversationTools> {
   String? error, chosen, permission;
   String query = '';
   ConversationPolicy? policy;
+  PendingChange? failedSend;
   bool? canPin;
   NotificationOverride? notification;
   List<String> pins = const [];
@@ -107,6 +108,11 @@ class _ConversationToolsState extends State<_ConversationTools> {
           notification = await tools.notificationOverride(room);
         case RoomTool.policy:
           policy = await tools.roomPolicy(room);
+        case RoomTool.failedSends:
+          failedSend =
+              await (widget.controller.accountBackend
+                      as RoomSendRecoveryBackend)
+                  .failedRoomSend(room);
         case RoomTool.pins:
           canPin = null;
           previews.clear();
@@ -165,6 +171,39 @@ class _ConversationToolsState extends State<_ConversationTools> {
     onPressed: busy ? null : action,
     child: Align(alignment: Alignment.centerLeft, child: Text(label)),
   );
+  Future<void> _recoverSend(PendingChange entry, {required bool retry}) async {
+    if (!retry) {
+      final discard = await showBloatDialog<bool>(
+        context: context,
+        builder: (context) => BloatDialog(
+          title: Text('Discard failed ${entry.kind}?'),
+          content: Text(
+            'Remove this unsent ${entry.kind} from ${widget.room.name} and allow later sends to proceed.',
+          ),
+          actions: [
+            BloatTextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep'),
+            ),
+            BloatButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    await _save(() async {
+      if (retry) {
+        await widget.controller.retryMessage(room, entry.transactionId);
+      } else {
+        await widget.controller.cancelMessage(room, entry.transactionId);
+      }
+      if (mounted) await _load();
+    });
+  }
+
   Widget _selected(String label, bool selected, VoidCallback? action) =>
       _button('${selected ? "✓  " : ""}$label', action);
   bool _matches(ChatRoom item) =>
@@ -258,25 +297,55 @@ class _ConversationToolsState extends State<_ConversationTools> {
     );
   }
 
-  Future<void> _setPolicy(String field, String expected, String value) =>
-      _save(() async {
-        await tools.changeRoomPolicy(room, field, expected, value);
-        policy = null;
-        permission = null;
-        final current = await tools.roomPolicy(room);
-        // A successful state write can arrive before the next sync echo.
-        policy = current.withAccess(
-          join: field == 'join' && current.join == expected ? value : null,
-          history: field == 'history' && current.history == expected
-              ? value
-              : null,
-        );
-      });
+  Future<void> _setPolicy(String field, String expected, String value) async {
+    final confirmed = await showBloatDialog<bool>(
+      context: context,
+      builder: (context) => BloatDialog(
+        title: Text(
+          field == 'join'
+              ? 'Change who can join?'
+              : 'Change history visibility?',
+        ),
+        content: Text(
+          'Change from ${expected.replaceAll('_', ' ')} to ${value.replaceAll('_', ' ')} for this room?',
+        ),
+        actions: [
+          BloatTextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          BloatTextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Change'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _save(() async {
+      await tools.changeRoomPolicy(room, field, expected, value);
+      policy = null;
+      permission = null;
+      final current = await tools.roomPolicy(room);
+      // A successful state write can arrive before the next sync echo.
+      policy = current.withAccess(
+        join: field == 'join' && current.join == expected ? value : null,
+        history: field == 'history' && current.history == expected
+            ? value
+            : null,
+      );
+    });
+  }
+
   Widget _policy(ConversationPolicy p) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text('Who can join · ${p.join}'),
-      if (p.editJoin)
+      if (p.editJoin && !const ['invite', 'knock', 'public'].contains(p.join))
+        const Text(
+          'Use a client that supports this join rule to edit its access list.',
+        ),
+      if (p.editJoin && const ['invite', 'knock', 'public'].contains(p.join))
         Wrap(
           children: [
             for (final v in ['invite', 'knock', 'public'])
@@ -343,7 +412,8 @@ class _ConversationToolsState extends State<_ConversationTools> {
     final labels = {
       if (widget.tool == RoomTool.pins)
         for (final m in widget.controller.timeline.value.messages)
-          if (m.eventId != null) m.eventId!: '${m.senderName} · ${m.body}',
+          if (m.eventId != null)
+            m.eventId!: '${m.senderName} · ${m.previewBody}',
     };
     return PopScope(
       canPop: !saving,
@@ -352,6 +422,7 @@ class _ConversationToolsState extends State<_ConversationTools> {
           RoomTool.notifications => 'Room notifications',
           RoomTool.policy => 'Access and permissions',
           RoomTool.pins => 'Pinned messages',
+          RoomTool.failedSends => 'Failed sends',
           RoomTool.children => 'Manage Space rooms',
           RoomTool.forwarding => 'Forward message',
         }),
@@ -390,6 +461,24 @@ class _ConversationToolsState extends State<_ConversationTools> {
                     ),
                 if (widget.tool == RoomTool.policy && policy != null)
                   _policy(policy!),
+                if (widget.tool == RoomTool.failedSends &&
+                    !loading &&
+                    error == null)
+                  if (failedSend case final entry?) ...[
+                    Text(
+                      'A ${entry.kind} failed to send. Later sends in this room are waiting.',
+                    ),
+                    if (entry.canRetry)
+                      _button(
+                        'Retry ${entry.kind}',
+                        () => _recoverSend(entry, retry: true),
+                      ),
+                    _button(
+                      'Discard ${entry.kind}…',
+                      () => _recoverSend(entry, retry: false),
+                    ),
+                  ] else
+                    const Text('There are no failed sends in this room.'),
                 if (widget.tool == RoomTool.pins && pinsLoaded) ...[
                   if (target != null && canPin == false)
                     const Text(

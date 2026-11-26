@@ -39,7 +39,9 @@ fn queue_error() -> CoreError {
 }
 
 pub(super) fn is_name_event(event: &Value) -> bool {
-    event["type"] == TYPE || event["content"]["m.relates_to"]["rel_type"] == TYPE
+    event["type"] == TYPE
+        || (event["type"] == "m.room.encrypted"
+            && event["content"]["m.relates_to"]["rel_type"] == TYPE)
 }
 
 fn targets(content: &Value, root: &str) -> bool {
@@ -193,22 +195,22 @@ pub(super) async fn resolve(room: &Room, root: &EventId) -> Result<ThreadNameSta
         return Ok(state);
     }
     let mut from = None;
-    // Bound adversarial pagination. Never silently revive an older title when
-    // the newest valid event cannot be decrypted, or clear one on a fetch error.
-    for _ in 0..5 {
+    // Include older eligible names while bounding network time and detecting cursor cycles.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut visited = std::collections::HashSet::new();
+    loop {
         let mut request = get_relating_events_with_rel_type::v1::Request::new(
             room.room_id().to_owned(),
             root.to_owned(),
             TYPE.into(),
         );
         request.from = from.clone();
-        request.limit = Some(20u8.into());
-        let response = room
-            .client()
-            .send(request)
+        request.limit = Some(100u8.into());
+        let response = tokio::time::timeout_at(deadline, room.client().send(request).into_future())
             .await
+            .map_err(|_| load_error())?
             .map_err(|_| load_error())?;
-        for raw in response.chunk.iter().take(20) {
+        for raw in &response.chunk {
             let Ok(value) = serde_json::from_str::<Value>(raw.json().get()) else {
                 continue;
             };
@@ -224,19 +226,14 @@ pub(super) async fn resolve(room: &Room, root: &EventId) -> Result<ThreadNameSta
             state.name = read_name(room, &value, root.as_str()).await?;
             return Ok(state);
         }
-        if response.next_batch.is_none() {
+        let Some(next) = response.next_batch else {
             return Ok(state);
-        }
-        if response.next_batch == from {
+        };
+        if !visited.insert(next.clone()) || tokio::time::Instant::now() >= deadline {
             return Err(load_error());
         }
-        from = response.next_batch;
+        from = Some(next);
     }
-    Err(CoreError::new(
-        CoreErrorKind::Network,
-        "Too many thread naming events to resolve safely.",
-        true,
-    ))
 }
 
 fn pending(echoes: &[LocalEcho], root: &str) -> Option<(String, bool, SendHandle, String)> {
@@ -296,7 +293,17 @@ impl ChatSession {
                     Ok(value) => value,
                     Err(error) => ThreadNameState {
                         name: None,
-                        can_rename: false,
+                        can_rename: match (
+                            root_event(&room, &root, false).await,
+                            power_levels(&room).await,
+                        ) {
+                            (Ok(event), Ok(levels)) if room.state() == RoomState::Joined => {
+                                event["sender"].as_str().is_some_and(|author| {
+                                    levels.permits(room.own_user_id().as_str(), author)
+                                })
+                            }
+                            _ => false,
+                        },
                         pending_name: None,
                         send_failed: false,
                         error: Some(error.message),
@@ -319,7 +326,7 @@ impl ChatSession {
             loop {
                 tokio::select! {
                     _ = self.stop.cancelled() => return Ok(()),
-                    _ = retry.tick() => { break; },
+                    _ = retry.tick(), if state.error.is_some() => { break; },
                     update = sends.recv() => {
                         if matches!(update, Err(tokio::sync::broadcast::error::RecvError::Closed)) { return Ok(()); }
                         let relevant = match &update {
@@ -429,11 +436,10 @@ impl ChatSession {
                 ));
             }
             handle.unwedge().await.map_err(|_| queue_error())?;
-            queue.set_enabled(true);
         } else {
             handle.abort().await.map_err(|_| queue_error())?;
         }
-        Ok(())
+        self.resume_room_queue(&queue).await
     }
 }
 
@@ -480,6 +486,9 @@ mod tests {
         assert!(!valid_envelope(&value, "!room:x", "$other"));
         value["type"] = json!("m.room.encrypted");
         assert!(is_name_event(&value));
+        value["type"] = json!("m.room.message");
+        assert!(!is_name_event(&value));
+        value["type"] = json!("m.room.encrypted");
         value["room_id"] = json!("!other:x");
         assert!(!valid_envelope(&value, "!room:x", "$root"));
         value["room_id"] = json!("!room:x");

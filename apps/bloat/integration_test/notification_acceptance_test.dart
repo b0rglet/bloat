@@ -1,4 +1,5 @@
 import 'package:bloat/dev/fixture_credentials.dart';
+import 'package:bloat/dev/fixture_store.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -31,8 +32,11 @@ void main() {
     const desktop = DesktopServices();
     final original = await desktop.status();
     final run = config['BLOAT_TEST_RUN']!;
-    final root =
-        '${(await getApplicationSupportDirectory()).path}/notification-acceptance/$run';
+    final root = await FixtureStore.notifications.prepare(
+      await getApplicationSupportDirectory(),
+      run,
+      launchScope: config['BLOAT_TEST_LAUNCH_SCOPE'],
+    );
     final vault = SessionVault(namespace: 'bloat.notifications.$run');
     NativeBackend? backend;
     ChatController? controller;
@@ -149,7 +153,7 @@ void main() {
           debugPrint(
             'Notification acceptance: native focus passed; delivery blocked by OS authorization and unavailable mouse access.',
           );
-          return;
+          fail('OS authorization blocked notification delivery.');
         }
         debugPrint(
           'Notification acceptance: OS authorization ${status.permission}; waiting for the system prompt/settings.',

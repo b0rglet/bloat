@@ -4,6 +4,7 @@ import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
 
 import 'native_model_adapters.dart';
 import 'member_directory.dart';
+import 'models.dart' show PendingChange;
 import 'conversation_tools_backend.dart';
 import 'room_management_backend.dart';
 import 'room_features_backend.dart';
@@ -15,8 +16,15 @@ mixin NativeRoomFeatures
         MemberDirectoryBackend,
         RoomAdministrationBackend,
         RoomDiscoveryBackend,
-        ConversationToolsBackend {
+        ConversationToolsBackend,
+        RoomSendRecoveryBackend {
   matrix.ChatSession get roomFeatureSession;
+
+  @override
+  Future<PendingChange?> failedRoomSend(String roomId) => coreCall(() async {
+    final failed = await roomFeatureSession.failedRoomSend(roomId);
+    return failed == null ? null : appPendingChange(failed);
+  });
 
   @override
   late final members = MemberDirectory(

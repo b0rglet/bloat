@@ -346,6 +346,14 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 34 adds an optional thread root after the order flag in operation 80. A scoped search requires a room and includes both the root and its replies. The encrypted v4 search index rebuilds from the retained SDK event cache on first use. The old encrypted v3 directory is retained for rollback and can temporarily increase disk usage.
+
+Operation 218 takes a joined room ID on the account session and returns an
+optional `PendingChange` for a failed request in the SDK's durable queue.
+It works when the room or thread timeline that created the request is closed.
+The existing transaction-scoped retry and cancellation operations apply to
+the returned handle. A failed removal supports cancellation only.
+
 ABI 33 adds operation 217 on an owner session. It takes the pusher app ID,
 push key, opaque local account scope and optional HTTPS gateway URL and returns
 an empty success reply. Omitting the URL removes the pusher. The SDK owns the
@@ -479,6 +487,8 @@ patch notes define their source provenance, coherence fixes and regression tests
 The [eyeball notes](../packages/bloat_matrix/rust/vendor/eyeball/BLOAT-PATCH.md)
 cover subscriber/waker ownership. Flutter does not repair protocol events or own
 another crypto/event store.
+
+The [encrypted search patch notes](../packages/bloat_matrix/rust/vendor/matrix-sdk-search/BLOAT-PATCH.md) describe index publication and filesystem durability. The [Ruma patch notes](../packages/bloat_matrix/rust/vendor/ruma-common/BLOAT-PATCH.md) cover push-rule evaluation.
 
 Use `dart tool/sdk_patches.dart --offline` to verify cached upstream archives plus
 the reproducible deltas. The [check script](../tool/check.sh) runs the patched SDK

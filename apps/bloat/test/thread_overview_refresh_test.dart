@@ -74,6 +74,28 @@ void main() {
     expect(model.loading, isFalse);
   });
 
+  testWidgets(
+    'activity in a different room does not refetch the open overview',
+    (tester) async {
+      await prepare(tester);
+      useFreshResult();
+      pending.complete(const ThreadOverviewPage([]));
+      await tester.pump();
+      chat.rooms.value = [
+        firstRoom,
+        ChatRoom(id: secondRoom.id, name: secondRoom.name, latestActivityMs: 2),
+      ];
+      await tester.pump(const Duration(seconds: 2));
+      expect(backend.overviewCalls, hasLength(1));
+      chat.rooms.value = [
+        ChatRoom(id: firstRoom.id, name: firstRoom.name, latestActivityMs: 3),
+        chat.rooms.value.last,
+      ];
+      await tester.pump(const Duration(seconds: 2));
+      expect(backend.overviewCalls, hasLength(2));
+    },
+  );
+
   testWidgets('a failed load without new activity does not retry itself', (
     tester,
   ) async {

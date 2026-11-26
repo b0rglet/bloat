@@ -48,6 +48,28 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 4)),
   );
+  test('persistent fixture provisions users over its private socket', () async {
+    final server = await LocalMatrixServer.create(
+      Directory('${root.path}/private'),
+      privateRegistration: true,
+    );
+    addTearDown(server.stop);
+    await server.start();
+    expect(
+      await server.register('reader', fixtureSecret(24)),
+      '@reader:bloat.local',
+    );
+    await expectLater(
+      matrixRequest(
+        server.url,
+        '/_matrix/client/v3/register',
+        body: {'username': 'guest'},
+      ),
+      throwsA(
+        isA<MatrixHttpException>().having((e) => e.statusCode, 'status', 403),
+      ),
+    );
+  }, timeout: const Timeout(Duration(minutes: 4)));
   test('a public port collision rejects the unrelated listener', () async {
     final listener = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     listener.listen((r) {

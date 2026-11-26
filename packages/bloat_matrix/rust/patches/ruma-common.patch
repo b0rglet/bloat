@@ -1,0 +1,42 @@
+diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
+--- a/BLOAT-PATCH.md
++++ b/BLOAT-PATCH.md
+@@ -0,0 +1,9 @@
++# Fallible push-rule evaluation
++
++The source is ruma-common 0.20.2. The Cargo archive SHA-256 is
++`5b496f80bc1cca375294fba5170bfb5d00f0de0ed655675dc72fa782643f54ea`.
++
++A raw Matrix event may exceed the JSON representation used by the push-rule
++evaluator. Returning no matching rule for that event allows the rest of sync
++to finish. Ordinary evaluation and the existing public constructor retain their
++interfaces.
+diff -ruN a/src/push/condition/flattened_json.rs b/src/push/condition/flattened_json.rs
+--- a/src/push/condition/flattened_json.rs
++++ b/src/push/condition/flattened_json.rs
+@@ -19,7 +19,11 @@
+ impl FlattenedJson {
+     /// Create a `FlattenedJson` from `Raw`.
+     pub fn from_raw<T>(raw: &Raw<T>) -> Self {
+-        Self::from_value(to_json_value(raw).unwrap())
++        Self::try_from_raw(raw).unwrap_or_else(|_| Self { map: BTreeMap::new() })
++    }
++
++    pub(crate) fn try_from_raw<T>(raw: &Raw<T>) -> serde_json::Result<Self> {
++        to_json_value(raw).map(Self::from_value)
+     }
+ 
+     pub(crate) fn from_value(v: JsonValue) -> Self {
+diff -ruN a/src/push.rs b/src/push.rs
+--- a/src/push.rs
++++ b/src/push.rs
+@@ -326,7 +326,8 @@
+         event: &Raw<T>,
+         context: &PushConditionRoomCtx,
+     ) -> Option<AnyPushRuleRef<'_>> {
+-        let event = FlattenedJson::from_raw(event);
++        // Raw events can carry JSON outside the push evaluator’s supported range.
++        let event = FlattenedJson::try_from_raw(event).ok()?;
+ 
+         if event.get_str("sender").is_some_and(|sender| sender == context.user_id) {
+             // no need to look at the rules if the event was by the user themselves

@@ -160,7 +160,77 @@ class SavedNavigationRoomUpdates extends NavigationRoomUpdates
   Future<void> saveWorkspace(WorkspaceSnapshot value) async {}
 }
 
+class _IsolatedEventBackend extends NavigationBackend {
+  final pages = <String>[];
+  late int index;
+  @override
+  Stream<TimelineBatch> watchEvent(
+    String roomId,
+    int subscriptionId,
+    String eventId,
+  ) {
+    index = history.indexWhere((m) => m.eventId == eventId);
+    final updates = StreamController<TimelineBatch>();
+    timelines[subscriptionId] = updates;
+    updates.add(
+      TimelineBatch(
+        subscriptionId: subscriptionId,
+        sequence: 0,
+        messages: [history[index]],
+      ),
+    );
+    return updates.stream;
+  }
+
+  @override
+  Future<bool> loadEarlier(int id) async {
+    pages.add('earlier');
+    timelines[id]!.add(
+      TimelineBatch(
+        subscriptionId: id,
+        sequence: 1,
+        messages: history.sublist(index - 1, index + 1),
+      ),
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> loadNewer(int id) async {
+    pages.add('newer');
+    timelines[id]!.add(
+      TimelineBatch(
+        subscriptionId: id,
+        sequence: 2,
+        messages: history.sublist(index - 1, index + 2),
+      ),
+    );
+    return true;
+  }
+}
+
 void main() {
+  test(
+    'an online focused result with no cached neighbours fills both sides once',
+    () async {
+      final backend = _IsolatedEventBackend(),
+          chat = ChatController(backend)..start();
+      addTearDown(chat.dispose);
+      await Future<void>.delayed(Duration.zero);
+      await chat.navigateToCachedEvent(firstRoom, r'$event-60');
+      for (var turn = 0; turn < 10; turn++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(backend.pages, ['earlier', 'newer']);
+      expect(chat.timeline.value.messages.map((m) => m.eventId), [
+        r'$event-59',
+        r'$event-60',
+        r'$event-61',
+      ]);
+      expect(chat.timeline.value.focusEventId, r'$event-60');
+    },
+  );
+
   testWidgets(
     'a notification centers the latest row and the next message appears below it',
     (tester) async {

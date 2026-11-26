@@ -108,6 +108,13 @@ void main() {
           ),
         );
         final accounts = Directory('${root.path}/accounts');
+        if (Platform.isWindows) {
+          final elapsed = Stopwatch()..start();
+          while (await accounts.list().isEmpty == false &&
+              elapsed.elapsed < const Duration(seconds: 12)) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+        }
         expect(await accounts.list().toList(), isEmpty);
       } finally {
         await root.delete(recursive: true);

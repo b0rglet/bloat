@@ -49,6 +49,7 @@ strip = "debuginfo"
 incremental = false
 
 [patch.crates-io]
+ruma-common = { path = "vendor/ruma-common" }
 matrix-sdk-ui = { path = "vendor/matrix-sdk-ui" }
 matrix-sdk = { path = "vendor/matrix-sdk" }
 matrix-sdk-sqlite = { path = "vendor/matrix-sdk-sqlite" }
@@ -57,7 +58,7 @@ matrix-sdk-common = { path = "vendor/matrix-sdk-common" }
 eyeball = { path = "vendor/eyeball" }
 
 [workspace]
-exclude = ["vendor/matrix-sdk", "vendor/matrix-sdk-ui", "vendor/matrix-sdk-sqlite", "vendor/matrix-sdk-search"]
+exclude = ["vendor/ruma-common", "vendor/matrix-sdk", "vendor/matrix-sdk-ui", "vendor/matrix-sdk-sqlite", "vendor/matrix-sdk-search"]
 members = ["vendor/matrix-sdk-common", "vendor/eyeball"]
 default-members = ["."]
 resolver = "3"

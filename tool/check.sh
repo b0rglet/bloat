@@ -12,7 +12,7 @@ if [[ "$(uname -s)" == Darwin && -d /Applications/Xcode.app/Contents/Developer ]
 fi
 dart analyze
 (cd apps/bloat && flutter test)
-(cd packages/bloat_matrix && dart test)
+(cd packages/bloat_matrix && dart test && dart tool/test_wire_interop.dart)
 (cd packages/desktop_services && flutter test)
 (cd packages/duo_ui && flutter test)
 dart tool/test_windows_native.dart
@@ -48,15 +48,27 @@ export CARGO_TARGET_DIR="$PWD/.tools/sdk-tests-target"
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-search/Cargo.toml --locked --lib -- -D warnings
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-search/Cargo.toml --locked --lib
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib -- -D warnings
-cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib media_store
-cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib chunked_media
-cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib local_context
+# Cargo exits successfully even when a filter selects zero tests.
+cargo_filtered() {
+  local output
+  output=$(mktemp)
+  if cargo test "$@" | tee "$output" && grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$output"; then
+    rm -f "$output"
+    return 0
+  fi
+  rm -f "$output"
+  echo "Filtered Cargo suite failed or selected no passing tests: ${!#}" >&2
+  return 1
+}
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib media_store
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib chunked_media
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/Cargo.toml --locked --features bundled,crypto-store --lib local_context
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib -- -D warnings
-cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib event_cache
-cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib send_queue::tests::test_bloat_
-cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib notification_settings
-cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib media::chunked
-cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib streamed_queue_survives_restart_gc_then_uploads_exact_bytes
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib event_cache
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib send_queue::tests::test_bloat_
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib notification_settings
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib media::chunked
+cargo_filtered --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk/Cargo.toml --locked --no-default-features --features e2e-encryption,sqlite,bundled-sqlite,rustls-aws-lc-rs --lib streamed_queue_survives_restart_gc_then_uploads_exact_bytes
 cargo clippy --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml --locked --features matrix-sdk/sqlite,matrix-sdk/bundled-sqlite --lib -- -D warnings
 cargo test --manifest-path packages/bloat_matrix/rust/vendor/matrix-sdk-ui/Cargo.toml --locked --features matrix-sdk/bundled-sqlite --lib
 dart tool/sdk_patches.dart

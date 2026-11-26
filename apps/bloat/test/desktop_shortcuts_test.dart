@@ -122,6 +122,9 @@ void main() {
         of: switcher,
         matching: find.byType(EditableText),
       );
+      await tester.enterText(input, '@you:local.preview');
+      await tester.pump();
+      expect(find.text('No matching conversations'), findsOneWidget);
       await tester.enterText(input, 'no such room');
       await tester.pump();
       expect(find.text('No matching conversations'), findsOneWidget);

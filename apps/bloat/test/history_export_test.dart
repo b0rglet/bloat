@@ -51,14 +51,14 @@ void main() {
       write: (bytes) async => output.add(bytes),
     );
     await writer.start();
-    await writer.add(message('a', 'line one\nline two', 20));
+    await writer.add(message('a', 'line one\rline two\u2028line three', 20));
     await writer.add(message('b', 'unknown'));
     await writer.finish();
     final text = utf8.decode(output.takeBytes());
     expect(
       text,
       contains(
-        '[1970-01-01T00:00:20.000Z] @alice:test\n  line one\n  line two',
+        '[1970-01-01T00:00:20.000Z] @alice:test\n  line one\n  line two\n  line three',
       ),
     );
     expect(text, contains('[Unknown time]'));

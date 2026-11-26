@@ -21,14 +21,12 @@ Map<String, bool> releaseSigningPolicy(
   if (!RegExp(r'flags=0x[0-9a-f]+\([^)]*\bruntime\b').hasMatch(signing)) {
     throw const ToolFailure('Release must enable the hardened runtime.');
   }
-  const forbidden = [
-    'get-task-allow',
-    'cs.debugger',
-    'cs.allow-jit',
-    'cs.allow-unsigned-executable-memory',
-    'cs.allow-dyld-environment-variables',
-    'cs.disable-executable-page-protection',
-  ];
+  const allowed = {
+    'com.apple.security.app-sandbox',
+    'com.apple.security.network.client',
+    'com.apple.security.files.user-selected.read-write',
+    'com.apple.security.cs.disable-library-validation',
+  };
   bool enabled(Object? value) =>
       value != null &&
       value != false &&
@@ -36,11 +34,12 @@ Map<String, bool> releaseSigningPolicy(
       value != '' &&
       (value is! List || value.isNotEmpty) &&
       (value is! Map || value.isNotEmpty);
-  if (forbidden.any(
-    (key) => enabled(entitlements['com.apple.security.$key']),
-  )) {
+  if (entitlements['com.apple.security.app-sandbox'] != true ||
+      entitlements.entries.any(
+        (entry) => enabled(entry.value) && !allowed.contains(entry.key),
+      )) {
     throw const ToolFailure(
-      'Release must not grant debugging, injection or executable-memory exceptions.',
+      'Release requires the sandbox and the reviewed alpha entitlements.',
     );
   }
   final exception = enabled(
@@ -198,11 +197,17 @@ class AlphaPackager {
         ], environment: environment);
         await audit(source);
         final staged = await destination.createTemp('.stage-');
-        var keepStaged = false;
         try {
           await tools.run([
             '/usr/bin/ditto',
             source.path,
+            '${staged.path}/Bloat.app',
+          ]);
+          // The staging directory stays private. The distributed bundle must be readable and runnable by its recipient.
+          await tools.run([
+            '/bin/chmod',
+            '-R',
+            'a+rX',
             '${staged.path}/Bloat.app',
           ]);
           final receipt = {
@@ -235,9 +240,8 @@ class AlphaPackager {
                     RegExp(r'^\s*\d+\s+').hasMatch(line) &&
                     line.replaceFirst(RegExp(r'^\s*\d+\s+'), '') == target,
               )) {
-            keepStaged = true;
-            throw ToolFailure(
-              'Close the local alpha before replacement. Validated stage: ${staged.path}',
+            throw const ToolFailure(
+              'Close the local alpha before replacement.',
             );
           }
           final app = Directory(await promote(destination.path, staged.path));
@@ -271,7 +275,7 @@ class AlphaPackager {
             'native_abi': receipt['native_abi'],
           };
         } finally {
-          if (await staged.exists() && !keepStaged) {
+          if (await staged.exists()) {
             await staged.delete(recursive: true);
           }
         }

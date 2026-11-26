@@ -124,7 +124,13 @@ Future<void> main() async {
         secureEnvironment({
           'BLOAT_TEST_PASSWORD': 'x' * 65536,
         }, home: temporary),
-        throwsA(isA<ToolFailure>()),
+        throwsA(
+          isA<ToolFailure>().having(
+            (e) => e.message,
+            'reason',
+            contains('pipe limit'),
+          ),
+        ),
       );
       await expectLater(
         secureEnvironment(
@@ -132,7 +138,13 @@ Future<void> main() async {
           home: temporary,
           bundleIdentifier: '../another-container',
         ),
-        throwsA(isA<ToolFailure>()),
+        throwsA(
+          isA<ToolFailure>().having(
+            (e) => e.message,
+            'reason',
+            contains('bundle identity'),
+          ),
+        ),
       );
       expect(activeFixtureCredentialWriters, 0);
     },

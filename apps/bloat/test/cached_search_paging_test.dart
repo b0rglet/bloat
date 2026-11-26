@@ -37,6 +37,27 @@ class _PagedSearch implements PagedCachedSearchBackend {
   }
 }
 
+class _ThreadSearch extends _PagedSearch implements ThreadCachedSearchBackend {
+  final scopes = <(String, String, String, bool)>[];
+  @override
+  Stream<CachedSearchSnapshot> searchCachedThread(
+    String query,
+    String room,
+    String root, {
+    bool oldestFirst = false,
+  }) {
+    scopes.add((query, room, root, oldestFirst));
+    return stream.stream;
+  }
+
+  @override
+  Stream<CachedSearchSnapshot> searchCachedMessages(
+    String query, {
+    String? roomId,
+    bool oldestFirst = false,
+  }) => throw StateError('A thread search must pass its scope to the backend.');
+}
+
 CachedSearchSnapshot _page(
   int page,
   String body, {
@@ -218,6 +239,36 @@ void main() {
       await tester.pump();
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'passes thread scope to the index before requesting any result pages',
+    (tester) async {
+      final backend = _ThreadSearch();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CachedSearchDialog(
+            backend: backend,
+            room: const ChatRoom(id: '!r:test', name: 'Room'),
+            threadRoot: r'$page0',
+            conversationOnly: true,
+          ),
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('cached-search-query')),
+        'needle',
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(backend.scopes, [('needle', '!r:test', r'$page0', false)]);
+      backend.stream.add(_page(0, 'thread needle', more: false));
+      await tester.pumpAndSettle();
+      expect(find.text('thread needle'), findsOneWidget);
+      expect(backend.requests, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      unawaited(backend.stream.close());
+      await tester.pump();
+    },
   );
 
   testWidgets('a thread search continues past unrelated room hits', (

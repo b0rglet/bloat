@@ -1,6 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+bool validFixtureRun(String id) =>
+    RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$').hasMatch(id);
+
+Map<String, String> _checkedEnvironment(Map<String, String> values) {
+  final id = values['BLOAT_TEST_RUN'];
+  if (id != null && !validFixtureRun(id)) {
+    throw StateError('Invalid fixture run identifier.');
+  }
+  return values;
+}
+
 // Fixture entrypoints only. Normal app startup never reads this pipe.
 Future<Map<String, String>> fixtureEnvironment() async {
   final environment = Map<String, String>.of(Platform.environment);
@@ -20,7 +31,7 @@ Future<Map<String, String>> fixtureEnvironment() async {
     );
   }
   final path = environment['BLOAT_FIXTURE_CREDENTIAL_PIPE'];
-  if (path == null) return environment;
+  if (path == null) return _checkedEnvironment(environment);
   if (!path.endsWith('/credentials.fifo') ||
       await FileSystemEntity.isLink(path)) {
     throw StateError('Invalid fixture credential pipe.');
@@ -36,5 +47,5 @@ Future<Map<String, String>> fixtureEnvironment() async {
   if (values.keys.any((key) => !key.startsWith('BLOAT_TEST_'))) {
     throw StateError('Invalid fixture credential names.');
   }
-  return {...environment, ...values};
+  return _checkedEnvironment({...environment, ...values});
 }

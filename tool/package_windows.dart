@@ -409,7 +409,9 @@ Future<Map<String, Object>> createWindowsPackage({
   archive.addFile(
     ArchiveFile('Bloat/bloat-install.json', receipt.length, receipt),
   );
-  final zip = Uint8List.fromList(ZipEncoder().encode(archive));
+  final zip = Uint8List.fromList(
+    ZipEncoder().encode(archive, modified: DateTime.utc(1980, 1, 1)),
+  );
   final result = {
     ...report,
     'files': files,

@@ -131,7 +131,13 @@ class GrowingMatrixFixture {
                   m['status'] == 'Sent',
             )
             .toList();
-        return texts.isNotEmpty && files.isNotEmpty ? (texts, files) : null;
+        final drained = rows.any(
+          (row) =>
+              row['body'] == '$text audit barrier' && row['status'] == 'Sent',
+        );
+        return drained && texts.isNotEmpty && files.isNotEmpty
+            ? (texts, files)
+            : null;
       }, timeout: const Duration(seconds: 90));
       final (texts, files) = received!;
       if (texts.length != 1 ||

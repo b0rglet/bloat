@@ -43,6 +43,13 @@ struct FilesTest {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
+    let pipe = directory.appendingPathComponent("not-a-regular-file")
+    precondition(mkfifo(pipe.path, 0o600) == 0)
+    do {
+      _ = try DesktopReadTransaction(url: pipe)
+      preconditionFailure("File picker should reject non-regular files")
+    } catch { }
+    try FileManager.default.removeItem(at: pipe)
     let destination = directory.appendingPathComponent("result.bin")
     let original = Data("preserved until commit".utf8)
     try original.write(to: destination)

@@ -362,7 +362,7 @@ impl EncryptedMmapDirectory {
             .read_to_end(&mut encrypted_key)?;
 
         if version[0] != VERSION {
-            return Err(IoError::other("invalid index store version"));
+            return Err(IoError::new(ErrorKind::InvalidData, "invalid index store version"));
         }
 
         // Re-derive our key using the passphrase and salt.
@@ -379,7 +379,7 @@ impl EncryptedMmapDirectory {
         )?;
 
         if mac.verify_slice(&expected_mac).is_err() {
-            return Err(IoError::other("invalid MAC of the store key"));
+            return Err(IoError::new(ErrorKind::InvalidData, "invalid MAC of the store key"));
         }
 
         let mut decryptor = Aes256Ctr::new_from_slices(&key, &iv)

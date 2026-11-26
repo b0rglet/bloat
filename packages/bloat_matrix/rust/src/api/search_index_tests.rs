@@ -355,6 +355,33 @@ async fn paged_index_covers_all_matches_and_pins_order_during_updates() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_scope_is_applied_before_result_pagination() {
+    let fixture = Fixture::new(30, 40);
+    let directory = tempfile::tempdir().unwrap();
+    let client = client(&fixture, directory.path(), true).await;
+    seed(&client, 321).await;
+    save(&client, &message("$scoped-root", 1, "commonneedle")).await;
+    let mut reply = message("$scoped-reply", 2, "commonneedle");
+    reply["content"]["m.relates_to"] = json!({"rel_type":"m.thread", "event_id":"$scoped-root"});
+    save(&client, &reply).await;
+    let index = prepared(&client).await;
+    let mut snapshot = index
+        .snapshot_newest(vec![room().to_owned()], "commonneedle".into())
+        .await
+        .unwrap()
+        .in_thread(event_id!("$scoped-root").to_owned());
+    let page = snapshot.next_page(3).unwrap();
+    assert_eq!(
+        page.messages
+            .iter()
+            .map(|m| m.event.event_id().unwrap().to_string())
+            .collect::<Vec<_>>(),
+        ["$scoped-reply", "$scoped-root"]
+    );
+    assert!(!page.has_more);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn threads_malformed_edits_redactions_and_disk_only_decryption_are_indexed() {
     let fixture = Fixture::new(30, 40);
@@ -516,6 +543,36 @@ async fn threads_malformed_edits_redactions_and_disk_only_decryption_are_indexed
     assert!(drain(&mut ignored).is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn truncated_derived_search_key_rebuilds_from_retained_history() {
+    let fixture = Fixture::new(30, 40);
+    let directory = tempfile::tempdir().unwrap();
+    let first = client(&fixture, directory.path(), true).await;
+    save(
+        &first,
+        &message("$retained", 1200, "retained search message"),
+    )
+    .await;
+    drop(prepared(&first).await);
+    let session = ChatSession::from_client(first).await.unwrap();
+    session.shutdown().await;
+    drop(session);
+    let key = directory
+        .path()
+        .join("local-message-search-v4/seshat-index.key");
+    assert!(key.is_file());
+    std::fs::write(key, []).unwrap();
+    let restored = client(&fixture, directory.path(), false).await;
+    let index = restored.local_search_index().unwrap();
+    assert!(index.catch_up_batch().await.is_err());
+    let index = prepared(&restored).await;
+    let mut hits = index
+        .snapshot_newest(vec![room().to_owned()], "retained search message".into())
+        .await
+        .unwrap();
+    assert_eq!(drain(&mut hits), ["$retained"]);
+}
+
 async fn restore_and_rebuild_index(directory: &std::path::Path) {
     let fixture = Fixture::new(30, 40);
     let first = client(&fixture, directory, true).await;
@@ -542,7 +599,7 @@ async fn restore_and_rebuild_index(directory: &std::path::Path) {
     let session = ChatSession::from_client(restored).await.unwrap();
     session.shutdown().await;
     drop(session);
-    std::fs::remove_dir_all(directory.join("local-message-search-v3")).unwrap();
+    std::fs::remove_dir_all(directory.join("local-message-search-v4")).unwrap();
     let rebuilt = client(&fixture, directory, false).await;
     let index = prepared(&rebuilt).await;
     assert_eq!(

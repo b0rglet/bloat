@@ -145,7 +145,7 @@ and stable signing across Debug and Release rebuilds for its recorded source has
 That first close test
 ran inside a platform message and missed an idle native-callback delay. Native
 close requests now schedule a Dart event before entering the shared close
-path; a microtask alone can wait for unrelated activity in Flutter 3.47.
+path; a microtask alone can wait for unrelated activity in the engine version used for the original observation.
 The [idle native-close regression](benchmarks/settings-idle-close-macos-arm64-20261108.json)
 requests close from a delayed native callback while Dart is idle, repeating
 Settings close/reopen and main-window hiding without polling or forcing frames
@@ -596,7 +596,7 @@ Pass `--native` to build the fixture with the production multi-window host and
 native glass. That mode uses an isolated app identity, restores the previous
 foreground app, and rebuilds the normal Debug entry point on exit.
 
-The `experiment/macos-27-glass` branch uses an AppKit material behind transparent
+Bloat on macOS uses an AppKit material behind transparent
 Flutter chrome: `NSGlassEffectView` on macOS 26 or later, with
 `NSVisualEffectView` on older supported macOS versions. The material retains the
 existing Flutter controller and file-drop host. Message bodies and inspector
@@ -606,7 +606,7 @@ read through `desktop_services`; focus styling is scoped to each window.
 Windows and Linux retain their existing surfaces and regular-control behavior.
 Menu hover/keyboard selection and type-to-select work on all three platforms.
 The native titlebar remains standard; full-size content under the traffic lights
-is outside this experiment. Use `tool/test_app_windows.dart --foreground` for
+is outside the current implementation. Use `tool/test_app_windows.dart --foreground` for
 material restoration, auxiliary-window lifecycle, focus, and quit acceptance.
 
 ## Cached search and account maintenance
@@ -644,7 +644,7 @@ Bounded batches keep memory independent of the export size. The destination is
 replaced atomically only after the complete stream succeeds; cancellation or
 failure preserves the original file. Attachments, unloaded history and messages
 without keys are excluded, and the file labels that scope. Exported files are
-unencrypted. Linux Save remains explicitly unavailable.
+unencrypted. Linux uses its native GTK chooser for Save.
 
 Account settings offers display-name, avatar and device-name editing. Fresh
 accounts can initialize encryption through the SDK and then set up recovery.
@@ -1097,6 +1097,17 @@ The aggregate entrypoint is `bash tool/check.sh --headless`, described
 in [Repository workflow](#repository-workflow). Use each run's output for its
 actual suite size and outcome.
 
+Additional suites have separate entry points and host requirements.
+
+| Check | Host and entry point |
+| --- | --- |
+| Installer transactions | Windows, `dart tool/test_windows_install.dart` |
+| Encrypted roundtrip, restart and read receipts | macOS or Linux, `bash tool/test_matrix.sh core` |
+| Media queue recovery after a storage write failure | macOS or Linux with `sqlite3`, `dart tool/test_matrix_enqueue_failure.dart` |
+| Linux desktop and locked credential store | Linux desktop session, follow the [Linux acceptance instructions](linux-support.md) |
+| Runner tests and conversation integration | Mac with an iOS simulator, use the [iOS test commands](ios.md) |
+| Desktop preview capture | From `apps/bloat`, run `flutter test test/desktop_shell_test.dart --dart-define=BLOAT_CAPTURE_PREVIEW=true` |
+
 Historical suite counts and earlier ABI checks are preserved in the
 [checkpoint archive](history/development-checkpoints-20261106.md#early-local-check-checkpoint).
 
@@ -1173,6 +1184,8 @@ and Flutter fonts to avoid the test framework's block-shaped test font.
 
 ## Real encrypted Matrix probe
 
+Run these Matrix fixture commands on macOS or Linux. The desktop suite requires macOS.
+
 ```sh
 bash tool/test_matrix.sh
 bash tool/test_matrix.sh desktop
@@ -1185,8 +1198,7 @@ It starts only disposable loopback fixtures; it is not a server deployment
 recommendation. Historical Synapse-based measurements below retain their
 original scope and do not validate this replacement server automatically.
 
-The default suite runs the encrypted-crypto/action probe and eight separate-process
-failure/room tests. The `desktop` suite provisions its own server/trusted clients,
+The default suite runs the encrypted-crypto/action probe and every case registered in `coreProcessCases`. The `desktop` suite provisions its own server/trusted clients,
 drives the real macOS application against them, runs native bridge probes, and
 rebuilds the normal application after the test harness, including test failures.
 On Linux it drives the real Linux application the same way, inside
@@ -1347,7 +1359,7 @@ defines artifact requirements.
 `packages/desktop_services` owns reusable OS mechanics and has no Matrix, Glass
 or Rust dependency. Bloat keeps policy/preferences, SDK credentials and account
 meaning. Read the [package contract](../packages/desktop_services/README.md) and
-[updated extraction assessment](desktop-services-assessment.md).
+[historical extraction assessment](desktop-services-assessment.md).
 
 `bash tool/test_desktop_native.sh` runs Swift state/race checks.
 `bash tool/test_desktop_engines.sh` runs two actual windowless Flutter engines

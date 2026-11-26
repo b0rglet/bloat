@@ -67,7 +67,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 33;
+const ABI_VERSION: u32 = 34;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -479,6 +479,10 @@ async fn dispatch(
             let event = r.string()?;
             let thread = r.optional()?;
             reply!(archive(handle)?.context(room, event, thread).await?);
+        }
+        218 => {
+            let room = r.string()?;
+            reply!(session(handle)?.failed_room_send(room).await?);
         }
         0 => reply!(crate::api::core_version()),
         110 => reply!(session(handle)?.account_profile().await?),
@@ -1172,9 +1176,10 @@ async fn dispatch_stream(
             let query = r.string()?;
             let room = r.optional()?;
             let oldest_first = r.boolean()?;
+            let thread = r.optional()?;
             r.end()?;
             session(handle)?
-                .search_cached_messages(query, room, oldest_first, flow.sink())
+                .search_cached_messages(query, room, oldest_first, thread, flow.sink())
                 .await?;
         }
         160 => {
@@ -1482,7 +1487,7 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 33);
+        assert_eq!(bloat_abi_version(), 34);
         assert!(
             include_str!("../include/bloat_matrix.h")
                 .contains(&format!("Desktop ABI v{};", bloat_abi_version()))

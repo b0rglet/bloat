@@ -1,10 +1,10 @@
 # Bloat architecture
 
-Bloat is a Flutter desktop app with the Matrix Rust SDK running in the same
+Bloat is a Flutter desktop and iOS app with the Matrix Rust SDK running in the same
 process. Dart owns the interface and application policy. Rust owns Matrix
 protocol state, encryption, sync and durable sending.
 
-## The four components
+## Workspace components
 
 ```mermaid
 flowchart TB
@@ -21,6 +21,7 @@ flowchart TB
 
     App -->|"Uses controls"| Glass
     App <-->|"OS requests and events"| Desktop
+    App --> Duo["duo_ui<br/>iOS layout and controls"]
     Desktop <--> OS
     App <-->|"Typed commands and state"| API
     Rust <-->|"Matrix API"| Server
@@ -30,7 +31,8 @@ flowchart TB
 | --- | --- |
 | [`apps/bloat`](../apps/bloat/) | Screens, account lifetimes, navigation, drafts, read/notification policy and app-specific native runners. Start at [`BloatApp`](../apps/bloat/lib/app/bloat_app.dart). |
 | [`packages/bloat_matrix`](../packages/bloat_matrix/README.md) | Public Dart models/API, private FFI, Rust SDK integration and native builds. [`NativeBackend`](../apps/bloat/lib/core/native_backend.dart) adapts it to the app. |
-| [`packages/desktop_services`](../packages/desktop_services/README.md) | OS notifications, windows, files and browser authentication; macOS credential fields. Account and notification policy stays in Bloat. |
+| [`packages/desktop_services`](../packages/desktop_services/README.md) | OS notifications, windows, files and browser authentication, including secure storage on macOS, Windows and Linux. Account and notification policy stays in Bloat. |
+| [`packages/duo_ui`](../packages/duo_ui/) | Adaptive iOS layout, safe areas and controls. |
 | [`packages/glass`](../packages/glass/README.md) | Matrix-independent controls, themes and materials, with a standalone showcase. Bloat uses Glass/Cupertino chrome around solid message surfaces. |
 
 Widgets consume [app models](../apps/bloat/lib/core/models.dart) and
@@ -148,8 +150,7 @@ for quick revisits. Cached search reads the SDK event cache; it does not maintai
 a separate plaintext history database.
 
 [`QuitCoordinator`](../apps/bloat/lib/app/quit_coordinator.dart) prepares local
-saves across accounts concurrently. Explicit user quit has a bounded deadline
-and does not wait for network delivery. Sign-out and orderly native teardown
+saves across accounts concurrently. Explicit user quit on macOS and Linux has a bounded deadline. Windows uses checked persistence and can prompt to retry a failed save. Sign-out and orderly native teardown
 have separate checked persistence paths; see the
 [lifecycle guide](development.md#quit-latency-2026-11-05).
 

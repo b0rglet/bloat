@@ -250,6 +250,7 @@ void main() {
     for (final (mode, signal) in [
       ('run', ProcessSignal.sigterm),
       ('run', ProcessSignal.sigint),
+      ('run', ProcessSignal.sighup),
       ('result', ProcessSignal.sigterm),
       ('launch', ProcessSignal.sigterm),
       ('logged', ProcessSignal.sigterm),

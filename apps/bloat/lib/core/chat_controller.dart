@@ -7,6 +7,7 @@ import 'appearance.dart';
 import 'conversation_tools_backend.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -921,6 +922,17 @@ class ChatController {
           }
           final joined = _rawRooms.map((room) => room.id).toSet();
           if (!setEquals(_cacheMembership, joined)) {
+            final departed = _cacheMembership.difference(joined);
+            if (threadReads.value.values.any(
+              (position) => departed.contains(position.roomId),
+            )) {
+              threadReads.value = Map.unmodifiable(
+                Map.of(threadReads.value)..removeWhere(
+                  (_, position) => departed.contains(position.roomId),
+                ),
+              );
+              _saveWorkspace();
+            }
             conversationCache.retainRooms(_cacheOwner, joined);
             _cacheMembership = joined;
           }
@@ -2175,6 +2187,13 @@ class ChatController {
             canLoadNewer: false,
           );
         }
+        if (batch.sequence == 0 &&
+            eventId != null &&
+            batch.messages.length == 1 &&
+            batch.messages.single.eventId == eventId &&
+            backend is EventNavigationBackend) {
+          unawaited(_fillIsolatedContext(generation));
+        }
         if (eventId == null && batch.sequence == 0) {
           if (threadRootId != null) {
             unawaited(_loadThreadHistory(generation, warmTarget: warmTarget));
@@ -2297,6 +2316,10 @@ class ChatController {
         fresh.body == old.body &&
         fresh.kind == old.kind &&
         fresh.senderName == old.senderName &&
+        (!pane._threadOriginFromParent ||
+            (identical(fresh.poll, old.poll) &&
+                listEquals(fresh.reactions, old.reactions) &&
+                listEquals(fresh.pendingChanges, old.pendingChanges))) &&
         fresh.authenticity == old.authenticity &&
         fresh.attachment?.contentRevision == old.attachment?.contentRevision) {
       return;
@@ -2318,6 +2341,21 @@ class ChatController {
 
   Future<void> loadEarlier() => _paginate(newer: false);
   Future<void> loadNewer() => _paginate(newer: true);
+
+  Future<void> _fillIsolatedContext(int generation) async {
+    // A search result can exist in SQLite without either neighbour. Render
+    // it immediately, then try one page on each side of this same focus.
+    await Future<void>.delayed(Duration.zero);
+    for (final newer in [false, true]) {
+      if (_disposed ||
+          generation != _generation ||
+          connection.value != ConnectionStatus.online ||
+          timeline.value.error != null) {
+        return;
+      }
+      await _paginate(newer: newer);
+    }
+  }
 
   Future<void> _loadThreadHistory(
     int generation, {
@@ -2581,8 +2619,10 @@ class ChatController {
     String operation,
     Future<void> Function() action, {
     bool blocksSending = true,
+    bool retainResult = true,
   }) => _whileOpen(
-    () => _performRoomAction(key, operation, action, blocksSending),
+    () =>
+        _performRoomAction(key, operation, action, blocksSending, retainResult),
   );
 
   Future<void> _performRoomAction(
@@ -2590,6 +2630,7 @@ class ChatController {
     String operation,
     Future<void> Function() action,
     bool blocksSending,
+    bool retainResult,
   ) async {
     if (_disposed) return;
     final pending = _roomRequests[key];
@@ -2619,10 +2660,13 @@ class ChatController {
     } finally {
       _roomRequests.remove(key);
       if (!_disposed) {
-        roomActions.value = {
-          ...roomActions.value,
-          key: RoomActionState(error: message),
-        };
+        final updated = Map.of(roomActions.value);
+        if (retainResult) {
+          updated[key] = RoomActionState(error: message);
+        } else {
+          updated.remove(key);
+        }
+        roomActions.value = updated;
         _reconcileInvitation();
       }
     }
@@ -2652,10 +2696,15 @@ class ChatController {
 
   Future<void> startDirectMessage(String user) =>
       _parent?.startDirectMessage(user) ??
-      _runRoomAction('new-dm', 'Starting conversation', () async {
-        final change = await _roomBackend.startDirectMessage(user.trim());
-        if (!_disposed) await selectRoom(_joined(change));
-      });
+      _runRoomAction(
+        'new-dm/${user.trim()}',
+        'Starting conversation',
+        () async {
+          final change = await _roomBackend.startDirectMessage(user.trim());
+          if (!_disposed) await selectRoom(_joined(change));
+        },
+        retainResult: false,
+      );
 
   Future<void> createConversation(
     String name,
@@ -2664,18 +2713,31 @@ class ChatController {
     required bool space,
     required bool encrypted,
     required String alias,
-  }) => _runRoomAction('create-room', 'Creating conversation', () async {
-    final tools = backend as ConversationToolsBackend;
-    final change = await tools.createConversation(
+  }) => _runRoomAction(
+    jsonEncode([
+      'create-room',
       name.trim(),
       topic,
-      public: public,
-      space: space,
-      encrypted: encrypted,
-      alias: alias.trim(),
-    );
-    if (!_disposed) await selectRoom(_joined(change));
-  });
+      public,
+      space,
+      encrypted,
+      alias.trim(),
+    ]),
+    'Creating conversation',
+    () async {
+      final tools = backend as ConversationToolsBackend;
+      final change = await tools.createConversation(
+        name.trim(),
+        topic,
+        public: public,
+        space: space,
+        encrypted: encrypted,
+        alias: alias.trim(),
+      );
+      if (!_disposed) await selectRoom(_joined(change));
+    },
+    retainResult: false,
+  );
 
   Future<void> changeRoomNotifications(String id, NotificationOverride mode) {
     if (_parent != null) return _parent.changeRoomNotifications(id, mode);
@@ -2690,21 +2752,27 @@ class ChatController {
     }, blocksSending: false);
   }
 
-  Future<void> createPrivateRoom(String name, String topic) =>
-      _runRoomAction('create-room', 'Creating room', () async {
-        if (backend is! RoomDirectoryBackend) {
-          throw const ChatFailure('Room creation requires a Matrix account.');
-        }
-        final change = await (backend as RoomDirectoryBackend)
-            .createPrivateRoom(name.trim(), topic);
-        if (!_disposed) await selectRoom(_joined(change));
-      });
+  Future<void> createPrivateRoom(String name, String topic) => _runRoomAction(
+    jsonEncode(['private-room', name.trim(), topic]),
+    'Creating room',
+    () async {
+      if (backend is! RoomDirectoryBackend) {
+        throw const ChatFailure('Room creation requires a Matrix account.');
+      }
+      final change = await (backend as RoomDirectoryBackend).createPrivateRoom(
+        name.trim(),
+        topic,
+      );
+      if (!_disposed) await selectRoom(_joined(change));
+    },
+    retainResult: false,
+  );
 
   Future<void> joinRoom(String target) =>
-      _runRoomAction('join-room', 'Joining room', () async {
+      _runRoomAction('join-room/${target.trim()}', 'Joining room', () async {
         final change = await _roomBackend.joinRoom(target.trim());
         if (!_disposed) await selectRoom(_joined(change));
-      });
+      }, retainResult: false);
 
   Future<void> acceptInvitation(RoomInvitation value) =>
       _runRoomAction(value.id, 'Joining', () async {

@@ -14,6 +14,10 @@ import 'lib/retention_report.dart';
 import 'native_desktop_fixture.dart';
 
 void main() {
+  test('profile launches select a fixture bundle and ordinary desktop builds retain the product identity', () {
+    expect(profileEnvironment()[fixtureBundleSetting], profileBundle);
+    expect(desktopEnvironment()[fixtureBundleSetting], isNot(profileBundle));
+  });
   ProfileMeasurement measured() {
     final result = ProfileMeasurement();
     result.markers.addAll({

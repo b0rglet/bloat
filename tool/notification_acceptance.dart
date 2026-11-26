@@ -29,12 +29,16 @@ Future<void> main() => cli(
               ], timeout: const Duration(seconds: 20)))['enabled']
               as bool;
       original['dnd'] = originalDnd;
-      originalAuthorization =
-          (await commandJson([
-                helper,
-                '--notification-authorization',
-              ], timeout: const Duration(seconds: 25)))['enabled']
-              as bool;
+      final permission = await command(
+        [helper, '--notification-authorization', 'get', profileDisplayName],
+        checked: false,
+        timeout: const Duration(seconds: 25),
+      );
+      // A fresh fixture has no entry in System Settings until its first launch.
+      if (permission.exitCode == 0) {
+        originalAuthorization =
+            readJsonString(permission.stdout as String)['enabled'] as bool;
+      }
     }
     writeJson('$output/automation.json', original);
     final focus = await OwnedProcess.start([helper], credentials: false),
@@ -45,7 +49,7 @@ Future<void> main() => cli(
           '-t',
           '900',
         ], credentials: false);
-    final environment = desktopEnvironment({
+    final environment = profileEnvironment({
           'BLOAT_NOTIFICATION_ACCEPTANCE': '1',
           'DESKTOP_SERVICES_ACCEPTANCE': '1',
         }),
@@ -136,6 +140,7 @@ Future<void> main() => cli(
                   helper,
                   '--notification-authorization',
                   value['enabled'] == true ? '1' : '0',
+                  profileDisplayName,
                 ], timeout: const Duration(seconds: 25));
               case 'capabilities':
                 return commandJson([helper, '--capabilities']);
@@ -205,6 +210,7 @@ Future<void> main() => cli(
                   'notification_accessibility': await commandJson([
                     helper,
                     '--notification-visible',
+                    profileDisplayName,
                   ]),
                 };
                 writeJson('$output/lock-screen-observation.json', evidence);
@@ -213,9 +219,17 @@ Future<void> main() => cli(
                 );
                 return evidence;
               case 'activate_notification':
-                return commandJson([helper, '--press-notification']);
+                return commandJson([
+                  helper,
+                  '--press-notification',
+                  profileDisplayName,
+                ]);
               case 'notification_visible':
-                return commandJson([helper, '--notification-visible']);
+                return commandJson([
+                  helper,
+                  '--notification-visible',
+                  profileDisplayName,
+                ]);
               case 'dnd':
                 return commandJson([
                   helper,
@@ -299,6 +313,7 @@ Future<void> main() => cli(
               helper,
               '--notification-authorization',
               originalAuthorization ? '1' : '0',
+              profileDisplayName,
             ], timeout: const Duration(seconds: 25));
           }
         } finally {

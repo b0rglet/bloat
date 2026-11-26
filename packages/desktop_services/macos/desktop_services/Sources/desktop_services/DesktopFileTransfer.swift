@@ -13,7 +13,7 @@ final class DesktopReadTransaction {
   init(url: URL) throws {
     self.url = url; memory = nil
     granted = url.startAccessingSecurityScopedResource()
-    let descriptor = open(url.path, O_RDONLY | O_CLOEXEC)
+    let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
     var info = stat()
     guard descriptor >= 0, fstat(descriptor, &info) == 0,
           info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {

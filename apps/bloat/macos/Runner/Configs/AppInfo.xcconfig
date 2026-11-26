@@ -6,6 +6,7 @@
 
 // The application's name. By default this is also the title of the Flutter window.
 PRODUCT_NAME = Bloat
+BLOAT_DISPLAY_NAME = $(PRODUCT_NAME)
 
 // Application identity for sandbox storage, Keychain access and notifications.
 PRODUCT_BUNDLE_IDENTIFIER = dev.slopbot.bloat

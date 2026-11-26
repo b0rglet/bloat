@@ -37,13 +37,17 @@ class _MobileSettingsWorkspace extends StatefulWidget {
 
 class _MobileSettingsWorkspaceState extends State<_MobileSettingsWorkspace> {
   final _phone = GlobalKey<NavigatorState>();
-  final _detail = GlobalKey();
+  var _detail = GlobalKey();
+  bool _split = false;
   late bool _open = widget.openSection;
 
   void _select(SettingsSection section) {
     if (widget.busy) return;
     widget.onSection(section);
-    setState(() => _open = true);
+    setState(() {
+      if (!_open && !_split) _detail = GlobalKey();
+      _open = true;
+    });
   }
 
   void _toIndex() {
@@ -134,7 +138,7 @@ class _MobileSettingsWorkspaceState extends State<_MobileSettingsWorkspace> {
     navigation: true,
     detailOpen: _open,
     builder: (context, layout) {
-      final split = layout.detail != null;
+      final split = _split = layout.detail != null;
       final sideBack = layout.hasSideBar;
       void back() {
         if (widget.busy) return;
@@ -202,12 +206,12 @@ class _MobileSettingsWorkspaceState extends State<_MobileSettingsWorkspace> {
                     ),
                     if (_open)
                       CupertinoPage<void>(
-                        key: const ValueKey('settings-detail'),
+                        key: ObjectKey(_detail),
                         child: PopScope(canPop: !widget.busy, child: detail),
                       ),
                   ],
                   onDidRemovePage: (page) {
-                    if (page.key == const ValueKey('settings-detail')) {
+                    if (page.key == ObjectKey(_detail)) {
                       _toIndex();
                     }
                   },

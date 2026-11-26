@@ -1,9 +1,11 @@
 import 'dart:ui' show Tristate;
 
 import 'package:bloat/app/bloat_app.dart';
+import 'package:bloat/app/connected_account.dart';
 import 'package:bloat/app/mobile_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/models.dart';
+import 'package:bloat/core/mobile_push.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +47,107 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  phoneTest('a notification tap dismisses Settings and shows its room', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    Map<String, String>? target;
+    messenger.setMockMethodCallHandler(MobilePushService.channel, (call) async {
+      if (call.method == 'takeAction') return target;
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(MobilePushService.channel, null),
+    );
+    final preview = ThreadedPreviewBackend();
+    await tester.pumpWidget(BloatApp(initialBackend: preview));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile-tab-Settings')));
+    await tester.pumpAndSettle();
+    final settings = find.byKey(const ValueKey('mobile-settings-appearance'));
+    expect(settings, findsOneWidget);
+    target = {
+      'account': preview.userId,
+      'room': '!preview-1:local.preview',
+      'event': r'$preview-!preview-1:local.preview-2',
+    };
+    await messenger.handlePlatformMessage(
+      MobilePushService.channel.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('action')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(settings, findsNothing);
+    expect(
+      find.byKey(const ValueKey('message-input')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  phoneTest('a failed second account can be retried from Accounts', (
+    tester,
+  ) async {
+    final available = _LongRoomList('@available:test');
+    final unavailable = _LongRoomList('@recoverable:test');
+    var attempts = 0;
+    await tester.pumpWidget(
+      BloatApp(
+        loadAccounts: () async => [
+          AccountRestoreRequest(
+            id: available.userId,
+            userId: available.userId,
+            restore: () async => available,
+          ),
+          AccountRestoreRequest(
+            id: unavailable.userId,
+            userId: unavailable.userId,
+            restore: () async {
+              if (++attempts == 1) throw StateError('Unavailable');
+              return unavailable;
+            },
+            removeSavedSignIn: () async {},
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile-tab-Account')));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove saved sign-in'), findsOneWidget);
+    await tester.tap(find.text('Retry sign-in'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.text('Retry sign-in'), findsNothing);
+    expect(find.text(unavailable.userId), findsOneWidget);
+  });
+
+  phoneTest('room can be reopened while its previous route is animating out', (
+    tester,
+  ) async {
+    await tester.pumpWidget(BloatApp(initialBackend: ThreadedPreviewBackend()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('General'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('back-to-chats')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    final tile = tester.widget<CupertinoListTile>(
+      find
+          .ancestor(
+            of: find.text('General', skipOffstage: false),
+            matching: find.byType(CupertinoListTile, skipOffstage: false),
+          )
+          .first,
+    );
+    tile.onTap!();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('message-input')).hitTestable(),
+      findsOneWidget,
+    );
+  });
 
   phoneTest('Chats restores its list position after Account and filtering', (
     tester,

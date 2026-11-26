@@ -442,6 +442,20 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
         ),
       ),
     ],
+    if (widget.controller.accountBackend is RoomSendRecoveryBackend &&
+        !widget.room.isSpace)
+      _navigationRow(
+        id: 'failed-sends',
+        icon: CupertinoIcons.exclamationmark_circle,
+        title: 'Failed sends',
+        subtitle: 'Recover a message or change waiting to send',
+        onTap: () => showConversationTool(
+          context,
+          widget.controller,
+          widget.room,
+          RoomTool.failedSends,
+        ),
+      ),
     if (widget.controller.accountBackend is RoomPinsBackend)
       _navigationRow(
         id: 'pins',

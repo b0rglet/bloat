@@ -167,7 +167,8 @@ printf '%s\n' "$BLOAT_STORE"
         args.where((a) => a == 'path:.#aarch64-pc-windows-msvc'),
         hasLength(2),
       );
-      expect(args.where((a) => a == '--no-write-lock-file'), hasLength(2));
+      expect(args.where((a) => a == '--no-update-lock-file'), hasLength(2));
+      expect(args, isNot(contains('--no-write-lock-file')));
       expect(args.where((a) => a == 'builders'), hasLength(2));
       expect(args, contains('--rebuild'));
       expect(await temporary.list().isEmpty, isTrue);

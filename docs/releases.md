@@ -1,8 +1,7 @@
 # Building releases
 
 Build local Release candidates with the workflows below. macOS has an audited
-ARM64 app/ZIP packager; Windows has an audited ZIP packager; Linux currently
-produces a manual application bundle. Publishing and distribution signing are
+ARM64 app/ZIP packager. Windows has an audited ZIP packager and Linux has a native bundle auditor and packager. Publishing and distribution signing are
 separate from these commands.
 
 Run commands from the repository root unless a block changes directory.
@@ -141,7 +140,7 @@ tests and an independent Matrix rebuild, but does not launch Bloat or install
 the candidate. Cross-compilation on another OS does not replace this run or
 the [desktop acceptance checks](windows-support.md).
 
-## Linux: build a manual bundle
+## Build and package Linux
 
 Use a Linux host matching the target CPU, with Nix, Clang with C++20 support,
 CMake, Ninja, pkg-config, and GTK3, GLib/GIO and libsecret development packages.
@@ -165,7 +164,7 @@ Keep the entire bundle: the `bloat` executable needs its adjacent `data/` and
 building does not install them into the desktop's search paths. The executable
 under `intermediates_do_not_run` is not a distributable app.
 
-There is no Linux release packager, installer, or final-bundle auditor yet.
+Use `dart tool/package_linux.dart` on the target Linux architecture to audit and package the bundle. The package includes per-user install and uninstall scripts.
 The native hook still verifies the Matrix library during the build. Runtime
 requires the desktop libraries/display, a session bus and a working Secret
 Service/keyring; notifications also depend on the desktop's notification daemon.

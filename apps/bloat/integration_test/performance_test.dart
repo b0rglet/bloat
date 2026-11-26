@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import 'package:bloat/dev/performance_histogram.dart';
+
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:ui' show FramePhase, FrameTiming;
@@ -25,12 +28,12 @@ void main() {
       'BLOAT_PROFILE_IDLE_SECONDS',
       defaultValue: 30,
     );
-    final phases = <String, List<(int, int)>>{};
+    final phases = <String, FramePerformanceHistogram>{};
     final intervals = <Map<String, Object>>[];
     final slowFrames = <Map<String, Object>>[];
     var phase = 'launch';
     void collect(List<FrameTiming> timings) {
-      final samples = phases.putIfAbsent(phase, () => []);
+      final samples = phases.putIfAbsent(phase, FramePerformanceHistogram.new);
       for (final timing in timings) {
         samples.add((
           timing.buildDuration.inMicroseconds,
@@ -183,7 +186,7 @@ void main() {
         'startup_to_fixture_room_list_ms': startupMs,
         'room_switch_ms': _summary(switches),
         'frames': {
-          for (final entry in phases.entries) entry.key: _frames(entry.value),
+          for (final entry in phases.entries) entry.key: entry.value.report(),
         },
         'intervals': intervals,
         'slow_frames': slowFrames,
@@ -207,10 +210,3 @@ Map<String, num> _summary(List<double> values) {
     'max': sorted.last,
   };
 }
-
-Map<String, Object> _frames(List<(int, int)> values) => {
-  'build_ms': _summary(values.map((v) => v.$1 / 1000).toList()),
-  'raster_ms': _summary(values.map((v) => v.$2 / 1000).toList()),
-  'over_16_667_ms': values.where((v) => v.$1 > 16667 || v.$2 > 16667).length,
-  'over_8_333_ms': values.where((v) => v.$1 > 8333 || v.$2 > 8333).length,
-};

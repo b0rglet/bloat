@@ -223,6 +223,17 @@ Future<void> main() async {
             2,
       );
       await control({'kind': 'network', 'online': true});
+      const barrier = 'Alpha recovered queue audit barrier';
+      await chat.sendText(room, barrier);
+      await until(
+        () => chat.timeline.value.messages.any(
+          (m) =>
+              m.isOwn &&
+              m.body == barrier &&
+              m.eventId != null &&
+              m.status == SendStatus.sent,
+        ),
+      );
       final audit = await control({'kind': 'audit'});
       if (audit['exactly_once'] != true ||
           audit['encrypted_bytes_equal'] != true) {

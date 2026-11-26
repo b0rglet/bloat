@@ -42,6 +42,13 @@ typedef ArchivedAccountInfo = ({
 
 typedef ArchiveCatalog<T> = ({List<T> entries, int unreadable});
 
+class DamagedAccountRecord extends ChatFailure {
+  const DamagedAccountRecord()
+    : super(
+        'The saved account record is missing or unreadable. Local history has been preserved.',
+      );
+}
+
 class DuplicateAccountFailure extends ChatFailure {
   const DuplicateAccountFailure()
     : super(
@@ -361,18 +368,26 @@ class AccountRegistry {
   Future<StoredAccount?> _readAccount(String id) => _transaction(() async {
     final info = (await _catalog()).where((e) => e.storeId == id).firstOrNull;
     if (info == null) return null;
-    final value = await _storage.read(_accountKey(id));
+    return _decodeAccount(info, await _storage.read(_accountKey(id)));
+  });
+
+  StoredAccount _decodeAccount(StoredAccountInfo info, String? value) {
     if (value == null) {
-      throw const FormatException('Account credentials are missing');
+      throw const DamagedAccountRecord();
     }
-    final account = StoredAccount.decode(value);
-    if (account.storeId != id ||
+    final StoredAccount account;
+    try {
+      account = StoredAccount.decode(value);
+    } on ChatFailure {
+      throw const DamagedAccountRecord();
+    }
+    if (account.storeId != info.storeId ||
         account.userId != info.userId ||
         account.homeserver != info.homeserver) {
-      throw const FormatException('Account credential identity mismatch');
+      throw const DamagedAccountRecord();
     }
     return account;
-  });
+  }
 
   Future<void> _writeAccount(
     String id,
@@ -391,7 +406,33 @@ class AccountRegistry {
     await _storage.write(_accountKey(id), account.encode());
   });
 
-  Future<void> _remove(String id) => _transaction(() async {
+  Future<void> _remove(
+    String id, {
+    bool damagedOnly = false,
+  }) => _transaction(() async {
+    if (damagedOnly) {
+      final info = (await _catalog())
+          .where((entry) => entry.storeId == id)
+          .firstOrNull;
+      if (info == null) return;
+      final raw = await _storage.read(_accountKey(id));
+      try {
+        _decodeAccount(info, raw);
+        throw const ChatFailure('The saved account changed. Retry opening it.');
+      } on DamagedAccountRecord {
+        if (raw != null) {
+          // A damaged record can still contain the only copy of the store key.
+          final backup = '$namespace.damaged-account.$id.v1';
+          final saved = await _storage.read(backup);
+          if (saved != null && saved != raw) {
+            throw const ChatFailure(
+              'A different damaged record is already preserved.',
+            );
+          }
+          if (saved == null) await _storage.write(backup, raw);
+        }
+      }
+    }
     await _storage.write(
       _journalKey,
       jsonEncode({'version': 1, 'operation': 'remove', 'storeId': id}),
@@ -476,4 +517,6 @@ class AccountSessionVault extends SessionVault {
       _registry._writeAccount(storeId, account);
   @override
   Future<void> delete() => _registry._remove(storeId);
+  Future<void> removeDamagedRecord() =>
+      _registry._remove(storeId, damagedOnly: true);
 }

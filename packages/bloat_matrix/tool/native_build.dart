@@ -197,7 +197,8 @@ Future<String> nix(List<String> arguments, Directory root) async {
       'builders',
       '',
       arguments.first,
-      '--no-write-lock-file',
+      // Nix can evaluate an unlocked graph in memory when --no-write-lock-file is also set.
+      '--no-update-lock-file',
       ...arguments.skip(1),
     ],
     workingDirectory: root.path,

@@ -213,6 +213,13 @@ impl Media {
                     });
                 }
                 Err(error) => {
+                    // A reader error reaches reqwest as a failed request body. The
+                    // worker retains the local cause; a dropped HTTP body simply
+                    // interrupts it and should follow the HTTP retry policy.
+                    if let Ok(Err(local)) = encryption_info.await
+                        && local.kind() != io::ErrorKind::Interrupted {
+                        return Err(local.into());
+                    }
                     if matches!(
                         error.client_api_error_kind(),
                         Some(ErrorKind::UnknownToken(_))

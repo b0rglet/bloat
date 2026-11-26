@@ -31,6 +31,8 @@ export BLOAT_CODE_SIGN_IDENTITY=- FLUTTER_XCODE_BLOAT_LOCAL_SIGNING_IDENTITY=- F
 export PATH="$PATH:/nix/var/nix/profiles/default/bin"
 cd apps/bloat
 if command -v fvm >/dev/null 2>&1; then
-  exec fvm flutter build macos --release
+  fvm flutter build macos --release
+else
+  flutter build macos --release
 fi
-exec flutter build macos --release
+/usr/bin/codesign --verify --deep --strict build/macos/Build/Products/Release/Bloat.app

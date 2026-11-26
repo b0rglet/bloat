@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 
 import 'lib/tool_runtime.dart';
+import 'lib/managed_process.dart' show ProcessInterrupted;
 import 'lib/fixture_keychain.dart';
 import 'matrix_fixture.dart';
 import 'matrix_clients.dart';
@@ -121,6 +122,7 @@ Future<void> main(List<String> arguments) => toolMain(() async {
             Directory('${repoRoot.path}/.tools/local-matrix/bloat-server'),
             port: port,
             name: 'bloat.dev',
+            privateRegistration: true,
           );
           LocalClients? clients;
           try {
@@ -183,6 +185,8 @@ Future<void> main(List<String> arguments) => toolMain(() async {
         await subscription.cancel();
       }
     }
+  } on ProcessInterrupted {
+    rethrow;
   } on ToolFailure {
     rethrow;
   } catch (_) {

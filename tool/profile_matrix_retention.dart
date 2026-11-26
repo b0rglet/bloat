@@ -31,7 +31,7 @@ Future<void> main() => cli(
           true,
       'Unlock the Mac before a foreground retention measurement.',
     );
-    final environment = desktopEnvironment();
+    final environment = profileEnvironment();
     final diagnostic =
         Platform.environment['BLOAT_RETENTION_MALLOC_STACKS'] == '1';
     if (diagnostic) {

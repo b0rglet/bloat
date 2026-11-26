@@ -119,7 +119,11 @@ private func video() async throws -> Data {
     precondition(renderedFrame != nil, "The player must produce a decoded video frame")
     precondition(CVPixelBufferGetWidth(renderedFrame!) == 64 && CVPixelBufferGetHeight(renderedFrame!) == 64)
     videoView.removeFromSuperview()
-    precondition(videoView.disposed, "Detaching the native view must stop playback")
+    precondition(!videoView.disposed && videoView.player?.rate == 0)
+    window.contentView = videoView
+    precondition(videoView.player?.currentItem === videoItem, "Reattaching must retain the media")
+    NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+    precondition(videoView.disposed)
     videoView.dispose()
     precondition(videoView.player == nil)
     window.orderOut(nil)

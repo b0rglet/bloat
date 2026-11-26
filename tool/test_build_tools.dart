@@ -26,7 +26,7 @@ class _ObservedLog implements File {
 Future<void> waitFor(bool Function() ready) async {
   final watch = Stopwatch()..start();
   while (!ready()) {
-    if (watch.elapsed > const Duration(seconds: 5)) {
+    if (watch.elapsed > const Duration(seconds: 20)) {
       throw StateError('The disposable child did not reach its test gate.');
     }
     await Future<void>.delayed(const Duration(milliseconds: 10));

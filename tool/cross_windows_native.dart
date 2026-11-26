@@ -52,7 +52,7 @@ Future<Map<String, String>> _tools() async {
   final derivation = await _nix([
     'eval',
     '--raw',
-    '--no-write-lock-file',
+    '--no-update-lock-file',
     '.#x86_64-pc-windows-msvc.drvPath',
   ]);
   final store = p.dirname(derivation);
@@ -76,7 +76,7 @@ Future<Map<String, String>> _tools() async {
       'build',
       '$path^$selected',
       '--no-link',
-      '--no-write-lock-file',
+      '--no-update-lock-file',
       '--print-out-paths',
     ]);
   }
@@ -181,6 +181,7 @@ Future<void> main() async {
   final fixtures = {
     'notification_gate_test': ['../common/notification_gate.cpp'],
     'protected_store_test': ['protected_store.cpp'],
+    'file_operation_queue_test': <String>[],
     'startup_router_test': [
       'startup_router.cpp',
       '../common/notification_gate.cpp',

@@ -33,7 +33,7 @@ class _RoomSwitcherState extends State<RoomSwitcher> {
               .where(
                 (entry) =>
                     entry.room.name.toLowerCase().contains(_query) ||
-                    entry.account.userId.toLowerCase().contains(_query),
+                    entry.room.id.toLowerCase().contains(_query),
               )
               .toList();
   }

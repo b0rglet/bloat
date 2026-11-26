@@ -8,7 +8,7 @@ import 'lib/tool_runtime.dart';
 Future<void> main() => cli(
   () => withDesktopBuildLock(() async {
     final output = await evidenceDirectory('performance');
-    final environment = desktopEnvironment({'BLOAT_PROFILE_OUTPUT': output});
+    final environment = profileEnvironment({'BLOAT_PROFILE_OUTPUT': output});
     await command(
       ['flutter', '--version', '--machine'],
       environment: environment,

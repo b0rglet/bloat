@@ -24,7 +24,6 @@ use matrix_sdk::{
         },
     },
 };
-#[cfg(test)]
 use serde_json::Value;
 #[cfg(test)]
 use std::time::Duration;
@@ -171,6 +170,7 @@ impl ChatSession {
         query: String,
         room_id: Option<String>,
         oldest_first: bool,
+        thread_root: Option<String>,
         sink: StreamSink<CachedSearchBatch>,
     ) -> Result<(), CoreError> {
         self.ensure_open()?;
@@ -250,6 +250,19 @@ impl ChatSession {
             )
             .await
             .map_err(|_| failed())?;
+        if let Some(root) = thread_root {
+            if scope.is_none() {
+                return Err(CoreError::new(
+                    CoreErrorKind::InvalidInput,
+                    "Thread search requires a room.",
+                    false,
+                ));
+            }
+            let root = matrix_sdk::ruma::EventId::parse(root).map_err(|_| {
+                CoreError::new(CoreErrorKind::InvalidInput, "Invalid thread root.", false)
+            })?;
+            snapshot = snapshot.in_thread(root);
+        }
         let mut page = 0;
         let mut names = HashMap::new();
         loop {
@@ -398,19 +411,20 @@ pub(super) fn cached_result(
     room_name: String,
     authenticity: Authenticity,
 ) -> CachedSearchResult {
+    let concealed = message
+        .source
+        .raw()
+        .get_field::<Value>("content")
+        .ok()
+        .flatten()
+        .is_some_and(|c| {
+            super::presentation::spoiler_content(c.get("m.new_content").unwrap_or(&c))
+        });
     CachedSearchResult {
         order_key: message.order_key,
         // Edits point at their original event. Navigation uses the thread
         // relation on that original, even when the match came from an edit.
-        thread_root: message
-            .event
-            .raw()
-            .get_field::<SearchContent>("content")
-            .ok()
-            .flatten()
-            .and_then(|c| c.relation)
-            .filter(|r| r.rel_type == "m.thread" && r.event_id.as_str() != id)
-            .map(|r| r.event_id.to_string()),
+        thread_root: message.thread_root().map(|id| id.to_string()),
         authenticity,
         room_id: message.room_id.to_string(),
         room_name,
@@ -420,23 +434,17 @@ pub(super) fn cached_result(
             .sender()
             .map(|sender| sender.to_string())
             .unwrap_or_default(),
-        body: message.body,
+        body: if concealed {
+            "Spoiler".to_owned()
+        } else {
+            message.body
+        },
         timestamp_ms: message
             .event
             .timestamp()
             .map(|time| u64::from(time.0).min(i64::MAX as u64) as i64)
             .unwrap_or(0),
     }
-}
-#[derive(serde::Deserialize)]
-struct SearchContent {
-    #[serde(rename = "m.relates_to")]
-    relation: Option<SearchRelation>,
-}
-#[derive(serde::Deserialize)]
-struct SearchRelation {
-    rel_type: String,
-    event_id: matrix_sdk::ruma::OwnedEventId,
 }
 #[cfg(test)]
 fn message(event: &TimelineEvent) -> Option<Value> {

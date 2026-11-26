@@ -29,7 +29,9 @@ if args.first == "--notification-authorization" || args.first == "--notification
   guard AXIsProcessTrusted() else { exit(2) }
   let globalSettings = args.first == "--notification-global-settings"
   let name = args.count >= 3 ? args[2] : "Bloat"
-  let bundleID = name == "Bloat" ? "dev.slopbot.bloat" : "dev.slopbot.bloat.notification-lifecycle"
+  let identities = ["Bloat": "dev.slopbot.bloat", "Bloat Notification Lifecycle": "dev.slopbot.bloat.notification-lifecycle",
+                    "Bloat Profile Fixture": "dev.slopbot.bloat.profile-fixture"]
+  guard let bundleID = identities[name] else { exit(4) }
   NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension" + (globalSettings ? "" : "?id=" + bundleID))!)
   let deadline = Date().addingTimeInterval(12)
   var toggle: AXUIElement?
@@ -82,7 +84,8 @@ if args.first == "--notification-authorization" || args.first == "--notification
   guard let toggle = toggle,
     findElement(root, matching: { attribute($0, kAXValueAttribute) as? String == name }) != nil,
     let original = attribute(toggle, kAXValueAttribute) as? NSNumber else { exit(3) }
-  if args.count >= 2 {
+  let changePermission = args.count >= 2 && args[1] != "get"
+  if changePermission {
     guard ["0", "1"].contains(args[1]) else { exit(4) }
     if original.boolValue != (args[1] == "1") {
       guard AXUIElementPerformAction(toggle, kAXPressAction as CFString) == .success else { exit(5) }
@@ -93,10 +96,10 @@ if args.first == "--notification-authorization" || args.first == "--notification
   repeat {
     if let current = findElement(root, matching: { attribute($0, kAXIdentifierAttribute) as? String == "allow-notifications" }),
       let value = attribute(current, kAXValueAttribute) as? NSNumber { actual = value.boolValue }
-    if args.count < 2 || actual == (args[1] == "1") { break }
+    if !changePermission || actual == (args[1] == "1") { break }
     Thread.sleep(forTimeInterval: 0.1)
   } while Date() < updateDeadline
-  if args.count >= 2 && actual != (args[1] == "1") { exit(6) }
+  if changePermission && actual != (args[1] == "1") { exit(6) }
   if let close = findElement(root, matching: { attribute($0, kAXSubroleAttribute) as? String == kAXCloseButtonSubrole }) {
     _ = AXUIElementPerformAction(close, kAXPressAction as CFString)
   }
@@ -289,7 +292,7 @@ if args.first == "--activate", args.count == 2, let pid = Int32(args[1]),
   exit(0)
 }
 if args.first == "--quit", args.count == 2, let pid = Int32(args[1]),
-  let application = NSRunningApplication(processIdentifier: pid), ["dev.slopbot.bloat", "dev.slopbot.bloat.notification-lifecycle"].contains(application.bundleIdentifier ?? "") {
+  let application = NSRunningApplication(processIdentifier: pid), ["dev.slopbot.bloat", "dev.slopbot.bloat.profile-fixture", "dev.slopbot.bloat.notification-lifecycle"].contains(application.bundleIdentifier ?? "") {
   output(["requested": application.terminate()]); exit(0)
 }
 if args.first == "--fixture-pids" {

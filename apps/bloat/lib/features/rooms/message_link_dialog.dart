@@ -74,6 +74,7 @@ Future<bool> openChatLink(
             controller,
             navigation,
             target.roomId,
+            link ?? value,
           );
           if (choice == null || !stillCurrent()) return false;
           final account = choice.existing;
@@ -127,6 +128,7 @@ Future<({AccountView? existing})?> _chooseLinkAccount(
   ChatController controller,
   AccountNavigation? navigation,
   String roomId,
+  String link,
 ) {
   final others =
       navigation?.accounts
@@ -154,6 +156,7 @@ Future<({AccountView? existing})?> _chooseLinkAccount(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           BloatSelectableText(roomId),
+          BloatSelectableText(link),
           const SizedBox(height: 8),
           Text('Join as ${controller.accountBackend.userId}'),
           for (final account in others)

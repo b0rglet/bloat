@@ -132,12 +132,12 @@ done < .bloat-executables
 rm -- .bloat-executables
 build() {
   nix --option builders '' --extra-experimental-features 'nix-command flakes' \
-    build "path:.#$3" --no-write-lock-file --no-link --print-out-paths
+    build "path:.#$3" --no-update-lock-file --no-link --print-out-paths
 }
 store=$(build "$@")
 if [ "$4" = rebuild ]; then
   nix --option builders '' --extra-experimental-features 'nix-command flakes' \
-    build "path:.#$3" --no-write-lock-file --no-link --rebuild
+    build "path:.#$3" --no-update-lock-file --no-link --rebuild
 fi
 temporary=$(mktemp "${destination}.pending-XXXXXX")
 cat -- "$store/lib/bloat_core.dll" > "$temporary"

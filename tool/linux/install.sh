@@ -123,10 +123,10 @@ if [ -d "$app" ]; then mv -T "$app" "$previous"; fi
 mv -T "$work/bundle" "$app"
 
 launcher=$prefix/bin/bloat
-if [ -L "$launcher" ] || [ ! -e "$launcher" ]; then
+if [ ! -L "$launcher" ] && [ ! -e "$launcher" ]; then
   ln -s "$app/bloat" "$work/next"
   publish bin/bloat
-else
+elif [ ! -L "$launcher" ] || [ "$(readlink "$launcher")" != "$app/bloat" ]; then
   warn "$launcher is not a link created by Bloat; it was left unchanged."
 fi
 
@@ -175,5 +175,5 @@ esac
 
 promoting=false
 rm -rf -- "$previous"
-printf 'Installed Bloat in %s. Start it from your applications or with %s.\n' "$app" "$launcher"
+printf 'Installed Bloat in %s. Start it from your applications or with %s.\n' "$app" "$app/bloat"
 printf 'Saved accounts and encrypted data were kept.\n'

@@ -26,7 +26,7 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +
 +Encrypted key creation and rewrapping use a synced atomic sibling replacement.
 +Index metadata publication explicitly finalizes authentication, propagates
-+write failures and syncs the containing directory. Terminating segment writes
++write failures and delegates directory sync to Tantivy. On Windows its directory-sync implementation is a no-op. Terminating segment writes
 +also delegate the underlying durable file flush before SQLite acknowledges
 +indexed changes. Tests cover IV, path, order, length and ciphertext tampering,
 +bounded range reads of a large segment, and failed/interrupted key publication.
@@ -620,7 +620,7 @@ diff -ruN a/src/encrypted/encrypted_dir.rs b/src/encrypted/encrypted_dir.rs
      }
  
      /// Load a store key from the given file and decrypt it using the given
-@@ -355,7 +357,9 @@
+@@ -355,10 +357,12 @@
          // will have the same size as the plaintext. Read at most KEY_SIZE
          // bytes here so we don't end up filling up memory unnecessarily if
          // someone modifies the file.
@@ -630,7 +630,20 @@ diff -ruN a/src/encrypted/encrypted_dir.rs b/src/encrypted/encrypted_dir.rs
 +            .read_to_end(&mut encrypted_key)?;
  
          if version[0] != VERSION {
-             return Err(IoError::other("invalid index store version"));
+-            return Err(IoError::other("invalid index store version"));
++            return Err(IoError::new(ErrorKind::InvalidData, "invalid index store version"));
+         }
+ 
+         // Re-derive our key using the passphrase and salt.
+@@ -375,7 +379,7 @@
+         )?;
+ 
+         if mac.verify_slice(&expected_mac).is_err() {
+-            return Err(IoError::other("invalid MAC of the store key"));
++            return Err(IoError::new(ErrorKind::InvalidData, "invalid MAC of the store key"));
+         }
+ 
+         let mut decryptor = Aes256Ctr::new_from_slices(&key, &iv)
 @@ -457,7 +461,7 @@
          let mut encrypted_key = [0u8; KEY_SIZE];
          encrypted_key.copy_from_slice(store_key);

@@ -33,6 +33,9 @@ class MobileShell extends StatefulWidget {
     required this.onAddAccount,
     required this.onLogout,
     required this.onSettings,
+    this.onRetryAccount,
+    this.onRemoveAccount,
+    this.retryReadForAccount,
     this.push,
     this.reveal = 0,
   });
@@ -46,6 +49,8 @@ class MobileShell extends StatefulWidget {
   )
   onSettings;
   final VoidCallback onAddAccount;
+  final ValueChanged<String>? onRetryAccount, onRemoveAccount;
+  final VoidCallback? Function(String)? retryReadForAccount;
   final Future<void> Function() onLogout;
 
   @override
@@ -57,10 +62,18 @@ class _MobileShellState extends State<MobileShell> {
   final _filter = TextEditingController();
   final _railSpaceMenu = MenuController();
   // Move the live pane between the phone route and the wide split on a fold.
-  final _conversation = GlobalKey();
-  final _threadHeader = GlobalKey<MobileThreadHeaderState>();
+  var _conversation = GlobalKey();
+  var _threadHeader = GlobalKey<MobileThreadHeaderState>();
   final _phoneNavigation = GlobalKey<NavigatorState>();
-  bool _opened = false, _account = false;
+  bool _opened = false, _account = false, _split = false;
+  void _showConversation() {
+    if (!_opened && !_split) {
+      _conversation = GlobalKey();
+      _threadHeader = GlobalKey<MobileThreadHeaderState>();
+    }
+    _opened = true;
+  }
+
   String _query = '';
 
   @override
@@ -73,7 +86,7 @@ class _MobileShellState extends State<MobileShell> {
   void didUpdateWidget(MobileShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.reveal > 0 && oldWidget.reveal != widget.reveal) {
-      _opened = true;
+      _showConversation();
       _account = false;
     }
   }
@@ -83,7 +96,7 @@ class _MobileShellState extends State<MobileShell> {
     try {
       final opening = select();
       setState(() {
-        _opened = true;
+        _showConversation();
         _account = false;
       });
       await opening;
@@ -221,7 +234,11 @@ class _MobileShellState extends State<MobileShell> {
       setState(() {
         _query = '';
         _filter.clear();
-        _opened = !openSpace;
+        if (openSpace) {
+          _opened = false;
+        } else {
+          _showConversation();
+        }
         _account = false;
       });
     }
@@ -250,7 +267,7 @@ class _MobileShellState extends State<MobileShell> {
     navigation: true,
     detailOpen: _opened && !_account,
     builder: (context, layout) {
-      final split = layout.detail != null;
+      final split = _split = layout.detail != null;
       final sideBySide = split && layout.primary.right <= layout.detail!.left;
       final showChat = split || _opened && !_account;
       final chatSideBar = showChat && layout.hasSideBar;
@@ -394,7 +411,7 @@ class _MobileShellState extends State<MobileShell> {
                     ),
                     if (showChat)
                       CupertinoPage<void>(
-                        key: const ValueKey('mobile-detail'),
+                        key: ObjectKey(_conversation),
                         child: ValueListenableBuilder<bool>(
                           valueListenable: widget.controller.inspectorBusy,
                           child: Padding(
@@ -407,7 +424,7 @@ class _MobileShellState extends State<MobileShell> {
                       ),
                   ],
                   onDidRemovePage: (page) {
-                    if (page.key == const ValueKey('mobile-detail') &&
+                    if (page.key == ObjectKey(_conversation) &&
                         _opened &&
                         mounted) {
                       back();
@@ -563,7 +580,7 @@ class _MobileShellState extends State<MobileShell> {
           Text('Accounts', style: BloatTheme.of(context).text.largeHeading),
           const SizedBox(height: 16),
           group([
-            for (final account in widget.navigation.accounts)
+            for (final account in widget.navigation.accounts) ...[
               Semantics(
                 selected: account.id == widget.navigation.activeAccountId,
                 child: CupertinoListTile(
@@ -577,6 +594,47 @@ class _MobileShellState extends State<MobileShell> {
                       : () => widget.navigation.selectAccount(account.id),
                 ),
               ),
+              if (account.error != null &&
+                  account.controller == null &&
+                  !account.restoring &&
+                  !account.removing) ...[
+                if (widget.onRetryAccount case final retry?)
+                  CupertinoListTile(
+                    title: const Text('Retry sign-in'),
+                    onTap: () => retry(account.id),
+                  ),
+                if (widget.onRemoveAccount case final remove?)
+                  CupertinoListTile(
+                    title: const Text('Remove saved sign-in'),
+                    onTap: () => remove(account.id),
+                  ),
+              ],
+              if (account.controller case final controller?)
+                for (final warning in [
+                  controller.workspaceWarning,
+                  controller.readWarning,
+                  if (controller.backend case final AccountBackend backend)
+                    backend.accountWarning,
+                ])
+                  ValueListenableBuilder<String?>(
+                    valueListenable: warning,
+                    builder: (_, text, _) {
+                      if (text == null) return const SizedBox.shrink();
+                      final retry = identical(warning, controller.readWarning)
+                          ? widget.retryReadForAccount?.call(account.id)
+                          : null;
+                      return CupertinoListTile(
+                        title: Text(text),
+                        trailing: retry == null
+                            ? null
+                            : CupertinoButton(
+                                onPressed: retry,
+                                child: const Text('Retry'),
+                              ),
+                      );
+                    },
+                  ),
+            ],
             CupertinoListTile(
               title: const Text('Add account'),
               leading: const Icon(CupertinoIcons.person_add),

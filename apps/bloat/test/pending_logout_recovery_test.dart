@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bloat/core/account_lifecycle.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/native_backend.dart';
 import 'package:bloat/core/pending_logout_recovery.dart';
 import 'package:bloat/platform/logout_intent.dart';
 import 'package:bloat/platform/session_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'remove_saved_signin_test.dart' show MemoryStorage;
 
 StoredAccount account(String token, {String id = 'a'}) => StoredAccount(
   storeId: id * 32,
@@ -99,6 +104,68 @@ class RecoveryIntent extends LogoutIntent {
 }
 
 void main() {
+  test(
+    'offline sign-out reports the durable retry on the next launch',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final port = server.port;
+      final root = await Directory.systemTemp.createTemp(
+        'bloat-logout-offline-',
+      );
+      final vault = SessionVault(storage: MemoryStorage());
+      NativeBackend? backend;
+      try {
+        server.listen((request) async {
+          await request.drain<void>();
+          final path = request.uri.path;
+          final body = <String, Object>{};
+          if (path.endsWith('/versions')) {
+            body['versions'] = ['v1.15'];
+          } else if (path.endsWith('/login')) {
+            body.addAll({
+              'user_id': '@me:localhost',
+              'device_id': 'OFFLINE',
+              'access_token': 'fixture',
+            });
+          } else {
+            request.response.statusCode = HttpStatus.notFound;
+            body['errcode'] = 'M_NOT_FOUND';
+          }
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(jsonEncode(body));
+          await request.response.close();
+        });
+        backend = await NativeBackend.login(
+          homeserver: 'http://127.0.0.1:$port',
+          username: 'me',
+          password: 'fixture',
+          storageRoot: root.path,
+          vault: vault,
+        );
+        await server.close(force: true);
+        ChatFailure? failure;
+        try {
+          await backend.logout();
+        } on ChatFailure catch (error) {
+          failure = error;
+        }
+        final intent = await root
+            .list(recursive: true)
+            .where((p) => p.path.endsWith('/logout.intent.v1'))
+            .single;
+        expect(await File(intent.path).readAsString(), 'pending\n');
+        expect(await vault.read(), isNotNull);
+        expect(failure?.message, contains('retry sign-out on the next launch'));
+        expect(failure?.retryable, isTrue);
+      } finally {
+        await server.close(force: true);
+        await backend?.shutdown();
+        await root.delete(recursive: true);
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
   late Directory directory;
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('bloat-logout-recovery-');
@@ -201,6 +268,33 @@ void main() {
     expect(vault.saved, isNull);
     expect(vault.archived?.storeId, initial.storeId);
     expect(await intent.exists, isFalse);
+  });
+
+  test('local removal checkpoints a retained recovery owner without a second logout', () async {
+    final saved = account('original');
+    final vault = RecoveryVault(saved)..failWrite = true;
+    final intent = LogoutIntent(File('${directory.path}/logout.intent.v1'));
+    await intent.begin();
+    final session = RecoverySession(saved, rotateAndFail: true);
+    final recovery = PendingLogoutRecovery(
+      account: saved,
+      vault: vault,
+      intent: intent,
+      openSession: (_) async => session,
+    );
+    late LogoutCleanupFailure failure;
+    try {
+      await recovery.run();
+      fail('Revocation should fail against this fixture.');
+    } on LogoutCleanupFailure catch (error) {
+      failure = error;
+    }
+    expect(session.disposals, 0);
+    vault.failWrite = false;
+    await failure.prepareLocalRemoval!();
+    expect(session.logoutCalls, 1);
+    expect(session.disposals, 1);
+    expect(vault.saved?.sessionJson, 'rotated');
   });
 
   for (final failure in ['shutdown', 'snapshot']) {

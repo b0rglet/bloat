@@ -282,7 +282,24 @@ pub(super) fn attachment(
         Zeroizing::new(serde_json::to_vec(&(source, &name, &mime, &size, image, edit_id)).ok()?);
     let content_revision = format!("{:x}", Sha256::digest(revision.as_slice()));
     Some(Attachment {
-        name: name.chars().take(255).collect(),
+        name: {
+            let value: String = name
+                .chars()
+                .take(255)
+                .map(|c| {
+                    if c.is_control() || matches!(c, '/' | '\\') {
+                        '_'
+                    } else {
+                        c
+                    }
+                })
+                .collect();
+            if matches!(value.trim(), "" | "." | "..") {
+                "attachment".into()
+            } else {
+                value
+            }
+        },
         mime: mime.unwrap_or_else(|| "application/octet-stream".into()),
         size: size.map(u64::from).unwrap_or(0),
         image,

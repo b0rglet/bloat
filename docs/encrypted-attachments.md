@@ -65,8 +65,4 @@ SDK cache retention is a cleanup target, not a hard limit on queued uploads.
 Pinned unsent files survive cleanup, and retention accounts for encrypted chunk
 storage. No external application opens automatically.
 
-File selection/export are implemented for macOS and Windows; Linux keeps those
-controls unavailable until its native file services are implemented. Native
-runtime validation is recorded separately from portable/widget checks; see
-[Windows support](windows-support.md) and the
-[desktop package assessment](desktop-services-assessment.md).
+File selection and export use native services on macOS, Windows and Linux. Platform validation is recorded in [Windows support](windows-support.md) and [Linux support](linux-support.md).

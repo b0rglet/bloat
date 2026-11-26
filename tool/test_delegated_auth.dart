@@ -86,6 +86,7 @@ void oauthAuthChecks({
       },
     ) as String;
     expect(Uri.parse(url).host, '127.0.0.1');
+    expect(Uri.parse(url).scheme, tls && !legacySso ? 'https' : 'http');
     expect(
       Uri.parse(url).path,
       contains(legacySso ? '/login/sso/' : 'authorize'),

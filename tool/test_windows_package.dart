@@ -387,6 +387,9 @@ void main() {
             sha256.convert(receipt).toString(),
             report['installation_manifest_sha256'],
           );
+          for (final entry in zip.files) {
+            expect(entry.lastModDateTime.year, 1980);
+          }
           final manifest = jsonDecode(utf8.decode(receipt)) as Map;
           expect(manifest['architecture'], arch);
           expect(manifest['installer'], 'bloat-windows-v1');

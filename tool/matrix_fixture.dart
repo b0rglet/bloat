@@ -65,6 +65,7 @@ Future<dynamic> matrixRequest(
   Object? body,
   String? token,
   String? method,
+  HttpClient Function()? createClient,
 }) async {
   final upstream = loopbackUri(base);
   final target = upstream.resolve(path);
@@ -73,7 +74,8 @@ Future<dynamic> matrixRequest(
       'A Matrix fixture request must stay on its owned origin.',
     );
   }
-  final client = HttpClient()..findProxy = (_) => 'DIRECT';
+  final client = (createClient?.call() ?? HttpClient())
+    ..findProxy = (_) => 'DIRECT';
   try {
     final request = await client
         .openUrl(method ?? (body == null ? 'GET' : 'POST'), target)
@@ -110,12 +112,14 @@ class LocalMatrixServer {
     this.configurationFile, {
     this.commandOverride,
     this.processEnvironment = const {},
+    this.privateRegistration = false,
     this.socketRoot,
   });
 
   static Future<LocalMatrixServer> create(
     Directory directory, {
     int port = 0,
+    bool privateRegistration = false,
     String name = 'bloat.local',
     Map<String, dynamic> extraConfig = const {},
     List<String>? commandOverride,
@@ -143,6 +147,7 @@ class LocalMatrixServer {
       actualPort,
       file,
       commandOverride: commandOverride,
+      privateRegistration: privateRegistration,
       processEnvironment: Map.unmodifiable(processEnvironment),
       socketRoot: socketRoot,
     );
@@ -152,6 +157,7 @@ class LocalMatrixServer {
   final String name;
   final int port;
   final File configurationFile;
+  final bool privateRegistration;
   final List<String>? commandOverride;
   final Map<String, String> processEnvironment;
   final Directory? socketRoot;
@@ -207,7 +213,9 @@ class LocalMatrixServer {
     return prepared.command;
   }
 
-  Future<HttpClient> backendClient() async {
+  Future<HttpClient> backendClient() async => ownBackendClient(_socketClient());
+
+  HttpClient _socketClient() {
     final client = HttpClient()..autoUncompress = false;
     client.findProxy = (_) => 'DIRECT';
     client.connectionFactory = (uri, proxyHost, proxyPort) =>
@@ -215,7 +223,6 @@ class LocalMatrixServer {
           InternetAddress(socketPath!, type: InternetAddressType.unix),
           0,
         );
-    _backendClients.add(client);
     return client;
   }
 
@@ -352,6 +359,23 @@ class LocalMatrixServer {
     final client = await backendClient();
     try {
       final target = backendTarget(request.uri);
+      final segments = target.normalizePath().pathSegments;
+      if (privateRegistration &&
+          segments.length >= 4 &&
+          segments[0] == '_matrix' &&
+          segments[1] == 'client' &&
+          segments[3] == 'register') {
+        request.response.statusCode = HttpStatus.forbidden;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'errcode': 'M_FORBIDDEN',
+            'error': 'Registration is private.',
+          }),
+        );
+        await request.response.close();
+        return;
+      }
       if (isFixtureMediaPath(target.path)) {
         await forwardFixtureMedia(
           request,
@@ -421,6 +445,7 @@ class LocalMatrixServer {
       result = await matrixRequest(
         url,
         '/_matrix/client/v3/register',
+        createClient: privateRegistration ? _socketClient : null,
         body: body,
       );
     } on MatrixHttpException catch (error) {
@@ -430,6 +455,7 @@ class LocalMatrixServer {
         result = await matrixRequest(
           url,
           '/_matrix/client/v3/register',
+          createClient: privateRegistration ? _socketClient : null,
           body: body,
         );
       } else if (value is Map && value['errcode'] == 'M_USER_IN_USE') {
@@ -577,10 +603,13 @@ class FaultProxy {
   bool holdNextSend = false, holdNextUpload = false;
   bool hideOidcDiscovery = false;
   bool rejectNextMutation = false, rejectNextUpload = false;
+  bool sendServiceUnavailable = false;
   // Preserve published cross-signing keys while rejecting the final device
   // signature upload, to exercise resumable first-device initialization.
   bool rejectSignatureUploads = false;
   bool servePreviewFixture = false;
+  String? redactedNameHistoryRoot;
+  int completedNameHistoryWalks = 0;
   int rejectedSignatureUploads = 0;
   bool holdSyncResponses = false;
   final releaseSync = FixtureSignal();
@@ -805,6 +834,13 @@ class FaultProxy {
         });
         return;
       }
+      if (sendServiceUnavailable && path.contains('/send/')) {
+        await _json(response, HttpStatus.serviceUnavailable, {
+          'errcode': 'M_UNKNOWN',
+          'error': 'The fixture send endpoint is temporarily unavailable.',
+        });
+        return;
+      }
       var reject =
           rejectNextMutation &&
           (path.contains('/send/') || path.contains('/redact/'));
@@ -825,6 +861,44 @@ class FaultProxy {
           path == '/_matrix/client/v3/sync' ||
           path == '/_matrix/client/r0/sync';
       var target = upstream.resolve(request.uri.toString());
+      final segments = request.uri.pathSegments;
+      if (redactedNameHistoryRoot != null &&
+          segments.length >= 3 &&
+          segments[segments.length - 3] == 'relations' &&
+          segments[segments.length - 2] == redactedNameHistoryRoot &&
+          segments.last == 'moe.crafty.matrix.thread_name') {
+        const cursor = 'bloat-redacted-names-';
+        final from = target.queryParameters['from'];
+        final offset = from == null
+            ? 0
+            : from.startsWith(cursor)
+            ? int.tryParse(from.substring(cursor.length))
+            : null;
+        if (offset != null && offset >= 0 && offset < 100) {
+          await _json(response, 200, {
+            'chunk': [
+              for (var i = offset; i < offset + 20; i++)
+                {
+                  'event_id': '\$redactedName$i',
+                  'type': 'moe.crafty.matrix.thread_name',
+                  'content': <String, dynamic>{},
+                  'sender': '@previous:localhost',
+                  'origin_server_ts': i,
+                  'unsigned': {
+                    'redacted_because': {'type': 'm.room.redaction'},
+                  },
+                },
+            ],
+            'next_batch': '$cursor${offset + 20}',
+          });
+          return;
+        }
+        if (offset == 100) {
+          completedNameHistoryWalks++;
+          final query = Map.of(target.queryParameters)..remove('from');
+          target = target.replace(queryParameters: query);
+        }
+      }
       if (sync && syncTimelineLimit != null) {
         final query = Map<String, List<String>>.from(target.queryParametersAll);
         final definition = (jsonDecode(query['filter']?.first ?? '{}') as Map)

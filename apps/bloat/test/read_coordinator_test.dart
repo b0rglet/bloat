@@ -107,6 +107,45 @@ void main() {
       );
 
   testWidgets(
+    'a server-acknowledged unread reminder holds a queued receipt until an explicit read',
+    (tester) async {
+      final marked = room(reminder: true);
+      final replay = ReadTestBackend(
+        initialWorkspace: WorkspaceSnapshot(
+          readProgress: {
+            marked.id: const RoomReadProgress(
+              seen: r'$y',
+              pending: true,
+              reminder: true,
+            ),
+          },
+        ),
+      );
+      final restored = ChatController(replay);
+      restored.reads.roomUpdate(marked);
+      expect(restored.reads.forRoom(marked.id)!.reminder, isNull);
+      restored.connection.value = ConnectionStatus.online;
+      final sender = ReadCoordinator(restored, desktop: desktop);
+      try {
+        await sender.start();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(replay.calls, isEmpty);
+        restored.reads.markRead(marked);
+        for (var tick = 0; tick < 5; tick++) {
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        expect(replay.calls.map((call) => call.$2), [
+          null,
+          marked.latestEventId,
+        ]);
+      } finally {
+        await tester.runAsync(sender.dispose);
+        await tester.runAsync(restored.dispose);
+        await replay.roomStream.close();
+      }
+    },
+  );
+  testWidgets(
     'iOS read exposure follows foreground activity without a desktop window',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;

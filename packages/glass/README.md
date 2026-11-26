@@ -10,7 +10,7 @@ directional edge highlights, soft shadows and restrained interaction feedback.
 It does not call AppKit's Liquid Glass compositor or reproduce its lens
 refraction, background luminance sampling or merging of neighbouring shapes.
 
-The package depends only on the Flutter SDK. The showcase contains procedural,
+The package uses the Flutter SDK and `cupertino_ui`. The showcase contains procedural,
 offline artwork; it has no Matrix account, server, credentials or network service.
 Its playback controls demonstrate state changes without playing audio.
 
@@ -50,15 +50,15 @@ Place `GlassTheme` below your app's `MediaQuery`. Application state and callback
 remain with the host.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:glass/glass.dart';
 
 GlassTheme(
-  data: GlassThemeData(brightness: Theme.of(context).brightness),
+  data: GlassThemeData(brightness: CupertinoTheme.brightnessOf(context)),
   child: GlassToolbar(
     children: [
       GlassIconButton(
-        icon: Icons.favorite_border,
+        icon: CupertinoIcons.heart,
         label: 'Save item',
         style: GlassButtonStyle.plain,
         onPressed: saveItem,

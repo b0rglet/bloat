@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 
 import '../matrix_fixture.dart';
 import '../matrix_clients.dart';
@@ -16,6 +19,11 @@ class MatrixAcceptance {
         'BLOAT_TEST_PASSWORD': password,
         'BLOAT_TEST_ALICE_RECOVERY': clients.recovery['alice']!,
         'BLOAT_TEST_RUN': randomHex(8),
+        'BLOAT_TEST_LAUNCH_SCOPE': sha256
+            .convert(
+              utf8.encode(Directory(rootPath).resolveSymbolicLinksSync()),
+            )
+            .toString(),
         'BLOAT_TEST_ROOM': clients.room,
         ...extra,
       });

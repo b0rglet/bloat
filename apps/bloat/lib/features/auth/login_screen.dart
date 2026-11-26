@@ -394,6 +394,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           controller: _password,
                           enabled: !_busy,
                           obscureText: _obscure,
+                          enableSuggestions: false,
+                          autocorrect: false,
                           label: 'Password',
                           leading: const Icon(CupertinoIcons.lock, size: 19),
                           trailing: BloatIconButton(

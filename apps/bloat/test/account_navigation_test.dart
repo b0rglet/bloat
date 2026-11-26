@@ -28,6 +28,26 @@ void main() {
     await Future.wait([first.dispose(), second.dispose()]);
   });
 
+  test('a failed restore releases its Space filter after preserving it while restoring', () {
+    final selected = (accountId: 'b', spaceId: sharedSpace.id);
+    navigation.selectSpace(selected);
+    final active = AccountView(id: 'a', userId: a.userId, controller: first);
+    navigation.updateAccounts([
+      active,
+      AccountView(id: 'b', userId: b.userId, restoring: true),
+    ]);
+    expect(navigation.selectedSpace, selected);
+    navigation.updateAccounts([
+      active,
+      AccountView(id: 'b', userId: b.userId, error: 'Restore failed'),
+    ]);
+    expect(navigation.selectedSpace, isNull);
+    expect(
+      navigation.visibleRooms.any((entry) => entry.account.id == 'a'),
+      isTrue,
+    );
+  });
+
   test('shared rooms and Spaces remain account-qualified and metadata cannot move the filter', () async {
     expect(navigation.allRooms.map((entry) => entry.ref), [
       (accountId: 'a', roomId: sharedRoom.id),

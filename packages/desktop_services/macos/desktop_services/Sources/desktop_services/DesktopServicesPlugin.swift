@@ -354,12 +354,17 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       if !gate.enabled || !gate.badge { NSApp.dockTile.badgeLabel = nil }
       reply(NSNumber(value: gate.configuration))
     case "notifications.scope":
+      let previousSeen = gate.seen
       gate.bind(args["scope"] as? String)
+      if previousSeen != gate.seen { seenHistory.save(gate.seen) }
       removeUnregisteredScopes()
       reply(nil)
     case "notifications.scopes":
       guard let scopes = args["scopes"] as? [String], scopes.allSatisfy({ !$0.isEmpty }) else { reply(error("invalidInput", "Notification scopes are required.")); return }
-      gate.bindScopes(Set(scopes)); removeUnregisteredScopes(); reply(nil)
+      let previousSeen = gate.seen
+      gate.bindScopes(Set(scopes))
+      if previousSeen != gate.seen { seenHistory.save(gate.seen) }
+      removeUnregisteredScopes(); reply(nil)
     case "notifications.configureScope":
       guard let scope = args["scope"] as? String, gate.scopes.contains(scope) else { reply(error("invalidInput", "A registered notification scope is required.")); return }
       let enabled = args["enabled"] as? Bool ?? false

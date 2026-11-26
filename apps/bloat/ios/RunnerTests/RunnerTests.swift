@@ -4,6 +4,7 @@ import Foundation
 import PhotosUI
 import Testing
 import UIKit
+import UserNotifications
 import desktop_services
 
 @testable import Runner
@@ -101,6 +102,8 @@ struct RunnerTests {
       "bloat_account": id, "room_id": "!r:example", "event_id": "$reply",
     ]
     #expect(MobilePush.target(valid) == ["account": id, "room": "!r:example", "event": "$reply"])
+    #expect(MobilePush.deliveredTarget(valid, account: id, id: "request")?["id"] == "request")
+    #expect(MobilePush.deliveredTarget(valid, account: String(repeating: "b", count: 32), id: "other") == nil)
     for field in valid.keys {
       var bad = valid
       bad[field] = ""
@@ -114,5 +117,26 @@ struct RunnerTests {
     let handle = try #require(dlopen(library.path, RTLD_NOW | RTLD_LOCAL))
     defer { dlclose(handle) }
     #expect(dlsym(handle, "bloat_abi_version") != nil)
+  }
+
+  @Test func onlyReadAlertsFromTheRequestedAccountAreRemoved() {
+    let account = String(repeating: "a", count: 32)
+    let other = String(repeating: "b", count: 32)
+    func alert(_ id: String, owner: String, event: String) -> UNNotificationRequest {
+      let content = UNMutableNotificationContent()
+      content.userInfo = ["bloat_account": owner, "room_id": "!room:example", "event_id": event]
+      return UNNotificationRequest(identifier: id, content: content, trigger: nil)
+    }
+    let requests = [
+      alert("read", owner: account, event: "$read"),
+      alert("unread", owner: account, event: "$unread"),
+      alert("foreign", owner: other, event: "$read"),
+      alert("malformed", owner: account, event: ""),
+    ]
+    let requested: Set<String> = ["read", "foreign", "malformed", "missing"]
+    let removed = requests.compactMap {
+      MobilePush.readAlertID($0, account: account, identifiers: requested)
+    }
+    #expect(removed == ["read"])
   }
 }

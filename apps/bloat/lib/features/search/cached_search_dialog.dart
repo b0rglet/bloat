@@ -591,78 +591,88 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
         }
 
         try {
-          _subscription = backend
-              .searchCachedMessages(
-                query,
-                roomId: _allRooms ? null : _room?.id,
-                oldestFirst: _combined.oldestFirst,
-              )
-              .listen(
-                (snapshot) {
-                  if (mounted && generation == _generation) {
-                    if (snapshot.invalidated) {
-                      if (_canLoadRoomHistory) {
-                        _changed(_input.text);
-                      } else {
-                        _invalidateResults();
-                      }
-                      return;
-                    }
-                    final page = _singlePage = _mergeSinglePage(snapshot);
-                    final restoring =
-                        page.complete &&
-                        page.limited &&
-                        page.searchId != 0 &&
-                        page.results.length < _restoreResultCount &&
-                        backend is PagedCachedSearchBackend;
-                    setState(() {
-                      if (!restoring &&
-                          (!preserve ||
-                              page.complete ||
-                              _snapshot?.complete != true)) {
-                        _snapshot = page;
-                      }
-                      _searching = !snapshot.complete;
-                      _loadingMore = false;
-                      _error = null;
-                    });
-                    if (snapshot.complete &&
-                        _canLoadRoomHistory &&
-                        !_historyPaused) {
-                      _loadHistory();
-                    }
-                    if (snapshot.complete &&
-                        snapshot.limited &&
-                        snapshot.searchId != 0 &&
-                        (restoring ||
-                            page.results.isEmpty ||
-                            widget.threadRoot != null &&
-                                page.results.length < 30)) {
-                      unawaited(_loadMore());
-                    } else {
-                      _checkNextPage();
-                    }
+          final root = widget.threadRoot;
+          final room = _room?.id;
+          final matches =
+              root != null &&
+                  room != null &&
+                  backend is ThreadCachedSearchBackend
+              ? (backend as ThreadCachedSearchBackend).searchCachedThread(
+                  query,
+                  room,
+                  root,
+                  oldestFirst: _combined.oldestFirst,
+                )
+              : backend.searchCachedMessages(
+                  query,
+                  roomId: _allRooms ? null : room,
+                  oldestFirst: _combined.oldestFirst,
+                );
+          _subscription = matches.listen(
+            (snapshot) {
+              if (mounted && generation == _generation) {
+                if (snapshot.invalidated) {
+                  if (_canLoadRoomHistory) {
+                    _changed(_input.text);
+                  } else {
+                    _invalidateResults();
                   }
-                },
-                onError: failed,
-                onDone: () {
-                  if (mounted &&
-                      generation == _generation &&
-                      _error == null &&
-                      (_searching ||
-                          _loadingMore ||
-                          _snapshot?.limited == true &&
-                              _snapshot!.searchId != 0)) {
-                    failed(
-                      ChatFailure(
-                        _snapshot?.complete == true
-                            ? 'Search ended before the next page arrived. Refresh search to continue.'
-                            : 'Search ended before results arrived. Try again.',
-                      ),
-                    );
+                  return;
+                }
+                final page = _singlePage = _mergeSinglePage(snapshot);
+                final restoring =
+                    page.complete &&
+                    page.limited &&
+                    page.searchId != 0 &&
+                    page.results.length < _restoreResultCount &&
+                    backend is PagedCachedSearchBackend;
+                setState(() {
+                  if (!restoring &&
+                      (!preserve ||
+                          page.complete ||
+                          _snapshot?.complete != true)) {
+                    _snapshot = page;
                   }
-                },
-              );
+                  _searching = !snapshot.complete;
+                  _loadingMore = false;
+                  _error = null;
+                });
+                if (snapshot.complete &&
+                    _canLoadRoomHistory &&
+                    !_historyPaused) {
+                  _loadHistory();
+                }
+                if (snapshot.complete &&
+                    snapshot.limited &&
+                    snapshot.searchId != 0 &&
+                    (restoring ||
+                        page.results.isEmpty ||
+                        widget.threadRoot != null &&
+                            page.results.length < 30)) {
+                  unawaited(_loadMore());
+                } else {
+                  _checkNextPage();
+                }
+              }
+            },
+            onError: failed,
+            onDone: () {
+              if (mounted &&
+                  generation == _generation &&
+                  _error == null &&
+                  (_searching ||
+                      _loadingMore ||
+                      _snapshot?.limited == true && _snapshot!.searchId != 0)) {
+                failed(
+                  ChatFailure(
+                    _snapshot?.complete == true
+                        ? 'Search ended before the next page arrived. Refresh search to continue.'
+                        : 'Search ended before results arrived. Try again.',
+                  ),
+                );
+              }
+            },
+          );
         } catch (error) {
           failed(error);
         }

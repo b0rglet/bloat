@@ -374,7 +374,7 @@ class ReadCoordinator with WidgetsBindingObserver {
       controller.connection.value == ConnectionStatus.online;
 
   _RoomReadRequest? _roomRequest(String room, RoomReadProgress p) =>
-      p.pending && p.seen != null && p.reminder != true
+      p.pending && p.seen != null && !controller.reads.reminderActive(room)
       ? (
           room: room,
           seen: p.seen!,
@@ -530,8 +530,9 @@ class ReadCoordinator with WidgetsBindingObserver {
         }
         if (!_eligible(_roomRequest(entry.key, p))) continue;
         if (!await _persist()) return;
-        final request = _roomRequest(entry.key, p)!;
-        if (!_eligible(request)) continue;
+        if (!identical(controller.reads.forRoom(entry.key), p)) continue;
+        final request = _roomRequest(entry.key, p);
+        if (request == null || !_eligible(request)) continue;
         try {
           final sharingRevision = controller.readReceiptSharingRevision;
           await source!.advanceReadState(

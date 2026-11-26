@@ -21,6 +21,43 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
 
+class _RecoveryBackend extends PreviewBackend
+    implements RoomSendRecoveryBackend {
+  final actions = <(String, String, String)>[];
+  final reads = <String>[];
+  final failures = [
+    const PendingChange(
+      transactionId: 'failed-edit',
+      kind: 'edit',
+      failed: true,
+      canRetry: true,
+    ),
+    const PendingChange(
+      transactionId: 'failed-removal',
+      kind: 'removal',
+      failed: true,
+      canRetry: false,
+    ),
+  ];
+  @override
+  Future<PendingChange?> failedRoomSend(String roomId) async {
+    reads.add(roomId);
+    return failures.firstOrNull;
+  }
+
+  @override
+  Future<void> retryMessage(String roomId, String transactionId) async {
+    actions.add(('retry', roomId, transactionId));
+    failures.removeAt(0);
+  }
+
+  @override
+  Future<void> cancelMessage(String roomId, String transactionId) async {
+    actions.add(('cancel', roomId, transactionId));
+    failures.removeAt(0);
+  }
+}
+
 class _Backend extends ControlledBackend
     implements ConversationToolsBackend, RoomDirectoryBackend {
   final calls = <(String, String, String)>[];
@@ -35,6 +72,8 @@ class _Backend extends ControlledBackend
   bool delayUnpinSync = false;
   bool allowPin = true;
   bool manageChildren = false;
+  String joinRule = 'invite';
+  final policyWrites = <(String, String, String)>[];
   @override
   Future<void> setSpaceChild(String room, String child, bool add) async {
     calls.add((room, child, add ? 'add' : 'remove'));
@@ -134,7 +173,7 @@ class _Backend extends ControlledBackend
   @override
   Future<ConversationPolicy> roomPolicy(String room) async =>
       ConversationPolicy(
-        join: 'invite',
+        join: joinRule,
         history: 'shared',
         editJoin: true,
         editHistory: true,
@@ -144,6 +183,16 @@ class _Backend extends ControlledBackend
         pin: true,
         levels: {},
       );
+  @override
+  Future<void> changeRoomPolicy(
+    String room,
+    String field,
+    String expected,
+    String value,
+  ) async {
+    policyWrites.add((field, expected, value));
+  }
+
   @override
   Future<void> setMessagePin(String room, String event, bool pin) async {
     if (pin) {
@@ -158,6 +207,96 @@ class _Backend extends ControlledBackend
 }
 
 void main() {
+  testWidgets(
+    'Room details recovers off-screen sends by room and transaction',
+    (tester) async {
+      final backend = _RecoveryBackend();
+      final controller = ChatController(backend);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: RoomDetailsDialog(
+            controller: controller,
+            room: firstRoom,
+            embedded: true,
+          ),
+        ),
+      );
+      final open = find.byKey(const ValueKey('room-info-failed-sends'));
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retry removal'), findsNothing);
+      await tester.tap(find.text('Discard removal…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep'));
+      await tester.pumpAndSettle();
+      expect(backend.actions, [('retry', firstRoom.id, 'failed-edit')]);
+      await tester.tap(find.text('Discard removal…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(backend.actions.last, ('cancel', firstRoom.id, 'failed-removal'));
+      expect(
+        find.text('There are no failed sends in this room.'),
+        findsOneWidget,
+      );
+      expect(backend.reads, [firstRoom.id, firstRoom.id, firstRoom.id]);
+      await tester.pumpWidget(const SizedBox());
+      await controller.dispose();
+    },
+  );
+  for (final restricted in [false, true]) {
+    testWidgets(
+      'room access changes require confirmation, restricted = $restricted',
+      (tester) async {
+        final backend = _Backend()
+          ..joinRule = restricted ? 'restricted' : 'invite';
+        final controller = ChatController(backend)..start();
+        await tester.pumpWidget(
+          BloatApplication(
+            home: Builder(
+              builder: (context) => BloatButton(
+                onPressed: () => showConversationTool(
+                  context,
+                  controller,
+                  firstRoom,
+                  RoomTool.policy,
+                ),
+                child: const Text('Room access'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Room access'));
+        await tester.pumpAndSettle();
+        if (restricted) {
+          expect(find.text('Who can join · restricted'), findsOneWidget);
+          expect(find.text('public'), findsNothing);
+        }
+        final choice = find.text(restricted ? 'world readable' : 'public');
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        expect(backend.policyWrites, isEmpty);
+        await tester.tap(find.text('Cancel').last);
+        await tester.pumpAndSettle();
+        expect(backend.policyWrites, isEmpty);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Change'));
+        await tester.pumpAndSettle();
+        expect(backend.policyWrites, [
+          restricted
+              ? ('history', 'shared', 'world_readable')
+              : ('join', 'invite', 'public'),
+        ]);
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(controller.dispose);
+      },
+    );
+  }
   testWidgets(
     'a preview message can be forwarded, pinned and unpinned from its menu',
     (tester) async {
@@ -369,6 +508,24 @@ void main() {
     expect(controller.draftFor(room), isEmpty);
     await controller.dispose();
   });
+  testWidgets(
+    'continuous typing renews between the SDK resend gate and server expiry',
+    (tester) async {
+      final activity = TypingActivity();
+      final backend = _Backend();
+      final editor = Object();
+      addTearDown(activity.dispose);
+      activity.edited(editor, backend, firstRoom.id);
+      await tester.pump(const Duration(seconds: 2));
+      activity.edited(editor, backend, firstRoom.id);
+      await tester.pump(const Duration(seconds: 1));
+      expect(backend.typing, [(firstRoom.id, true)]);
+      await tester.pump(const Duration(milliseconds: 750));
+      expect(backend.typing, [(firstRoom.id, true), (firstRoom.id, true)]);
+      await tester.pump(const Duration(seconds: 3));
+      expect(backend.typing.last, (firstRoom.id, false));
+    },
+  );
   test('disposing while typing starts still clears the room after the in-flight notice', () async {
     final activity = TypingActivity(),
         backend = _Backend()..typingGate = Completer<void>();

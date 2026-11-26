@@ -11,6 +11,42 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('bloat-build-test-'));
   tearDown(() => root.deleteSync(recursive: true));
 
+  test(
+    'Nix refuses a changed input without modifying the committed lock',
+    () async {
+      final dep = await Directory('${root.path}/dep').create();
+      final parent = await Directory('${root.path}/main').create();
+      await File('${dep.path}/flake.nix')
+          .writeAsString('{ outputs = { self }: { value = 7; }; }');
+      final config = File('${parent.path}/flake.nix');
+      Future<void> configure(String input) => config.writeAsString(
+        '{ inputs.$input.url = "path:${dep.path}"; outputs = { self, $input }: { value = $input.value; }; }',
+      );
+      await configure('first');
+      final ref = 'path:${parent.path}';
+      final setup = await Process.run('nix', [
+        '--extra-experimental-features',
+        'nix-command flakes',
+        'flake',
+        'lock',
+        ref,
+      ]);
+      expect(setup.exitCode, 0, reason: setup.stderr.toString());
+      final lock = File('${parent.path}/flake.lock');
+      final original = await lock.readAsString();
+      expect(await nix(['eval', '$ref#value'], parent), '7');
+      await configure('second');
+      await expectLater(
+        nix(['eval', '$ref#value'], parent),
+        throwsA(isA<NativeBuildFailure>()),
+      );
+      expect(await lock.readAsString(), original);
+    },
+    skip: Platform.isWindows
+        ? 'The Windows path invokes Nix inside WSL.'
+        : false,
+  );
+
   test('iOS uses the SDK as well as CPU to select the verified asset', () {
     expect(
       nativeTarget('ios', 'arm64', iosSdk: 'iphoneos'),
@@ -75,7 +111,7 @@ void main() {
       ]) {
         File('${root.path}/$name')
           ..createSync(recursive: true)
-          ..writeAsString('fixture');
+          ..writeAsStringSync('fixture');
       }
       final targets = ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc'];
       final bytes = {

@@ -77,6 +77,39 @@ void main() {
       account.accountWarning.dispose();
     },
   );
+  testWidgets('an unverified online device backs off between checks', (
+    tester,
+  ) async {
+    final account = AccountFake();
+    final connection = ValueNotifier(ConnectionStatus.online);
+    await tester.pumpWidget(
+      BloatApplication(
+        home: DeviceVerificationNotice(
+          account: account,
+          connection: connection,
+          onManage: () async {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(account.reads, 1);
+    await tester.pump(const Duration(seconds: 10));
+    expect(account.reads, 2);
+    await tester.pump(const Duration(seconds: 10));
+    expect(account.reads, 2);
+    await tester.pump(const Duration(seconds: 10));
+    expect(account.reads, 3);
+    connection.value = ConnectionStatus.reconnecting;
+    await tester.pump(const Duration(minutes: 5));
+    expect(account.reads, 3);
+    connection.value = ConnectionStatus.online;
+    await tester.pump();
+    expect(account.reads, 4);
+    await tester.pumpWidget(const SizedBox());
+    account.accountWarning.dispose();
+    connection.dispose();
+  });
+
   testWidgets(
     'a stale unverified response cannot undo a newer verified result',
     (tester) async {

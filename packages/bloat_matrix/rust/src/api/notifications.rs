@@ -17,6 +17,18 @@ use tokio::sync::broadcast;
 use super::{session::ChatSession, types::*};
 use crate::ffi::StreamSink;
 
+#[cfg(test)]
+#[test]
+fn spoiler_fallback_text_is_concealed_in_notifications() {
+    let event = serde_json::json!({"type":"m.room.message","content":{
+        "msgtype":"m.text","body":"birthday","format":"org.matrix.custom.html",
+        "formatted_body":"<span data-mx-spoiler>birthday</span>"}});
+    assert_eq!(
+        notification_preview(&event).unwrap().body.as_deref(),
+        Some("Spoiler")
+    );
+}
+
 struct NotificationPreview {
     body: Option<String>,
     thread_root_id: Option<String>,
@@ -31,6 +43,9 @@ fn notification_preview(event: &serde_json::Value) -> Option<NotificationPreview
     }
     let bounded_text = |text: &str| text.chars().take(500).collect();
     let body = match event["type"].as_str()? {
+        "m.room.message" if super::presentation::spoiler_content(&event["content"]) => {
+            Some("Spoiler".to_owned())
+        }
         "m.room.message" => event["content"]["body"].as_str().map(bounded_text),
         "m.room.encrypted" => None,
         "org.matrix.msc3381.poll.start" => {

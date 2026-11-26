@@ -82,6 +82,10 @@ final class NotificationGate {
     bindScopes(scope.map { [$0] } ?? [])
   }
   func bindScopes(_ scopes: Set<String>) {
+    let retired = self.scopes.subtracting(scopes)
+    seen.removeAll { $0.first.map(retired.contains) == true }
+    viewed.removeAll { $0.first.map(retired.contains) == true }
+    handled.removeAll { retired.contains($0.scope) }
     bound = true; self.scopes = scopes
     latest = latest.filter { scopes.contains($0.value.scope) }
     scoped = scoped.filter { scopes.contains($0.key) }

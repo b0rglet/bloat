@@ -82,23 +82,31 @@ Future<void> main() async {
           !await Directory(c['path'] as String).exists(),
     );
     final room = c['room'] as String, root = c['root'] as String;
-    Future<void> network(bool online) async {
+    Future<Map<String, dynamic>> control(
+      String endpoint,
+      Map<String, Object?> payload,
+    ) async {
       final client = HttpClient();
       try {
         final request = await client.postUrl(
-          server.resolve('/__bloat_test__/network'),
+          server.resolve('/__bloat_test__/$endpoint'),
         );
         request.headers.set('X-Bloat-Test-Control', c['control'] as String);
         request.headers.contentType = ContentType.json;
-        final bytes = utf8.encode(jsonEncode({'online': online}));
+        final bytes = utf8.encode(jsonEncode(payload));
         request.contentLength = bytes.length;
         request.add(bytes);
         final response = await request.close();
         check(response.statusCode == 200);
-        await response.drain<void>();
+        return jsonDecode(await utf8.decodeStream(response))
+            as Map<String, dynamic>;
       } finally {
         client.close(force: true);
       }
+    }
+
+    Future<void> network(bool online) async {
+      await control('network', {'online': online});
     }
 
     Object? error;
@@ -111,6 +119,10 @@ Future<void> main() async {
       onError: (Object e) => error = e,
     );
     await until(() => summaries.any((r) => r.id == room), () => error);
+    check(
+      await parent.failedRoomSend(room) == null,
+      'Fresh room has a failed send',
+    );
     marker('joined');
     await parent.recoverKeys(recoveryKey: c['recovery'] as String);
     marker('recovered');
@@ -306,12 +318,45 @@ Future<void> main() async {
             !thread.any((m) => m.body.contains('Encrypted release planning')),
         'Naming leaked into message rows',
       );
+      marker('long_name_history');
+      await until(
+        () => main.any((m) => m.body == 'Ready for long name history'),
+        () => error,
+      );
+      final historicalName = await parent
+          .watchThreadName(room, root)
+          .first
+          .timeout(const Duration(seconds: 30));
+      check(
+        historicalName.name == 'Encrypted release planning 🧵' &&
+            historicalName.error == null,
+        'Previously redacted names hid the active name',
+      );
+      marker('long_name_history_resolved');
       await parent.setThreadName(room, root, '');
       await until(
         () => threadName?.name == null && threadName?.pendingName == null,
         () => error,
         'Clear thread name',
       );
+      marker('reject_thread_name');
+      await until(
+        () => main.any((m) => m.body == 'Ready for rejected thread name'),
+        () => error,
+      );
+      await parent.setThreadName(room, root, 'Rejected fixture name');
+      await until(() => threadName?.sendFailed == true, () => error);
+      await parent.updateThreadNameSend(room, root, retry: false);
+      await until(() => threadName?.pendingName == null, () => error);
+      await parent.sendText(roomId: room, body: 'Send after cancelled name');
+      await until(
+        () => main.any(
+          (m) => m.body == 'Send after cancelled name' && m.eventId != null,
+        ),
+        () => error,
+        'Room delivery after cancelling a failed thread name',
+      );
+      marker('cancelled_thread_name_released_queue');
       marker('encrypted_thread_names_and_clear');
       nameSubscription.pause();
       await nameSubscription.cancel().timeout(const Duration(seconds: 10));
@@ -767,6 +812,26 @@ Future<void> main() async {
       ),
       () => error,
     );
+    marker('reject_thread_edit');
+    await until(
+      () => main.any((m) => m.body == 'Ready for rejected thread edit'),
+      () => error,
+    );
+    await view.editMessage(
+      roomId: room,
+      messageId: captioned.id,
+      body: 'Rejected caption',
+    );
+    await until(
+      () => thread.any(
+        (m) =>
+            m.eventId == captioned.eventId &&
+            m.pendingChanges.any(
+              (change) => change.kind == 'edit' && change.failed,
+            ),
+      ),
+      () => error,
+    );
     await threadSub.cancel();
     threadSub = null;
     await view.shutdown();
@@ -775,6 +840,18 @@ Future<void> main() async {
     check(
       main.every((m) => m.threadRootId == null || m.threadRootId == m.eventId),
     );
+    final blocked = await parent.failedRoomSend(room);
+    check(
+      blocked != null &&
+          blocked.kind == 'edit' &&
+          blocked.failed &&
+          blocked.canRetry,
+    );
+    await parent.cancelMessage(
+      roomId: room,
+      transactionId: blocked!.transactionId,
+    );
+    check(await parent.failedRoomSend(room) == null);
     await parent.sendText(roomId: room, body: 'Room send queue remains active');
     await until(
       () => main.any(
@@ -794,10 +871,46 @@ Future<void> main() async {
     );
     marker('queue_survived');
     view = await parent.createTimelineView();
+    thread = [];
+    threadSub = view
+        .watchTimeline(
+          roomId: room,
+          subscriptionId: 6,
+          threadRootId: root,
+          eventId: captioned.eventId,
+        )
+        .listen(
+          (update) => thread = update.messages,
+          onError: (Object e) => error = e,
+        );
+    await until(
+      () => thread.any((row) => row.eventId == captioned.eventId),
+      () => error,
+    );
+    final boundary = await control('room', {
+      'phase': 'stage_uncached_thread_reply',
+    });
+    final added = boundary['event'] as String;
+    try {
+      check(
+        !thread.any((row) => row.eventId == added),
+        'New reply escaped the sync gate',
+      );
+      await view.loadNewer(subscriptionId: 6);
+      await until(() => thread.any((row) => row.eventId == added), () => error);
+    } finally {
+      final counts = await control('room', {'phase': 'release_thread_page'});
+      check(
+        counts['messages'] == 0 && (counts['relations'] as int) > 0,
+        'Focused thread used room pagination',
+      );
+    }
+    await threadSub.cancel();
+    marker('cached_thread_pages_relations');
     final done = Completer<void>();
     bool opened = false;
     threadSub = view
-        .watchTimeline(roomId: room, subscriptionId: 1, threadRootId: root)
+        .watchTimeline(roomId: room, subscriptionId: 7, threadRootId: root)
         .listen(
           (_) => opened = true,
           onError: (Object e) => error = e,

@@ -162,6 +162,16 @@ pub(super) fn authentication_http_client(
 
 // Opt-in root for the disposable loopback OAuth TLS fixture. This does not
 // change OS trust or disable certificate/hostname verification.
+pub(super) fn configured_test_certificates(
+    homeserver: &Url,
+) -> Result<Option<Vec<reqwest::Certificate>>, CoreError> {
+    if !is_loopback_url(homeserver) {
+        return Ok(None);
+    }
+    let path = std::env::var_os("BLOAT_MATRIX_TEST_CA");
+    local_test_certificates(homeserver, path.as_deref().map(Path::new))
+}
+
 pub(super) fn local_test_certificates(
     homeserver: &Url,
     path: Option<&Path>,
@@ -231,8 +241,8 @@ pub(super) async fn build_client(
             )
         })?;
     }
-    let test_ca = std::env::var_os("BLOAT_MATRIX_TEST_CA");
-    let test_roots = local_test_certificates(&url, test_ca.as_deref().map(Path::new))?;
+    let test_roots = configured_test_certificates(&url)?;
+    let loopback_trust = test_roots.is_some();
     let http_client = authentication_http_client(&url, test_roots.clone())?;
     let media_fetcher = super::media::BoundedMediaFetcher::new(&url, test_roots)?;
     let builder = if discover {
@@ -286,5 +296,10 @@ pub(super) async fn build_client(
             )
         })?;
     normalize_homeserver(client.homeserver().as_str())?;
+    if loopback_trust && !is_loopback_url(&client.homeserver()) {
+        return Err(CoreError::invalid(
+            "A fixture CA requires a loopback homeserver after discovery.",
+        ));
+    }
     Ok(client)
 }

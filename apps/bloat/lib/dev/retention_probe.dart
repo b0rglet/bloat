@@ -1,4 +1,5 @@
 import 'fixture_credentials.dart';
+import 'fixture_store.dart';
 
 // Local performance entry point: normal Flutter binding, real encrypted SDK.
 import 'dart:async';
@@ -56,8 +57,11 @@ Future<void> main() async {
     );
   }
   final run = config['BLOAT_TEST_RUN']!;
-  final root =
-      '${(await getApplicationSupportDirectory()).path}/retention-probe/$run';
+  final root = await FixtureStore.retention.prepare(
+    await getApplicationSupportDirectory(),
+    run,
+    launchScope: config['BLOAT_TEST_LAUNCH_SCOPE'],
+  );
   final vault = SessionVault(namespace: 'bloat.retention.$run');
   NativeBackend? backend;
   ChatController? controller;

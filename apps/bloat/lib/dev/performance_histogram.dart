@@ -28,6 +28,17 @@ class PerformanceHistogram {
     return maximum;
   }
 
+  Map<String, num> milliseconds() => count == 0
+      ? {'count': 0}
+      : {
+          'count': count,
+          'bucket_width_ms': bucketMicros / 1000,
+          'p50': percentile(.5) / 1000,
+          'p95': percentile(.95) / 1000,
+          'p99': percentile(.99) / 1000,
+          'max': maximum / 1000,
+        };
+
   Map<String, int> report() => {
     'count': count,
     'bucket_width_micros': bucketMicros,
@@ -35,5 +46,24 @@ class PerformanceHistogram {
     'p95_upper_micros': percentile(.95),
     'p99_upper_micros': percentile(.99),
     'over_16667_micros': late,
+  };
+}
+
+class FramePerformanceHistogram {
+  final build = PerformanceHistogram(), raster = PerformanceHistogram();
+  int over60Hz = 0, over120Hz = 0;
+
+  void add((int, int) frame) {
+    build.add(frame.$1);
+    raster.add(frame.$2);
+    if (frame.$1 > 16667 || frame.$2 > 16667) over60Hz++;
+    if (frame.$1 > 8333 || frame.$2 > 8333) over120Hz++;
+  }
+
+  Map<String, Object> report() => {
+    'build_ms': build.milliseconds(),
+    'raster_ms': raster.milliseconds(),
+    'over_16_667_ms': over60Hz,
+    'over_8_333_ms': over120Hz,
   };
 }

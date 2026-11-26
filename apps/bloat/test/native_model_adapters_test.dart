@@ -6,6 +6,88 @@ import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'attachment labels and save suggestions preserve the visible filename',
+    () {
+      matrix.Attachment file(String name) => matrix.Attachment(
+        name: name,
+        mime: 'application/pdf',
+        size: 1,
+        image: false,
+        encrypted: true,
+        transferred: 0,
+        total: 0,
+        contentRevision: 'fixture',
+      );
+      final long = '${'📚' * 180}.pdf';
+      const wrapped = '\u2067ملاحظات\u2069.pdf';
+      final inputs = [wrapped, long, 'archive.tar.gz'];
+      final gallery = toMediaHistoryPage(
+        matrix.RoomMediaPage(
+          items: [
+            for (final name in inputs)
+              matrix.RoomMediaItem(
+                eventId: r'$file',
+                senderId: '@sam:test',
+                senderName: 'Sam',
+                timestampMs: 1,
+                attachment: file(name),
+              ),
+          ],
+          scanned: inputs.length,
+          missingKeys: 0,
+        ),
+      );
+      for (final item in gallery.items) {
+        expect(item.body, item.attachment!.name);
+      }
+      expect(gallery.items.first.body, 'ملاحظات.pdf');
+      final bounded = gallery.items[1].attachment!.name;
+      expect(bounded.length, lessThanOrEqualTo(255));
+      expect(bounded, endsWith('.pdf'));
+      expect(bounded.contains('\uFFFD'), isFalse);
+      expect(gallery.items.last.body, 'archive.tar.gz');
+
+      final timeline = toTimelineBatch(
+        matrix.TimelineUpdate(
+          subscriptionId: 1,
+          sequence: 1,
+          messages: [
+            for (final body in [wrapped, 'Read these notes'])
+              matrix.TimelineMessage(
+                id: 'row',
+                senderId: '@sam:test',
+                senderName: 'Sam',
+                body: body,
+                formattedBody: '<b>$body</b>',
+                timestampMs: 1,
+                isOwn: false,
+                status: matrix.MessageStatus.sent,
+                kind: matrix.MessageKind.text,
+                attachment: file(wrapped),
+                reply: matrix.ReplyPreview(
+                  eventId: r'$file',
+                  senderId: '@sam:test',
+                  senderName: 'Sam',
+                  body: wrapped,
+                  unavailable: false,
+                  image: file(wrapped),
+                ),
+              ),
+          ],
+        ),
+        userId: '@self:test',
+      );
+      expect(timeline.messages.first.attachment!.name, 'ملاحظات.pdf');
+      expect(timeline.messages.first.body, 'ملاحظات.pdf');
+      expect(timeline.messages.first.reply!.body, 'ملاحظات.pdf');
+      expect(timeline.messages.first.reply!.image!.name, 'ملاحظات.pdf');
+      expect(timeline.messages.first.formattedBody, isNull);
+      expect(timeline.messages.last.body, 'Read these notes');
+      expect(timeline.messages.last.formattedBody, '<b>Read these notes</b>');
+    },
+  );
+
   for (final synchronous in [false, true]) {
     test(
       'native calls map ${synchronous ? 'synchronous' : 'asynchronous'} core errors with their stack',

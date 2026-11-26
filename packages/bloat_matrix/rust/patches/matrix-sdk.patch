@@ -1392,7 +1392,13 @@ diff -ruN a/src/client/futures.rs b/src/client/futures.rs
 -            Yes,
 -            No,
 -        }
--
++        let Self {
++            client,
++            request,
++            config,
++            send_progress,
++        } = self;
+ 
 -        // split out so this only get compiled once,
 -        // not monomorphized per request type
 -        async fn handle_unknown_token_error(
@@ -1462,13 +1468,7 @@ diff -ruN a/src/client/futures.rs b/src/client/futures.rs
 -        }
 -
 -        let Self { client, request, config, send_progress } = self;
-+        let Self {
-+            client,
-+            request,
-+            config,
-+            send_progress,
-+        } = self;
- 
+-
          Box::pin(async move {
              let res =
                  Box::pin(client.send_inner(request.clone(), config, send_progress.clone())).await;
@@ -1501,10 +1501,12 @@ diff -ruN a/src/client/futures.rs b/src/client/futures.rs
          self
      }
  
-@@ -236,3 +172,64 @@
+@@ -234,5 +170,66 @@
+ 
+             send_request.into_future().await.map_err(Into::into)
          })
-     }
- }
++    }
++}
 +
 +// Shared by replayable buffered requests and SDK-owned streamed media.
 +pub(crate) async fn retry_after_unknown_token(e: &HttpError, client: &Client) -> HttpResult<bool> {
@@ -1564,8 +1566,8 @@ diff -ruN a/src/client/futures.rs b/src/client/futures.rs
 +    } else {
 +        trace!("Token refresh: Refresh succeeded, retrying request.");
 +        Ok(true)
-+    }
-+}
+     }
+ }
 diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 --- a/src/client/mod.rs
 +++ b/src/client/mod.rs
@@ -3404,10 +3406,32 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                  "policies": {},
                  "limits": {},
+diff -ruN a/src/event_cache/caches/aggregator.rs b/src/event_cache/caches/aggregator.rs
+--- a/src/event_cache/caches/aggregator.rs
++++ b/src/event_cache/caches/aggregator.rs
+@@ -95,7 +95,7 @@
+                 | RelationType::Reference
+                 | _ => {
+                     // First, look for the related event in `timeline` backwards.
+-                    if let Some(thread_root) = match timeline.events[..nth]
++                    let thread_root = match timeline.events[..nth]
+                         .iter()
+                         .rev()
+                         .find(|event| event.event_id() == Some(&related_event_id))
+@@ -114,7 +114,8 @@
+                             ),
+                             None => None,
+                         },
+-                    } {
++                    };
++                    if let Some(thread_root) = thread_root.or_else(|| existing_threads.contains_key(&related_event_id).then(|| related_event_id.clone())) {
+                         new_events_by_thread
+                             .entry(thread_root)
+                             .or_insert_with(default_entry)
 diff -ruN a/src/event_cache/caches/event_focused/local.rs b/src/event_cache/caches/event_focused/local.rs
 --- a/src/event_cache/caches/event_focused/local.rs
 +++ b/src/event_cache/caches/event_focused/local.rs
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,366 @@
 +// Bloat: local event context retains real cached and network boundaries.
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -3511,7 +3535,7 @@ diff -ruN a/src/event_cache/caches/event_focused/local.rs b/src/event_cache/cach
 +            .as_ref()
 +            .expect("local pagination is selected");
 +        let boundary = if forward { &local.after } else { &local.before }.clone();
-+        let mut page = fetch_local_page(&room, boundary, limit, forward).await?;
++        let mut page = fetch_local_page(&room, boundary, limit, forward, &self.pagination_mode).await?;
 +        let events = self.filter_local_events(&room, page.events);
 +        if !forward
 +            && let EventFocusedPaginationMode::Thread { thread_root } = &self.pagination_mode
@@ -3562,6 +3586,7 @@ diff -ruN a/src/event_cache/caches/event_focused/local.rs b/src/event_cache/cach
 +    mut boundary: ContextBoundary,
 +    limit: u16,
 +    forward: bool,
++    mode: &EventFocusedPaginationMode,
 +) -> Result<LocalContextPage> {
 +    loop {
 +        match boundary {
@@ -3600,7 +3625,10 @@ diff -ruN a/src/event_cache/caches/event_focused/local.rs b/src/event_cache/cach
 +                }
 +                .into_token();
 +                boundary = token.map_or(ContextBoundary::End, |token| ContextBoundary::Gap {
-+                    timeline: OwnedLinkedChunkId::Room(room.room_id().to_owned()),
++                    timeline: match mode {
++                        EventFocusedPaginationMode::Room { .. } => OwnedLinkedChunkId::Room(room.room_id().to_owned()),
++                        EventFocusedPaginationMode::Thread { thread_root } => OwnedLinkedChunkId::Thread(room.room_id().to_owned(), thread_root.clone()),
++                    },
 +                    token,
 +                });
 +            }
@@ -3798,7 +3826,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
      /// The room owning this event-focused cache.
      room: WeakRoom,
  
-@@ -175,15 +182,29 @@
+@@ -175,16 +182,30 @@
      /// `/context`.
      async fn reload_impl(&mut self) -> Result<StartFromResult> {
          let room = self.room.get().ok_or(EventCacheError::ClientDropped)?;
@@ -3826,12 +3854,13 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
 +        let result = paginator
 +            .start_from(&self.focused_event_id, UInt::from(num_context_events))
 +            .await?;
-+
+ 
 +        #[cfg(feature = "sqlite")]
 +        local::retain_network_events(&room, &result.events).await?;
- 
++
          // Detect if the focused event is part of a thread.
          let thread_root = match thread_mode {
+             EventFocusThreadMode::ForceThread => {
 @@ -229,11 +250,14 @@
              // Check if the thread root is included in the response. Start from the
              // beginning, since it's more likely to be around there, in that
@@ -4099,6 +4128,47 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
      }
  
      /// Get the thread root event ID if this linked chunk is in thread mode.
+diff -ruN a/src/event_cache/caches/pagination.rs b/src/event_cache/caches/pagination.rs
+--- a/src/event_cache/caches/pagination.rs
++++ b/src/event_cache/caches/pagination.rs
+@@ -17,7 +17,6 @@
+ use std::{pin::Pin, sync::Arc, time::Duration};
+ 
+ use eyeball::{ObservableWriteGuard, SharedObservable};
+-use eyeball_im::VectorDiff;
+ use futures_util::{
+     FutureExt as _,
+     future::{Either, Shared, ready},
+@@ -259,14 +258,12 @@
+ 
+                 LoadMoreEventsBackwardsOutcome::Events {
+                     events,
+-                    timeline_event_diffs,
+                     reached_start,
+                 } => {
+                     return Ok(Some(
+                         self.cache
+                             .conclude_backwards_pagination_from_disk(
+                                 events,
+-                                timeline_event_diffs,
+                                 reached_start,
+                             )
+                             .await,
+@@ -361,7 +358,6 @@
+     fn conclude_backwards_pagination_from_disk(
+         &self,
+         events: Vec<Event>,
+-        timeline_event_diffs: Vec<VectorDiff<Event>>,
+         reached_start: bool,
+     ) -> impl Future<Output = BackPaginationOutcome> + SendOutsideWasm;
+ 
+@@ -442,5 +438,5 @@
+     StartOfTimeline,
+ 
+     /// Events have been inserted.
+-    Events { events: Vec<Event>, timeline_event_diffs: Vec<VectorDiff<Event>>, reached_start: bool },
++    Events { events: Vec<Event>, reached_start: bool },
+ }
 diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod.rs
 --- a/src/event_cache/caches/room/mod.rs
 +++ b/src/event_cache/caches/room/mod.rs
@@ -4152,7 +4222,7 @@ diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod
      /// The room id for this room.
      room_id: OwnedRoomId,
  
-@@ -448,7 +452,20 @@
+@@ -448,8 +452,21 @@
          let (stored_prev_batch_token, timeline_event_diffs) =
              state.handle_sync(timeline, &read_receipts).await?;
  
@@ -4160,7 +4230,7 @@ diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod
 +        // Keep the cache write lock until all corresponding updates are published.
 +        // A subscriber must not snapshot this mutation and then receive it again;
 +        // another writer must not publish index-based diffs ahead of this batch.
-+
+ 
 +        // Deterministic scheduling of concurrent subscribers/writers in tests.
 +        // No field or branch is present in production builds.
 +        #[cfg(test)]
@@ -4171,9 +4241,10 @@ diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod
 +                gate.1.notified().await;
 +            }
 +        }
- 
++
          // Now that all events have been added, we can trigger the
          // `pagination_token_notifier`.
+         if stored_prev_batch_token {
 @@ -480,6 +497,7 @@
              );
          }
@@ -4182,10 +4253,12 @@ diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod
          Ok(())
      }
  }
-@@ -810,6 +828,162 @@
+@@ -808,6 +826,162 @@
+         RoomEventCacheUpdate,
+     };
      use crate::{assert_let_timeout, test_utils::client::MockClientBuilder};
- 
-     #[async_test]
++
++    #[async_test]
 +    async fn test_bloat_subscribe_during_publication_has_coherent_snapshot_and_diffs() {
 +        let id = room_id!("!publish-subscriber:bloat.test");
 +        let client = MockClientBuilder::new(None).build().await;
@@ -4340,11 +4413,109 @@ diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod
 +            "Live updates must publish in the same order as cache mutations"
 +        );
 +    }
-+
-+    #[async_test]
+ 
+     #[async_test]
      async fn test_write_to_storage() {
-         let room_id = room_id!("!galette:saucisse.bzh");
-         let event_id_0 = event_id!("$ev0");
+diff -ruN a/src/event_cache/caches/room/pagination.rs b/src/event_cache/caches/room/pagination.rs
+--- a/src/event_cache/caches/room/pagination.rs
++++ b/src/event_cache/caches/room/pagination.rs
+@@ -25,7 +25,6 @@
+ };
+ 
+ use eyeball::{SharedObservable, Subscriber};
+-use eyeball_im::VectorDiff;
+ use futures_core::{Stream, ready};
+ use matrix_sdk_base::{
+     event_cache::{Event, Gap},
+@@ -263,9 +262,17 @@
+             ChunkContent::Items(events) => {
+                 trace!(?reached_start, "reloaded chunk from disk ({} items)", events.len());
+ 
++                if !timeline_event_diffs.is_empty() {
++                    self.update_sender.send(
++                        RoomEventCacheUpdate::UpdateTimelineEvents(TimelineVectorDiffs {
++                            diffs: timeline_event_diffs,
++                            origin: EventsOrigin::Cache,
++                        }),
++                        Some(RoomEventCacheGenericUpdate { room_id: self.room_id.clone() }),
++                    );
++                }
+                 LoadMoreEventsBackwardsOutcome::Events {
+                     events,
+-                    timeline_event_diffs,
+                     reached_start,
+                 }
+             }
+@@ -306,19 +313,8 @@
+     async fn conclude_backwards_pagination_from_disk(
+         &self,
+         events: Vec<Event>,
+-        timeline_event_diffs: Vec<VectorDiff<Event>>,
+         reached_start: bool,
+     ) -> BackPaginationOutcome {
+-        if !timeline_event_diffs.is_empty() {
+-            self.update_sender.send(
+-                RoomEventCacheUpdate::UpdateTimelineEvents(TimelineVectorDiffs {
+-                    diffs: timeline_event_diffs,
+-                    origin: EventsOrigin::Cache,
+-                }),
+-                Some(RoomEventCacheGenericUpdate { room_id: self.room_id.clone() }),
+-            );
+-        }
+-
+         BackPaginationOutcome {
+             reached_start,
+             // This is a backwards pagination. `BackPaginationOutcome` expects events to
+diff -ruN a/src/event_cache/caches/thread/pagination.rs b/src/event_cache/caches/thread/pagination.rs
+--- a/src/event_cache/caches/thread/pagination.rs
++++ b/src/event_cache/caches/thread/pagination.rs
+@@ -15,7 +15,6 @@
+ use std::{fmt, sync::Arc};
+ 
+ use eyeball::SharedObservable;
+-use eyeball_im::VectorDiff;
+ use matrix_sdk_base::{
+     event_cache::{Event, Gap},
+     linked_chunk::{ChunkContent, LinkedChunkId, Update},
+@@ -209,9 +208,17 @@
+             ChunkContent::Items(events) => {
+                 trace!(?reached_start, "reloaded chunk from disk ({} items)", events.len());
+ 
++                if !timeline_event_diffs.is_empty() {
++                    self.cache.update_sender.send(
++                        ThreadEventCacheUpdate::UpdateTimelineEvents(TimelineVectorDiffs {
++                            diffs: timeline_event_diffs,
++                            origin: EventsOrigin::Cache,
++                        }),
++                        Some(RoomEventCacheGenericUpdate { room_id: self.cache.room_id.clone() }),
++                    );
++                }
+                 LoadMoreEventsBackwardsOutcome::Events {
+                     events,
+-                    timeline_event_diffs,
+                     reached_start,
+                 }
+             }
+@@ -257,19 +264,8 @@
+     async fn conclude_backwards_pagination_from_disk(
+         &self,
+         events: Vec<Event>,
+-        timeline_event_diffs: Vec<VectorDiff<Event>>,
+         reached_start: bool,
+     ) -> BackPaginationOutcome {
+-        if !timeline_event_diffs.is_empty() {
+-            self.cache.update_sender.send(
+-                ThreadEventCacheUpdate::UpdateTimelineEvents(TimelineVectorDiffs {
+-                    diffs: timeline_event_diffs,
+-                    origin: EventsOrigin::Cache,
+-                }),
+-                Some(RoomEventCacheGenericUpdate { room_id: self.cache.room_id.clone() }),
+-            );
+-        }
+-
+         BackPaginationOutcome {
+             reached_start,
+             // This is a backwards pagination. `BackPaginationOutcome` expects events to
 diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
 --- a/src/event_cache/mod.rs
 +++ b/src/event_cache/mod.rs
@@ -4552,7 +4723,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 diff -ruN a/src/media/chunked.rs b/src/media/chunked.rs
 --- a/src/media/chunked.rs
 +++ b/src/media/chunked.rs
-@@ -0,0 +1,632 @@
+@@ -0,0 +1,639 @@
 +// Modified for Bloat from matrix-sdk 0.19.1.
 +// SPDX-License-Identifier: Apache-2.0
 +//! Durable, encrypted-at-rest media with bounded network and file buffers.
@@ -4768,6 +4939,13 @@ diff -ruN a/src/media/chunked.rs b/src/media/chunked.rs
 +                    });
 +                }
 +                Err(error) => {
++                    // A reader error reaches reqwest as a failed request body. The
++                    // worker retains the local cause; a dropped HTTP body simply
++                    // interrupts it and should follow the HTTP retry policy.
++                    if let Ok(Err(local)) = encryption_info.await
++                        && local.kind() != io::ErrorKind::Interrupted {
++                        return Err(local.into());
++                    }
 +                    if matches!(
 +                        error.client_api_error_kind(),
 +                        Some(ErrorKind::UnknownToken(_))
@@ -5571,10 +5749,13 @@ diff -ruN a/src/notification_settings/mod.rs b/src/notification_settings/mod.rs
  // Copyright 2024 The Matrix.org Foundation C.I.C.
  //
  // Licensed under the Apache License, Version 2.0 (the "License");
-@@ -662,6 +666,80 @@
-         Ok(())
-     }
+@@ -659,6 +663,80 @@
+         assert_next_eq!(stream, Ok(()));
+         assert_pending!(stream);
  
++        Ok(())
++    }
++
 +    #[async_test]
 +    async fn test_cached_notification_settings_rejects_missing_and_malformed_rules() -> TestResult {
 +        let client = logged_in_client(None).await;
@@ -5646,12 +5827,9 @@ diff -ruN a/src/notification_settings/mod.rs b/src/notification_settings/mod.rs
 +            .await?;
 +        client.state_store().close().await?;
 +        assert!(client.cached_notification_settings().await.is_err());
-+        Ok(())
-+    }
-+
-     #[async_test]
-     async fn test_get_custom_rules_for_room() {
-         let server = MockServer::start().await;
+         Ok(())
+     }
+ 
 diff -ruN a/src/send_queue/chunked_tests.rs b/src/send_queue/chunked_tests.rs
 --- a/src/send_queue/chunked_tests.rs
 +++ b/src/send_queue/chunked_tests.rs
@@ -6139,7 +6317,10 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
 +                                    progress.unwrap_or_default(),
 +                                )
 +                                .await?
-+                        }
+                         }
+-                        let encrypted_file = req.await?;
+-
+-                        MediaSource::Encrypted(Box::new(encrypted_file))
 +                        #[cfg(not(all(
 +                            feature = "sqlite",
 +                            feature = "e2e-encryption",
@@ -6147,10 +6328,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
 +                        )))]
 +                        {
 +                            unreachable!("chunked media disabled")
-                         }
--                        let encrypted_file = req.await?;
--
--                        MediaSource::Encrypted(Box::new(encrypted_file))
++                        }
                      } else {
 -                        trace!("upload will be in clear text (room without encryption)");
 +                        let data = room
@@ -6163,20 +6341,6 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
 +                            .ok_or(crate::Error::SendQueueWedgeError(Box::new(
 +                                QueueWedgeError::MissingMediaContent,
 +                            )))?;
-+
-+                        #[cfg(feature = "e2e-encryption")]
-+                        let media_source = if room.latest_encryption_state().await?.is_encrypted() {
-+                            trace!("upload will be encrypted (encrypted room)");
-+
-+                            let mut cursor = std::io::Cursor::new(data);
-+                            let mut req = room
-+                                .client
-+                                .upload_encrypted_file(&mut cursor)
-+                                .with_request_config(RequestConfig::short_retry());
-+                            if let Some(progress) = progress {
-+                                req = req.with_send_progress_observable(progress);
-+                            }
-+                            let encrypted_file = req.await?;
  
 -                        let request_config = RequestConfig::short_retry()
 -                            .timeout(Media::reasonable_upload_timeout(&data));
@@ -6186,22 +6350,21 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
 -                            req = req.with_send_progress_observable(progress);
 -                        }
 -                        let res = req.await?;
-+                            MediaSource::Encrypted(Box::new(encrypted_file))
-+                        } else {
-+                            trace!("upload will be in clear text (room without encryption)");
++                        #[cfg(feature = "e2e-encryption")]
++                        let media_source = if room.latest_encryption_state().await?.is_encrypted() {
++                            trace!("upload will be encrypted (encrypted room)");
  
 -                        MediaSource::Plain(res.content_uri)
 -                    };
-+                            let request_config = RequestConfig::short_retry()
-+                                .timeout(Media::reasonable_upload_timeout(&data));
-+                            let mut req =
-+                                room.client()
-+                                    .media()
-+                                    .upload(&mime, data, Some(request_config));
++                            let mut cursor = std::io::Cursor::new(data);
++                            let mut req = room
++                                .client
++                                .upload_encrypted_file(&mut cursor)
++                                .with_request_config(RequestConfig::short_retry());
 +                            if let Some(progress) = progress {
 +                                req = req.with_send_progress_observable(progress);
 +                            }
-+                            let res = req.await?;
++                            let encrypted_file = req.await?;
  
 -                    #[cfg(not(feature = "e2e-encryption"))]
 -                    let media_source = {
@@ -6214,6 +6377,21 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
 -                        }
 -                        let res = req.await?;
 -                        MediaSource::Plain(res.content_uri)
++                            MediaSource::Encrypted(Box::new(encrypted_file))
++                        } else {
++                            trace!("upload will be in clear text (room without encryption)");
++
++                            let request_config = RequestConfig::short_retry()
++                                .timeout(Media::reasonable_upload_timeout(&data));
++                            let mut req =
++                                room.client()
++                                    .media()
++                                    .upload(&mime, data, Some(request_config));
++                            if let Some(progress) = progress {
++                                req = req.with_send_progress_observable(progress);
++                            }
++                            let res = req.await?;
++
 +                            MediaSource::Plain(res.content_uri)
 +                        };
 +
@@ -6463,9 +6641,45 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  )
                  .await?;
  
-@@ -1733,7 +1905,9 @@
+@@ -1705,18 +1877,8 @@
+         // There's only a single media to be sent, so it has at most one thumbnail.
+         let thumbnail_file_sizes = vec![thumbnail.as_ref().map(|t| t.file_size)];
+ 
+-        let thumbnail_info = self
+-            .push_thumbnail_and_media_uploads(
+-                store,
+-                &content_type,
+-                send_event_txn.clone(),
+-                created_at,
+-                upload_file_txn.clone(),
+-                file_media_request,
+-                thumbnail,
+-            )
+-            .await?;
+-
++        // Persist the dependency before its runnable upload.
++        let thumbnail_info = thumbnail.as_ref().map(|t| t.finish_upload_thumbnail_info.clone());
+         // Push the dependent request for the event itself.
+         store
+             .save_dependent_queued_request(
+@@ -1732,8 +1894,24 @@
+                 },
              )
              .await?;
++        if let Err(error) = self
++            .push_thumbnail_and_media_uploads(
++                store,
++                &content_type,
++                send_event_txn.clone(),
++                created_at,
++                upload_file_txn.clone(),
++                file_media_request,
++                thumbnail,
++            )
++            .await {
++            store.remove_dependent_queued_request(&self.room_id, &send_event_txn.into()).await?;
++            return Err(error);
++        }
  
 -        self.thumbnail_file_sizes.lock().insert(send_event_txn, thumbnail_file_sizes);
 +        self.thumbnail_file_sizes
@@ -6474,7 +6688,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          Ok(())
      }
-@@ -1761,8 +1935,12 @@
+@@ -1761,8 +1939,12 @@
              return Ok(());
          };
  
@@ -6489,7 +6703,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          let thumbnail_info = self
              .push_thumbnail_and_media_uploads(
-@@ -1776,8 +1954,10 @@
+@@ -1776,8 +1958,10 @@
              )
              .await?;
  
@@ -6502,7 +6716,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          thumbnail_file_sizes.push(thumbnail.as_ref().map(|t| t.file_size));
  
          let mut last_upload_file_txn = upload_file_txn.clone();
-@@ -1863,7 +2043,9 @@
+@@ -1863,7 +2047,9 @@
              )
              .await?;
  
@@ -6513,7 +6727,62 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          Ok(())
      }
-@@ -1966,7 +2148,10 @@
+@@ -1893,8 +2079,24 @@
+         {
+             let upload_thumbnail_txn = thumbnail_info.txn.clone();
+ 
+-            // Save the thumbnail upload request.
++            // Save the file upload request as a dependent request of the thumbnail upload.
+             store
++                .save_dependent_queued_request(
++                    &self.room_id,
++                    &upload_thumbnail_txn,
++                    upload_file_txn.clone().into(),
++                    created_at,
++                    DependentQueuedRequestKind::UploadFileOrThumbnail {
++                        content_type: content_type.to_string(),
++                        cache_key: file_media_request,
++                        related_to: send_event_txn.clone(),
++                        parent_is_thumbnail_upload: true,
++                    },
++                )
++                .await?;
++
++            // Save the thumbnail upload request.
++            if let Err(error) = store
+                 .save_send_queue_request(
+                     &self.room_id,
+                     upload_thumbnail_txn.clone(),
+@@ -1909,24 +2111,11 @@
+                     },
+                     Self::LOW_PRIORITY,
+                 )
+-                .await?;
++                .await {
++                store.remove_dependent_queued_request(&self.room_id, &upload_file_txn.into()).await?;
++                return Err(error.into());
++            }
+ 
+-            // Save the file upload request as a dependent request of the thumbnail upload.
+-            store
+-                .save_dependent_queued_request(
+-                    &self.room_id,
+-                    &upload_thumbnail_txn,
+-                    upload_file_txn.into(),
+-                    created_at,
+-                    DependentQueuedRequestKind::UploadFileOrThumbnail {
+-                        content_type: content_type.to_string(),
+-                        cache_key: file_media_request,
+-                        related_to: send_event_txn,
+-                        parent_is_thumbnail_upload: true,
+-                    },
+-                )
+-                .await?;
+-
+             Ok(Some(thumbnail_info))
+         } else {
+             // Save the file upload as its own request, not a dependent one.
+@@ -1966,7 +2155,10 @@
          let requests = store.load_send_queue_requests(&self.room_id).await?;
  
          // If the target event has been already sent, abort immediately.
@@ -6525,7 +6794,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              // We didn't find it as a queued request; try to find it as a dependent queued
              // request.
              let dependent_requests = store.load_dependent_queued_requests(&self.room_id).await?;
-@@ -2007,20 +2192,40 @@
+@@ -2007,20 +2199,40 @@
  
          let queued_requests = store.load_send_queue_requests(&self.room_id).await?;
  
@@ -6569,7 +6838,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              Some(LocalEcho {
                  transaction_id: queued.transaction_id.clone(),
                  content: match queued.kind {
-@@ -2056,10 +2261,13 @@
+@@ -2056,10 +2268,13 @@
              })
          });
  
@@ -6587,7 +6856,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  DependentQueuedRequestKind::EditEvent { .. }
                  | DependentQueuedRequestKind::RedactEvent
                  | DependentQueuedRequestKind::RedactEventWithReason { .. } => {
-@@ -2123,7 +2331,10 @@
+@@ -2123,7 +2338,10 @@
                  }
  
                  #[cfg(feature = "unstable-msc4274")]
@@ -6599,7 +6868,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                      // Materialize as an event local echo.
                      self.create_gallery_local_echo(
                          dep.own_transaction_id,
-@@ -2153,7 +2364,9 @@
+@@ -2153,7 +2371,9 @@
          // If any of the uploads wedged, the gallery event is wedged too.
          let send_error = item_infos.iter().find_map(|i| {
              media_upload_errors.remove(&i.file_upload).or_else(|| {
@@ -6610,7 +6879,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              })
          });
  
-@@ -2411,7 +2624,10 @@
+@@ -2411,7 +2631,10 @@
              }
  
              #[cfg(feature = "unstable-msc4274")]
@@ -6622,7 +6891,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  let Some(parent_key) = parent_key else {
                      // Not finished yet, we should retry later => false.
                      return Ok(false);
-@@ -2477,7 +2693,10 @@
+@@ -2477,7 +2700,10 @@
          for dependent in canonicalized_dependent_requests {
              let dependent_id = dependent.own_transaction_id.clone();
  
@@ -6634,7 +6903,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  Ok(should_remove) => {
                      if should_remove {
                          // The dependent request has been successfully applied, forget about it.
-@@ -2820,7 +3039,12 @@
+@@ -2820,7 +3046,12 @@
          transaction_id: OwnedTransactionId,
          created_at: MilliSecondsSinceUnixEpoch,
      ) -> Self {
@@ -6648,7 +6917,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      fn nyi_for_uploads(&self) -> Result<(), RoomSendQueueStorageError> {
-@@ -2864,9 +3088,10 @@
+@@ -2864,9 +3095,10 @@
                  self.room.inner.notifier.notify_one();
  
                  // Propagate a cancelled update.
@@ -6662,7 +6931,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
                  return Ok(true);
              }
-@@ -2883,9 +3108,10 @@
+@@ -2883,9 +3115,10 @@
              self.room.inner.notifier.notify_one();
  
              // Propagate a cancelled update too.
@@ -6676,7 +6945,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -2909,17 +3135,24 @@
+@@ -2909,17 +3142,24 @@
  
          let serializable = SerializableEventContent::from_raw(new_content, event_type);
  
@@ -6706,7 +6975,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -2969,10 +3202,11 @@
+@@ -2969,10 +3209,11 @@
                  .map_err(RoomSendQueueStorageError::JsonSerialization)?;
  
              // Propagate a replaced update too.
@@ -6722,7 +6991,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -3004,7 +3238,10 @@
+@@ -3004,7 +3245,10 @@
                  .map_err(RoomSendQueueError::StorageError)?;
  
              if let Some(txn) = &handles.upload_thumbnail_txn {
@@ -6734,7 +7003,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              }
          }
  
-@@ -3030,8 +3267,12 @@
+@@ -3030,8 +3274,12 @@
          trace!("received an intent to react");
  
          let created_at = MilliSecondsSinceUnixEpoch::now();
@@ -6749,7 +7018,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          {
              trace!("successfully queued react");
  
-@@ -3044,16 +3285,17 @@
+@@ -3044,16 +3292,17 @@
                  transaction_id: reaction_txn_id.clone(),
              };
  
@@ -6777,7 +7046,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(Some(send_handle))
          } else {
-@@ -3076,7 +3318,10 @@
+@@ -3076,7 +3325,10 @@
      /// Creates a new [`SendReactionHandle`].
      #[cfg(test)]
      pub(crate) fn new(room: RoomSendQueue, transaction_id: ChildTransactionId) -> Self {
@@ -6789,7 +7058,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      /// Abort the sending of the reaction.
-@@ -3084,13 +3329,20 @@
+@@ -3084,13 +3336,20 @@
      /// Will return true if the reaction could be aborted, false if it's been
      /// sent (and there's no matching local echo anymore).
      pub async fn abort(&self) -> Result<bool, RoomSendQueueStorageError> {
@@ -6814,7 +7083,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              return Ok(true);
          }
-@@ -3128,7 +3380,10 @@
+@@ -3128,7 +3387,10 @@
      /// Creates a new [`SendRedactionHandle`].
      #[cfg(test)]
      pub(crate) fn new(room: RoomSendQueue, transaction_id: OwnedTransactionId) -> Self {
@@ -6826,7 +7095,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      /// Abort the sending of the redaction.
-@@ -3147,9 +3402,10 @@
+@@ -3147,9 +3409,10 @@
              self.room.inner.notifier.notify_one();
  
              // Propagate a cancelled update too.
@@ -6840,7 +7109,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -3217,7 +3473,10 @@
+@@ -3217,7 +3480,10 @@
          }
      }
  
@@ -6852,7 +7121,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  }
  
  #[cfg(all(test, not(target_family = "wasm")))]
-@@ -3239,6 +3498,134 @@
+@@ -3239,6 +3505,134 @@
      use super::canonicalize_dependent_requests;
      use crate::{client::WeakClient, test_utils::logged_in_client};
  
@@ -6987,7 +7256,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      #[test]
      fn test_canonicalize_dependent_events_created_at() {
          // Test to ensure the created_at field is being serialized and retrieved
-@@ -3385,7 +3772,10 @@
+@@ -3385,7 +3779,10 @@
          let res = canonicalize_dependent_requests(&inputs);
  
          assert_eq!(res.len(), 1);
@@ -6999,7 +7268,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          assert_eq!(res[0].parent_transaction_id, txn);
      }
  
-@@ -3481,7 +3871,9 @@
+@@ -3481,7 +3878,9 @@
          let react_id = ChildTransactionId::new();
          let react = DependentQueuedRequest {
              own_transaction_id: react_id.clone(),
@@ -7010,6 +7279,41 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              parent_transaction_id: txn.clone(),
              parent_key: None,
              created_at: MilliSecondsSinceUnixEpoch::now(),
+diff -ruN a/src/send_queue/progress.rs b/src/send_queue/progress.rs
+--- a/src/send_queue/progress.rs
++++ b/src/send_queue/progress.rs
+@@ -94,18 +94,22 @@
+         };
+ 
+         // Get the size of the file being uploaded from the event cache.
+-        let bytes = match room.client().media_store().lock().await {
+-            Ok(cache) => match cache.get_media_content(cache_key).await {
+-                Ok(Some(content)) => content.len(),
+-                Ok(None) => 0,
++        let bytes = if let Ok(Some(size)) = room.client().media().chunked_media_size(cache_key).await {
++            usize::try_from(size).unwrap_or(usize::MAX)
++        } else {
++            match room.client().media_store().lock().await {
++                Ok(cache) => match cache.get_media_content(cache_key).await {
++                    Ok(Some(content)) => content.len(),
++                    Ok(None) => 0,
++                    Err(err) => {
++                        warn!("error when reading media content from media store: {err}");
++                        0
++                    }
++                },
+                 Err(err) => {
+-                    warn!("error when reading media content from media store: {err}");
++                    warn!("couldn't acquire media store lock: {err}");
+                     0
+                 }
+-            },
+-            Err(err) => {
+-                warn!("couldn't acquire media store lock: {err}");
+-                0
+             }
+         };
+ 
 diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
 --- a/src/send_queue/upload.rs
 +++ b/src/send_queue/upload.rs
@@ -7335,7 +7639,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
          let event_content = room
              .make_media_event(
                  MessageType::Gallery(GalleryMessageEventContent::new(body, formatted, item_types)),
-@@ -418,24 +610,24 @@
+@@ -418,25 +610,25 @@
  
      async fn cache_media(
          room: &Room,
@@ -7362,7 +7666,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              .await
 -            .map_err(RoomSendQueueStorageError::MediaStoreError)?;
 +            .map_err(RoomSendQueueStorageError::LockError)?;
-+
+ 
 +        // A chunked object is already durable; buffered callers cache here.
 +        if let Some(data) = data {
 +            media_store
@@ -7370,9 +7674,10 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
 +                .await
 +                .map_err(RoomSendQueueStorageError::MediaStoreError)?;
 +        }
- 
++
          // Process the thumbnail, if it's been provided.
          if let Some(thumbnail) = thumbnail {
+             let txn = TransactionId::new();
 @@ -501,13 +693,17 @@
      }
  

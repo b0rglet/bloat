@@ -51,6 +51,7 @@ impl Message {
         edit: Option<RoomMessageEventContentWithoutRelation>,
         remove_reply_fallback: RemoveReplyFallback,
     ) -> Self {
+        crate::bound_message_html(&mut msgtype);
         msgtype.sanitize(DEFAULT_SANITIZER_MODE, remove_reply_fallback);
 
         let mut ret = Self { msgtype, edited: false, mentions };
@@ -66,6 +67,7 @@ impl Message {
     pub(crate) fn apply_edit(&mut self, mut new_content: RoomMessageEventContentWithoutRelation) {
         trace!("applying edit to a Message");
         // Edit's content is never supposed to contain the reply fallback.
+        crate::bound_message_html(&mut new_content.msgtype);
         new_content.msgtype.sanitize(DEFAULT_SANITIZER_MODE, RemoveReplyFallback::No);
         self.msgtype = new_content.msgtype;
         self.mentions = new_content.mentions;

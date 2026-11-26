@@ -50,13 +50,14 @@ class SignInCancellation {
 
 /// Interrupted sign-out stays outside chat while revocation or cleanup retries.
 class LogoutCleanupFailure extends ChatFailure {
-  const LogoutCleanupFailure({this.retryCleanup})
+  const LogoutCleanupFailure({this.retryCleanup, this.prepareLocalRemoval})
     : super(
         'Sign-out cleanup could not finish. Check your connection and unlock secure storage, then retry.',
         kind: ChatFailureKind.storage,
         retryable: true,
       );
   final Future<void> Function()? retryCleanup;
+  final Future<void> Function()? prepareLocalRemoval;
 }
 
 /// Attempt every cleanup, and retry only steps that have not completed. This

@@ -1,5 +1,6 @@
 // Process ownership for local tools. This is unrelated to application quit.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -24,7 +25,11 @@ final class _Signals {
 
   void attach(_Scope scope) {
     if (scopes.isEmpty && !Platform.isWindows) {
-      for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
+      for (final signal in [
+        ProcessSignal.sighup,
+        ProcessSignal.sigint,
+        ProcessSignal.sigterm,
+      ]) {
         subscriptions.add(
           signal.watch().listen((value) {
             generation++;
@@ -135,6 +140,17 @@ final _ownGroup = Platform.isWindows
     : DynamicLibrary.process().lookupFunction<Int32 Function(), int Function()>(
         'getpgrp',
       )();
+final _errno = DynamicLibrary.process()
+    .lookupFunction<Pointer<Int32> Function(), Pointer<Int32> Function()>(
+      Platform.isMacOS ? '__error' : '__errno_location',
+    );
+
+bool _groupGone(int group) {
+  // POSIX kill(..., 0) distinguishes an empty group from one for which the
+  // caller lacks permission. ESRCH is 3 on both supported POSIX hosts.
+  final errno = _errno();
+  return _kill(-group, 0) != 0 && errno.value == 3;
+}
 
 final class _ProcessRow {
   _ProcessRow(this.pid, this.parent, this.group, this.status, this.started);
@@ -149,15 +165,28 @@ final class _ProcessRow {
 }
 
 Future<Map<int, _ProcessRow>> _processTable() async {
-  final result = await Process.run('/bin/ps', [
+  final executable = await File('/bin/ps').exists() ? '/bin/ps' : '/usr/bin/ps';
+  final process = await Process.start(executable, [
     '-axo',
     'pid=,ppid=,pgid=,stat=,lstart=',
-  ]).timeout(const Duration(seconds: 2));
-  if (result.exitCode != 0) {
+  ]);
+  final output = StringBuffer();
+  await Future.wait<void>([
+    process.stdout.transform(utf8.decoder).forEach(output.write),
+    process.stderr.drain<void>(),
+    process.exitCode.then<void>((_) {}),
+  ]).timeout(
+    const Duration(seconds: 5),
+    onTimeout: () {
+      process.kill(ProcessSignal.sigkill);
+      throw TimeoutException('Timed out inspecting owned processes.');
+    },
+  );
+  if (await process.exitCode != 0) {
     throw StateError('Could not inspect owned processes.');
   }
   final rows = <int, _ProcessRow>{};
-  for (final line in (result.stdout as String).split('\n')) {
+  for (final line in output.toString().split('\n')) {
     final match = RegExp(r'^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+)$')
         .firstMatch(line);
     if (match == null) continue;
@@ -179,6 +208,7 @@ final class ManagedProcess {
   ManagedProcess._(this.process, this.isolated, this._scope, this._ownsScope) {
     exitCode = process.exitCode.then((value) {
       code = value;
+      if (isolated) _groupRetired = _groupGone(process.pid);
       return value;
     });
   }
@@ -189,6 +219,7 @@ final class ManagedProcess {
   int? code;
   Future<void>? _stopping;
   bool _stopped = false;
+  bool _groupRetired = false;
 
   static Future<ManagedProcess> start(
     List<String> command, {
@@ -296,7 +327,9 @@ final class ManagedProcess {
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
     if (_stopped) return false;
     var sent = false;
-    if (isolated) sent = _kill(-process.pid, signal.signalNumber) == 0;
+    if (isolated && !_groupRetired) {
+      sent = _kill(-process.pid, signal.signalNumber) == 0;
+    }
     if (code == null) sent = process.kill(signal) || sent;
     return sent;
   }
@@ -311,6 +344,15 @@ final class ManagedProcess {
     Future<Map<int, _ProcessRow>?> inspect() async {
       try {
         return await _processTable();
+      } on TimeoutException {
+        // A busy host can temporarily delay ps. Require a full successful
+        // snapshot before treating the process tree as verified.
+        try {
+          return await _processTable();
+        } catch (error) {
+          inspectionFailure ??= error;
+          return null;
+        }
       } catch (error) {
         inspectionFailure ??= error;
         return null;
@@ -323,9 +365,22 @@ final class ManagedProcess {
         await exitCode;
         return;
       }
+      // The wrapper has been reaped. Once the kernel reports the group empty,
+      // its numeric identifier must never regain ownership if a PID is recycled.
+      if (code != null &&
+          (!isolated || _groupRetired || _groupGone(process.pid))) {
+        _groupRetired = true;
+        return;
+      }
       if (!Platform.isWindows) {
+        final wasReaped = code != null;
         final table = await inspect();
         if (table != null) {
+          if (isolated && wasReaped && table[process.pid]?.running == true) {
+            // The PID of our reaped wrapper now identifies another process.
+            _groupRetired = true;
+            return;
+          }
           final depths = <int, int>{if (code == null) process.pid: 0};
           if (isolated) {
             for (final row in table.values.where(
@@ -432,7 +487,7 @@ final class ManagedProcess {
       }
       if (inspectionFailure != null) {
         throw StateError(
-          'Could not verify the complete local process cleanup.',
+          'Could not verify the complete local process cleanup (${inspectionFailure.runtimeType}).',
         );
       }
     } finally {

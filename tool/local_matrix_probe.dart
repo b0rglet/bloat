@@ -47,12 +47,17 @@ Future<void> run(
           timedOut = true;
           process.kill(ProcessSignal.sigkill);
         });
+  var namedCargoTestPassed = false;
   try {
     if (inputText != null) process.process.stdin.write(inputText);
     await process.process.stdin.close();
     await for (final line in process.lines) {
       stdout.writeln(line);
       complete = complete || line.contains('All tests passed!');
+      if (line.startsWith('test ') &&
+          line.endsWith('::local_encrypted_roundtrip_and_restore ... ok')) {
+        namedCargoTestPassed = true;
+      }
       await onLine?.call(line);
     }
     final code = await process.exitCode;
@@ -61,7 +66,10 @@ Future<void> run(
     }
     final flutterTest =
         command.length > 1 && command[0] == 'flutter' && command[1] == 'test';
-    if (code != 0 || flutterTest && !complete) {
+    if (code != 0 ||
+        flutterTest && !complete ||
+        command.contains('local_encrypted_roundtrip_and_restore') &&
+            !namedCargoTestPassed) {
       throw ToolFailure(
         'Local command failed or did not complete: ${command.first} (exit $code).',
       );
@@ -354,6 +362,11 @@ Future<void> main(List<String> arguments) => toolMain(() async {
   final parser = ArgParser();
   final args = parser.parse(arguments);
   final suite = args.rest.isEmpty ? 'core' : args.rest.single;
+  if (Platform.isWindows && suite == 'smoke') {
+    throw const ToolFailure(
+      'The native Matrix smoke fixture requires macOS or Linux.',
+    );
+  }
   if (!['core', 'desktop', 'smoke', 'all'].contains(suite)) {
     throw const ToolFailure('Choose core, desktop, smoke or all.', exitCode: 2);
   }

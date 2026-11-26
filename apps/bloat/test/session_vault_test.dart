@@ -295,6 +295,11 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     const vault = SessionVault(namespace: 'vault-test');
     values[accountKey] = account.encode();
+    final legacyCalls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      legacyCalls.add(call);
+      return null;
+    });
     messenger.setMockMethodCallHandler(windows, (_) async {
       throw PlatformException(
         code: 'failed',
@@ -304,6 +309,6 @@ void main() {
     await expectLater(vault.read(), throwsA(isA<ChatFailure>()));
     await expectLater(vault.delete(), throwsA(isA<ChatFailure>()));
     expect(values[accountKey], account.encode());
-    expect(calls, isEmpty);
+    expect(legacyCalls, isEmpty);
   });
 }

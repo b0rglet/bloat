@@ -313,6 +313,58 @@ impl ChatSession {
         // request must also let later messages and changes make progress.
         self.resume_room_queue(&queue).await
     }
+
+    /// A wedged SDK request blocks later sends even when its original timeline
+    /// is closed. Read the durable room queue when the user asks to recover it.
+    pub async fn failed_room_send(
+        &self,
+        room_id: String,
+    ) -> Result<Option<PendingChange>, CoreError> {
+        self.ensure_open()?;
+        let (echoes, _) = self
+            .room(&room_id)?
+            .send_queue()
+            .subscribe()
+            .await
+            .map_err(|_| storage("Could not read failed sends for this room."))?;
+        Ok(echoes.into_iter().find_map(|echo| {
+            let (kind, can_retry) = match echo.content {
+                LocalEchoContent::Event {
+                    serialized_event,
+                    send_error: Some(_),
+                    ..
+                } => {
+                    let kind = if serialized_event.raw().1 == super::thread_names::TYPE {
+                        "thread name"
+                    } else {
+                        match serialized_event.deserialize() {
+                            Ok(AnyMessageLikeEventContent::RoomMessage(content))
+                                if matches!(content.relates_to, Some(Relation::Replacement(_))) =>
+                            {
+                                "edit"
+                            }
+                            Ok(AnyMessageLikeEventContent::Reaction(_)) => "reaction",
+                            Ok(AnyMessageLikeEventContent::UnstablePollResponse(_)) => "vote",
+                            Ok(AnyMessageLikeEventContent::UnstablePollEnd(_)) => "poll closure",
+                            _ => "message",
+                        }
+                    };
+                    (kind, true)
+                }
+                LocalEchoContent::Redaction {
+                    send_error: Some(_),
+                    ..
+                } => ("removal", false),
+                _ => return None,
+            };
+            Some(PendingChange {
+                transaction_id: echo.transaction_id.to_string(),
+                kind: kind.to_owned(),
+                failed: true,
+                can_retry,
+            })
+        }))
+    }
 }
 
 /// Expose handles for hidden message changes and poll queue entries, so a failed

@@ -1,7 +1,10 @@
 import 'package:bloat/core/mobile_push.dart';
+import 'package:bloat/core/models.dart';
+import 'package:bloat/core/read_state.dart';
 import 'package:bloat/platform/account_registry.dart';
 import 'package:bloat/platform/session_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 
 import 'support/secure_storage.dart';
 
@@ -30,10 +33,88 @@ class _Backend implements MobilePushBackend {
 
 void main() {
   const id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('withdraws only delivered event identifiers that were read', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(MobilePushService.channel, (call) async {
+      calls.add(call);
+      if (call.method == 'delivered') {
+        expect(call.arguments, id);
+        return [
+          {'room': '!first:test', 'event': r'$read', 'id': 'first'},
+          {'room': '!first:test', 'event': r'$unread', 'id': 'second'},
+          {'room': '!other:test', 'event': r'$read', 'id': 'third'},
+        ];
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(MobilePushService.channel, null),
+    );
+    await MobilePushService().clearViewed(
+      id,
+      (room, event) => room == '!first:test' && event == r'$read',
+    );
+    expect(calls.map((call) => call.method), ['delivered', 'clearDelivered']);
+    expect(calls.last.arguments, {
+      'account': id,
+      'ids': ['first'],
+    });
+  });
   late AccountRegistry registry;
   late _Backend backend;
   late _Push service;
   late MobilePushAccount account;
+
+  testWidgets('reading in the app removes the matching delivered alert', (
+    tester,
+  ) async {
+    final reads = ReadTracker({});
+    final connected = MobilePushAccount(
+      id,
+      backend,
+      service,
+      registry: registry,
+      reads: reads,
+    );
+    addTearDown(() {
+      connected.dispose();
+      reads.dispose();
+    });
+    final delivered = {
+      'read': {'id': 'read', 'room': '!one:test', 'event': r'$read'},
+      'later': {'id': 'later', 'room': '!one:test', 'event': r'$later'},
+      'other': {'id': 'other', 'room': '!two:test', 'event': r'$other'},
+    };
+    final accounts = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(MobilePushService.channel, (call) async {
+      if (call.method == 'delivered') {
+        accounts.add(call.arguments);
+        return delivered.values.toList();
+      }
+      if (call.method == 'clearDelivered') {
+        final args = call.arguments as Map;
+        accounts.add(args['account']);
+        for (final identifier in args['ids'] as List) {
+          delivered.remove(identifier);
+        }
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(MobilePushService.channel, null),
+    );
+    reads.markRead(
+      const ChatRoom(id: '!one:test', name: 'One', latestEventId: r'$read'),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(delivered.keys, ['later', 'other']);
+    expect(accounts, [id, id]);
+  });
 
   setUp(() async {
     final data = <String, String>{};
