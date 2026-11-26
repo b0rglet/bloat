@@ -72,6 +72,10 @@ pub struct ChatSession {
     pub(super) room_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     pub(super) search_requests: std::sync::Mutex<HashMap<u32, Arc<tokio::sync::Semaphore>>>,
     pub(super) next_search_id: AtomicU32,
+    /// Makes shutdown report the store-close failure that only a Windows
+    /// SQLite handle released late can cause, on every test host.
+    #[cfg(test)]
+    fail_store_close: AtomicBool,
 }
 
 pub(super) struct ActiveTimeline {
@@ -805,6 +809,14 @@ impl ChatSession {
                     true,
                 )
             })?;
+            #[cfg(test)]
+            if self.fail_store_close.load(Ordering::SeqCst) {
+                return Err(CoreError::new(
+                    CoreErrorKind::Storage,
+                    "Could not close the account store.",
+                    true,
+                ));
+            }
         }
         Ok(())
     }
@@ -850,6 +862,8 @@ impl ChatSession {
             room_locks: Arc::new(Mutex::new(HashMap::new())),
             search_requests: std::sync::Mutex::new(HashMap::new()),
             next_search_id: AtomicU32::new(1),
+            #[cfg(test)]
+            fail_store_close: AtomicBool::new(false),
         })
     }
 
@@ -894,6 +908,8 @@ impl ChatSession {
             room_locks: self.room_locks.clone(),
             search_requests: std::sync::Mutex::new(HashMap::new()),
             next_search_id: AtomicU32::new(1),
+            #[cfg(test)]
+            fail_store_close: AtomicBool::new(false),
         })
     }
 
