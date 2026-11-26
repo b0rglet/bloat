@@ -108,11 +108,22 @@ void main() {
           ),
         );
         final accounts = Directory('${root.path}/accounts');
+        if (Platform.isWindows) {
+          // A store Windows still holds open is removed in the background,
+          // retried after 1, 2, 4 and 8 seconds, so that the sharing
+          // violation cannot stall or replace the sign-in error.
+          final waited = Stopwatch()..start();
+          while ((await accounts.list().toList()).isNotEmpty &&
+              waited.elapsed < const Duration(seconds: 20)) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+        }
         expect(await accounts.list().toList(), isEmpty);
       } finally {
         await root.delete(recursive: true);
       }
     },
+    timeout: Platform.isWindows ? const Timeout(Duration(minutes: 1)) : null,
   );
 
   test('accepted large workspace reopens and an excessive draft cannot poison unrelated saves', () async {
