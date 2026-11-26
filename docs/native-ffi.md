@@ -346,6 +346,23 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 34 adds `MessageKind.sticker`. Sticker rows carry an image `Attachment`
+resolved through the existing download operations. Operation 218 returns a
+sticker catalog: the room's packs and a list of readable notices for sources
+that could not be loaded. Packs come from the user's image pack, the user's
+Element sticker-picker widget, the room's packs, then globally enabled room
+packs (`im.ponies.*` or `m.image_pack*` image packs from synced state). For a
+`m.stickerpicker` widget in `m.widgets` account data, Rust reads the static
+`packs/index.json` beside the widget page and its listed pack files, as
+published by maunium/stickerpicker. That fetch is HTTPS-only, sends no Matrix
+credentials, follows only same-origin redirects and pack files, is bounded in
+size and count, and is cached for ten minutes. Each pack has an opaque ID, a
+name and stickers with a key, description and plain `mxc://` URI. Operation
+219 returns an optional bounded preview for a URI that a current pack offers
+in that room. Operation 220 takes a room, pack ID, sticker key and optional
+thread root, resolves the sticker again from the same sources, and queues an
+`m.sticker` event.
+
 ABI 33 adds operation 217 on an owner session. It takes the pusher app ID,
 push key, opaque local account scope and optional HTTPS gateway URL and returns
 an empty success reply. Omitting the URL removes the pusher. The SDK owns the

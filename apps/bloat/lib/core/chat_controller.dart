@@ -24,6 +24,7 @@ import 'read_state.dart';
 import 'scroll_anchor.dart';
 import 'message_actions_backend.dart';
 import 'poll_backend.dart';
+import 'sticker_backend.dart';
 
 class ChatController {
   ChatController(this.backend, {ConversationCache? cache})
@@ -668,6 +669,39 @@ class ChatController {
   }
 
   bool get canUsePolls => backend is PollBackend;
+
+  bool get canUseStickers => backend is StickerBackend;
+
+  StickerBackend _stickerBackend(ChatBackend owner) {
+    if (owner is! StickerBackend) {
+      throw const ChatFailure('Sign in to Matrix to use stickers.');
+    }
+    return owner as StickerBackend;
+  }
+
+  Future<StickerCatalogChoice> stickerPacks(String room) =>
+      _stickerBackend(backend).stickerPacks(room);
+
+  Future<Uint8List?> stickerThumbnail(String room, String url) =>
+      _stickerBackend(backend).stickerThumbnail(room, url);
+
+  Future<void> sendSticker(
+    String room,
+    StickerPackChoice pack,
+    StickerChoice sticker, {
+    String? threadRootId,
+  }) => finishBeforeShutdown(() async {
+    if (roomActions.value[room]?.blocksSending == true) {
+      throw const ChatFailure(
+        'Wait for this room action to finish before sending.',
+      );
+    }
+    final generation = _generation;
+    await _stickerBackend(
+      backend,
+    ).sendSticker(room, pack.id, sticker.shortcode, threadRootId: threadRootId);
+    await revealQueuedMessages(room, generation: generation);
+  }, isSend: true);
 
   PollBackend _pollBackend(ChatBackend owner) {
     if (owner is! PollBackend) {

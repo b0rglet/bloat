@@ -502,6 +502,37 @@ class ChatSession extends NativeHandle {
   Future<void> endPoll({required String roomId, required String messageId}) =>
       _messageAction(96, roomId, messageId);
 
+  /// Sticker packs offered in [roomId]: image packs from synced account data
+  /// and state, plus packs published by the user's Element sticker widget.
+  Future<StickerCatalog> stickerPacks(String roomId) =>
+      _call(218, WireWriter()..string(roomId), readStickerCatalog);
+
+  /// A bounded preview of a sticker that one of [roomId]'s packs offers.
+  Future<Uint8List?> stickerThumbnail(String roomId, String url) => _call(
+    219,
+    WireWriter()
+      ..string(roomId)
+      ..string(url),
+    (r) => r.optional(r.payload),
+  );
+
+  /// Queues the sticker named by [packId] and [shortcode]. The core resolves
+  /// both again from synced state.
+  Future<void> sendSticker({
+    required String roomId,
+    required String packId,
+    required String shortcode,
+    String? threadRootId,
+  }) => _call(
+    220,
+    WireWriter()
+      ..string(roomId)
+      ..string(packId)
+      ..string(shortcode)
+      ..optionalString(threadRootId),
+    (r) {},
+  );
+
   Future<void> sendAttachment({
     required String roomId,
     required String name,

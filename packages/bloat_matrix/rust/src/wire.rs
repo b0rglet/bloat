@@ -237,6 +237,9 @@ record!(
     content_revision
 );
 
+record!(StickerItem, shortcode, body, url);
+record!(StickerPack, id, name, stickers);
+record!(StickerCatalog, packs, notices);
 record!(MessageLocation, room_id, event_id);
 record!(LatestEditPage, event_id, next);
 

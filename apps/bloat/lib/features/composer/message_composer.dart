@@ -22,6 +22,7 @@ import '../../core/room_directory_backend.dart';
 import '../media/attachment_view.dart';
 import 'mention_query.dart';
 import 'poll_dialog.dart';
+import 'sticker_picker.dart';
 import 'markdown_editing.dart';
 import '../../platform/desktop_services.dart';
 import '../../platform/desktop_shortcuts.dart';
@@ -262,6 +263,26 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   DesktopFile? _transferringAttachment;
+
+  Future<void> _openStickers() async {
+    final owner = widget.controller;
+    if (!owner.acceptingSends) {
+      showBloatNotice(
+        context,
+        'Stickers are unavailable in this conversation.',
+      );
+      return;
+    }
+    await showStickerPicker(
+      context,
+      owner,
+      widget.room.id,
+      threadRootId: widget.threadRootId,
+    );
+    if (mounted && widget.active && widget.controller == owner) {
+      _focus.requestFocus();
+    }
+  }
 
   Future<void> _pick({bool paste = false}) async {
     final owner = widget.controller;
@@ -760,6 +781,17 @@ class _MessageComposerState extends State<MessageComposer> {
                   : const BloatSymbolIcon(BloatSymbol.attach, size: 17),
             )
           : null;
+      // Stickers cannot be edits, and replying with one is not supported yet.
+      final sticker = widget.controller.canUseStickers
+          ? BloatIconButton(
+              key: const ValueKey('composer-stickers'),
+              tooltip: 'Send a sticker',
+              onPressed: blocked || _composition != null
+                  ? null
+                  : () => unawaited(_openStickers()),
+              icon: Icon(CupertinoIcons.smiley, size: touch ? 21 : 17),
+            )
+          : null;
       final field = GlassSurface(
         key: const ValueKey('composer-glass'),
         material: touch ? GlassMaterial.clear : GlassMaterial.regular,
@@ -780,6 +812,13 @@ class _MessageComposerState extends State<MessageComposer> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
                   child: attach,
+                ),
+              if (sticker != null)
+                Padding(
+                  padding: touch
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.only(bottom: 2),
+                  child: sticker,
                 ),
               ...controls,
             ],

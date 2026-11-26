@@ -41,7 +41,7 @@ extension MessageAuthenticityPresentation on MessageAuthenticity {
   };
 }
 
-enum MessageKind { text, missingKeys, redacted, unsupported, poll }
+enum MessageKind { text, missingKeys, redacted, unsupported, poll, sticker }
 
 typedef SearchResultTarget = ({
   String roomId,

@@ -789,6 +789,50 @@ async fn gallery_page_level_failures_are_not_converted_into_item_skips() {
 }
 
 #[tokio::test]
+async fn stickers_outside_the_timeline_project_and_download_as_images() {
+    let fixture = Fixture::new(&["$sticker"], &[("$sticker", Relations::Empty)]);
+    {
+        let mut state = fixture.state.lock().unwrap();
+        state.history[0]["type"] = json!("m.sticker");
+        state.history[0]["content"] = json!({
+            "body": "Waving cat", "url": "mxc://localhost/wave",
+            "info": {"mimetype": "image/png", "w": 128, "h": 128, "size": 4}
+        });
+    }
+    let session = fixture.session().await;
+    let room = session.room(ROOM).unwrap();
+    let event = room
+        .event(EventId::parse("$sticker").unwrap().as_ref(), None)
+        .await
+        .unwrap();
+    let content = TimelineItemContent::from_event(&room, event).await.unwrap();
+    assert!(content.is_sticker());
+    let projected = attachment(&content, None, None).unwrap();
+    assert!(projected.image);
+    assert!(!projected.encrypted);
+    assert_eq!(projected.name, "Waving cat.png");
+    assert_eq!(projected.mime, "image/png");
+    assert_eq!(projected.size, 4);
+    assert!(reply_image(&content).is_some());
+    download(&session, "$sticker", Some(projected.content_revision))
+        .await
+        .unwrap();
+    assert_eq!(fixture.state.lock().unwrap().downloads, ["localhost/wave"]);
+    assert!(fixture.state.lock().unwrap().relation_requests.is_empty());
+    session.shutdown().await;
+}
+
+#[test]
+fn sticker_file_names_never_contain_path_separators() {
+    assert_eq!(
+        sticker_file_name("a/b\\c:d", Some("image/gif")),
+        "a_b_c_d.gif"
+    );
+    assert_eq!(sticker_file_name("  ", None), "sticker");
+    assert_eq!(sticker_file_name(&"x".repeat(200), None).len(), 64);
+}
+
+#[tokio::test]
 async fn quoted_image_outside_the_timeline_checks_the_target_before_both_downloads() {
     let fixture = Fixture::new(&["$photo"], &[("$photo", Relations::Empty)]);
     fixture.state.lock().unwrap().history[0]["content"] = json!({

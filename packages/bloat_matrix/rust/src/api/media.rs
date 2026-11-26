@@ -14,7 +14,7 @@ use matrix_sdk::{
     ruma::{
         EventId,
         events::{
-            AnySyncMessageLikeEvent, AnySyncTimelineEvent,
+            AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
             relation::RelationType,
             room::{
                 MediaSource,
@@ -238,6 +238,20 @@ pub(super) fn attachment(
     state: Option<&EventSendState>,
     edit_id: Option<&str>,
 ) -> Option<Attachment> {
+    if let Some(sticker) = content.as_sticker() {
+        let value = sticker.content();
+        let source = MediaSource::from(value.source.clone());
+        let mime = value.info.mimetype.clone();
+        return project_attachment(
+            sticker_file_name(&value.body, mime.as_deref()),
+            mime,
+            value.info.size,
+            true,
+            &source,
+            state,
+            edit_id,
+        );
+    }
     let message = content.as_message()?;
     let (name, mime, size, image, source) = match message.msgtype() {
         MessageType::Image(value) => (
@@ -270,6 +284,46 @@ pub(super) fn attachment(
         ),
         _ => return None,
     };
+    project_attachment(name.to_owned(), mime, size, image, source, state, edit_id)
+}
+
+/// A save-dialog name for a sticker: its description, without path
+/// separators, plus an extension from its declared type.
+fn sticker_file_name(body: &str, mime: Option<&str>) -> String {
+    let stem: String = body
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(64)
+        .collect();
+    let stem = stem.trim();
+    let stem = if stem.is_empty() { "sticker" } else { stem };
+    let extension = match mime {
+        Some("image/png") => ".png",
+        Some("image/gif") => ".gif",
+        Some("image/webp") => ".webp",
+        Some("image/jpeg") => ".jpg",
+        Some("image/apng") => ".png",
+        _ => "",
+    };
+    format!("{stem}{extension}")
+}
+
+fn project_attachment(
+    name: String,
+    mime: Option<String>,
+    size: Option<matrix_sdk::ruma::UInt>,
+    image: bool,
+    source: &MediaSource,
+    state: Option<&EventSendState>,
+    edit_id: Option<&str>,
+) -> Option<Attachment> {
     let progress = match state {
         Some(EventSendState::NotSentYet {
             progress: Some(value),
@@ -296,10 +350,14 @@ pub(super) fn attachment(
 // Embedded reply details do not carry an edit event ID. Bind the quote to
 // the exact image content (including both media sources) in either SDK view.
 pub(super) fn reply_image(content: &TimelineItemContent) -> Option<Attachment> {
-    let MessageType::Image(image) = content.as_message()?.msgtype() else {
-        return None;
+    let encoded = if let Some(sticker) = content.as_sticker() {
+        Zeroizing::new(serde_json::to_vec(sticker.content()).ok()?)
+    } else {
+        let MessageType::Image(image) = content.as_message()?.msgtype() else {
+            return None;
+        };
+        Zeroizing::new(serde_json::to_vec(image).ok()?)
     };
-    let encoded = Zeroizing::new(serde_json::to_vec(image).ok()?);
     let mut projected = attachment(content, None, None)?;
     projected.content_revision = format!("reply:{:x}", Sha256::digest(encoded.as_slice()));
     Some(projected)
@@ -385,6 +443,24 @@ async fn canonical_media(
             authenticity,
             edit_id: None,
             thread_root: None,
+        }));
+    }
+    // Stickers cannot be edited, so there are no revisions to resolve.
+    if content.is_sticker() {
+        let thread_root = match original.raw().deserialize() {
+            Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Sticker(
+                SyncMessageLikeEvent::Original(sticker),
+            ))) => match sticker.content.relates_to {
+                Some(Relation::Thread(thread)) => Some(thread.event_id.to_string()),
+                _ => None,
+            },
+            _ => None,
+        };
+        return Ok(Some(CanonicalMedia {
+            content,
+            authenticity,
+            edit_id: None,
+            thread_root,
         }));
     }
     let Some(message) = original_message(&original) else {
@@ -884,26 +960,27 @@ impl ChatSession {
                 "This attachment changed. Load its current revision before saving.",
             ));
         }
-        let message = content
-            .as_message()
-            .ok_or_else(|| CoreError::invalid("This attachment is no longer available."))?;
-        let source = match message.msgtype() {
-            MessageType::Image(value) => value.source.clone(),
-            MessageType::File(value) => value.source.clone(),
-            MessageType::Audio(value) => value.source.clone(),
-            MessageType::Video(value) => value.source.clone(),
-            _ => {
-                return Err(CoreError::invalid(
-                    "This message has no downloadable attachment.",
-                ));
+        let (source, image_info) = if let Some(sticker) = content.as_sticker() {
+            let value = sticker.content();
+            (MediaSource::from(value.source.clone()), Some(&value.info))
+        } else {
+            let message = content
+                .as_message()
+                .ok_or_else(|| CoreError::invalid("This attachment is no longer available."))?;
+            match message.msgtype() {
+                MessageType::Image(value) => (value.source.clone(), value.info.as_deref()),
+                MessageType::File(value) => (value.source.clone(), None),
+                MessageType::Audio(value) => (value.source.clone(), None),
+                MessageType::Video(value) => (value.source.clone(), None),
+                _ => {
+                    return Err(CoreError::invalid(
+                        "This message has no downloadable attachment.",
+                    ));
+                }
             }
         };
-        let thumbnail = if let MessageType::Image(value) = message.msgtype() {
-            if let Some(thumbnail) = value
-                .info
-                .as_ref()
-                .and_then(|i| i.thumbnail_source.as_ref())
-            {
+        let thumbnail = if projected.image {
+            if let Some(thumbnail) = image_info.and_then(|i| i.thumbnail_source.as_ref()) {
                 Some(MediaRequestParameters {
                     source: thumbnail.clone(),
                     format: MediaFormat::File,

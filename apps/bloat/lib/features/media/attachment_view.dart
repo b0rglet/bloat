@@ -28,6 +28,7 @@ class AttachmentView extends StatefulWidget {
     this.desktop = const DesktopServices(),
     this.autoPreview = true,
     this.quoted = false,
+    this.sticker = false,
     this.loadThumbnail,
     this.onForward,
   }) : attribution = null,
@@ -52,6 +53,7 @@ class AttachmentView extends StatefulWidget {
     this.desktop = const DesktopServices(),
     this.autoPreview = true,
   }) : quoted = false,
+       sticker = false,
        onForward = null,
        loadThumbnail = null;
   final Attachment attachment;
@@ -59,7 +61,9 @@ class AttachmentView extends StatefulWidget {
   final Future<Uint8List> Function()? load;
   final Stream<Uint8List> Function()? stream;
   final DesktopServices desktop;
-  final bool autoPreview, quoted;
+
+  /// [sticker] shows only the image, at sticker size, without file details.
+  final bool autoPreview, quoted, sticker;
   final Future<Uint8List?> Function()? loadThumbnail;
   final String? attribution, timestampLabel, warning;
   final VoidCallback? onShowMessage;
@@ -444,6 +448,56 @@ class _AttachmentViewState extends State<AttachmentView> {
     }
   }
 
+  static const _stickerSize = 128.0;
+
+  Widget _buildSticker(BuildContext context) {
+    final colors = BloatTheme.of(context).colors;
+    final image = _image;
+    final Widget child;
+    if (image != null) {
+      child = _previewButton(
+        Image(
+          image: image,
+          width: _stickerSize,
+          height: _stickerSize,
+          fit: BoxFit.contain,
+          alignment: Alignment.centerLeft,
+          gaplessPlayback: true,
+          semanticLabel: 'Sticker: ${widget.attachment.name}',
+          errorBuilder: (_, _, _) => Icon(
+            CupertinoIcons.photo,
+            color: colors.secondaryText,
+            semanticLabel: 'Sticker unavailable',
+          ),
+        ),
+      );
+    } else if (_error case final error?) {
+      child = GlassTooltip(
+        message: '$error Click to retry.',
+        child: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minimumSize: Size.zero,
+          onPressed: _busy ? null : () => _download(preview: true),
+          child: Icon(
+            CupertinoIcons.exclamationmark_circle,
+            color: colors.error,
+            semanticLabel: 'Sticker failed to load. Retry',
+          ),
+        ),
+      );
+    } else {
+      child = const Center(child: BloatActivityIndicator());
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: SizedBox(
+        width: _stickerSize,
+        height: _stickerSize,
+        child: Align(alignment: Alignment.centerLeft, child: child),
+      ),
+    );
+  }
+
   Widget _previewButton(Widget child) => BloatContextMenuRegion(
     onOpen: _imageMenu,
     child: GlassTooltip(
@@ -617,6 +671,10 @@ class _AttachmentViewState extends State<AttachmentView> {
       );
     }
     if (widget.attribution != null) return _buildSidebar(context);
+    // With inline images turned off, a sticker falls back to the file card.
+    if (widget.sticker && (widget.autoPreview || _image != null)) {
+      return _buildSticker(context);
+    }
     // Scrolling a row back into view can start another preview load. Reserve
     // its final height immediately so neighbouring messages stay in place.
     final inlineImage =
@@ -914,6 +972,7 @@ Widget? attachmentViewFor(
     attachment: attachment,
     status: message.status,
     autoPreview: autoPreview,
+    sticker: message.kind == MessageKind.sticker,
     onForward: onForward,
     load: backend is MediaBackend
         ? () => downloadMessageAttachment(backend, roomId, message)

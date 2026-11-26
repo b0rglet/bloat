@@ -73,9 +73,14 @@ class MessageRow extends StatelessWidget {
     ),
   );
 
+  /// A sticker's image replaces its description in the body column.
+  bool get _stickerBody =>
+      message.kind == MessageKind.sticker && attachmentView != null;
+
   Widget _messageContent(BuildContext context, BloatThemeData theme) {
     final content =
         pollView ??
+        (_stickerBody ? IgnoreBaseline(child: attachmentView!) : null) ??
         MessageText(
           previewBackend: controller?.accountBackend is ConversationToolsBackend
               ? controller!.accountBackend as ConversationToolsBackend
@@ -118,7 +123,7 @@ class MessageRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           body,
-          if (attachmentView case final attachment?)
+          if (attachmentView case final attachment? when !_stickerBody)
             IgnoreBaseline(child: attachment),
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 6, top: 3),
@@ -387,7 +392,9 @@ class MessageRow extends StatelessWidget {
                                     ),
                             ),
                           ),
-                        if (attachmentView != null && message.reply == null)
+                        if (attachmentView != null &&
+                            message.reply == null &&
+                            !_stickerBody)
                           IgnoreBaseline(child: attachmentView!),
                         if (message.editStatus == SendStatus.pending ||
                             message.editStatus == SendStatus.failed)
