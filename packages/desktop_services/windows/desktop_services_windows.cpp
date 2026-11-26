@@ -113,21 +113,29 @@ struct WindowsDesktopServices::Impl {
   void Emit(M event) {
     if (sink && !disposed) sink->Success(V(event));
   }
-  void PersistSeen() {
+  std::string SeenFields() const {
     std::vector<std::string> fields;
     for (const auto& entry : gate.seen()) {
       fields.push_back(entry.first);
       fields.push_back(entry.second);
     }
-    store.Put(kSeen, EncodeFields(fields));
+    return EncodeFields(fields);
   }
-  void PersistDelivered() {
+  std::string DeliveredFields() const {
     std::vector<std::string> fields;
     for (const auto& entry : delivered) {
       const auto& p = entry.second;
       fields.insert(fields.end(), {p.identifier, p.scope, p.target, p.marker});
     }
-    store.Put(kDelivered, EncodeFields(fields));
+    return EncodeFields(fields);
+  }
+  void PersistSeen() { store.Put(kSeen, SeenFields()); }
+  void PersistDelivered() { store.Put(kDelivered, DeliveredFields()); }
+  // A submitted toast records its seen marker and its delivery metadata in
+  // one store transaction. Each transaction reloads, re-protects and flushes
+  // the whole protected store on the platform thread.
+  void PersistSeenAndDelivered() {
+    store.PutAll({{kSeen, SeenFields()}, {kDelivered, DeliveredFields()}});
   }
   void Clear() {
     shell.Clear();
@@ -277,12 +285,16 @@ struct WindowsDesktopServices::Impl {
             if (ticket) gate.Finish(*ticket);
           }
         } attempt{gate, ticket};
-        PersistSeen();
+        // The marker must be durable before a toast can appear, so that a
+        // restart does not announce the same event again. A toast that is
+        // submitted commits it together with its delivery metadata; every
+        // other outcome commits it alone.
+        bool seen_saved = false;
         bool posted = false;
-        if (ticket && shell.NotificationsAllowed().value_or(true) &&
-            gate.Current(*ticket, Focused())) {
-          posted =
-              shell.Post(post, title, body, sound && gate.AllowsSound(post.scope) && Bool(a, "sound"), [&] {
+        try {
+          if (ticket && shell.NotificationsAllowed().value_or(true) &&
+              gate.Current(*ticket, Focused())) {
+            posted = shell.Post(post, title, body, sound && gate.AllowsSound(post.scope) && Bool(a, "sound"), [&] {
                 // Prepare XML/WinRT objects before changing delivery metadata.
                 // Remove a previous card before assigning this attempt's
                 // marker: if Show fails, an older card must not survive under a
@@ -301,10 +313,18 @@ struct WindowsDesktopServices::Impl {
                   delivered.erase(*remove);
                 }
                 delivered[post.identifier] = post;
-                PersistDelivered();
+                PersistSeenAndDelivered();
+                seen_saved = true;
                 return gate.Current(*ticket, Focused());
               });
+          }
+        } catch (...) {
+          // The attempt is over, but the event has still been seen. Report
+          // the original failure, not one from recording the marker.
+          if (!seen_saved) try { PersistSeen(); } catch (...) {}
+          throw;
         }
+        if (!seen_saved) PersistSeen();
         result->Success(V(posted));
         return;
       } else if (method == "notifications.markViewed") {

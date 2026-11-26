@@ -227,5 +227,36 @@ int main() {
     Fails([&] { store.Import({{"a-new", "new"}, {"z-conflict", "different"}}, "receipt", "hash"); }, StoreError::kCorrupt);
     Check(backend.committed == previous && !store.Get("a-new") && !store.Get("receipt"), "merge conflict partially imported credentials");
   }
-  std::cout << "Protected store: recovery, corruption, isolation, limits, migration and lease failures passed.\n";
+  {
+    // Several values in one transaction: one publication, none when nothing
+    // changes, and no partial result on a refused or failed write.
+    Backend backend; ProtectedStore store(backend);
+    store.Put("account", "synthetic-session");
+    auto count = backend.publications;
+    store.PutAll({{"seen", "one"}, {"delivered", "card"}});
+    Check(backend.publications == count + 1 && store.Get("seen") == "one" &&
+              store.Get("delivered") == "card" && store.Get("account") == "synthetic-session",
+          "combined values were not committed in one publication");
+    count = backend.publications;
+    store.PutAll({{"seen", "one"}, {"delivered", "card"}});
+    store.PutAll({});
+    Check(backend.publications == count, "unchanged combined values rewrote credentials");
+    store.PutAll({{"seen", "two"}, {"delivered", "card"}});
+    Check(backend.publications == count + 1 && store.Get("seen") == "two", "one changed value was not committed");
+    const auto previous = backend.committed;
+    Fails([&] { store.PutAll({{"seen", "three"}, {"", "x"}}); }, StoreError::kInvalid);
+    Fails([&] { store.PutAll({{"seen", "three"}, {"delivered", std::string(ProtectedStore::kMaxValue + 1, 'x')}}); },
+          StoreError::kLimit);
+    Check(backend.committed == previous, "a refused combined write changed the store");
+    for (const auto failure : {Backend::Failure::kRead, Backend::Failure::kDecrypt, Backend::Failure::kEncrypt,
+                               Backend::Failure::kStage, Backend::Failure::kFlush, Backend::Failure::kPublish}) {
+      backend.failure = failure;
+      Fails([&] { store.PutAll({{"seen", "three"}, {"delivered", "other"}}); }, StoreError::kUnavailable);
+      backend.failure = Backend::Failure::kNone;
+      Check(!backend.locked && backend.committed == previous && store.Get("seen") == "two" &&
+                store.Get("delivered") == "card",
+            "a failed combined write published part of its values");
+    }
+  }
+  std::cout << "Protected store: recovery, corruption, isolation, limits, migration, combined writes and lease failures passed.\n";
 }

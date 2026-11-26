@@ -3,6 +3,7 @@
 
 #include "../../../../apps/bloat/windows/runner/win32_window.h"
 #include "desktop_services_windows.h"
+#include <algorithm>
 #include <flutter/method_result_functions.h>
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
@@ -272,8 +273,10 @@ void NotificationFailures() {
     shell.fail_prepare = fault == "prepare";
     shell.fail_show = fault == "show";
     shell.fail_remove = fault == "remove";
-    // Seen markers commit first; fail only delivery metadata publication.
-    if (fault == "persist") backend.fail_at = backend.publications + 2;
+    // A submitted toast commits its seen marker and its delivery metadata in
+    // one publication; fail that one.
+    if (fault == "persist") backend.fail_at = backend.publications + 1;
+    const auto publications = backend.publications;
     messenger.Call(kMethods, "notifications.post", fault == "success",
                    M{{V("identifier"), V("card")},
                      {V("scope"), V("scope")},
@@ -286,6 +289,16 @@ void NotificationFailures() {
                      {V("configuration"),
                       V(static_cast<std::int64_t>(gate.configuration()))}});
     const auto persisted = DecodeFields(store.Get(key).value(), 4);
+    // The marker is durable after every outcome, so a restart cannot announce
+    // the event again; a toast that reached submission cost one publication.
+    const auto seen = DecodeFields(
+        store.Get("desktop_services.notifications.seen.v1").value(),
+        NotificationGate::kSeenLimit * 2);
+    Check(std::find(seen.begin(), seen.end(), "new") != seen.end(),
+          "the event's marker was not recorded");
+    if (fault == "success" || fault == "show")
+      Check(backend.publications == publications + 1,
+            "a submitted toast rewrote the protected store more than once");
     if (fault == "prepare" || fault == "remove") {
       Check(shell.visible.at("card").marker == "old" && persisted == old_fields,
             "failure before removal changed the previous delivery record");
