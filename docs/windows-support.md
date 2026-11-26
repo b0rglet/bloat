@@ -301,6 +301,15 @@ disabled in this app's Windows CMake configuration: JNI arrives transitively
 through Android's path provider, and Bloat's Windows implementation has no Java
 runtime dependency. Installing a JDK must not change the Windows bundle.
 
+Keep the checkout path short. Unless Windows long-path support is enabled, a
+repository root longer than about 60 characters makes the Release build fail
+with MSBuild error MSB3491, because a build file of that same plugin then
+exceeds 260 characters. A git worktree in a deep folder is the usual cause.
+Building through a drive letter mapped to the checkout with `subst` works,
+provided the build outputs under `apps/bloat/build`, `.dart_tool/flutter_build`,
+`.dart_tool/hooks_runner` and `apps/bloat/windows/flutter/ephemeral` are removed
+first; a directory junction does not help.
+
 The complete local validation command, run from the repository root with the
 native Flutter SDK's Dart, is:
 
