@@ -120,7 +120,7 @@ void main() {
       expect(catalog, hasLength(3972));
       Future<void> picker() async {
         await openMenu(tester, controller);
-        await tester.tap(find.text('Choose emoji…'));
+        await tester.tap(find.bySemanticsLabel('Choose emoji…'));
         await tester.pumpAndSettle();
       }
 
@@ -221,7 +221,7 @@ void main() {
     ) async {
       final controller = await showMessage(tester, ActionBackend(), message);
       await openMenu(tester, controller);
-      expect(find.text(name), findsOneWidget);
+      expect(find.bySemanticsLabel(name), findsOneWidget);
       expect(find.text('Remove message'), findsNothing);
       await dismissMenu(tester, controller);
     });

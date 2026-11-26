@@ -6,6 +6,7 @@ import 'package:glass/glass.dart';
 import '../../app/mobile_layout.dart';
 import '../../app/native_widgets.dart';
 import '../../core/models.dart';
+import 'reaction_picker.dart' show quickMessageReactions;
 
 /// The row stays in the timeline. Only the controls and the dimming layer
 /// animate, so attachments and rich message bodies keep their original state.
@@ -15,7 +16,7 @@ class MobileMessageMenu extends PopupRoute<String> {
     required this.touch,
     required this.items,
     required this.message,
-    required this.reactions,
+    required this.canReact,
     required this.reducedMotion,
     required this.barrierLabel,
   });
@@ -24,7 +25,7 @@ class MobileMessageMenu extends PopupRoute<String> {
   final Offset touch;
   final List<BloatMenuItem<String>> items;
   final ChatMessage message;
-  final List<String> reactions;
+  final bool canReact;
   final bool reducedMotion;
   @override
   final String barrierLabel;
@@ -94,12 +95,11 @@ class MobileMessageMenu extends PopupRoute<String> {
               touch.dx - area.left,
             ),
             children: [
-              if (reactions.isNotEmpty)
+              if (canReact)
                 LayoutId(
                   id: _Slot.reactions,
                   child: appear(
                     _ReactionBar(
-                      reactions: reactions,
                       selected: {
                         for (final r in message.reactions)
                           if (r.selected) r.key,
@@ -210,20 +210,11 @@ class _MessageScrim extends CustomPainter {
 }
 
 class _ReactionBar extends StatelessWidget {
-  const _ReactionBar({required this.reactions, required this.selected});
-  final List<String> reactions;
+  const _ReactionBar({required this.selected});
   final Set<String> selected;
 
   @override
   Widget build(BuildContext context) {
-    const names = {
-      '👍': 'thumbs up',
-      '❤️': 'heart',
-      '😂': 'tears of joy',
-      '🎉': 'party popper',
-      '👀': 'eyes',
-      '✅': 'check mark',
-    };
     final colors = BloatTheme.of(context).colors;
     return GlassSurface(
       key: const ValueKey('message-reaction-bar'),
@@ -231,7 +222,7 @@ class _ReactionBar extends StatelessWidget {
       borderRadius: BorderRadius.circular(30),
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
       child: SizedBox(
-        width: 44.0 * (reactions.length + 1),
+        width: 44.0 * (quickMessageReactions.length + 1),
         child: Row(
           children: [
             Expanded(
@@ -239,12 +230,12 @@ class _ReactionBar extends StatelessWidget {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    for (final emoji in reactions)
+                    for (final emoji in quickMessageReactions.keys)
                       Semantics(
                         button: true,
                         selected: selected.contains(emoji),
                         label:
-                            '${selected.contains(emoji) ? "Remove" : "React with"} ${names[emoji] ?? emoji}',
+                            '${selected.contains(emoji) ? "Remove" : "React with"} ${quickMessageReactions[emoji]}',
                         child: CupertinoButton(
                           key: ValueKey('quick-reaction-$emoji'),
                           minimumSize: const Size.square(44),
@@ -294,7 +285,15 @@ class _ActionList extends StatefulWidget {
 
 class _ActionListState extends State<_ActionList> {
   bool _more = false;
-  static const primary = ['reply', 'thread', 'copy', 'select', 'edit', 'retry'];
+  static const primary = [
+    'reply',
+    'thread',
+    'forward',
+    'copy',
+    'select',
+    'edit',
+    'retry',
+  ];
   static IconData icon(String? action) => switch (action) {
     'copy' => CupertinoIcons.doc_on_doc,
     'select' => CupertinoIcons.selection_pin_in_out,

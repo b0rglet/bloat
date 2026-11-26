@@ -29,6 +29,7 @@ class AttachmentView extends StatefulWidget {
     this.autoPreview = true,
     this.quoted = false,
     this.loadThumbnail,
+    this.onForward,
   }) : attribution = null,
        timestampLabel = null,
        warning = null,
@@ -51,6 +52,7 @@ class AttachmentView extends StatefulWidget {
     this.desktop = const DesktopServices(),
     this.autoPreview = true,
   }) : quoted = false,
+       onForward = null,
        loadThumbnail = null;
   final Attachment attachment;
   final SendStatus status;
@@ -62,6 +64,7 @@ class AttachmentView extends StatefulWidget {
   final String? attribution, timestampLabel, warning;
   final VoidCallback? onShowMessage;
   final VoidCallback? onShowSecurityDetails;
+  final Future<void> Function()? onForward;
   @override
   State<AttachmentView> createState() => _AttachmentViewState();
 }
@@ -382,15 +385,24 @@ class _AttachmentViewState extends State<AttachmentView> {
   Future<void> _imageMenu(Offset position) async {
     final preview = _preview;
     if (preview == null || _busy) return;
+    final forward = widget.onForward;
     final choice = await showBloatMenu<String>(
       context: context,
       position: position,
-      items: const [
-        BloatMenuItem(value: 'copy', child: Text('Copy image')),
-        BloatMenuItem(value: 'save', child: Text('Save image…')),
+      items: [
+        const BloatMenuItem(value: 'copy', child: Text('Copy image')),
+        const BloatMenuItem(value: 'save', child: Text('Save image…')),
+        if (forward != null) ...[
+          const BloatMenuDivider(),
+          const BloatMenuItem(value: 'forward', child: Text('Forward…')),
+        ],
       ],
     );
     if (!mounted || !identical(preview, _preview) || choice == null) return;
+    if (choice == 'forward') {
+      await forward!();
+      return;
+    }
     final generation = _contentGeneration;
     setState(() {
       _busy = true;
@@ -894,6 +906,7 @@ Widget? attachmentViewFor(
   String roomId,
   ChatMessage message, {
   required bool autoPreview,
+  Future<void> Function()? onForward,
 }) {
   final attachment = message.attachment;
   if (attachment == null) return null;
@@ -901,6 +914,7 @@ Widget? attachmentViewFor(
     attachment: attachment,
     status: message.status,
     autoPreview: autoPreview,
+    onForward: onForward,
     load: backend is MediaBackend
         ? () => downloadMessageAttachment(backend, roomId, message)
         : null,

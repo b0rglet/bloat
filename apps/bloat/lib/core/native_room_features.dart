@@ -132,6 +132,9 @@ mixin NativeRoomFeatures
   Future<void> setSpaceChild(String room, String child, bool add) =>
       coreCall(() => roomFeatureSession.setSpaceChild(room, child, add));
   @override
+  Future<bool> canPinMessages(String room) async =>
+      (await roomPolicy(room)).pin;
+  @override
   Future<List<String>> pinnedMessages(String room) =>
       coreCall(() => roomFeatureSession.pinnedMessages(room));
   @override

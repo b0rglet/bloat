@@ -41,7 +41,6 @@ class _MessageActionsState extends State<MessageActions> {
   bool _hover = false, _focus = false, _open = false, _selecting = false;
   final _buttonKey = GlobalKey();
   final _actionFocus = FocusNode(debugLabel: 'Message actions');
-  static const _reactions = ['👍', '❤️', '😂', '🎉', '👀', '✅'];
 
   bool get _canOpenThread =>
       !widget.controller.timeline.value.isThread &&
@@ -87,37 +86,23 @@ class _MessageActionsState extends State<MessageActions> {
         .where((r) => r.id == room)
         .firstOrNull;
     final mobile = defaultTargetPlatform == TargetPlatform.iOS;
-    final canReact = controller.canActOnMessages && message.canReact;
-    final entries = <BloatMenuEntry<String>>[
-      if (targetRoom != null &&
-          message.eventId != null &&
-          controller.accountBackend is ConversationToolsBackend) ...[
-        if (message.kind == MessageKind.text &&
-            controller.backendForMessage(message) is ConversationToolsBackend)
-          const BloatMenuItem(value: 'forward', child: Text('Forward…')),
-        const BloatMenuItem(value: 'pins', child: Text('Pinned messages…')),
-      ],
-      if (controller.accountBackend is RoomAdministrationBackend &&
-          !message.isOwn)
-        const BloatMenuItem(
-          value: 'member-safety',
-          child: Text('User actions…'),
-        ),
-      if (controller.accountBackend is RoomAdministrationBackend &&
-          !message.isOwn &&
-          message.eventId != null)
-        const BloatMenuItem(value: 'report', child: Text('Report message…')),
-      if (message.authenticity != MessageAuthenticity.unknown)
-        const BloatMenuItem(
-          value: 'security',
-          child: Text('Message security…'),
-        ),
-      if (canVerifyUser(controller.accountBackend, message.senderId))
-        const BloatMenuItem(value: 'verify-user', child: Text('Verify user…')),
-      if (message.kind == MessageKind.text)
-        const BloatMenuItem(value: 'copy', child: Text('Copy text')),
-      if (mobile && message.kind == MessageKind.text && message.body.isNotEmpty)
-        const BloatMenuItem(value: 'select', child: Text('Select text')),
+    final canAct = controller.canActOnMessages;
+    final canReact = canAct && message.canReact;
+    final sentEvent = targetRoom != null && message.eventId != null;
+    final selected = {
+      for (final reaction in message.reactions)
+        if (reaction.selected) reaction.key,
+    };
+    final entries = <BloatMenuEntry<String>>[];
+    void addGroup(List<BloatMenuEntry<String>> group) {
+      if (group.isEmpty) return;
+      if (entries.isNotEmpty) entries.add(const BloatMenuDivider());
+      entries.addAll(group);
+    }
+
+    addGroup([
+      if (canAct && message.canReply)
+        const BloatMenuItem(value: 'reply', child: Text('Reply')),
       if (_canOpenThread)
         BloatMenuItem(
           value: 'thread',
@@ -127,40 +112,67 @@ class _MessageActionsState extends State<MessageActions> {
                 : 'Reply in thread',
           ),
         ),
-      if (controller.canActOnMessages) ...[
-        if (message.canReply)
-          const BloatMenuItem(value: 'reply', child: Text('Reply')),
-        if (message.canEdit)
-          const BloatMenuItem(value: 'edit', child: Text('Edit message')),
-        if (!mobile && message.canReact) ...[
-          const BloatMenuDivider(),
-          const BloatMenuItem(value: 'custom', child: Text('Choose emoji…')),
-          for (final key in _reactions)
-            BloatMenuItem(
-              value: 'react:$key',
-              child: Row(
-                children: [
-                  Text(key, style: const TextStyle(fontSize: 19)),
-                  const SizedBox(width: 12),
-                  Text(
-                    message.reactions.any((r) => r.key == key && r.selected)
-                        ? 'Remove reaction'
-                        : 'React',
-                  ),
-                ],
-              ),
+      if (targetRoom != null && controller.canForwardMessage(message))
+        const BloatMenuItem(value: 'forward', child: Text('Forward…')),
+    ]);
+    if (!mobile && canReact) {
+      addGroup([
+        BloatMenuIconRow([
+          for (final entry in quickMessageReactions.entries)
+            BloatMenuIcon(
+              value: 'react:${entry.key}',
+              label:
+                  '${selected.contains(entry.key) ? "Remove" : "React with"} ${entry.value}',
+              toggled: selected.contains(entry.key),
+              child: Text(entry.key, style: const TextStyle(fontSize: 19)),
             ),
-        ],
-        if (message.transactionId != null &&
-            message.status != SendStatus.sent) ...[
-          const BloatMenuDivider(),
+          const BloatMenuIcon(
+            value: 'custom',
+            label: 'Choose emoji…',
+            child: Icon(CupertinoIcons.plus_circle, size: 19),
+          ),
+        ]),
+      ]);
+    }
+    addGroup([
+      if (canAct && message.canEdit)
+        const BloatMenuItem(value: 'edit', child: Text('Edit message')),
+      if (message.kind == MessageKind.text)
+        const BloatMenuItem(value: 'copy', child: Text('Copy text')),
+      if (mobile && message.kind == MessageKind.text && message.body.isNotEmpty)
+        const BloatMenuItem(value: 'select', child: Text('Select text')),
+      if (sentEvent && controller.accountBackend is RoomPinsBackend)
+        const BloatMenuItem(value: 'pins', child: Text('Pinned messages…')),
+    ]);
+    addGroup([
+      if (controller.accountBackend is RoomAdministrationBackend &&
+          !message.isOwn) ...[
+        const BloatMenuItem(
+          value: 'member-safety',
+          child: Text('User actions…'),
+        ),
+        if (message.eventId != null)
+          const BloatMenuItem(value: 'report', child: Text('Report message…')),
+      ],
+      if (message.authenticity != MessageAuthenticity.unknown)
+        const BloatMenuItem(
+          value: 'security',
+          child: Text('Message security…'),
+        ),
+      if (canVerifyUser(controller.accountBackend, message.senderId))
+        const BloatMenuItem(value: 'verify-user', child: Text('Verify user…')),
+    ]);
+    if (canAct) {
+      if (message.transactionId != null && message.status != SendStatus.sent) {
+        addGroup([
           if (message.status == SendStatus.failed)
             const BloatMenuItem(value: 'retry', child: Text('Retry send')),
           const BloatMenuItem(value: 'cancel', child: Text('Cancel send')),
-        ],
-        for (final change in message.pendingChanges) ...[
-          const BloatMenuDivider(),
-          BloatMenuItem<String>(
+        ]);
+      }
+      for (final change in message.pendingChanges) {
+        addGroup([
+          BloatMenuItem(
             enabled: false,
             child: Text(
               '${change.kind[0].toUpperCase()}${change.kind.substring(1)} ${change.failed ? 'failed' : 'waiting to send'}',
@@ -175,13 +187,14 @@ class _MessageActionsState extends State<MessageActions> {
             value: 'cancel-change:${change.transactionId}',
             child: Text('Cancel ${change.kind}'),
           ),
-        ],
-        if (message.canRedact) ...[
-          const BloatMenuDivider(),
+        ]);
+      }
+      if (message.canRedact) {
+        addGroup([
           const BloatMenuItem(value: 'redact', child: Text('Remove message')),
-        ],
-      ],
-    ];
+        ]);
+      }
+    }
     try {
       if (entries.isEmpty && !canReact) return;
       final button =
@@ -201,7 +214,7 @@ class _MessageActionsState extends State<MessageActions> {
           },
           items: entries.whereType<BloatMenuItem<String>>().toList(),
           message: message,
-          reactions: canReact ? _reactions : const [],
+          canReact: canReact,
           reducedMotion: GlassTheme.reduceMotionOf(context),
           barrierLabel: CupertinoLocalizations.of(context)
               .modalBarrierDismissLabel,
@@ -215,6 +228,7 @@ class _MessageActionsState extends State<MessageActions> {
           context: context,
           position: anchor,
           items: entries,
+          maxWidth: 268,
         );
       }
       if (!mounted ||
@@ -294,13 +308,7 @@ class _MessageActionsState extends State<MessageActions> {
           () => controller.toggleReaction(room, message, action.substring(6)),
         );
       } else if (action == 'custom') {
-        final picker = ReactionPicker(
-          sheet: mobile,
-          selected: {
-            for (final r in message.reactions)
-              if (r.selected) r.key,
-          },
-        );
+        final picker = ReactionPicker(sheet: mobile, selected: selected);
         final key = mobile
             ? await showBloatActionSheet<String>(
                 context: context,
@@ -371,6 +379,8 @@ class _MessageActionsState extends State<MessageActions> {
         message.authenticity != MessageAuthenticity.unknown ||
         message.kind == MessageKind.text ||
         _canOpenThread ||
+        message.eventId != null &&
+            widget.controller.accountBackend is RoomPinsBackend ||
         widget.controller.canActOnMessages &&
             (message.canReply ||
                 message.canEdit ||

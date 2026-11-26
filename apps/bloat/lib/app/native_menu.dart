@@ -28,6 +28,23 @@ class BloatMenuDivider<T> extends BloatMenuEntry<T> {
   const BloatMenuDivider();
 }
 
+class BloatMenuIcon<T> extends BloatMenuItem<T> {
+  const BloatMenuIcon({
+    required super.value,
+    required super.child,
+    required this.label,
+    this.toggled,
+  }) : super(searchLabel: label);
+
+  final String label;
+  final bool? toggled;
+}
+
+class BloatMenuIconRow<T> extends BloatMenuEntry<T> {
+  const BloatMenuIconRow(this.items);
+  final List<BloatMenuIcon<T>> items;
+}
+
 /// Desktop context-menu activation for a focusable child.
 class BloatContextMenuRegion extends StatelessWidget {
   const BloatContextMenuRegion({
@@ -63,16 +80,18 @@ Future<T?> showBloatMenu<T>({
   required BuildContext context,
   required Offset position,
   required List<BloatMenuEntry<T>> items,
+  double maxWidth = 340,
 }) {
   final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
   final anchor = overlay.globalToLocal(position);
-  return Navigator.of(context).push<T>(_MenuRoute<T>(anchor, items));
+  return Navigator.of(context).push<T>(_MenuRoute<T>(anchor, items, maxWidth));
 }
 
 class _MenuRoute<T> extends PopupRoute<T> {
-  _MenuRoute(this.anchor, this.items);
+  _MenuRoute(this.anchor, this.items, this.maxWidth);
   final Offset anchor;
   final List<BloatMenuEntry<T>> items;
+  final double maxWidth;
   @override
   Color? get barrierColor => null;
   @override
@@ -87,18 +106,19 @@ class _MenuRoute<T> extends PopupRoute<T> {
     Animation<double> a,
     Animation<double> b,
   ) => CustomSingleChildLayout(
-    delegate: _MenuPosition(anchor),
+    delegate: _MenuPosition(anchor, maxWidth),
     child: _MenuBody<T>(items: items),
   );
 }
 
 class _MenuPosition extends SingleChildLayoutDelegate {
-  _MenuPosition(this.anchor);
+  _MenuPosition(this.anchor, this.maxWidth);
   final Offset anchor;
+  final double maxWidth;
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints c) => BoxConstraints(
-    minWidth: math.min(180, math.max(0, c.maxWidth - 16)),
-    maxWidth: math.min(340, math.max(0, c.maxWidth - 16)),
+    minWidth: math.min(math.min(180, maxWidth), math.max(0, c.maxWidth - 16)),
+    maxWidth: math.min(maxWidth, math.max(0, c.maxWidth - 16)),
     maxHeight: math.max(0, c.maxHeight - 16),
   );
   @override
@@ -107,7 +127,8 @@ class _MenuPosition extends SingleChildLayoutDelegate {
     anchor.dy.clamp(8.0, math.max(8.0, size.height - child.height - 8)),
   );
   @override
-  bool shouldRelayout(_MenuPosition old) => old.anchor != anchor;
+  bool shouldRelayout(_MenuPosition old) =>
+      old.anchor != anchor || old.maxWidth != maxWidth;
 }
 
 class _MenuBody<T> extends StatefulWidget {
@@ -118,10 +139,14 @@ class _MenuBody<T> extends StatefulWidget {
 }
 
 class _MenuBodyState<T> extends State<_MenuBody<T>> {
-  late final _enabled = widget.items
-      .whereType<BloatMenuItem<T>>()
-      .where((e) => e.enabled)
-      .toList();
+  late final _rows = <List<BloatMenuItem<T>>>[
+    for (final entry in widget.items)
+      if (entry is BloatMenuItem<T> && entry.enabled)
+        [entry]
+      else if (entry is BloatMenuIconRow<T> && entry.items.isNotEmpty)
+        entry.items,
+  ];
+  late final _enabled = _rows.expand((row) => row).toList();
   late final _nodes = [for (final _ in _enabled) FocusNode()];
   String _prefix = '';
   Timer? _prefixReset;
@@ -158,6 +183,33 @@ class _MenuBodyState<T> extends State<_MenuBody<T>> {
               '')
           .trimLeft()
           .toLowerCase();
+
+  int? _arrowTarget(LogicalKeyboardKey key, int index) {
+    if (key == LogicalKeyboardKey.home) return 0;
+    if (key == LogicalKeyboardKey.end) return _enabled.length - 1;
+    final current = index < 0 ? null : _enabled[index];
+    final row = _rows.indexWhere((items) => items.contains(current));
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp) {
+      final down = key == LogicalKeyboardKey.arrowDown;
+      final next = row < 0
+          ? (down ? 0 : _rows.length - 1)
+          : (row + (down ? 1 : -1)) % _rows.length;
+      return _enabled.indexOf(_rows[next].first);
+    }
+    if (row < 0 || _rows[row].length == 1) return null;
+    if (key != LogicalKeyboardKey.arrowLeft &&
+        key != LogicalKeyboardKey.arrowRight) {
+      return null;
+    }
+    final right = key == LogicalKeyboardKey.arrowRight;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final items = _rows[row];
+    final column = items.indexOf(current!);
+    return _enabled.indexOf(
+      items[(column + (right != rtl ? 1 : -1)) % items.length],
+    );
+  }
 
   KeyEventResult _typeToSelect(KeyEvent event, int current) {
     final keyboard = HardwareKeyboard.instance;
@@ -217,15 +269,7 @@ class _MenuBodyState<T> extends State<_MenuBody<T>> {
         if (_nodes.isEmpty) return KeyEventResult.ignored;
         final index = _nodes.indexWhere((n) => n.hasFocus);
         final key = event.logicalKey;
-        final next = key == LogicalKeyboardKey.arrowDown
-            ? (index + 1) % _nodes.length
-            : key == LogicalKeyboardKey.arrowUp
-            ? (index - 1) % _nodes.length
-            : key == LogicalKeyboardKey.home
-            ? 0
-            : key == LogicalKeyboardKey.end
-            ? _nodes.length - 1
-            : null;
+        final next = _arrowTarget(key, index);
         if (next == null) return _typeToSelect(event, index);
         _clearPrefix();
         _select(next, index);
@@ -247,6 +291,12 @@ class _MenuBodyState<T> extends State<_MenuBody<T>> {
                       vertical: 4,
                     ),
                     child: Container(height: .5, color: theme.palette.border),
+                  ),
+                  BloatMenuIconRow<T>() => Row(
+                    children: [
+                      for (final item in entry.items)
+                        Expanded(child: _iconButton(item, theme)),
+                    ],
                   ),
                   BloatMenuItem<T>() => MouseRegion(
                     onHover: (_) => _clearPrefix(),
@@ -280,6 +330,42 @@ class _MenuBodyState<T> extends State<_MenuBody<T>> {
                   ),
                 },
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _iconButton(BloatMenuIcon<T> item, GlassThemeData theme) {
+    final index = _enabled.indexOf(item);
+    return GlassTooltip(
+      message: item.label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        toggled: item.toggled,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: item.toggled == true
+                ? theme.accent.withValues(alpha: .15)
+                : null,
+            border: item.toggled == true
+                ? Border.all(color: theme.accent.withValues(alpha: .65))
+                : null,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: MouseRegion(
+            onHover: (_) => _clearPrefix(),
+            child: GlassButton(
+              style: GlassButtonStyle.menu,
+              size: GlassControlSize.small,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              borderRadius: BorderRadius.circular(4),
+              focusNode: _nodes[index],
+              autofocus: index == 0,
+              semanticLabel: item.label,
+              onPressed: () => Navigator.pop(context, item.value),
+              child: FittedBox(fit: BoxFit.scaleDown, child: item.child),
+            ),
           ),
         ),
       ),

@@ -58,7 +58,28 @@ void main() {
       media.downloadAttachmentStream(general, photo.id, 'stale').drain<void>(),
       throwsA(isA<ChatFailure>()),
     );
-    await (side as ThreadedPreviewBackend).redactMessage(general, photo.id);
+    final destination = (await owner.watchRooms().first).rooms[1].id;
+    final threadView = side as ThreadedPreviewBackend;
+    await threadView.forwardMessage(general, photo.id, destination);
+    await threadView.setMessagePin(general, photo.eventId!, true);
+    expect(await owner.pinnedMessages(general), contains(photo.eventId));
+    expect(
+      await owner.messagePreview(general, photo.eventId!),
+      'You · At the park',
+    );
+    await threadView.redactMessage(general, photo.id);
+    final copy =
+        (await owner
+                .watchTimeline(destination, 4)
+                .firstWhere(
+                  (batch) => batch.messages.last.status == SendStatus.sent,
+                ))
+            .messages
+            .last;
+    expect(copy.threadRootId, isNull);
+    expect(copy.body, photo.body);
+    expect(copy.attachment!.name, photo.attachment!.name);
+    expect(await owner.downloadAttachment(destination, copy.id), bytes);
     await expectLater(
       owner.downloadAttachment(general, photo.id),
       throwsA(isA<ChatFailure>()),

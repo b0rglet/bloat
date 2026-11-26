@@ -69,6 +69,8 @@ class _ConversationTools extends StatefulWidget {
 class _ConversationToolsState extends State<_ConversationTools> {
   ConversationToolsBackend get tools =>
       widget.controller.accountBackend as ConversationToolsBackend;
+  RoomPinsBackend get pinTools =>
+      widget.controller.accountBackend as RoomPinsBackend;
   String get room => widget.room.id;
   bool loading = true, saving = false, pinsLoaded = false;
   bool get busy => loading || saving;
@@ -77,6 +79,7 @@ class _ConversationToolsState extends State<_ConversationTools> {
   String? error, chosen, permission;
   String query = '';
   ConversationPolicy? policy;
+  bool? canPin;
   NotificationOverride? notification;
   List<String> pins = const [];
   final previews = <String, Future<String?>>{};
@@ -105,11 +108,11 @@ class _ConversationToolsState extends State<_ConversationTools> {
         case RoomTool.policy:
           policy = await tools.roomPolicy(room);
         case RoomTool.pins:
-          policy = null;
+          canPin = null;
           previews.clear();
-          pins = await tools.pinnedMessages(room);
+          pins = await pinTools.pinnedMessages(room);
           pinsLoaded = true;
-          policy = await tools.roomPolicy(room);
+          canPin = await pinTools.canPinMessages(room);
         case RoomTool.children:
           policy = await tools.roomPolicy(room);
           final current = widget.controller.rooms.value
@@ -388,13 +391,17 @@ class _ConversationToolsState extends State<_ConversationTools> {
                 if (widget.tool == RoomTool.policy && policy != null)
                   _policy(policy!),
                 if (widget.tool == RoomTool.pins && pinsLoaded) ...[
-                  if (target != null && policy?.pin == true)
+                  if (target != null && canPin == false)
+                    const Text(
+                      'You need pin permission to change this room’s pins.',
+                    ),
+                  if (target != null && canPin == true)
                     _button(
                       pins.contains(target)
                           ? 'Unpin this message'
                           : 'Pin this message',
                       () => _save(
-                        () => tools.setMessagePin(
+                        () => pinTools.setMessagePin(
                           room,
                           target,
                           !pins.contains(target),
@@ -426,8 +433,10 @@ class _ConversationToolsState extends State<_ConversationTools> {
                                     : FutureBuilder<String?>(
                                         future: previews.putIfAbsent(
                                           event,
-                                          () =>
-                                              tools.messagePreview(room, event),
+                                          () => pinTools.messagePreview(
+                                            room,
+                                            event,
+                                          ),
                                         ),
                                         builder: (_, snapshot) => Text(
                                           snapshot.data ??
@@ -441,21 +450,21 @@ class _ConversationToolsState extends State<_ConversationTools> {
                                       ),
                               ),
                             ),
-                            if (policy?.pin == true)
+                            if (canPin == true)
                               BloatIconButton(
                                 tooltip: 'Unpin',
                                 icon: const Icon(CupertinoIcons.pin_slash),
                                 onPressed: busy
                                     ? null
                                     : () => _save(() async {
-                                        await tools.setMessagePin(
+                                        await pinTools.setMessagePin(
                                           room,
                                           event,
                                           false,
                                         );
                                         // Keep the acknowledged removal if sync still lists it.
                                         pins = [...pins]..remove(event);
-                                        pins = (await tools.pinnedMessages(
+                                        pins = (await pinTools.pinnedMessages(
                                           room,
                                         )).where((id) => id != event).toList();
                                       }),

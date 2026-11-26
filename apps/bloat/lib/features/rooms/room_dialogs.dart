@@ -441,6 +441,8 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
           RoomTool.policy,
         ),
       ),
+    ],
+    if (widget.controller.accountBackend is RoomPinsBackend)
       _navigationRow(
         id: 'pins',
         icon: CupertinoIcons.pin,
@@ -466,7 +468,6 @@ class _RoomDetailsDialogState extends State<RoomDetailsDialog> {
           },
         ),
       ),
-    ],
     if (widget.controller.backend is RoomDirectoryBackend) ...[
       _navigationRow(
         id: 'members',

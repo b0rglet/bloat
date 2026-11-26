@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'chat_backend.dart';
+import 'conversation_tools_backend.dart';
 import 'media_backend.dart';
 import 'maintenance_backend.dart';
 import 'models.dart';
@@ -23,6 +24,7 @@ class _PreviewData {
   final outgoing = <String, List<ChatMessage>>{};
   final overrides = <String, ChatMessage>{};
   final threads = <(String, String), _PreviewThread>{};
+  final pins = <String, Set<String>>{};
   int nextId = 0;
   Future<Directory>? mediaDirectory;
   int nextFile = 0;
@@ -492,6 +494,8 @@ class PreviewBackend implements ChatBackend, MessageActionsBackend {
 /// and thread panes. Each pane owns its subscription IDs and scrollback.
 class ThreadedPreviewBackend extends PreviewBackend
     implements
+        MessageForwardingBackend,
+        RoomPinsBackend,
         ThreadBackend,
         ConcurrentTimelineBackend,
         ThreadOverviewBackend,
@@ -503,6 +507,74 @@ class ThreadedPreviewBackend extends PreviewBackend
     _seedPhotoWalk();
   }
   ThreadedPreviewBackend._view(super.owner) : super._view();
+
+  Iterable<ChatMessage> _roomHistory(String room) => [
+    for (var i = 0; i < historySize; i++) _historyMessage(room, i),
+    ...?_data.outgoing[room],
+    for (final entry in _data.threads.entries)
+      if (entry.key.$1 == room) ...entry.value.replies,
+  ].map((row) => _data.overrides[row.id] ?? row);
+
+  bool _hasRoom(String id) =>
+      _rooms.any((room) => room.id == id && !room.isSpace);
+
+  @override
+  Future<void> forwardMessage(
+    String room,
+    String row,
+    String destination,
+  ) async {
+    if (!_hasRoom(room) || !_hasRoom(destination)) {
+      throw const ChatFailure(
+        'This conversation is unavailable for forwarding.',
+      );
+    }
+    final message = _message(room, row);
+    if (message.eventId == null || message.kind != MessageKind.text) {
+      throw const ChatFailure('This message cannot be forwarded.');
+    }
+    if (message.attachment case final _PreviewAttachment file) {
+      await sendAttachmentStream(
+        destination,
+        file.name,
+        file.mime,
+        file.size,
+        file.file.openRead().map(Uint8List.fromList),
+        caption: message.body,
+      );
+    } else {
+      await _enqueue(destination, message.body);
+    }
+  }
+
+  @override
+  Future<bool> canPinMessages(String room) async => _hasRoom(room);
+
+  @override
+  Future<List<String>> pinnedMessages(String room) async => [
+    ...?_data.pins[room],
+  ];
+
+  @override
+  Future<String?> messagePreview(String room, String event) async {
+    final row = _roomHistory(room)
+        .where((row) => row.eventId == event)
+        .firstOrNull;
+    return row == null ? null : '${row.senderName} · ${row.body}';
+  }
+
+  @override
+  Future<void> setMessagePin(String room, String event, bool pin) async {
+    if (!_hasRoom(room)) throw const ChatFailure('This room is unavailable.');
+    if (pin) {
+      if (!_roomHistory(room).any((row) => row.eventId == event)) {
+        throw const ChatFailure('This message is unavailable in this room.');
+      }
+      _data.pins.putIfAbsent(room, () => {}).add(event);
+    } else {
+      _data.pins[room]?.remove(event);
+    }
+  }
 
   @override
   Stream<CachedSearchSnapshot> searchCachedMessages(
@@ -516,14 +588,7 @@ class ThreadedPreviewBackend extends PreviewBackend
     for (final room in _rooms) {
       if (room.isSpace || (roomId != null && room.id != roomId)) continue;
       searchedRooms++;
-      final messages = [
-        for (var i = 0; i < historySize; i++) _historyMessage(room.id, i),
-        ...?_data.outgoing[room.id],
-        for (final entry in _data.threads.entries)
-          if (entry.key.$1 == room.id) ...entry.value.replies,
-      ];
-      for (final row in messages) {
-        final message = _data.overrides[row.id] ?? row;
+      for (final message in _roomHistory(room.id)) {
         if (message.eventId == null || message.kind != MessageKind.text) {
           continue;
         }
@@ -706,6 +771,7 @@ class ThreadedPreviewBackend extends PreviewBackend
       historySize - 1,
     ).copyWith(body: 'Saturday photo walk — where should we meet?');
     _data.overrides[root.id] = root;
+    _data.pins[general] = {root.eventId!};
     final thread = _PreviewThread(root);
     _data.threads[(general, root.eventId!)] = thread;
     for (final (name, body) in const [

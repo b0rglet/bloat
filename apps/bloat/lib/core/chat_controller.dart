@@ -312,6 +312,11 @@ class ChatController {
       ? _parent.backend
       : backend;
 
+  bool canForwardMessage(ChatMessage message) =>
+      message.eventId != null &&
+      message.kind == MessageKind.text &&
+      backendForMessage(message) is MessageForwardingBackend;
+
   MessageActionsBackend _actionsFor(ChatMessage message) {
     final owner = backendForMessage(message);
     if (owner is! MessageActionsBackend) {
@@ -702,7 +707,7 @@ class ChatController {
     String destination,
   ) => finishBeforeShutdown(() async {
     final owner = backendForMessage(message);
-    if (_disposed || owner is! ConversationToolsBackend) {
+    if (_disposed || owner is! MessageForwardingBackend) {
       throw const ChatFailure(
         'This conversation is no longer available for forwarding.',
       );
@@ -715,7 +720,7 @@ class ChatController {
     }
     final main = _parent ?? this;
     final generation = main.timelineGeneration;
-    await (owner as ConversationToolsBackend).forwardMessage(
+    await (owner as MessageForwardingBackend).forwardMessage(
       source,
       message.id,
       destination,

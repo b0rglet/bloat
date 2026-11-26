@@ -5,6 +5,7 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/conversation_tools_backend.dart';
 import 'package:bloat/core/models.dart';
+import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/core/room_directory_backend.dart';
 import 'package:bloat/core/room_management_backend.dart';
 import 'package:bloat/core/typing_activity.dart';
@@ -14,6 +15,8 @@ import 'package:bloat/features/rooms/conversation_tools_dialog.dart';
 import 'package:bloat/features/rooms/room_dialogs.dart';
 import 'package:bloat/features/rooms/room_directory_dialog.dart';
 import 'package:bloat/features/timeline/message_text.dart';
+import 'package:bloat/features/timeline/message_actions.dart';
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
@@ -30,6 +33,7 @@ class _Backend extends ControlledBackend
   final pins = [r'$earlier'];
   final pendingPreviews = <String, Completer<String?>>{};
   bool delayUnpinSync = false;
+  bool allowPin = true;
   bool manageChildren = false;
   @override
   Future<void> setSpaceChild(String room, String child, bool add) async {
@@ -118,6 +122,8 @@ class _Backend extends ControlledBackend
   }
 
   @override
+  Future<bool> canPinMessages(String room) async => allowPin;
+  @override
   Future<List<String>> pinnedMessages(String room) async => [...pins];
   @override
   Future<String?> messagePreview(String room, String event) async {
@@ -152,6 +158,116 @@ class _Backend extends ControlledBackend
 }
 
 void main() {
+  testWidgets(
+    'a preview message can be forwarded, pinned and unpinned from its menu',
+    (tester) async {
+      final backend = ThreadedPreviewBackend();
+      final rooms = (await tester.runAsync(() => backend.watchRooms().first))!
+          .rooms;
+      final source = rooms.first, destination = rooms[1];
+      final controller = ChatController(backend);
+      controller.rooms.value = rooms;
+      final message = (await tester.runAsync(
+        () => backend.watchTimeline(source.id, 90).first,
+      ))!.messages.first;
+      await backend.closeTimeline(90);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Center(
+            child: MessageActions(
+              controller: controller,
+              roomId: source.id,
+              message: message,
+              child: Text(message.body),
+            ),
+          ),
+        ),
+      );
+      Future<void> openMenu() async {
+        await tester.tap(
+          find.text(message.body),
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await openMenu();
+      expect(
+        tester.getCenter(find.text('Reply')).dy,
+        lessThan(tester.getCenter(find.text('Forward…')).dy),
+      );
+      await tester.tap(find.text('Forward…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Design studio ·'));
+      await tester.pump();
+      await tester.tap(find.text('Forward'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
+      final copy = (await tester.runAsync(
+        () => backend.watchTimeline(destination.id, 91).first,
+      ))!.messages.last;
+      await backend.closeTimeline(91);
+      expect(copy.body, message.body);
+      expect(copy.isOwn, isTrue);
+      expect(copy.eventId, isNot(message.eventId));
+
+      for (final add in [true, false]) {
+        await openMenu();
+        await tester.tap(find.text('Pinned messages…'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Saturday photo walk'), findsOneWidget);
+        await tester.tap(
+          find.text(add ? 'Pin this message' : 'Unpin this message'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          (await backend.pinnedMessages(source.id)).contains(message.eventId),
+          add,
+        );
+      }
+      expect(await backend.pinnedMessages(destination.id), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await controller.dispose();
+    },
+  );
+
+  testWidgets('room pins stay readable when a member cannot change them', (
+    tester,
+  ) async {
+    final backend = _Backend()..allowPin = false;
+    final controller = ChatController(backend)..start();
+    final target = ChatMessage(
+      id: 'row',
+      eventId: r'$earlier',
+      senderId: '@member:test',
+      senderName: 'Member',
+      body: 'Poll',
+      kind: MessageKind.poll,
+      timestamp: DateTime(2026),
+    );
+    await controller.selectRoom(firstRoom);
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: MessageActions(
+            controller: controller,
+            roomId: firstRoom.id,
+            message: target,
+            child: const Text('Poll'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Poll'), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pinned messages…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alex · Earlier decision'), findsOneWidget);
+    expect(find.text('Unpin this message'), findsNothing);
+    expect(find.byIcon(CupertinoIcons.pin_slash), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(controller.dispose);
+  });
   testWidgets(
     'create a public Space and select it without opening a message timeline',
     (tester) async {
