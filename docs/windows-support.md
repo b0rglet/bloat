@@ -165,7 +165,19 @@ No attachment cache is created. Export stages the decrypted bytes in a
 publishes it by rename after the last write, so that destination is never left
 partial. Cancellation or a handled failure deletes the staging file. A process
 kill or power loss can leave that plaintext staging file in the selected folder,
-and nothing removes it later. Cloud/network providers, image
+and nothing removes it later.
+
+A saved file is marked as downloaded from the Internet zone (a
+`Zone.Identifier` stream holding only `ZoneId=3`), as a browser download is, so
+SmartScreen, Protected View and macro blocking apply when it is opened. The
+mark is skipped on volumes without named streams and when the Windows policy
+"Do not preserve zone information in file attachments" is enabled. Replacing an
+existing file keeps its permissions, creation time and supported attributes. It
+is refused when that file has special attributes or an alternate stream other
+than its own download mark. Permissions and streams are not inspected on volumes
+that have neither. Where the volume cannot replace an open file by handle (FAT,
+exFAT and some network shares, including WSL's), the destination is released and
+replaced by name. Cloud/network providers, image
 color fidelity, drag feedback, dialog ownership and cancellation timing require
 Windows execution.
 

@@ -58,6 +58,10 @@ class WindowsFiles {
   struct SaveOperations {
     std::function<bool(void*, const StoreBytes&)> write;
     std::function<bool(void*)> flush;
+    // Stands in for the by-handle rename that replaces an existing file.
+    std::function<bool(void*, const std::wstring&)> replace{};
+    // Overrides the system policy on marking saved files as downloaded.
+    std::optional<bool> mark{};
   };
   static FileResult SaveToPath(const std::wstring& path, const StoreBytes& bytes,
                                const std::atomic_bool& alive,

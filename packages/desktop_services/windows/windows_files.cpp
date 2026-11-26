@@ -261,12 +261,31 @@ NativeFile Png(StoreBytes source, bool dib) {
                         : header->biBitCount <= 8 ? 1u << header->biBitCount
                                                   : 0;
     if (colors > 256) throw FileFailure{"Invalid clipboard image."};
+    // Three colour masks follow a 40-byte header. Longer headers hold their
+    // own masks, but the CF_DIBV5 that Windows synthesizes from another bitmap
+    // format repeats them after the header without counting them. Recognise
+    // that copy by its content and by the room it needs before the pixels.
+    constexpr std::size_t kMasks = 3 * sizeof(DWORD);
+    std::size_t masks = 0;
+    if (header->biCompression == BI_BITFIELDS) {
+      if (header->biSize == sizeof(BITMAPINFOHEADER)) {
+        masks = kMasks;
+      } else if (header->biSize >= sizeof(BITMAPV4HEADER)) {
+        const auto rows = static_cast<std::uint64_t>(
+            header->biHeight < 0 ? -static_cast<std::int64_t>(header->biHeight)
+                                 : header->biHeight);
+        const auto stride =
+            (static_cast<std::uint64_t>(header->biWidth) * header->biBitCount +
+             31) / 32 * 4;
+        if (source.size() >= header->biSize + kMasks +
+                                 colors * sizeof(RGBQUAD) + stride * rows &&
+            !std::memcmp(source.data() + header->biSize,
+                         source.data() + sizeof(BITMAPINFOHEADER), kMasks))
+          masks = kMasks;
+      }
+    }
     const auto offset = sizeof(BITMAPFILEHEADER) + header->biSize +
-                        colors * sizeof(RGBQUAD) +
-                        (header->biSize == sizeof(BITMAPINFOHEADER) &&
-                                 header->biCompression == BI_BITFIELDS
-                             ? 12
-                             : 0);
+                        colors * sizeof(RGBQUAD) + masks;
     if (offset > source.size() + sizeof(BITMAPFILEHEADER))
       throw FileFailure{"Invalid clipboard image."};
     BITMAPFILEHEADER file{
@@ -426,6 +445,36 @@ std::vector<NativeFile> ReadWindowsFileSelection(
   if (Data(object, CF_DIBV5, dib) || Data(object, CF_DIB, dib))
     return {Png(GlobalBytes(dib.value.hGlobal, std::nullopt, kMaxClipboardBytes), true)};
   return {};
+}
+StoreBytes WindowsClipboardBitmap(std::int64_t width, std::int64_t height,
+                                  const StoreBytes& rgba) {
+  if (width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
+      width * height > 16777216 ||
+      rgba.size() != static_cast<std::size_t>(width * height * 4))
+    throw StoreFailure(StoreError::kInvalid);
+  BITMAPV5HEADER header{};
+  header.bV5Size = sizeof(header);
+  header.bV5Width = static_cast<LONG>(width);
+  header.bV5Height = -static_cast<LONG>(height);
+  header.bV5Planes = 1;
+  header.bV5BitCount = 32;
+  header.bV5Compression = BI_BITFIELDS;
+  header.bV5SizeImage = static_cast<DWORD>(rgba.size());
+  header.bV5RedMask = 0x00ff0000;
+  header.bV5GreenMask = 0x0000ff00;
+  header.bV5BlueMask = 0x000000ff;
+  header.bV5AlphaMask = 0xff000000;
+  header.bV5CSType = LCS_sRGB;
+  StoreBytes bitmap(sizeof(header) + rgba.size());
+  std::memcpy(bitmap.data(), &header, sizeof(header));
+  auto* pixels = bitmap.data() + sizeof(header);
+  for (std::size_t i = 0; i < rgba.size(); i += 4) {
+    pixels[i] = rgba[i + 2];
+    pixels[i + 1] = rgba[i + 1];
+    pixels[i + 2] = rgba[i];
+    pixels[i + 3] = rgba[i + 3];
+  }
+  return bitmap;
 }
 namespace {
 struct ExportWriter;
@@ -796,6 +845,71 @@ struct ExportWriter {
   bool replacing = false;
   bool failed = false;
 };
+constexpr wchar_t kZoneStream[] = L":Zone.Identifier:$DATA";
+// The capabilities of the file's volume; empty when Windows cannot say.
+std::optional<DWORD> VolumeFlags(HANDLE file) {
+  DWORD flags = 0;
+  if (!GetVolumeInformationByHandleW(file, nullptr, 0, nullptr, nullptr, &flags,
+                                     nullptr, 0))
+    return std::nullopt;
+  return flags;
+}
+// Administrators can turn download marks off for every program that saves
+// attachments ("Do not preserve zone information in file attachments").
+bool DownloadMarksAllowed() {
+  for (const auto root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
+    DWORD value = 0, size = sizeof(value);
+    if (RegGetValueW(root,
+                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies"
+                     L"\\Attachments",
+                     L"SaveZoneInformation", RRF_RT_REG_DWORD, nullptr, &value,
+                     &size) == ERROR_SUCCESS &&
+        value == 1)
+      return false;
+  }
+  return true;
+}
+// Everything Bloat saves was sent by someone else. Mark it as downloaded from
+// the Internet zone, as a browser does, so that SmartScreen, Protected View
+// and macro blocking apply when it is opened. The mark names no sender, room
+// or server. A filesystem without named streams cannot hold it; the save
+// proceeds there unmarked, as a browser's does. Such a filesystem can also
+// turn the stream's name into that of another file, so nothing is attempted
+// unless the volume reports named streams.
+void MarkDownloaded(HANDLE stage, const std::wstring& staging) {
+  const auto volume = VolumeFlags(stage);
+  if (!volume || !(*volume & FILE_NAMED_STREAMS)) return;
+  static constexpr char kMark[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
+  // The staging handle holds delete access to the whole file, so every other
+  // open of it, including one of another stream, must share deletion.
+  const Handle stream{CreateFileW((staging + L":Zone.Identifier").c_str(),
+                                  GENERIC_WRITE,
+                                  FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                                  nullptr)};
+  if (stream.value == INVALID_HANDLE_VALUE) return;
+  DWORD written = 0;
+  WriteFile(stream.value, kMark, sizeof(kMark) - 1, &written, nullptr);
+}
+// Renames the staging file over the destination through the staging handle.
+bool RenameOver(HANDLE stage, const std::wstring& path, bool posix) {
+  FILE_RENAME_INFO rename{};
+  if (posix)
+    rename.Flags =
+        FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+  else
+    rename.ReplaceIfExists = TRUE;
+  rename.FileNameLength = static_cast<DWORD>(path.size() * sizeof(wchar_t));
+  std::vector<unsigned char> buffer(sizeof(rename) + rename.FileNameLength);
+  constexpr auto name_offset = offsetof(FILE_RENAME_INFO, FileName);
+  std::memcpy(buffer.data(), &rename, name_offset);
+  std::memcpy(buffer.data() + name_offset, path.c_str(),
+              rename.FileNameLength + sizeof(wchar_t));
+  return SetFileInformationByHandle(stage,
+                                    posix ? FileRenameInfoEx : FileRenameInfo,
+                                    buffer.data(),
+                                    static_cast<DWORD>(buffer.size())) != FALSE;
+}
 std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
   auto writer = std::make_shared<ExportWriter>();
   writer->path = path;
@@ -835,25 +949,40 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
         ~Streams() { if (value != INVALID_HANDLE_VALUE) FindClose(value); }
       } streams{INVALID_HANDLE_VALUE};
       WIN32_FIND_STREAM_DATA stream{};
-      streams.value = FindFirstStreamW(path.c_str(), FindStreamInfoStandard,
-                                       &stream, 0);
+      // A volume without named streams has none to lose and one without
+      // access control lists has none to copy. FAT, exFAT and shares such as
+      // WSL's fail those inspections outright, so ask the volume first; one
+      // that cannot answer is inspected as before.
+      const auto volume = VolumeFlags(destination.value);
+      const bool has_streams = !volume || (*volume & FILE_NAMED_STREAMS);
+      const bool has_acls = !volume || (*volume & FILE_PERSISTENT_ACLS);
+      if (has_streams)
+        streams.value = FindFirstStreamW(path.c_str(), FindStreamInfoStandard,
+                                         &stream, 0);
+      else
+        SetLastError(ERROR_HANDLE_EOF);
       if (streams.value == INVALID_HANDLE_VALUE) {
         const auto error = GetLastError();
         if (error != ERROR_HANDLE_EOF && error != ERROR_INVALID_PARAMETER)
           throw FileFailure{"The destination's file streams could not be inspected."};
       } else {
         do {
-          if (std::wstring(stream.cStreamName) != L"::$DATA")
+          // A download mark belongs to the file being replaced, and every
+          // browser download has one. The replacement gets its own mark at
+          // commit. Any other stream holds data this export would destroy.
+          if (std::wstring(stream.cStreamName) != L"::$DATA" &&
+              _wcsicmp(stream.cStreamName, kZoneStream) != 0)
             throw FileFailure{
                 "This destination has additional file streams. Choose another filename."};
         } while (FindNextStreamW(streams.value, &stream));
         if (GetLastError() != ERROR_HANDLE_EOF)
           throw FileFailure{"The destination's file streams could not be inspected."};
       }
-      if (GetSecurityInfo(destination.value, SE_FILE_OBJECT,
-                          DACL_SECURITY_INFORMATION, nullptr, nullptr,
-                          nullptr, nullptr, &security.value) != ERROR_SUCCESS ||
-          !GetSecurityDescriptorControl(security.value, &expected_control, &revision))
+      if (has_acls &&
+          (GetSecurityInfo(destination.value, SE_FILE_OBJECT,
+                           DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                           nullptr, nullptr, &security.value) != ERROR_SUCCESS ||
+           !GetSecurityDescriptorControl(security.value, &expected_control, &revision)))
         throw FileFailure{"The destination's permissions could not be preserved."};
     }
 
@@ -882,7 +1011,7 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
     }
     if (stage.value == INVALID_HANDLE_VALUE)
       throw FileFailure{"A temporary file could not be created in the selected folder."};
-    if (replacing) {
+    if (replacing && security.value) {
       // Creation may merge inheritable parent ACEs into an unprotected DACL.
       // Refuse any changed permissions before writing plaintext; reproducing
       // arbitrary inheritance policies is outside an attachment export.
@@ -910,9 +1039,14 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
   writer->replacing = replacing;
   return writer;
 }
-void CommitExport(ExportWriter& writer) {
+void CommitExport(
+    ExportWriter& writer,
+    const std::function<bool(void*, const std::wstring&)>& replace = {},
+    std::optional<bool> mark = std::nullopt) {
   if (writer.failed)
     throw FileFailure{"The selected destination could not be fully saved."};
+  if (mark.value_or(DownloadMarksAllowed()))
+    MarkDownloaded(writer.stage.value, writer.staging);
   if (writer.replacing &&
       !SetFileInformationByHandle(writer.stage.value, FileBasicInfo,
                                   &writer.metadata, sizeof(writer.metadata)))
@@ -923,16 +1057,22 @@ void CommitExport(ExportWriter& writer) {
   if (writer.replacing) {
     // Replace by handle while the destination is still open. MoveFileExW
     // rejects an open destination even when it shares delete access.
-    FILE_RENAME_INFO rename{};
-    rename.Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
-    rename.FileNameLength = static_cast<DWORD>(writer.path.size() * sizeof(wchar_t));
-    std::vector<unsigned char> buffer(sizeof(rename) + rename.FileNameLength);
-    constexpr auto name_offset = offsetof(FILE_RENAME_INFO, FileName);
-    std::memcpy(buffer.data(), &rename, name_offset);
-    std::memcpy(buffer.data() + name_offset, writer.path.c_str(),
-                rename.FileNameLength + sizeof(wchar_t));
-    published = SetFileInformationByHandle(writer.stage.value, FileRenameInfoEx,
-                                           buffer.data(), static_cast<DWORD>(buffer.size())) != FALSE;
+    published = replace ? replace(writer.stage.value, writer.path)
+                        : RenameOver(writer.stage.value, writer.path, true);
+    if (!published) {
+      const auto error = GetLastError();
+      if (error == ERROR_INVALID_PARAMETER || error == ERROR_INVALID_FUNCTION ||
+          error == ERROR_NOT_SUPPORTED) {
+        // FAT, exFAT and some network filesystems cannot replace an open file
+        // this way. Release the destination and replace it by name instead.
+        // Only this handle's exclusion of other writers is given up, for the
+        // moment between the two calls; a destination that another program
+        // holds open, or that became read-only or a directory, still fails.
+        CloseHandle(writer.destination.value);
+        writer.destination.value = INVALID_HANDLE_VALUE;
+        published = RenameOver(writer.stage.value, writer.path, false);
+      }
+    }
   } else {
     published = MoveFileExW(writer.staging.c_str(), writer.path.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
   }
@@ -958,7 +1098,7 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
     if (!wrote || (operations.flush && !operations.flush(writer->stage.value)))
       throw FileFailure{"The selected destination could not be fully saved."};
     if (!alive) return FileResult{{}, true, {}};
-    CommitExport(*writer);
+    CommitExport(*writer, operations.replace, operations.mark);
     return FileResult{};
   } catch (const FileFailure& error) {
     return FileResult{{}, false, error.message};

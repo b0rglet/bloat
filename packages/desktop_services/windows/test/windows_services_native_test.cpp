@@ -6,6 +6,7 @@
 #include "windows_data_transfer.h"
 #include "windows_shell.h"
 #include <aclapi.h>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include <sddl.h>
 #include <shlobj.h>
 #include <thread>
+#include <wincodec.h>
 using namespace desktop_services;
 
 namespace desktop_services {
@@ -27,9 +29,12 @@ struct WindowsFilesTestAccess {
       const std::filesystem::path& path, const StoreBytes& bytes,
       const std::atomic_bool& alive,
       std::function<bool(void*, const StoreBytes&)> write = {},
-      std::function<bool(void*)> flush = {}) {
-    return WindowsFiles::SaveToPath(path.wstring(), bytes, alive,
-                                    {std::move(write), std::move(flush)});
+      std::function<bool(void*)> flush = {},
+      std::function<bool(void*, const std::wstring&)> replace = {},
+      std::optional<bool> mark = std::nullopt) {
+    return WindowsFiles::SaveToPath(
+        path.wstring(), bytes, alive,
+        {std::move(write), std::move(flush), std::move(replace), mark});
   }
 };
 }  // namespace desktop_services
@@ -217,6 +222,43 @@ void Exports() {
   Require(SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL),
           "export fixture attributes reset failed");
   SavedBytes(target, original);
+  {
+    // A filesystem that cannot replace an open file by handle reports the
+    // rename as unsupported. The save then replaces the destination by name
+    // and keeps the same guarantees for the file that results.
+    int attempts = 0;
+    const auto unsupported = [&](void*, const std::wstring&) {
+      ++attempts;
+      SetLastError(ERROR_INVALID_PARAMETER);
+      return false;
+    };
+    success(WindowsFilesTestAccess::Save(target, replacement, alive, {}, {},
+                                         unsupported));
+    WIN32_FILE_ATTRIBUTE_DATA replaced{};
+    Require(attempts == 1 && SavedBytes(target) == replacement &&
+                FileDacl(target) == original_acl &&
+                GetFileAttributesExW(target.c_str(), GetFileExInfoStandard,
+                                     &replaced) &&
+                CompareFileTime(&creation_time, &replaced.ftCreationTime) == 0,
+            "fallback replacement lost bytes, permissions or creation time");
+    SavedBytes(target, original);
+    // Any other refusal is final: it must not be retried by name.
+    failed(WindowsFilesTestAccess::Save(
+        target, replacement, alive, {}, {}, [&](void*, const std::wstring&) {
+          SetLastError(ERROR_ACCESS_DENIED);
+          return false;
+        }));
+    {
+      // Another program holding the destination open blocks the fallback too.
+      FixtureHandle open{CreateFileW(target.c_str(), GENERIC_READ,
+          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+          OPEN_EXISTING, 0, nullptr)};
+      Require(open.value != INVALID_HANDLE_VALUE, "export fixture open failed");
+      failed(WindowsFilesTestAccess::Save(target, replacement, alive, {}, {},
+                                          unsupported));
+    }
+    Require(attempts == 2, "fallback fixture did not reach the rename");
+  }
   // Streams and protected DACLs require a filesystem with those capabilities.
   wchar_t volume[32768];
   DWORD flags = 0;
@@ -225,7 +267,46 @@ void Exports() {
                                     &flags, nullptr, 0),
           "export fixture volume inspection failed");
   if (flags & FILE_NAMED_STREAMS) {
+    // Saved files carry the Internet-zone download mark, including a file
+    // saved over an existing download, unless policy turns the mark off.
+    const std::string zone_text = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    const StoreBytes zone(zone_text.begin(), zone_text.end());
+    auto mark_of = [](const std::filesystem::path& file) {
+      return std::filesystem::path(file.wstring() + L":Zone.Identifier");
+    };
+    auto unmarked = [&](const std::filesystem::path& file) {
+      return GetFileAttributesW(mark_of(file).c_str()) ==
+                 INVALID_FILE_ATTRIBUTES &&
+             GetLastError() == ERROR_FILE_NOT_FOUND;
+    };
+    const auto marked = root / L"marked.bin";
+    success(WindowsFilesTestAccess::Save(marked, original, alive, {}, {}, {},
+                                         true));
+    Require(SavedBytes(marked) == original && SavedBytes(mark_of(marked)) == zone,
+            "a new export is not marked as downloaded");
+    success(WindowsFilesTestAccess::Save(marked, replacement, alive, {}, {}, {},
+                                         true));
+    Require(SavedBytes(marked) == replacement &&
+                SavedBytes(mark_of(marked)) == zone,
+            "saving over a marked download failed or lost its mark");
+    success(WindowsFilesTestAccess::Save(marked, original, alive, {}, {}, {},
+                                         false));
+    Require(SavedBytes(marked) == original && unmarked(marked),
+            "an export was marked although policy turns the mark off");
+    // The by-name fallback carries the mark as well.
+    success(WindowsFilesTestAccess::Save(
+        marked, replacement, alive, {}, {}, [](void*, const std::wstring&) {
+          SetLastError(ERROR_NOT_SUPPORTED);
+          return false;
+        }, true));
+    Require(SavedBytes(marked) == replacement &&
+                SavedBytes(mark_of(marked)) == zone,
+            "fallback replacement is not marked as downloaded");
+    Require(DeleteFileW(marked.c_str()), "export mark fixture cleanup failed");
+
+    // A stream other than the download mark is data this export would lose.
     const auto stream = std::filesystem::path(target.wstring() + L":fixture");
+    SavedBytes(mark_of(target), zone);
     SavedBytes(stream, {4, 2});
     const auto result = WindowsFilesTestAccess::Save(target, replacement, alive);
     failed(result);
@@ -328,6 +409,8 @@ class Producer final : public IDataObject, public IDataObjectAsyncCapability {
   HRESULT STDMETHODCALLTYPE EnumFormatEtc(DWORD, IEnumFORMATETC**) override {
     return E_NOTIMPL;
   }
+  // A synchronous producer, as the clipboard and most drag sources are.
+  bool asynchronous = true;
   HRESULT STDMETHODCALLTYPE DAdvise(FORMATETC*, DWORD, IAdviseSink*,
                                     DWORD*) override {
     return OLE_E_ADVISENOTSUPPORTED;
@@ -340,7 +423,7 @@ class Producer final : public IDataObject, public IDataObjectAsyncCapability {
   }
   HRESULT STDMETHODCALLTYPE SetAsyncMode(BOOL) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE GetAsyncMode(BOOL* value) override {
-    *value = TRUE;
+    *value = asynchronous ? TRUE : FALSE;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE StartOperation(IBindCtx*) override {
@@ -541,6 +624,498 @@ void Selections() {
     if (!state.destroyed) throw 1;
   }
 }
+// Clipboard and drop images: untrusted bitmap headers, the PNG pass-through,
+// file lists and the bitmap Bloat itself places on the clipboard. Synthetic
+// producers supply every format; the real clipboard is neither read nor set.
+HGLOBAL Global(const StoreBytes& bytes, std::size_t padding = 0) {
+  const auto global = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
+                                  bytes.size() + padding);
+  Require(global != nullptr, "clipboard fixture allocation failed");
+  auto* data = GlobalLock(global);
+  Require(data != nullptr, "clipboard fixture lock failed");
+  memcpy(data, bytes.data(), bytes.size());
+  GlobalUnlock(global);
+  return global;
+}
+struct Pixels {
+  UINT width = 0, height = 0;
+  StoreBytes bgra;  // Top row first.
+};
+Pixels Decode(const StoreBytes& png) {
+  winrt::com_ptr<IWICImagingFactory> factory;
+  winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                                        CLSCTX_INPROC_SERVER,
+                                        IID_PPV_ARGS(factory.put())));
+  winrt::com_ptr<IWICStream> input;
+  winrt::check_hresult(factory->CreateStream(input.put()));
+  winrt::check_hresult(input->InitializeFromMemory(
+      const_cast<BYTE*>(png.data()), static_cast<DWORD>(png.size())));
+  winrt::com_ptr<IWICBitmapDecoder> decoder;
+  winrt::check_hresult(factory->CreateDecoderFromStream(
+      input.get(), nullptr, WICDecodeMetadataCacheOnDemand, decoder.put()));
+  GUID container{};
+  winrt::check_hresult(decoder->GetContainerFormat(&container));
+  Require(container == GUID_ContainerFormatPng, "clipboard image is not a PNG");
+  winrt::com_ptr<IWICBitmapFrameDecode> frame;
+  winrt::check_hresult(decoder->GetFrame(0, frame.put()));
+  winrt::com_ptr<IWICFormatConverter> converter;
+  winrt::check_hresult(factory->CreateFormatConverter(converter.put()));
+  winrt::check_hresult(converter->Initialize(
+      frame.get(), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone,
+      nullptr, 0, WICBitmapPaletteTypeCustom));
+  Pixels result;
+  winrt::check_hresult(converter->GetSize(&result.width, &result.height));
+  result.bgra.resize(static_cast<std::size_t>(result.width) * result.height * 4);
+  winrt::check_hresult(converter->CopyPixels(
+      nullptr, result.width * 4, static_cast<UINT>(result.bgra.size()),
+      result.bgra.data()));
+  return result;
+}
+constexpr CLIPFORMAT kDib = CF_DIB, kDibV5 = CF_DIBV5, kFileList = CF_HDROP;
+// The formats a synthetic producer offers, each with its payload.
+using Offered = std::vector<std::pair<CLIPFORMAT, StoreBytes>>;
+std::vector<NativeFile> Selected(const Offered& offered, bool& failed,
+                                 std::size_t padding = 0) {
+  TransferResult state;
+  winrt::com_ptr<Producer> producer;
+  producer.attach(new Producer(state));
+  producer->asynchronous = false;
+  producer->get_data = [&](FORMATETC* request, STGMEDIUM* medium) {
+    *medium = {};
+    for (const auto& [format, bytes] : offered) {
+      if (request->cfFormat != format) continue;
+      medium->tymed = TYMED_HGLOBAL;
+      medium->hGlobal = Global(bytes, padding);
+      return S_OK;
+    }
+    return DV_E_FORMATETC;
+  };
+  const std::atomic_bool alive{true};
+  std::vector<NativeFile> files;
+  failed = false;
+  try {
+    files = ReadWindowsFileSelection(producer.get(), alive);
+  } catch (...) {
+    failed = true;
+  }
+  return files;
+}
+template <typename Header>
+StoreBytes Bitmap(const Header& header, const StoreBytes& after) {
+  StoreBytes bytes(sizeof(header) + after.size());
+  memcpy(bytes.data(), &header, sizeof(header));
+  if (!after.empty()) memcpy(bytes.data() + sizeof(header), after.data(), after.size());
+  return bytes;
+}
+// The CF_HDROP payload Explorer supplies for a selection of files.
+StoreBytes FileList(const std::vector<std::filesystem::path>& paths) {
+  DROPFILES drop{};
+  drop.pFiles = sizeof(drop);
+  drop.fWide = TRUE;
+  StoreBytes bytes(sizeof(drop));
+  memcpy(bytes.data(), &drop, sizeof(drop));
+  for (const auto& path : paths) {
+    const auto text = path.wstring();
+    const auto* begin = reinterpret_cast<const BYTE*>(text.c_str());
+    bytes.insert(bytes.end(), begin,
+                 begin + (text.size() + 1) * sizeof(wchar_t));
+  }
+  bytes.insert(bytes.end(), sizeof(wchar_t), 0);
+  return bytes;
+}
+void ClipboardImages() {
+  const auto png_format =
+      static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"PNG"));
+  bool failed = false;
+  auto image = [&](const Offered& offered, std::size_t padding = 0) {
+    const auto files = Selected(offered, failed, padding);
+    Require(!failed && files.size() == 1 && files[0].mime == "image/png" &&
+                !files[0].bytes.empty(),
+            "a valid clipboard bitmap was not converted");
+    return Decode(files[0].bytes);
+  };
+  auto rejected = [&](const Offered& offered) {
+    const auto files = Selected(offered, failed);
+    Require(failed && files.empty(), "an invalid clipboard image was accepted");
+  };
+  // Blue, green, red and alpha of the pixel at column x of displayed row y.
+  auto colour = [](UINT x, UINT y) {
+    return std::array<BYTE, 4>{static_cast<BYTE>(10 + 20 * x),
+                               static_cast<BYTE>(40 + 50 * y),
+                               static_cast<BYTE>(200 - 30 * x), 255};
+  };
+  auto shows = [&](const Pixels& pixels, UINT width, UINT height, bool alpha) {
+    if (pixels.width != width || pixels.height != height) return false;
+    for (UINT y = 0; y < height; ++y)
+      for (UINT x = 0; x < width; ++x)
+        for (int c = 0; c < (alpha ? 4 : 3); ++c)
+          if (pixels.bgra[(y * width + x) * 4 + c] != colour(x, y)[c])
+            return false;
+    return true;
+  };
+  constexpr UINT kWidth = 3, kHeight = 2;
+  BITMAPINFOHEADER plain{};
+  plain.biSize = sizeof(plain);
+  plain.biWidth = kWidth;
+  plain.biHeight = kHeight;  // Bottom-up: the last displayed row comes first.
+  plain.biPlanes = 1;
+  plain.biBitCount = 32;
+  plain.biCompression = BI_RGB;
+  StoreBytes bottom_up, top_down;
+  for (UINT row = 0; row < kHeight; ++row)
+    for (UINT x = 0; x < kWidth; ++x) {
+      const auto low = colour(x, kHeight - 1 - row), high = colour(x, row);
+      bottom_up.insert(bottom_up.end(), low.begin(), low.end());
+      top_down.insert(top_down.end(), high.begin(), high.end());
+    }
+  Require(shows(image({{kDib,Bitmap(plain, bottom_up)}}), kWidth, kHeight,
+                false),
+          "a 32-bit bitmap was decoded at the wrong offset or row order");
+  // GlobalSize may report more than the bitmap; the surplus is not pixels.
+  Require(shows(image({{kDib,Bitmap(plain, bottom_up)}}, 64), kWidth,
+                kHeight, false),
+          "allocation padding changed a decoded bitmap");
+
+  auto packed = plain;
+  packed.biBitCount = 24;
+  StoreBytes rows24;  // Each 9-byte row is padded to 12.
+  for (UINT row = 0; row < kHeight; ++row) {
+    for (UINT x = 0; x < kWidth; ++x) {
+      const auto value = colour(x, kHeight - 1 - row);
+      rows24.insert(rows24.end(), value.begin(), value.begin() + 3);
+    }
+    rows24.insert(rows24.end(), 3, 0);
+  }
+  Require(shows(image({{kDib,Bitmap(packed, rows24)}}), kWidth, kHeight,
+                false),
+          "a 24-bit bitmap was decoded at the wrong offset");
+
+  auto indexed = plain;
+  indexed.biBitCount = 8;
+  indexed.biClrUsed = kWidth * kHeight;
+  StoreBytes palette_and_rows;
+  for (UINT y = 0; y < kHeight; ++y)
+    for (UINT x = 0; x < kWidth; ++x) {
+      const auto value = colour(x, y);
+      palette_and_rows.insert(palette_and_rows.end(), value.begin(),
+                              value.begin() + 3);
+      palette_and_rows.push_back(0);
+    }
+  for (UINT row = 0; row < kHeight; ++row) {
+    for (UINT x = 0; x < kWidth; ++x)
+      palette_and_rows.push_back(
+          static_cast<BYTE>((kHeight - 1 - row) * kWidth + x));
+    palette_and_rows.push_back(0);  // Rows are padded to four bytes.
+  }
+  Require(shows(image({{kDib,Bitmap(indexed, palette_and_rows)}}), kWidth,
+                kHeight, false),
+          "a palette bitmap was decoded at the wrong offset");
+
+  const DWORD masks[3]{0x00ff0000, 0x0000ff00, 0x000000ff};
+  StoreBytes mask_bytes(sizeof(masks));
+  memcpy(mask_bytes.data(), masks, sizeof(masks));
+  auto fields = plain;
+  fields.biCompression = BI_BITFIELDS;
+  fields.biHeight = -static_cast<LONG>(kHeight);
+  auto after_masks = mask_bytes;
+  after_masks.insert(after_masks.end(), top_down.begin(), top_down.end());
+  Require(shows(image({{kDib,Bitmap(fields, after_masks)}}), kWidth, kHeight,
+                false),
+          "a bit-field bitmap ignored the masks after its 40-byte header");
+
+  BITMAPV5HEADER modern{};
+  modern.bV5Size = sizeof(modern);
+  modern.bV5Width = kWidth;
+  modern.bV5Height = -static_cast<LONG>(kHeight);
+  modern.bV5Planes = 1;
+  modern.bV5BitCount = 32;
+  modern.bV5Compression = BI_BITFIELDS;
+  modern.bV5RedMask = masks[0];
+  modern.bV5GreenMask = masks[1];
+  modern.bV5BlueMask = masks[2];
+  modern.bV5AlphaMask = 0xff000000;
+  modern.bV5CSType = LCS_sRGB;
+  // As an application writes it: pixels directly after the 124-byte header.
+  Require(shows(image({{kDibV5,Bitmap(modern, top_down)}}), kWidth, kHeight,
+                false) &&
+              shows(image({{kDibV5,Bitmap(modern, top_down)}}, 64), kWidth,
+                    kHeight, false),
+          "a version 5 bitmap was decoded at the wrong offset");
+  // As Windows synthesizes it from another bitmap format: the header's three
+  // colour masks are repeated between the header and the pixels.
+  Require(shows(image({{kDibV5,Bitmap(modern, after_masks)}}), kWidth,
+                kHeight, false),
+          "a synthesized version 5 bitmap was shifted by its repeated masks");
+  // Pixels that happen to equal the masks are pixels when nothing follows.
+  modern.bV5Height = -1;
+  const auto coincidence = image({{kDibV5,Bitmap(modern, mask_bytes)}});
+  Require(coincidence.width == kWidth && coincidence.height == 1 &&
+              coincidence.bgra[2] == 0xff && coincidence.bgra[4 + 1] == 0xff &&
+              coincidence.bgra[8] == 0xff,
+          "pixels equal to the colour masks were dropped");
+  modern.bV5Height = -static_cast<LONG>(kHeight);
+
+  // The reader asks for the richer format first and falls back to the other.
+  Require(shows(image({{kDibV5,Bitmap(modern, top_down)},
+                       {kDib,Bitmap(plain, StoreBytes(bottom_up.size(), 7))}}),
+                kWidth, kHeight, false),
+          "CF_DIBV5 was not preferred over CF_DIB");
+
+  for (int fault = 0; fault < 9; ++fault) {
+    auto bad = plain;
+    auto data = bottom_up;
+    switch (fault) {
+      case 0: bad.biSize = 12; break;
+      case 1: bad.biSize = 4096; break;
+      case 2: bad.biPlanes = 0; break;
+      case 3: bad.biWidth = 0; break;
+      case 4: bad.biHeight = 0; break;
+      case 5: bad.biWidth = 40000; break;
+      case 6: bad.biCompression = BI_RLE8; break;
+      case 7: bad.biClrUsed = 257; break;
+      default: data.resize(4); break;  // Fewer pixels than the header claims.
+    }
+    rejected({{kDib,Bitmap(bad, data)}});
+  }
+  rejected({{kDib,StoreBytes(8, 0)}});
+
+  // The bitmap Bloat puts on the clipboard reads back with its alpha intact.
+  StoreBytes rgba;
+  for (UINT y = 0; y < kHeight; ++y)
+    for (UINT x = 0; x < kWidth; ++x) {
+      const auto value = colour(x, y);
+      rgba.insert(rgba.end(), {value[2], value[1], value[0],
+                               static_cast<BYTE>(x == 1 ? 128 : 255)});
+    }
+  const auto copied = WindowsClipboardBitmap(kWidth, kHeight, rgba);
+  Require(copied.size() == sizeof(BITMAPV5HEADER) + rgba.size(),
+          "the copied bitmap has an unexpected layout");
+  const auto pasted = image({{kDibV5,copied}});
+  Require(shows(pasted, kWidth, kHeight, false) && pasted.bgra[3] == 255 &&
+              pasted.bgra[4 + 3] == 128,
+          "a copied image did not read back with its colours and alpha");
+  struct Size {
+    std::int64_t width, height;
+    std::size_t bytes;
+  };
+  const Size invalid[]{{0, 1, 0}, {1, 0, 0}, {-1, 1, 4},
+                       {8193, 1, 8193 * 4}, {1, 1, 3}, {2, 2, 4}};
+  for (const auto& size : invalid) {
+    bool refused = false;
+    try {
+      WindowsClipboardBitmap(size.width, size.height, StoreBytes(size.bytes, 0));
+    } catch (const StoreFailure&) {
+      refused = true;
+    }
+    Require(refused, "an invalid copied image size was accepted");
+  }
+
+  // Clipboard PNG data is passed through unchanged after it is validated, and
+  // it is preferred over a bitmap rendering of the same image.
+  const auto original =
+      Selected({{kDib,Bitmap(plain, bottom_up)}}, failed)[0].bytes;
+  const auto passed = Selected(
+      {{png_format, original},
+       {kDib,Bitmap(plain, StoreBytes(bottom_up.size(), 7))}}, failed);
+  Require(!failed && passed.size() == 1 && passed[0].bytes == original &&
+              passed[0].name == "Clipboard image.png" &&
+              passed[0].mime == "image/png",
+          "clipboard PNG data was changed or not preferred");
+  rejected({{png_format, StoreBytes(64, 0x41)}});
+
+  // File lists: names, types and bounded reads of each listed file.
+  wchar_t temporary[32768];
+  const auto count = GetTempPathW(32768, temporary);
+  Require(count > 0 && count < 32768, "drop fixture directory unavailable");
+  const auto root = std::filesystem::path(temporary) /
+      (L"bloat-drop-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+       std::to_wstring(GetTickCount64()));
+  Require(std::filesystem::create_directory(root), "drop fixture already exists");
+  struct DirectoryCleanup {
+    std::filesystem::path path;
+    ~DirectoryCleanup() {
+      std::error_code ignored;
+      std::filesystem::remove_all(path, ignored);
+    }
+  } cleanup{root};
+  const auto& list = FileList;
+  const auto note = root / L"note-é.txt", picture = root / L"photo.JPG";
+  SavedBytes(note, {'h', 'e', 'l', 'l', 'o'});
+  SavedBytes(picture, {1, 2, 3});
+  const auto listed = Selected({{kFileList,list({note, picture})}}, failed);
+  Require(!failed && listed.size() == 2 &&
+              listed[0].name == Utf8(note.filename().wstring()) &&
+              listed[0].mime == "text/plain" && listed[0].size == 5 &&
+              listed[0].source &&
+              listed[0].source->Read(1, 3) == StoreBytes({'e', 'l', 'l'}) &&
+              listed[1].name == "photo.JPG" && listed[1].mime == "image/jpeg" &&
+              listed[1].source && listed[1].source->Size() == 3,
+          "a dropped file list was not read as its files");
+  const std::pair<std::uint64_t, std::uint32_t> outside[]{
+      {5, 1}, {0, 6}, {0, 0}, {4, 2}};
+  for (const auto& range : outside) {
+    bool refused = false;
+    try {
+      listed[0].source->Read(range.first, range.second);
+    } catch (...) {
+      refused = true;
+    }
+    Require(refused, "a file read outside its source was accepted");
+  }
+  const auto empty = root / L"empty.txt";
+  SavedBytes(empty, {});
+  rejected({{kFileList,list({empty})}});
+  rejected({{kFileList,list({root})}});
+  rejected({{kFileList,list({root / L"missing.txt"})}});
+  rejected({{kFileList,list({note, note, note, note, note})}});
+  // A file list wins over an image rendering of the same selection.
+  Require(Selected({{kFileList,list({note})},
+                    {kDib,Bitmap(plain, bottom_up)}}, failed).size() == 1 &&
+              !failed,
+          "a file list was not preferred over an image");
+}
+// A synchronous producer's bitmap or file list goes through the drop handler,
+// the background worker and the completion on the owner thread.
+void SynchronousDrops(HWND window) {
+  auto dropped = [&](const Offered& offered) {
+    TransferResult state;
+    winrt::com_ptr<Producer> producer;
+    producer.attach(new Producer(state));
+    producer->asynchronous = false;
+    producer->get_data = [&](FORMATETC* request, STGMEDIUM* medium) {
+      *medium = {};
+      for (const auto& [format, bytes] : offered) {
+        if (request->cfFormat != format) continue;
+        medium->tymed = TYMED_HGLOBAL;
+        medium->hGlobal = Global(bytes);
+        return S_OK;
+      }
+      return DV_E_FORMATETC;
+    };
+    std::optional<FileResult> delivered;
+    WindowsFiles files(window, window, [&](FileResult result, DropContext) {
+      delivered = std::move(result);
+    });
+    files.SetDropContext(DropContext{"synchronous", 1});
+    // A list that is refused outright reports its error before Drop returns.
+    WindowsFilesTestAccess::Drop(files, producer.get());
+    const auto deadline = GetTickCount64() + 5000;
+    while (!delivered && GetTickCount64() < deadline) {
+      MSG message{};
+      while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+      }
+      files.Poll();
+      MsgWaitForMultipleObjectsEx(0, nullptr, 5, QS_ALLINPUT,
+                                  MWMO_INPUTAVAILABLE);
+    }
+    Require(delivered.has_value(), "a synchronous drop was not delivered");
+    return *delivered;
+  };
+  BITMAPINFOHEADER header{};
+  header.biSize = sizeof(header);
+  header.biWidth = 1;
+  header.biHeight = 1;
+  header.biPlanes = 1;
+  header.biBitCount = 32;
+  const auto image = dropped({{kDib,Bitmap(header, StoreBytes{1, 2, 3, 0})}});
+  Require(image.error.empty() && image.files.size() == 1 &&
+              image.files[0].name == "clipboard.png",
+          "a dropped bitmap was not delivered as a PNG");
+  const auto pixels = Decode(image.files[0].bytes);
+  Require(pixels.width == 1 && pixels.height == 1 && pixels.bgra[0] == 1 &&
+              pixels.bgra[1] == 2 && pixels.bgra[2] == 3,
+          "a dropped bitmap changed its pixel");
+  header.biPlanes = 0;
+  Require(!dropped({{kDib,Bitmap(header, StoreBytes{1, 2, 3, 0})}})
+               .error.empty(),
+          "an invalid dropped bitmap was not reported");
+
+  wchar_t temporary[32768];
+  const auto count = GetTempPathW(32768, temporary);
+  Require(count > 0 && count < 32768, "drop fixture directory unavailable");
+  const auto file = std::filesystem::path(temporary) /
+      (L"bloat-drop-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+       std::to_wstring(GetTickCount64()) + L".pdf");
+  struct FileCleanup {
+    std::filesystem::path path;
+    ~FileCleanup() { DeleteFileW(path.c_str()); }
+  } cleanup{file};
+  SavedBytes(file, {'%', 'P', 'D', 'F'});
+  const auto listed = dropped({{kFileList,FileList({file})}});
+  // Poll gives each listed file an opaque source id in place of its bytes.
+  Require(listed.error.empty() && listed.files.size() == 1 &&
+              listed.files[0].name == Utf8(file.filename().wstring()) &&
+              listed.files[0].mime == "application/pdf" &&
+              listed.files[0].size == 4 && !listed.files[0].id.empty(),
+          "a dropped file list was not delivered as its file");
+  Require(!dropped({{kFileList, FileList({file, file, file, file, file})}})
+               .error.empty(),
+          "a dropped list of five files was accepted");
+
+  // A listed file is then read in bounded pieces through its source id, and
+  // an export that was never opened cannot be written or committed.
+  TransferResult state;
+  winrt::com_ptr<Producer> producer;
+  producer.attach(new Producer(state));
+  producer->asynchronous = false;
+  const auto payload = FileList({file});
+  producer->get_data = [&](FORMATETC* request, STGMEDIUM* medium) {
+    *medium = {};
+    if (request->cfFormat != kFileList) return DV_E_FORMATETC;
+    medium->tymed = TYMED_HGLOBAL;
+    medium->hGlobal = Global(payload);
+    return S_OK;
+  };
+  std::optional<FileResult> reply;
+  WindowsFiles files(window, window, [&](FileResult result, DropContext) {
+    reply = std::move(result);
+  });
+  auto wait = [&] {
+    const auto deadline = GetTickCount64() + 5000;
+    while (!reply && GetTickCount64() < deadline) {
+      MSG message{};
+      while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+      }
+      files.Poll();
+      MsgWaitForMultipleObjectsEx(0, nullptr, 5, QS_ALLINPUT,
+                                  MWMO_INPUTAVAILABLE);
+    }
+    Require(reply.has_value(), "a file operation did not complete");
+    auto result = std::move(*reply);
+    reply.reset();
+    return result;
+  };
+  const auto done = [&](FileResult result) { reply = std::move(result); };
+  files.SetDropContext(DropContext{"source", 1});
+  Require(WindowsFilesTestAccess::Drop(files, producer.get()),
+          "a file list drop was not accepted");
+  const auto id = wait().files.at(0).id;
+  Require(files.ReadSource(id, 1, 2, false, done), "a source read did not start");
+  const auto piece = wait();
+  Require(piece.error.empty() && piece.files.size() == 1 &&
+              piece.files[0].bytes == StoreBytes({'P', 'D'}),
+          "a source read returned the wrong bytes");
+  Require(files.ReadSource(id, 3, 2, false, done), "a source read did not start");
+  Require(!wait().error.empty(), "a read past the end of a source was accepted");
+  Require(files.ReadSource(id, 0, 0, true, done), "a source close did not start");
+  Require(wait().error.empty(), "closing a source failed");
+  Require(files.ReadSource(id, 0, 1, false, done), "a source read did not start");
+  Require(wait().error == "The file source is closed.",
+          "a closed source could still be read");
+  for (const auto* operation : {"files.writeSave", "files.commitSave"}) {
+    Require(files.UpdateSave(operation, "unknown", StoreBytes{1}, done),
+            "an export update did not start");
+    Require(wait().error == "The file export is closed.",
+            "an unknown export accepted an update");
+  }
+  Require(files.UpdateSave("files.cancelSave", "unknown", {}, done),
+          "an export cancellation did not start");
+  Require(wait().error.empty(), "cancelling an unknown export failed");
+}
 void Transfers() {
   {
     TransferResult result;
@@ -739,7 +1314,9 @@ int main() {
     Exports();
     Transfers();
     Selections();
+    ClipboardImages();
     Drops(window);
+    SynchronousDrops(window);
     if (Utf8(Wide("\xf0\x9f\x9a\x80")) != "\xf0\x9f\x9a\x80") throw 1;
     bool failed = false;
     try {
@@ -775,6 +1352,7 @@ int main() {
     std::cerr << "Native shell/files fixture failed.\n";
     return 1;
   }
-  std::cout << "Windows UTF, URL rejection, virtual-file decoding, OLE "
+  std::cout << "Windows UTF, URL rejection, export replacement and download "
+               "marks, virtual-file, bitmap and file-list decoding, OLE "
                "attachment, drop context fencing and asynchronous cleanup passed.\n";
 }

@@ -2,7 +2,9 @@
 #include <windows.h>
 
 #include "desktop_services_windows.h"
+#include "windows_file_selection.h"
 #include <algorithm>
+#include <cstring>
 #include <dwmapi.h>
 #include <flutter/encodable_value.h>
 #include <flutter/event_channel.h>
@@ -61,31 +63,13 @@ V FileValues(const std::vector<NativeFile>& files) {
 // CF_DIBV5 carries a top-down BGRA bitmap with explicit alpha and sRGB masks.
 bool CopyImage(HWND window, const M& args) {
   const auto width = Number(args, "width"), height = Number(args, "height");
-  const auto& rgba = std::get<StoreBytes>(Field(args, "rgba"));
-  if (width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
-      width * height > 16777216 || rgba.size() != static_cast<size_t>(width * height * 4))
-    throw StoreFailure(StoreError::kInvalid);
-  const auto storage = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(BITMAPV5HEADER) + rgba.size());
+  const auto bitmap = WindowsClipboardBitmap(
+      width, height, std::get<StoreBytes>(Field(args, "rgba")));
+  const auto storage = GlobalAlloc(GMEM_MOVEABLE, bitmap.size());
   if (!storage) return false;
-  auto* header = static_cast<BITMAPV5HEADER*>(GlobalLock(storage));
-  if (!header) { GlobalFree(storage); return false; }
-  header->bV5Size = sizeof(BITMAPV5HEADER);
-  header->bV5Width = static_cast<LONG>(width);
-  header->bV5Height = -static_cast<LONG>(height);
-  header->bV5Planes = 1;
-  header->bV5BitCount = 32;
-  header->bV5Compression = BI_BITFIELDS;
-  header->bV5SizeImage = static_cast<DWORD>(rgba.size());
-  header->bV5RedMask = 0x00ff0000;
-  header->bV5GreenMask = 0x0000ff00;
-  header->bV5BlueMask = 0x000000ff;
-  header->bV5AlphaMask = 0xff000000;
-  header->bV5CSType = LCS_sRGB;
-  auto* dest = reinterpret_cast<unsigned char*>(header + 1);
-  for (size_t i = 0; i < rgba.size(); i += 4) {
-    dest[i] = rgba[i + 2]; dest[i + 1] = rgba[i + 1];
-    dest[i + 2] = rgba[i]; dest[i + 3] = rgba[i + 3];
-  }
+  auto* bytes = GlobalLock(storage);
+  if (!bytes) { GlobalFree(storage); return false; }
+  std::memcpy(bytes, bitmap.data(), bitmap.size());
   GlobalUnlock(storage);
   bool written = false;
   if (OpenClipboard(window)) {
