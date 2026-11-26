@@ -112,6 +112,21 @@ Future<Directory> _sdkAliases(String sdk) async {
       }
     }
   }
+  // The project's sources name SDK headers in their documented case as well,
+  // and no SDK header need include the same one: windows_shell.cpp includes
+  // winrt/Windows.Foundation.Collections.h, which nothing in the SDK does.
+  for (final directory in [_sources, 'apps/bloat/windows/runner']) {
+    final sources = Directory('${_root.path}/$directory')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => RegExp(r'\.(h|hpp|c|cc|cpp)$').hasMatch(file.path));
+    for (final file in sources) {
+      final text = utf8.decode(await file.readAsBytes(), allowMalformed: true);
+      for (final match in includes.allMatches(text)) {
+        requested.add(p.posix.basename(match.group(1)!.replaceAll('\\', '/')));
+      }
+    }
+  }
   for (final architecture in ['x86_64', 'aarch64']) {
     for (final base in ['crt/lib', 'sdk/lib/um', 'sdk/lib/ucrt']) {
       final directory = '$base/$architecture';
