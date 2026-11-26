@@ -12,7 +12,10 @@ class StartupHost {
   StartupHost();
   // Explicit identities support isolated native acceptance without touching
   // the application's directory or shell registration. Identity is app policy.
-  StartupHost(std::wstring directory, std::wstring activation_namespace);
+  // The legacy root stands in for the roaming-profile directory that held
+  // account stores before the private local root; empty means the real one.
+  StartupHost(std::wstring directory, std::wstring activation_namespace,
+              std::wstring legacy_root = {});
   ~StartupHost();
   // nullopt means primary; any value means exit without creating an engine.
   std::optional<desktop_services::HandoffStatus> Start(
@@ -40,7 +43,8 @@ class StartupHost {
  private:
   desktop_services::ActivationResult Receive(
       const desktop_services::Activation& activation);
-  std::wstring directory_, namespace_;
+  std::wstring LegacyRoot() const;
+  std::wstring directory_, namespace_, legacy_;
   // Reverse destruction keeps the lease until router and pipe teardown finish.
   std::unique_ptr<desktop_services::WindowsStoreBackend> owner_;
   std::unique_ptr<desktop_services::StoreLease> application_files_;

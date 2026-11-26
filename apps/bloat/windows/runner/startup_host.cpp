@@ -32,13 +32,20 @@ StartupHost::StartupHost()
           L"{C87254B7-C3CB-45A7-99DA-7AF60D68A983}", L"--bloat-show",
           L"--bloat-callback"}) {}
 StartupHost::StartupHost(std::wstring directory,
-                         std::wstring activation_namespace)
+                         std::wstring activation_namespace,
+                         std::wstring legacy_root)
     : directory_(std::move(directory)),
-      namespace_(std::move(activation_namespace)) {
+      namespace_(std::move(activation_namespace)),
+      legacy_(std::move(legacy_root)) {
   if (directory_.empty() || namespace_.empty())
     throw std::runtime_error("Invalid Windows startup identity.");
 }
 StartupHost::~StartupHost() { Stop(); }
+std::wstring StartupHost::LegacyRoot() const {
+  return legacy_.empty()
+             ? desktop_services::KnownFolder(true) + L"\\dev.slopbot\\Bloat"
+             : legacy_;
+}
 void StartupHost::PrepareInstallation() {
   desktop_services::WindowsStoreBackend owner(directory_.empty() ? Directory()
                                                                  : directory_);
@@ -76,8 +83,7 @@ std::optional<desktop_services::HandoffStatus> StartupHost::Start(
   }
   store_ = std::make_unique<ProtectedStore>(*owner_);
   if (identity_)
-    owner_->MigrateLegacy(KnownFolder(true) +
-                          L"\\dev.slopbot\\Bloat\\flutter_secure_storage.dat");
+    owner_->MigrateLegacy(LegacyRoot() + L"\\flutter_secure_storage.dat");
   std::vector<NotificationGate::SeenMarker> seen;
   if (const auto saved =
           store_->Get("desktop_services.notifications.seen.v1")) {
@@ -152,7 +158,7 @@ std::uint32_t StartupHost::WaitMilliseconds() const {
 std::vector<std::string> StartupHost::AccountDirectories() {
   using namespace desktop_services;
   return {Utf8(owner_->PrivateDirectory(L"accounts")),
-          Utf8(KnownFolder(true) + L"\\dev.slopbot\\Bloat\\accounts")};
+          Utf8(LegacyRoot() + L"\\accounts")};
 }
 
 std::string StartupHost::DataPath(const std::string& id) {
@@ -161,8 +167,7 @@ std::string StartupHost::DataPath(const std::string& id) {
       id.find_first_not_of("0123456789abcdef") != std::string::npos)
     throw StoreFailure(StoreError::kInvalid);
   const auto accounts = owner_->PrivateDirectory(L"accounts");
-  const auto legacy =
-      KnownFolder(true) + L"\\dev.slopbot\\Bloat\\accounts\\" + Wide(id);
+  const auto legacy = LegacyRoot() + L"\\accounts\\" + Wide(id);
   const auto current = accounts + L"\\" + Wide(id);
   auto exists = [](const std::wstring& path) {
     const auto attributes = GetFileAttributesW(path.c_str());
