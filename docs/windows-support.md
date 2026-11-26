@@ -1,8 +1,12 @@
 # Windows support
 
 Both **Windows 11 x86_64 and ARM64** are native targets. The implementation is
-merged into `master`; native runtime acceptance remains outstanding on both
-architectures.
+merged into `master`. On Windows x64 the automated validator, its ten native
+fixtures and a synthetic toast activation have passed; the
+[November 21](windows-review-20261121.md#follow-up-from-the-windows-host) and
+[November 22](windows-review-20261122.md#windows-tooling-verification-on-x86-64)
+review records hold the results. Interactive acceptance on x64 and all native
+acceptance on ARM64 remain outstanding.
 
 Windows services are selected normally by platform. There is no experimental
 build switch, sign-in refusal, or “not tested yet” capability flag. Missing
@@ -156,9 +160,12 @@ or unmarshalling failure and cancellation while the engine is being disposed.
 Cancellation invalidates worker results and settles the Flutter reply without
 waiting for a slow provider. Workers hold their own native state and never call
 Flutter. Completions wake the normal message loop without an idle polling timer.
-No attachment cache or persistent plaintext staging is created. Export
-writes only the destination selected by the user; a failed direct save can leave
-a partial file at that selected destination. Cloud/network providers, image
+No attachment cache is created. Export stages the decrypted bytes in a
+`.bloat-export-*.tmp` file beside the destination selected by the user and
+publishes it by rename after the last write, so that destination is never left
+partial. Cancellation or a handled failure deletes the staging file. A process
+kill or power loss can leave that plaintext staging file in the selected folder,
+and nothing removes it later. Cloud/network providers, image
 color fidelity, drag feedback, dialog ownership and cancellation timing require
 Windows execution.
 
@@ -180,7 +187,13 @@ Current reference hashes for both Windows architectures and macOS ARM64 live in
 changes, rebuild and independently verify every locked target using the
 [native build workflow](native-ffi.md#source-only-dnix).
 
-Run from the repository root:
+Run from the repository root. Every command runs on Windows, macOS and Linux
+except the cross-check, which needs a macOS or Linux host with Nix: on Windows
+it exits with code 2 and points to `dart tool/test_windows_native.dart`, which
+builds and runs the native fixtures there with MSVC. On a Windows host, omit
+that line; `dart tool/validate_windows.dart`, described
+[below](#build-and-install-on-each-windows-architecture), is the complete
+Windows check.
 
 ```sh
 flutter analyze
@@ -190,7 +203,7 @@ cd ../../packages/desktop_services
 flutter test
 cd ../..
 dart tool/test_windows_native.dart
-dart tool/cross_windows_native.dart
+dart tool/cross_windows_native.dart  # macOS/Linux with Nix only
 dart test tool/test_windows_package.dart tool/test_windows_validation.dart
 dart tool/test_windows_install.dart
 ```
@@ -202,8 +215,11 @@ see Microsoft's [macOS PowerShell installation instructions](https://learn.micro
 It tests real filesystem transactions with disposable payloads and injects only
 native registration commands. It does not access app accounts, registry keys or
 Start Menu shortcuts. The Windows invocation uses a process-only execution
-policy for this local test script. Windows PowerShell 5.1 and NTFS behavior still
-need the native run; PowerShell 7 on this Mac is not equivalent evidence.
+policy for this local test script. PowerShell 7 on a Mac is not equivalent
+evidence for Windows PowerShell 5.1 and NTFS behavior. On Windows x64 the
+validator has run these transactions with `powershell.exe`; see the
+[November 22 record](windows-review-20261122.md#windows-tooling-verification-on-x86-64).
+ARM64 still needs that native run.
 
 App shortcuts use Ctrl on Windows and Command on macOS, including settings,
 search, room switching, message links and attachment paste. Labels follow the
@@ -212,7 +228,7 @@ composition, committed composition ranges and text-paste fallback. Scrolling
 continues to use the existing platform behavior.
 
 The native test
-command executes five portable suites on macOS/Linux. On Windows it additionally
+command executes six portable suites on macOS/Linux. On Windows it additionally
 executes the DPAPI/ACL/migration, separate-process handoff, shell/OLE lifetime,
 and runner/channel lifecycle fixtures. The runner fixture exercises real Win32
 creation, failed setup, recreation, close and destruction, and the actual
@@ -347,9 +363,20 @@ Authenticode signing and clean-machine acceptance remain Windows release work.
 ## Native acceptance still to run
 
 Run each item on **both native architectures**, recording Windows, Flutter,
-Visual Studio/SDK, CPU, application commit and artifact hashes:
+Visual Studio/SDK, CPU, application commit and artifact hashes.
 
-1. Execute all nine native fixtures and the actual Windows-to-WSL handoff.
+Part of this is already recorded for Windows x64, from the Windows branch
+before the desktop merge. All 18 stages of `tool/validate_windows.dart` passed,
+including the ten native fixtures, the independent WSL rebuild matching
+`dnix.lock`, the installer tests, the Release build and the package audit, and
+a synthetic toast passed real COM activation, history, routing and cleanup. See
+the [November 21](windows-review-20261121.md#follow-up-from-the-windows-host)
+and [November 22](windows-review-20261122.md#windows-tooling-verification-on-x86-64)
+records. That covers the fixture run and the WSL handoff in item 1 on x64. The
+interruption-recovery and clean-machine parts of item 1 and the interactive
+items 2 to 7 are not recorded for x64, and no item has a native ARM64 run:
+
+1. Execute all ten native fixtures and the actual Windows-to-WSL handoff.
    Confirm mandatory hash checks, interruption recovery and DLL loading on a
    clean machine with no developer tools or WSL installed for runtime use.
 2. Sign in, restore the same device, rotate tokens, restart, sign out, retain an

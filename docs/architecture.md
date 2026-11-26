@@ -148,10 +148,13 @@ for quick revisits. Cached search reads the SDK event cache; it does not maintai
 a separate plaintext history database.
 
 [`QuitCoordinator`](../apps/bloat/lib/app/quit_coordinator.dart) prepares local
-saves across accounts concurrently. Explicit user quit has a bounded deadline
-and does not wait for network delivery. Sign-out and orderly native teardown
-have separate checked persistence paths; see the
-[lifecycle guide](development.md#quit-latency-2026-11-05).
+saves across accounts concurrently. On macOS and Linux, explicit user quit has
+a bounded deadline and does not wait for network delivery. Windows has no
+native quit deadline: closing is always checked, waits for pending sends, and
+offers retry, keep-open or discard when a save fails. Sign-out and orderly
+native teardown have separate checked persistence paths; see the
+[lifecycle guide](development.md#quit-latency-2026-11-05) and the
+[Windows guide](windows-support.md).
 
 Native libraries are built from pinned dnix sources and hash-verified. Changes
 to the native contract require matching Dart/Rust wire definitions and lifecycle

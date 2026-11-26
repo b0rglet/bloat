@@ -22,9 +22,11 @@ The [Windows implementation](../../docs/windows-support.md) targets Windows 11
 x86_64 and ARM64. Bloat registers the adapter explicitly with its primary lease
 and router before Dart uses native services. Notifications, COM/protocol
 registration, DPAPI storage/migration, browser callbacks, dialogs, clipboard,
-drops and window operations are implemented. Both CPUs are cross-compiled;
-actual Windows runtime acceptance remains outstanding. There are no temporary
-readiness flags or validation-based sign-in refusals.
+drops and window operations are implemented. Both CPUs are cross-compiled. On
+Windows x64 the native fixtures and a synthetic toast activation have passed;
+interactive acceptance on x64 and all native acceptance on ARM64 remain
+outstanding, as the Windows guide records. There are no temporary readiness
+flags or validation-based sign-in refusals.
 
 ## Platform boundaries
 
