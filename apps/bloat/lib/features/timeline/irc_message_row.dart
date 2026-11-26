@@ -195,6 +195,9 @@ class MessageRow extends StatelessWidget {
         : bloatTimestamp(context, message.timestamp);
     final compactReaders =
         timestampLayout.aboveMessage || timestampLayout.stacked;
+    final senderReceipt = message.readers
+        .where((reader) => reader.userId == message.senderId)
+        .firstOrNull;
     final readerWidth = MessageReaders.width(
       message.readers.length,
       compactReaders,
@@ -285,16 +288,18 @@ class MessageRow extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                       ],
-                      IgnoreBaseline(
-                        child: MemberAvatar(
-                          user: message.senderId,
-                          name: message.senderName,
-                          room: roomId,
-                          avatar: message.senderAvatar,
-                          directory: members,
+                      if (senderReceipt == null) ...[
+                        IgnoreBaseline(
+                          child: MemberAvatar(
+                            user: message.senderId,
+                            name: message.senderName,
+                            room: roomId,
+                            avatar: message.senderAvatar,
+                            directory: members,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
+                        const SizedBox(width: 4),
+                      ],
                       Flexible(
                         child: GlassTooltip(
                           message: '${message.senderName}\n${message.senderId}',
@@ -508,6 +513,7 @@ class MessageRow extends StatelessWidget {
                         child: MessageReaders(
                           key: ValueKey('read-receipts-${message.eventId}'),
                           message: message,
+                          senderReceipt: senderReceipt,
                           room: roomId,
                           directory: members,
                           compact: compactReaders,
