@@ -247,8 +247,15 @@ creation, failed setup, recreation, close and destruction, and the actual
 adapter's event-stream disposal. It uses a test messenger and Flutter's test
 engine boundary; no Flutter engine is executed. Synthetic delivery/storage
 failures exercise replacement metadata and read cleanup through the actual
-adapter. The OLE fixture also covers virtual-file decoding with synthetic COM
-producers, without changing the clipboard. The runner's shell identity uses a fresh
+adapter. The same fixture sends the adapter's storage, notification, window,
+sign-in and file handlers the values they accept and the bounds and types they
+must refuse, and checks the error code of each refusal. Calls that would show a
+dialog, a browser, the Settings app or the window, or touch the clipboard, are
+made only with arguments that are refused first; `files.pick`, `files.paste`,
+`window.show` and `notifications.openSettings` are not called. The OLE fixture
+also covers virtual-file, bitmap, PNG and file-list decoding with synthetic COM
+producers, and export replacement and download marks in a private directory,
+without reading or changing the clipboard. The runner's shell identity uses a fresh
 GUID, and its own protocol/COM registration and shortcut are removed afterward.
 Other fixtures use synthetic data and private directories; none access Bloat
 credentials. The native tests need CMake, C++20 and matching Flutter source

@@ -3,6 +3,7 @@
 
 #include "../../../../apps/bloat/windows/runner/win32_window.h"
 #include "desktop_services_windows.h"
+#include <flutter/method_result_functions.h>
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
 #include <iostream>
@@ -110,6 +111,48 @@ class Messenger final : public flutter::BinaryMessenger {
                                  "unexpected method envelope");
                          });
     Check(replies == 1, "method did not reply exactly once");
+  }
+  // The decoded reply of one method call. File operations reply after their
+  // worker finishes and the adapter is polled, so it may be filled in later.
+  struct Reply {
+    enum class Kind { kPending, kSuccess, kError, kNotImplemented };
+    Kind kind = Kind::kPending;
+    V value;
+    std::string code, message;
+    bool Failed(const char* expected) const {
+      return kind == Kind::kError && code == expected;
+    }
+  };
+  std::shared_ptr<Reply> Invoke(const std::string& method,
+                                const flutter::EncodableMap& arguments = {}) {
+    const auto& codec = flutter::StandardMethodCodec::GetInstance();
+    const auto call = codec.EncodeMethodCall(
+        flutter::MethodCall<V>(method, std::make_unique<V>(arguments)));
+    auto reply = std::make_shared<Reply>();
+    handlers.at(kMethods)(
+        call->data(), call->size(), [reply](const uint8_t* bytes, size_t size) {
+          Check(reply->kind == Reply::Kind::kPending, "method replied twice");
+          if (!bytes || !size) {
+            reply->kind = Reply::Kind::kNotImplemented;
+            return;
+          }
+          flutter::MethodResultFunctions<V> result(
+              [&](const V* value) {
+                reply->kind = Reply::Kind::kSuccess;
+                if (value) reply->value = *value;
+              },
+              [&](const std::string& code, const std::string& message,
+                  const V*) {
+                reply->kind = Reply::Kind::kError;
+                reply->code = code;
+                reply->message = message;
+              },
+              [&] { reply->kind = Reply::Kind::kNotImplemented; });
+          Check(flutter::StandardMethodCodec::GetInstance()
+                    .DecodeAndProcessResponseEnvelope(bytes, size, &result),
+                "method reply could not be decoded");
+        });
+    return reply;
   }
 };
 // The adapter only reads persisted notification metadata during these tests.
@@ -312,6 +355,313 @@ void Channels() {
   }
   registration.Remove();
 }
+// Drives the adapter's handlers with the arguments Dart can send: the values
+// they accept, the bounds and types they refuse, and the error code each
+// refusal maps to. Nothing here shows a dialog, a window or a browser, reads
+// or sets the clipboard, or posts a toast; those calls are made only with
+// arguments that are refused before the system is asked.
+void Handlers() {
+  using M = flutter::EncodableMap;
+  using L = flutter::EncodableList;
+  using Kind = Messenger::Reply::Kind;
+  Registration registration;
+  MemoryBackend backend;
+  ProtectedStore store(backend);
+  NotificationGate gate;
+  StartupRouter router(gate, true);
+  NotificationShell shell(registration.identity);
+  WindowState state;
+  ProbeWindow window(state);
+  Check(window.Create(L"Handler fixture", {0, 0}, {100, 100}), "create failed");
+  Messenger messenger;
+  WindowsDesktopServices services(&messenger, window.GetHandle(),
+                                  window.GetHandle(), store, gate, router,
+                                  shell);
+  router.EngineReady();
+  auto call = [&](const char* method, const M& arguments = {}) {
+    return messenger.Invoke(method, arguments);
+  };
+  // Waits for a reply that a file worker delivers through Poll.
+  auto settled = [&](const std::shared_ptr<Messenger::Reply>& reply) {
+    const auto deadline = GetTickCount64() + 5000;
+    while (reply->kind == Kind::kPending && GetTickCount64() < deadline) {
+      MSG message{};
+      while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+      }
+      services.Poll();
+      MsgWaitForMultipleObjectsEx(0, nullptr, 5, QS_ALLINPUT,
+                                  MWMO_INPUTAVAILABLE);
+    }
+    Check(reply->kind != Kind::kPending, "a file handler never replied");
+    return reply;
+  };
+  auto succeeds = [&](const char* method, const M& arguments = {}) {
+    const auto reply = call(method, arguments);
+    Check(reply->kind == Kind::kSuccess, method);
+    return reply->value;
+  };
+  auto invalid = [&](const char* method, const M& arguments = {}) {
+    Check(call(method, arguments)->Failed("invalidInput"), method);
+  };
+  auto flag = [](const V& map, const char* key) {
+    return std::get<bool>(std::get<M>(map).at(V(key)));
+  };
+  const std::string huge(ProtectedStore::kMaxValue + 1, 'v');
+
+  const auto capabilities = succeeds("capabilities");
+  Check(flag(capabilities, "window") && flag(capabilities, "files"),
+        "capabilities misreport the window or file services");
+  const bool can_authenticate = flag(capabilities, "authentication");
+  Check(call("bogus")->kind == Kind::kNotImplemented,
+        "an unknown method was handled");
+
+  // Storage: opaque application keys only, with the store's own bounds.
+  Check(succeeds("storage.read", M{{V("key"), V("account")}}).IsNull(),
+        "an absent key did not read as null");
+  succeeds("storage.write", M{{V("key"), V("account")}, {V("value"), V("one")}});
+  Check(std::get<std::string>(
+            succeeds("storage.read", M{{V("key"), V("account")}})) == "one",
+        "a stored value did not read back");
+  succeeds("storage.write", M{{V("key"), V("account")}, {V("value"), V("")}});
+  Check(std::get<std::string>(
+            succeeds("storage.read", M{{V("key"), V("account")}})).empty(),
+        "an empty value was not stored");
+  succeeds("storage.delete", M{{V("key"), V("account")}});
+  succeeds("storage.delete", M{{V("key"), V("account")}});
+  Check(succeeds("storage.read", M{{V("key"), V("account")}}).IsNull(),
+        "a deleted key still reads");
+  for (const auto* method : {"storage.read", "storage.write", "storage.delete"}) {
+    invalid(method);
+    invalid(method, M{{V("key"), V("")}, {V("value"), V("x")}});
+    invalid(method, M{{V("key"), V(7)}, {V("value"), V("x")}});
+    invalid(method, M{{V("key"), V(std::string(ProtectedStore::kMaxKey + 1, 'k'))},
+                      {V("value"), V("x")}});
+    invalid(method, M{{V("key"), V(std::string("a\0b", 3))}, {V("value"), V("x")}});
+    invalid(method, M{{V("key"), V("bad\xff")}, {V("value"), V("x")}});
+    // The adapter's own records are not reachable through the channel.
+    invalid(method, M{{V("key"), V("desktop_services.notifications.seen.v1")},
+                      {V("value"), V("x")}});
+  }
+  invalid("storage.write", M{{V("key"), V("account")}});
+  invalid("storage.write", M{{V("key"), V("account")}, {V("value"), V(huge)}});
+  invalid("storage.write", M{{V("key"), V("account")}, {V("value"), V(1)}});
+  Check(call("storage.rename", M{{V("key"), V("account")}})->kind ==
+            Kind::kNotImplemented,
+        "an unknown storage method was handled");
+  backend.fail_at = backend.publications + 1;
+  Check(call("storage.write", M{{V("key"), V("account")}, {V("value"), V("x")}})
+            ->Failed("failed"),
+        "a storage failure was not reported as a failure");
+  Check(succeeds("storage.read", M{{V("key"), V("account")}}).IsNull(),
+        "a failed write changed the store");
+
+  // Notifications.
+  const auto settings = succeeds("notifications.requestAuthorization");
+  Check(std::get<std::string>(std::get<M>(settings).at(V("permission"))) ==
+            "authorized" && flag(settings, "alerts") && flag(settings, "badge"),
+        "authorization did not report the system setting");
+  invalid("notifications.configure");
+  invalid("notifications.configure",
+          M{{V("enabled"), V("yes")}, {V("sound"), V(false)},
+            {V("badge"), V(false)}, {V("clearDelivered"), V(false)}});
+  succeeds("notifications.configure",
+           M{{V("enabled"), V(true)}, {V("sound"), V(true)},
+             {V("badge"), V(true)}, {V("clearDelivered"), V(true)}});
+  invalid("notifications.scope");
+  invalid("notifications.scopes");
+  invalid("notifications.scopes", M{{V("scopes"), V("a")}});
+  invalid("notifications.scopes", M{{V("scopes"), V(L{V("a"), V(1)})}});
+  invalid("notifications.scopes", M{{V("scopes"), V(L(4097, V("a")))}});
+  succeeds("notifications.scopes", M{{V("scopes"), V(L{V("a"), V("b")})}});
+  invalid("notifications.configureScope",
+          M{{V("scope"), V("other")}, {V("enabled"), V(true)},
+            {V("sound"), V(true)}, {V("clearDelivered"), V(false)}});
+  invalid("notifications.configureScope",
+          M{{V("scope"), V("a")}, {V("enabled"), V(true)}});
+  const auto first = succeeds(
+      "notifications.configureScope",
+      M{{V("scope"), V("a")}, {V("enabled"), V(true)}, {V("sound"), V(false)},
+        {V("clearDelivered"), V(false)}});
+  const auto second = succeeds(
+      "notifications.configureScope",
+      M{{V("scope"), V("a")}, {V("enabled"), V(false)}, {V("sound"), V(false)},
+        {V("clearDelivered"), V(true)}});
+  Check(std::get<std::int64_t>(second) > std::get<std::int64_t>(first),
+        "a scope change did not advance its revision");
+  invalid("notifications.view");
+  invalid("notifications.view", M{{V("targets"), V(L(1001, V("room")))}});
+  succeeds("notifications.view",
+           M{{V("targets"), V(L{V("room")})}, {V("scope"), V("a")}});
+  succeeds("notifications.view", M{{V("targets"), V(L{})}});
+  invalid("notifications.post");
+  invalid("notifications.post",
+          M{{V("identifier"), V("card")}, {V("scope"), V("a")},
+            {V("target"), V("room")}, {V("visibilityTarget"), V("room")},
+            {V("marker"), V("m")}, {V("title"), V("t")}, {V("body"), V("b")},
+            {V("sound"), V(false)}, {V("configuration"), V(-1)}});
+  invalid("notifications.post",
+          M{{V("identifier"), V("")}, {V("scope"), V("a")},
+            {V("target"), V("room")}, {V("visibilityTarget"), V("room")},
+            {V("marker"), V("m")}, {V("title"), V("t")}, {V("body"), V("b")},
+            {V("sound"), V(false)}, {V("configuration"), V(0)}});
+  Check(shell.visible.empty(), "a refused post reached the shell");
+  invalid("notifications.markViewed", M{{V("target"), V("room")}});
+  invalid("notifications.markViewed",
+          M{{V("target"), V("room")}, {V("markers"), V(L(1001, V("m")))}});
+  invalid("notifications.clearTarget");
+  succeeds("notifications.clearTarget",
+           M{{V("target"), V("room")}, {V("scope"), V("a")}});
+  invalid("notifications.clearScope");
+  succeeds("notifications.clearScope", M{{V("scope"), V("a")}});
+  shell.visible["stale"] = {"stale", "a", "room", "m", "room"};
+  succeeds("notifications.clearAll");
+  Check(shell.visible.empty(), "clearing every notification left a card");
+  invalid("notifications.badge");
+  invalid("notifications.badge", M{{V("count"), V(-1)}});
+  invalid("notifications.badge",
+          M{{V("count"), V(static_cast<std::int64_t>(2147483648LL))}});
+  invalid("notifications.badge", M{{V("count"), V("3")}});
+  succeeds("notifications.badge", M{{V("count"), V(3)}});
+  succeeds("notifications.badge",
+           M{{V("count"), V(static_cast<std::int64_t>(2147483647LL))}});
+  Check(std::get<L>(succeeds("notifications.takeActions")).empty(),
+        "an action appeared without an activation");
+
+  // Window.
+  const auto shown = succeeds("window.state");
+  Check(!flag(shown, "visible") && !flag(shown, "focused"),
+        "a hidden fixture window reported itself visible or focused");
+  invalid("window.appearance");
+  invalid("window.appearance", M{{V("dark"), V(1)}, {V("backgroundArgb"), V(0)}});
+  for (const auto colour : {static_cast<std::int64_t>(-1),
+                            static_cast<std::int64_t>(0x80112233LL),
+                            static_cast<std::int64_t>(0x1ff112233LL)})
+    invalid("window.appearance",
+            M{{V("dark"), V(true)}, {V("backgroundArgb"), V(colour)}});
+  // The caption colour needs Windows 11; older systems report a failure.
+  const auto appearance = call(
+      "window.appearance",
+      M{{V("dark"), V(true)},
+        {V("backgroundArgb"), V(static_cast<std::int64_t>(0xff112233LL))}});
+  Check(appearance->kind == Kind::kSuccess || appearance->Failed("failed"),
+        "a valid appearance was refused as invalid");
+  succeeds("window.close");
+  MSG close{};
+  Check(PeekMessageW(&close, window.GetHandle(), WM_CLOSE, WM_CLOSE,
+                     PM_REMOVE) != FALSE,
+        "window.close did not ask the window to close");
+
+  // Browser sign-in: refused before any browser is opened.
+  invalid("authentication.start");
+  invalid("authentication.start", M{{V("callback"), V("x")}});
+  const auto protocol = Utf8(registration.identity.protocol);
+  const auto foreign = call(
+      "authentication.start",
+      M{{V("callback"), V("https://example.invalid/callback")},
+        {V("url"), V("https://example.invalid/")}});
+  Check(foreign->Failed(can_authenticate ? "invalidInput" : "failed"),
+        "a callback for another scheme was accepted");
+  if (can_authenticate) {
+    const auto callback = protocol + ":/auth/callback";
+    // A callback outside the router's strict route form has no route at all.
+    invalid("authentication.start",
+            M{{V("callback"), V(protocol + "://callback")},
+              {V("url"), V("https://example.invalid/")}});
+    for (const auto* url :
+         {"file:///C:/Windows/notepad.exe", "http://example.invalid/",
+          "https://user@example.invalid/", "ms-settings:notifications"})
+      invalid("authentication.start",
+              M{{V("callback"), V(callback)}, {V("url"), V(url)}});
+    // Each refusal released the pending route for the next attempt.
+    Check(router.BeginBrowser(callback),
+          "a refused sign-in kept its callback route");
+    router.CancelBrowser();
+  }
+  succeeds("authentication.cancel");
+
+  // Files: argument checks first, then the replies of the worker itself.
+  invalid("files.dropContext");
+  invalid("files.dropContext", M{{V("context"), V("room")}});
+  invalid("files.dropContext",
+          M{{V("context"), V(M{{V("context"), V("room")}, {V("epoch"), V(-1)}})}});
+  invalid("files.dropContext",
+          M{{V("context"), V(M{{V("context"), V("")}, {V("epoch"), V(1)}})}});
+  succeeds("files.dropContext",
+           M{{V("context"), V(M{{V("context"), V("room")}, {V("epoch"), V(1)}})}});
+  succeeds("files.dropContext", M{{V("context"), V()}});
+  invalid("files.read");
+  invalid("files.read", M{{V("id"), V(std::string(129, 'i'))},
+                          {V("offset"), V(0)}, {V("length"), V(1)}});
+  for (const auto& range : std::vector<std::pair<int, int>>{
+           {-1, 1}, {0, 0}, {0, -1}, {0, 256 * 1024 + 1}})
+    invalid("files.read", M{{V("id"), V("source")}, {V("offset"), V(range.first)},
+                            {V("length"), V(range.second)}});
+  const auto closed = settled(call(
+      "files.read",
+      M{{V("id"), V("source")}, {V("offset"), V(0)}, {V("length"), V(1)}}));
+  Check(closed->Failed("failed") && closed->message == "The file source is closed.",
+        "reading an unknown source did not fail as closed");
+  invalid("files.closeRead");
+  Check(settled(call("files.closeRead", M{{V("id"), V("source")}}))->kind ==
+            Kind::kSuccess,
+        "closing an unknown source failed");
+  invalid("files.writeSave", M{{V("id"), V("export")}});
+  invalid("files.writeSave", M{{V("id"), V("export")}, {V("bytes"), V("text")}});
+  invalid("files.writeSave",
+          M{{V("id"), V("export")}, {V("bytes"), V(StoreBytes{})}});
+  invalid("files.writeSave",
+          M{{V("id"), V("export")},
+            {V("bytes"), V(StoreBytes(256 * 1024 + 1, 0))}});
+  const auto unknown = settled(call(
+      "files.writeSave", M{{V("id"), V("export")}, {V("bytes"), V(StoreBytes{1})}}));
+  Check(unknown->Failed("failed") && unknown->message == "The file export is closed.",
+        "writing an unknown export did not fail as closed");
+  invalid("files.commitSave");
+  Check(settled(call("files.commitSave", M{{V("id"), V("export")}}))
+            ->Failed("failed"),
+        "committing an unknown export succeeded");
+  invalid("files.cancelSave", M{{V("id"), V(std::string(1025, 'i'))}});
+  Check(settled(call("files.cancelSave", M{{V("id"), V("export")}}))->kind ==
+            Kind::kSuccess,
+        "cancelling an unknown export failed");
+  // A name that is refused never reaches the Save dialog.
+  invalid("files.beginSave");
+  invalid("files.beginSave", M{{V("name"), V(std::string(1025, 'n'))}});
+  for (const auto* name : {"line\nbreak.txt", "folder\\", "trailing/"}) {
+    Check(call("files.beginSave", M{{V("name"), V(name)}})->Failed("failed"),
+          "an invalid export name opened a dialog");
+    Check(call("files.save", M{{V("name"), V(name)}, {V("bytes"), V(StoreBytes{1})}})
+              ->Failed("failed"),
+          "an invalid save name opened a dialog");
+  }
+  invalid("files.save", M{{V("name"), V("a.txt")}});
+  invalid("files.save", M{{V("name"), V("a.txt")}, {V("bytes"), V(StoreBytes{})}});
+  invalid("files.save", M{{V("bytes"), V(StoreBytes{1})}});
+  // A size that is refused never touches the clipboard.
+  invalid("files.copyImage");
+  for (const auto& size : std::vector<std::pair<int, int>>{
+           {0, 1}, {1, 0}, {-1, 1}, {8193, 1}, {2, 2}})
+    invalid("files.copyImage",
+            M{{V("width"), V(size.first)}, {V("height"), V(size.second)},
+              {V("rgba"), V(StoreBytes(4, 0))}});
+  invalid("files.copyImage", M{{V("width"), V(1)}, {V("height"), V(1)},
+                               {V("rgba"), V("pixels")}});
+
+  // While the application is quitting, new file work is refused, not queued.
+  services.BeginQuit();
+  Check(call("files.read", M{{V("id"), V("source")}, {V("offset"), V(0)},
+                             {V("length"), V(1)}})
+            ->Failed("notReady"),
+        "a file read started while quitting");
+  services.CancelQuit();
+  Check(settled(call("files.read", M{{V("id"), V("source")}, {V("offset"), V(0)},
+                                     {V("length"), V(1)}}))
+            ->Failed("failed"),
+        "file reads did not resume after a cancelled quit");
+  registration.Remove();
+}
 }  // namespace
 int main() {
   if (FAILED(OleInitialize(nullptr))) return 1;
@@ -326,10 +676,17 @@ int main() {
     WindowLifecycle();
     Channels();
     NotificationFailures();
+    Handlers();
+  } catch (const std::exception& error) {
+    // Fixture messages only: they name a check, never a path or a value.
+    std::cerr << "Native runner/channel lifecycle fixture failed: "
+              << error.what() << "\n";
+    return 1;
   } catch (...) {
     std::cerr << "Native runner/channel lifecycle fixture failed.\n";
     return 1;
   }
   std::cout << "Runner creation, failure, recreation, destruction, channel "
-               "disposal and notification failure sequencing passed.\n";
+               "disposal, notification failure sequencing and handler "
+               "argument checks passed.\n";
 }
