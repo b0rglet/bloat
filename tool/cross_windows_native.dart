@@ -196,6 +196,7 @@ Future<void> main() async {
       'startup_router.cpp',
       '../common/notification_gate.cpp',
     ],
+    'file_operation_queue_test': <String>[],
     'windows_store_native_test': [
       'protected_store.cpp',
       'windows_store.cpp',

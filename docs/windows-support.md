@@ -261,7 +261,7 @@ Other fixtures use synthetic data and private directories; none access Bloat
 credentials. The native tests need CMake, C++20 and matching Flutter source
 headers. Use Flutter's Dart or set `BLOAT_FLUTTER_SOURCE` to that checkout.
 Cross-checking resolves the SDK, CRT, Zig/Clang, LLD and LLVM from the pinned dnix
-derivation. It links nine test executables for each CPU and
+derivation. It links ten test executables for each CPU and
 compiles the runner/service adapter against real Flutter source headers. PE/COFF
 architecture, hashes and logs are recorded under `.tools/windows-cross`. Icon,
 version and application manifest resources also compile to each CPU's COFF
