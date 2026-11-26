@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import '../tool/native_build.dart';
@@ -114,28 +116,177 @@ void main() {
   });
 
   for (final path in ['rust/Cargo.toml', 'rust/src', 'rust/vendor/run.sh']) {
-    test(
-      'snapshot refuses a native symlink at $path',
-      () async {
-        final source = '${package.path}/$path';
-        final saved = '${temporary.path}/linked';
-        if (FileSystemEntity.isDirectorySync(source)) {
-          await Directory(source).rename(saved);
-        } else {
-          await File(source).rename(saved);
-        }
+    test('snapshot refuses a native symlink at $path', () async {
+      final source = '${package.path}/$path';
+      final saved = '${temporary.path}/linked';
+      if (FileSystemEntity.isDirectorySync(source)) {
+        await Directory(source).rename(saved);
+      } else {
+        await File(source).rename(saved);
+      }
+      try {
         await Link(source).create(saved);
-        await expectLater(
-          writeNativeSourceSnapshot(
-            package,
-            Directory('${temporary.path}/out'),
-          ),
-          throwsA(isA<NativeBuildFailure>()),
+      } on FileSystemException catch (error) {
+        // Windows creates symlinks only in Developer Mode or when elevated
+        // (ERROR_PRIVILEGE_NOT_HELD). The junction case below needs neither.
+        if (!Platform.isWindows || error.osError?.errorCode != 1314) rethrow;
+        markTestSkipped(
+          'This Windows host may not create symlinks; enable Developer Mode.',
         );
+        return;
+      }
+      await expectLater(
+        writeNativeSourceSnapshot(package, Directory('${temporary.path}/out')),
+        throwsA(isA<NativeBuildFailure>()),
+      );
+    });
+  }
+
+  // Windows is the only host that builds from the snapshot, so the cases
+  // below run there only.
+  if (!Platform.isWindows) return;
+
+  // A junction is the directory link every Windows account can create.
+  test('snapshot refuses a native junction at rust/src', () async {
+    final saved = '${temporary.path}\\linked';
+    await Directory('${package.path}/rust/src').rename(saved);
+    final result = await Process.run('cmd.exe', [
+      '/d',
+      '/c',
+      'mklink',
+      '/J',
+      '${package.path}/rust/src'.replaceAll('/', '\\'),
+      saved.replaceAll('/', '\\'),
+    ]);
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+    expect(
+      File('${package.path}/rust/src/lib.rs').existsSync(),
+      isTrue,
+      reason: 'The junction must resolve, or the refusal proves nothing.',
+    );
+    await expectLater(
+      writeNativeSourceSnapshot(package, Directory('${temporary.path}/out')),
+      throwsA(
+        isA<NativeBuildFailure>().having(
+          (error) => error.message,
+          'message',
+          contains('symlink'),
+        ),
+      ),
+    );
+    expect(Directory('${temporary.path}/out').existsSync(), isFalse);
+  });
+
+  List<String> names(Directory directory) => [
+    for (final entry in directory.listSync())
+      entry.uri.pathSegments.lastWhere((segment) => segment.isNotEmpty),
+  ];
+
+  Future<File> wslBuild(Directory output, {WslBuilder? build}) =>
+      buildSnapshotWithWsl(
+        package,
+        'x86_64-pc-windows-msvc',
+        output,
+        build:
+            build ??
+            ({
+              required source,
+              required target,
+              required destination,
+              required rebuild,
+              distribution,
+            }) async {
+              expect(
+                await File('${source.path}/rust/src/lib.rs').readAsString(),
+                'tracked rust/src/lib.rs\n',
+              );
+              return destination.writeAsBytes([77, 90, 64]);
+            },
+      );
+
+  test(
+    'a Windows source build keeps only its library until it is released',
+    () async {
+      final output = Directory('${temporary.path}/build output');
+      final built = await wslBuild(output);
+      final attempt = built.parent;
+      expect(names(output), [startsWith('wsl-')]);
+      expect(names(attempt), ['bloat_core.dll']);
+      expect(await built.readAsBytes(), [77, 90, 64]);
+      await releaseSourceBuild(built);
+      expect(output.listSync(), isEmpty);
+      await releaseSourceBuild(built);
+    },
+  );
+
+  test('a failed Windows source build leaves nothing behind', () async {
+    final output = Directory('${temporary.path}/build output');
+    await expectLater(
+      wslBuild(
+        output,
+        build:
+            ({
+              required source,
+              required target,
+              required destination,
+              required rebuild,
+              distribution,
+            }) async {
+              await destination.writeAsBytes([0]);
+              throw const NativeBuildFailure('synthetic WSL failure');
+            },
+      ),
+      throwsA(
+        isA<NativeBuildFailure>().having(
+          (error) => error.message,
+          'message',
+          'synthetic WSL failure',
+        ),
+      ),
+    );
+    expect(output.listSync(), isEmpty);
+    await File('${package.path}/rust/src/untracked.rs').writeAsString('new');
+    await expectLater(
+      wslBuild(output),
+      throwsA(isA<NativeBuildFailure>()),
+      reason: 'The snapshot is refused before WSL starts.',
+    );
+    expect(output.listSync(), isEmpty);
+  });
+
+  for (final matches in [true, false]) {
+    test(
+      'verification removes the Windows build it read (hash matches: $matches)',
+      () async {
+        const target = 'x86_64-pc-windows-msvc';
+        final files = {
+          '$target/bloat_core.dll': sha256
+              .convert(matches ? [77, 90, 64] : [0])
+              .toString(),
+        };
+        await File('${package.path}/dnix.lock').writeAsString(
+          jsonEncode({'release': releaseId(files), 'files': files}),
+        );
+        final output = Directory('${temporary.path}/hook output');
+        Future<File> verify() => buildVerified(
+          package,
+          target,
+          output,
+          sourceBuilder: (
+            root,
+            target,
+            output, {
+            bool rebuild = false,
+            Object? wslDistributionName,
+          }) => wslBuild(output),
+        );
+        if (matches) {
+          expect(await (await verify()).readAsBytes(), [77, 90, 64]);
+        } else {
+          await expectLater(verify(), throwsA(isA<NativeBuildFailure>()));
+        }
+        expect(names(output), matches ? ['verified'] : isEmpty);
       },
-      skip: Platform.isWindows
-          ? 'Creating symlinks needs a Windows host policy.'
-          : false,
     );
   }
 }
