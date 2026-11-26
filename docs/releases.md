@@ -99,6 +99,10 @@ and ATL component, a Windows 11 SDK, and WSL2 with Nix. Follow the
 and run `fvm flutter doctor -v`. WSL is a build dependency; the packaged app does not
 need it at runtime.
 
+For a one-step build, run `./build_windows_release.sh` in Git Bash. It checks
+these prerequisites, runs the commands below for the PC's CPU, and prints the
+new output directory under `.tools/windows-release/`.
+
 The installed Flutter SDK selects the native host architecture. Build from the
 app directory, then return to the repository root:
 

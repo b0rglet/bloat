@@ -19,6 +19,8 @@ packages/bloat_matrix/rust/** -text
 /licenses/source-assets/*.txt text eol=lf
 # The Windows setup's bytes and manifest include the NSIS script's hash.
 /tool/windows/bloat.nsi text eol=lf
+# Git Bash cannot run a script checked out with CRLF line endings.
+/build_windows_release.sh text eol=lf
 # Upstream supplements retain their original bytes and spacing.
 licenses/native/supplements/*.txt -text whitespace=-blank-at-eol,-blank-at-eof
 
