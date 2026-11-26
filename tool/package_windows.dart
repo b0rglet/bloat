@@ -386,6 +386,11 @@ Future<Map<String, Object>> createWindowsPackage({
     }
   }
   final archive = Archive();
+  // Reproducible archives: fixed timestamps and sorted entries. Each entry
+  // otherwise records the time it was added.
+  void add(String name, List<int> bytes) => archive.addFile(
+    ArchiveFile('Bloat/$name', bytes.length, bytes)..lastModTime = 0,
+  );
   final entries = files.keys.toList()..sort();
   for (final relative in entries) {
     final bytes = await File(p.join(bundle.path, relative)).readAsBytes();
@@ -393,11 +398,11 @@ Future<Map<String, Object>> createWindowsPackage({
         (files[relative] as Map)['sha256']) {
       _fail('Bundle changed during packaging.');
     }
-    archive.addFile(ArchiveFile('Bloat/$relative', bytes.length, bytes));
+    add(relative, bytes);
   }
   for (final script in scripts) {
     final bytes = await File(p.join(installer.path, script)).readAsBytes();
-    archive.addFile(ArchiveFile('Bloat/$script', bytes.length, bytes));
+    add(script, bytes);
     files[script] = {
       'size': bytes.length,
       'sha256': sha256.convert(bytes).toString(),
@@ -406,10 +411,12 @@ Future<Map<String, Object>> createWindowsPackage({
   final receipt = utf8.encode(
     '${const JsonEncoder.withIndent('  ').convert({'installer': 'bloat-windows-v1', 'schema': 1, 'architecture': architecture, 'native_release': report['native_release'], 'files': files})}\n',
   );
-  archive.addFile(
-    ArchiveFile('Bloat/bloat-install.json', receipt.length, receipt),
+  add('bloat-install.json', receipt);
+  // ZIP cannot store a date before 1980; the encoder writes this one for
+  // every entry in place of the local time.
+  final zip = Uint8List.fromList(
+    ZipEncoder().encode(archive, modified: DateTime.utc(1980)),
   );
-  final zip = Uint8List.fromList(ZipEncoder().encode(archive));
   final result = {
     ...report,
     'files': files,

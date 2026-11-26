@@ -405,6 +405,36 @@ void main() {
         },
       );
     }
+    test('packaging the same bundle twice gives the same archive', () async {
+      final parent = await Directory.systemTemp.createTemp(
+        'bloat-package-repeat-',
+      );
+      addTearDown(() => parent.delete(recursive: true));
+      Future<Map<String, Object>> package(String name) => createWindowsPackage(
+        bundle: root,
+        architecture: 'x86_64',
+        lock: lock,
+        repositoryRoot: repositoryRoot,
+        installer: Directory('tool/windows'),
+        output: Directory('${parent.path}/$name'),
+      );
+      final first = await package('first');
+      // ZIP stores times in two-second steps; a later run must not show.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(await package('second'), first);
+      final archives = [
+        for (final name in ['first', 'second'])
+          await File('${parent.path}/$name/bloat-windows-x86_64.zip')
+              .readAsBytes(),
+      ];
+      expect(
+        sha256.convert(archives[1]).toString(),
+        sha256.convert(archives[0]).toString(),
+      );
+      for (final entry in ZipDecoder().decodeBytes(archives[0]).files) {
+        expect(entry.lastModDateTime, DateTime.utc(1980), reason: entry.name);
+      }
+    });
     test(
       'packaging rejects installer path collisions before writing output',
       () async {
