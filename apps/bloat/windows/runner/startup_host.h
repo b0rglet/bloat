@@ -1,11 +1,20 @@
 #ifndef BLOAT_WINDOWS_STARTUP_HOST_H_
 #define BLOAT_WINDOWS_STARTUP_HOST_H_
+#include <stdexcept>
 #include <vector>
 #include "windows_activation.h"
 #include "windows_shell.h"
 #include "windows_store.h"
 
 namespace bloat {
+// Registration failed because the Start Menu already holds something else
+// under the application's shortcut name. Retrying cannot help until the user
+// renames or removes it, so the registration command reports it separately.
+struct RegistrationConflict final : std::runtime_error {
+  RegistrationConflict()
+      : std::runtime_error("Another shortcut uses the application's name.") {}
+};
+constexpr int kRegistrationConflictExit = 3;
 // The primary lease is acquired before Flutter and retained through teardown.
 class StartupHost {
  public:

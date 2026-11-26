@@ -61,8 +61,11 @@ void StartupHost::ChangeRegistration(bool remove) {
     desktop_services::UnregisterWindowsApplication(*identity_);
   else {
     desktop_services::WindowsShell registration(*identity_, nullptr);
-    if (!registration.HasAuthentication() || !registration.HasNotifications())
+    if (!registration.HasAuthentication() || !registration.HasNotifications()) {
+      if (desktop_services::ForeignWindowsShortcut(*identity_))
+        throw RegistrationConflict();
       throw std::runtime_error("Windows registration is unavailable.");
+    }
   }
 }
 std::optional<desktop_services::HandoffStatus> StartupHost::Start(

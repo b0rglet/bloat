@@ -101,6 +101,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     window.SetQuitOnClose(true);
 
     return RunLoop(&startup);
+  } catch (const bloat::RegistrationConflict&) {
+    // Only the registration command raises this; the installer names the cause.
+    return bloat::kRegistrationConflictExit;
   } catch (...) {
     // No OS diagnostics, paths or callback URLs enter console output/dialogs.
     if (!command_mode)

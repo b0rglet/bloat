@@ -8,7 +8,9 @@
 #include <flutter_windows.h>
 #include <iostream>
 #include <roapi.h>
+#include <shlobj.h>
 #include <stdexcept>
+#include <winrt/base.h>
 
 // Link the real runner with Flutter's test engine boundary and a fixed DPI.
 // Native window creation, messages, cleanup and the channel codec are real.
@@ -355,6 +357,68 @@ void Channels() {
   }
   registration.Remove();
 }
+// Another program's shortcut under the application's name is never replaced
+// or deleted, and it does not stop registration from being removed: the
+// installer rolls back a failed registration by unregistering.
+void ForeignShortcut() {
+  Registration registration;
+  const auto& identity = registration.identity;
+  PWSTR programs = nullptr;
+  Check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &programs)),
+        "Start Menu folder unavailable");
+  const auto path =
+      std::wstring(programs) + L"\\" + identity.display_name + L".lnk";
+  CoTaskMemFree(programs);
+  struct Cleanup {
+    std::wstring path;
+    ~Cleanup() { DeleteFileW(path.c_str()); }
+  } cleanup{path};
+  wchar_t executable[32768]{};
+  Check(GetModuleFileNameW(nullptr, executable, 32768) != 0,
+        "fixture executable unavailable");
+  auto exists = [&] {
+    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+  };
+  Check(!exists() && !ForeignWindowsShortcut(identity),
+        "the fixture's shortcut name is already in use");
+  {
+    // It even points at this executable; only the identity makes one ours.
+    winrt::com_ptr<IShellLinkW> link;
+    Check(SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr,
+                                     CLSCTX_INPROC_SERVER,
+                                     IID_PPV_ARGS(link.put()))) &&
+              SUCCEEDED(link->SetPath(executable)) &&
+              SUCCEEDED(link.as<IPersistFile>()->Save(path.c_str(), TRUE)),
+          "foreign shortcut fixture failed");
+  }
+  Check(ForeignWindowsShortcut(identity), "a foreign shortcut was not detected");
+  {
+    WindowsShell shell(identity, nullptr);
+    Check(!shell.HasNotifications(),
+          "registration took over another program's shortcut");
+  }
+  UnregisterWindowsApplication(identity);
+  Check(exists() && ForeignWindowsShortcut(identity),
+        "removing registration deleted another program's shortcut");
+  // Something that is not a shortcut at all is foreign in the same way.
+  Check(DeleteFileW(path.c_str()) != FALSE, "foreign shortcut cleanup failed");
+  Check(CreateDirectoryW(path.c_str(), nullptr) != FALSE,
+        "foreign directory fixture failed");
+  Check(ForeignWindowsShortcut(identity), "a foreign directory was not detected");
+  UnregisterWindowsApplication(identity);
+  Check(RemoveDirectoryW(path.c_str()) != FALSE,
+        "removing registration deleted a foreign directory");
+  // With the name free, registration writes its own shortcut and removal
+  // deletes exactly that one.
+  {
+    WindowsShell shell(identity, nullptr);
+    Check(shell.HasNotifications() && exists() &&
+              !ForeignWindowsShortcut(identity),
+          "registration did not create the application's shortcut");
+  }
+  registration.Remove();
+  Check(!exists(), "removing registration left the application's shortcut");
+}
 // Drives the adapter's handlers with the arguments Dart can send: the values
 // they accept, the bounds and types they refuse, and the error code each
 // refusal maps to. Nothing here shows a dialog, a window or a browser, reads
@@ -677,6 +741,7 @@ int main() {
     Channels();
     NotificationFailures();
     Handlers();
+    ForeignShortcut();
   } catch (const std::exception& error) {
     // Fixture messages only: they name a check, never a path or a value.
     std::cerr << "Native runner/channel lifecycle fixture failed: "
@@ -687,6 +752,6 @@ int main() {
     return 1;
   }
   std::cout << "Runner creation, failure, recreation, destruction, channel "
-               "disposal, notification failure sequencing and handler "
-               "argument checks passed.\n";
+               "disposal, notification failure sequencing, handler argument "
+               "checks and foreign shortcut handling passed.\n";
 }

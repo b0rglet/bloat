@@ -362,7 +362,12 @@ verified copy, journals the replacement, retains the old directory, then calls
 `bloat.exe --register`. Registration failure restores the old files and
 registration. Successful replacement removes the owned previous version. The
 transaction journal is retained if restoring registration also fails, so the
-same recovery can be retried after resolving the OS error. The
+same recovery can be retried after resolving the OS error. A shortcut, folder
+or other item that is not Bloat's own under Bloat's Start menu shortcut name is
+never replaced or deleted. `bloat.exe --register` then exits with code 3 and
+the installer names that shortcut as the cause; `--unregister` leaves the item
+alone and succeeds, so a failed fresh installation still rolls back completely
+and an existing installation can still be removed. The
 installed `uninstall.ps1` unregisters and removes the owned application files;
 saved accounts and encrypted local data remain in their separate directory.
 Both scripts release their process working directory before renaming files.

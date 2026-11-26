@@ -190,10 +190,21 @@ function Copy-BloatCandidate {
     $null = Assert-BloatReceipt $Destination $Source.Hash
 }
 
+function Get-BloatNativeFailure {
+    param([int]$ExitCode)
+    # bloat.exe --register exits with 3 when the Start menu already holds something
+    # else under Bloat's shortcut name. It never replaces that, and closing Bloat
+    # does not help.
+    if ($ExitCode -eq 3) {
+        return 'Bloat could not register because the Start menu already has a different "Bloat" shortcut. Rename or remove that shortcut and retry; saved accounts are retained.'
+    }
+    'Bloat could not complete installation registration. Close Bloat and retry; saved accounts are retained.'
+}
+
 function Invoke-BloatNativeCommand {
     param([string]$Executable, [string]$Action)
     $process = Start-Process -FilePath $Executable -ArgumentList $Action -Wait -PassThru
-    if ($process.ExitCode -ne 0) { throw 'Bloat could not complete installation registration. Close Bloat and retry; saved accounts are retained.' }
+    if ($process.ExitCode -ne 0) { throw (Get-BloatNativeFailure $process.ExitCode) }
 }
 
 function Invoke-BloatInstall {

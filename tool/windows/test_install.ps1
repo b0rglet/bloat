@@ -105,6 +105,25 @@ try {
         Assert ($f.Commands.Contains('new:--unregister')) 'Partial registration was not removed.'
         Clean $f
     }
+    Test 'a shortcut conflict is named and leaves nothing to recover' {
+        # bloat.exe refuses to register over another program's "Bloat" shortcut and
+        # still unregisters cleanly, so a fresh install rolls back completely.
+        Assert ((Get-BloatNativeFailure 3) -match 'Start menu' -and (Get-BloatNativeFailure 3) -notmatch 'Close Bloat') 'A shortcut conflict was not named.'
+        Assert ((Get-BloatNativeFailure 1) -match 'Close Bloat') 'An ordinary registration failure lost its advice.'
+        $f = Fixture
+        $run = $f.Run
+        $conflict = {
+            param($executable, $action)
+            & $run $executable $action
+            if ($action -eq '--register') { throw (Get-BloatNativeFailure 3) }
+        }.GetNewClosure()
+        Fails { Invoke-BloatInstall $f.New $f.Destination $f.Lock $conflict } 'Start menu'
+        Assert (-not (Test-Path -LiteralPath $f.Destination)) 'A conflicting install was left active.'
+        Assert ($f.Commands[$f.Commands.Count - 1] -eq 'new:--unregister') 'The conflicting registration was not rolled back.'
+        Clean $f
+        Install $f $f.New
+        Assert ((Version $f) -eq 'new') 'Install after resolving the conflict failed.'; Clean $f
+    }
     Test 'failed uninstall retains usable old installation' {
         $f = Fixture; Install $f $f.Old; $f.FailUnregister = $true
         Fails { Invoke-BloatUninstall $f.Destination $f.Destination $f.Lock $f.Run } 'Synthetic'

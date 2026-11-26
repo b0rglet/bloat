@@ -83,33 +83,39 @@ std::wstring Shortcut(const WindowsIdentity& id) {
   CoTaskMemFree(programs);
   return result;
 }
-bool OwnedShortcut(const std::wstring& path, const WindowsIdentity& id,
-                   bool same_executable) {
+// What occupies the application's shortcut path. Anything that is not a
+// shortcut carrying this application's identity belongs to someone else: a
+// shortcut of another program, a directory, a link, or a file that does not
+// load as a shortcut. It is never replaced and never deleted.
+enum class ShortcutOwner { kNone, kOther, kThisApplication, kThisExecutable };
+ShortcutOwner OwnerOfShortcut(const std::wstring& path,
+                              const WindowsIdentity& id) {
   const auto attributes = GetFileAttributesW(path.c_str());
   if (attributes == INVALID_FILE_ATTRIBUTES) {
     const auto error = GetLastError();
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
-      return false;
+      return ShortcutOwner::kNone;
     throw StoreFailure(StoreError::kUnavailable);
   }
   if (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
-    throw StoreFailure(StoreError::kUnavailable);
+    return ShortcutOwner::kOther;
   winrt::com_ptr<IShellLinkW> link;
   Check(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
                          IID_PPV_ARGS(link.put())));
-  Check(link.as<IPersistFile>()->Load(path.c_str(), STGM_READ));
+  if (FAILED(link.as<IPersistFile>()->Load(path.c_str(), STGM_READ)))
+    return ShortcutOwner::kOther;
   PROPVARIANT value{};
-  Check(link.as<IPropertyStore>()->GetValue(PKEY_AppUserModel_ID, &value));
+  if (FAILED(link.as<IPropertyStore>()->GetValue(PKEY_AppUserModel_ID, &value)))
+    return ShortcutOwner::kOther;
   const bool owned =
       value.vt == VT_LPWSTR && value.pwszVal && id.app_id == value.pwszVal;
   PropVariantClear(&value);
-  if (!owned) throw StoreFailure(StoreError::kUnavailable);
-  if (same_executable) {
-    wchar_t target[32768]{};
-    Check(link->GetPath(target, 32768, nullptr, SLGP_RAWPATH));
-    if (_wcsicmp(target, Executable().c_str()) != 0) return false;
-  }
-  return true;
+  if (!owned) return ShortcutOwner::kOther;
+  wchar_t target[32768]{};
+  return SUCCEEDED(link->GetPath(target, 32768, nullptr, SLGP_RAWPATH)) &&
+                 _wcsicmp(target, Executable().c_str()) == 0
+             ? ShortcutOwner::kThisExecutable
+             : ShortcutOwner::kThisApplication;
 }
 std::wstring Tag(const std::string& identifier) {
   BYTE digest[32];
@@ -327,7 +333,8 @@ WindowsShell::WindowsShell(
              L"\"" + executable + L"\" -Embedding");
     // Stable per-user shortcut identity, shared across processor architectures.
     const auto shortcut = Shortcut(id);
-    OwnedShortcut(shortcut, id, false);
+    if (OwnerOfShortcut(shortcut, id) == ShortcutOwner::kOther)
+      throw StoreFailure(StoreError::kUnavailable);
     winrt::com_ptr<IShellLinkW> link;
     Check(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
                            IID_PPV_ARGS(link.put())));
@@ -534,8 +541,16 @@ void UnregisterWindowsApplication(const WindowsIdentity& id) {
         RegDeleteTreeW(HKEY_CURRENT_USER, key.c_str()) != ERROR_SUCCESS)
       throw StoreFailure(StoreError::kUnavailable);
   }
+  // Remove only this executable's own shortcut. One that belongs to another
+  // program, or to another copy of this application, is not this copy's to
+  // delete, and its presence must not make removal fail: an installer rolls
+  // back a failed registration by running this.
   const auto shortcut = Shortcut(id);
-  if (OwnedShortcut(shortcut, id, true) && !DeleteFileW(shortcut.c_str()))
+  if (OwnerOfShortcut(shortcut, id) == ShortcutOwner::kThisExecutable &&
+      !DeleteFileW(shortcut.c_str()))
     throw StoreFailure(StoreError::kUnavailable);
+}
+bool ForeignWindowsShortcut(const WindowsIdentity& id) {
+  return OwnerOfShortcut(Shortcut(id), id) == ShortcutOwner::kOther;
 }
 }  // namespace desktop_services

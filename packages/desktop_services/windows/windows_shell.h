@@ -13,6 +13,10 @@ std::string Utf8(const std::wstring& text);
 std::wstring KnownFolder(bool roaming);
 void OpenBrowser(const std::string& url);
 void UnregisterWindowsApplication(const WindowsIdentity& identity);
+// Whether the application's Start Menu shortcut path is taken by something
+// that is not its own shortcut. Registration leaves it alone and therefore
+// cannot provide notifications until the user renames or removes it.
+bool ForeignWindowsShortcut(const WindowsIdentity& identity);
 
 // App identity is supplied by the host, never inferred from an account.
 class WindowsShell {
