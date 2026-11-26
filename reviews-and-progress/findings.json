@@ -40,6 +40,7 @@
       "confirmed": "Re-checked against the code and still accurate.",
       "corrected": "Re-checked and still real; the entry was corrected (see the note).",
       "refuted": "Re-checked and found not to be real.",
+      "fixed": "Re-checked and found fixed by a later commit; \"fixed_in\" names it.",
       "not-rechecked": "Not looked at again in the latest pass."
     }
   },
@@ -51,7 +52,8 @@
     "passes": [
       "First pass at 76b4944: nine reviewers by area plus a lead review of the Dart/Rust C ABI.",
       "Second pass at 245c100: independent re-check of every first-pass finding, and first review of the update 76b4944..245c100, the vendored SDK patch deltas, tooling, tests and documentation.",
-      "Third pass at the verification commit: every entry F001 to F128 was re-checked by a reviewer told to refute it; the result is in \"verification\". Entries from F129 on were found during that pass and have been checked once, unless their evidence says reproduced."
+      "Third pass at the verification commit: every entry F001 to F128 was re-checked by a reviewer told to refute it; the result is in \"verification\". Entries from F129 on were found during that pass and have been checked once, unless their evidence says reproduced.",
+      "Merge re-check at bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1: master commit 72600da801025e24319c7e0b4adf20316d77e4b1 was merged into the review branch. The 15 entries whose code it touched were re-checked against the merged tree (their \"verification.commit\" is the merge) and the commit itself was reviewed, which added 1 entry. The commit fixed no tracked finding. Every other entry keeps its earlier verification; its line numbers still hold because the merge did not change those files. On the merged tree dart analyze, the app tests (1,537) and the bloat_matrix Dart tests passed on Windows; the merge changed no Rust or native build input, so those checks were not repeated."
     ],
     "not_covered": [
       "Unpatched upstream Matrix SDK code, except where a finding led into it.",
@@ -59,7 +61,7 @@
       "The patched SDK crates' own test suites other than matrix-sdk-sqlite, the Windows integration tests and the Windows installer tests were not run."
     ]
   },
-  "next_id": "F143",
+  "next_id": "F144",
   "findings": [
     {
       "id": "F001",
@@ -283,7 +285,7 @@
       "where": [
         "packages/desktop_services/windows/windows_files.cpp:799",
         "packages/desktop_services/windows/windows_files.cpp:846",
-        "apps/bloat/lib/features/media/attachment_view.dart:189",
+        "apps/bloat/lib/features/media/attachment_view.dart:192",
         "packages/bloat_matrix/rust/src/api/media.rs:285",
         "packages/desktop_services/windows/test/windows_services_native_test.cpp:227"
       ],
@@ -292,10 +294,10 @@
       "evidence": "read",
       "evidence_note": "No Zone.Identifier, IAttachmentExecute or quarantine code exists in the repository. macOS is sandboxed and is expected to quarantine files the app creates (not checked at runtime); Linux has no equivalent. An existing native test forbids overwriting a destination that has an alternate stream (windows_services_native_test.cpp:227), so a fix that writes Zone.Identifier must account for that rule.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "No Zone.Identifier, IAttachmentExecute or IZoneIdentifier code exists outside reviews-and-progress (grep); OpenExport/CommitExport publish the bytes by renaming a staging file, and both save dialogs are pre-filled through SetFileName with the sender-controlled name (media.rs only truncates it to 255 characters, Name() only strips directories and rejects CR/LF). Windows-only: the code is windows_files.cpp; macOS quarantine was not checked at runtime and Linux has no equivalent. Interaction with the alternate-stream rule: OpenExport refuses to replace a destination that has any stream other than ::$DATA (windows_files.cpp:846, pinned with a ':fixture' stream at windows_services_native_test.cpp:227-236). ':Zone.Identifier:$DATA' is such a stream, so once Bloat tags its saves, saving over a file Bloat saved earlier would be refused, exactly as overwriting any browser-downloaded file already is today, unless that one stream name is exempted. The publish replaces the whole file including its streams, so the tag has to be written on the staging file before the rename, in both the replace and the new-file branch. A third-pass scratch probe on NTFS that replayed the code's handles showed '<staging>:Zone.Identifier' can be opened for write while the staging handle is open only when the second open passes FILE_SHARE_DELETE (error 32 otherwise), and that the stream then survives the FileRenameInfoEx publish. A fix must also tolerate volumes without named streams (the test already gates on FILE_NAMED_STREAMS), keep refusing other streams so the existing test still holds, add a case for a destination whose only extra stream is Zone.Identifier, and let Bloat rather than the Matrix-independent plugin say which exports are remote content, because history exports and licence saves use the same API."
+        "note": "The Windows export code is not part of the merge: OpenExport and CommitExport still publish by renaming a staging file, and git grep finds no Zone.Identifier, IAttachmentExecute or IZoneIdentifier code outside reviews-and-progress. Both save dialogs are still pre-filled through SetFileName with the sender-chosen name (windows_files.cpp:979, 1063). In attachment_view.dart the commit only added an optional Forward item to the image context menu; the streamed Save still calls beginFileSave(attachment.name), which moved from line 189 to 192. No other change."
       },
       "status": "open",
       "fixed_in": null,
@@ -316,17 +318,17 @@
         "packages/desktop_services/windows/windows_files.cpp:934",
         "packages/desktop_services/windows/windows_files.cpp:940",
         "packages/desktop_services/windows/test/windows_services_native_test.cpp:147",
-        "apps/bloat/lib/features/media/attachment_view.dart:294"
+        "apps/bloat/lib/features/media/attachment_view.dart:297"
       ],
       "claim": "The replace branch of CommitExport uses SetFileInformationByHandle(FileRenameInfoEx) with FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS and has no fallback.",
       "scenario": "Saving over an existing file in a location whose filesystem does not support that call fails at commit; for a streamed attachment that is after the whole download has been written to the staging file. The plugin reports 'The completed file could not replace the selected destination.', but the save UIs discard that text and show 'Could not save the attachment. Try again.' (or the image and export equivalents), and retrying the same name fails again. The original is kept and a new file name works.",
       "evidence": "reproduced",
       "evidence_note": "A standalone probe replayed the same Win32 call, SetFileInformationByHandle(FileRenameInfoEx) with FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS on the staging handle while the destination handle stays open: it succeeds on NTFS (re-run in the third pass with the code's access and share modes) and failed with error 87 on the WSL share (9P) for every flag combination, while the classic FileRenameInfo worked there when the destination was not held open. exFAT, FAT and SMB were not available to test. Only the rename was replayed: OpenExport, which runs before CommitExport, also enumerates streams and compares DACLs and may refuse first with a different message on some shares, so the end-to-end result on 9P is not established.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
-        "verdict": "corrected",
-        "note": "The evidence_note's description of the call matches the code: the replace branch of CommitExport calls SetFileInformationByHandle on the staging handle with FileRenameInfoEx and a FILE_RENAME_INFO whose Flags are REPLACE_IF_EXISTS | POSIX_SEMANTICS, a null RootDirectory and the full destination path, while the destination handle from OpenExport is still open, and throws with no fallback. Two corrections: the DACL and stream checks that the note places 'in the same function' are in OpenExport, which runs before CommitExport and was not replayed by the probe; and the quoted plugin message never reaches the user, because the attachment, image and history-export save UIs all substitute a generic 'Try again' text. Windows-only (windows_files.cpp). I re-ran the NTFS half in a scratch Dart FFI probe (the rename succeeded) and did not touch the WSL share."
+        "verdict": "confirmed",
+        "note": "CommitExport's replace branch is unchanged: SetFileInformationByHandle(FileRenameInfoEx) with REPLACE_IF_EXISTS | POSIX_SEMANTICS and no fallback (windows_files.cpp:927-940). AttachmentView._download still turns every save error that is not a ChatFailure into 'Could not save the attachment. Try again.' (moved from line 294 to 297); the commit did not touch that catch, the image-menu catch (now line 436), ImageViewer or the history export dialog. Read only, the probe was not re-run."
       },
       "status": "open",
       "fixed_in": null,
@@ -347,7 +349,7 @@
       ],
       "windows_only": false,
       "where": [
-        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:279",
+        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:282",
         "packages/bloat_matrix/rust/src/api/conversation_tools.rs:158",
         "packages/bloat_matrix/rust/src/api/conversation_tools.rs:209"
       ],
@@ -356,10 +358,10 @@
       "evidence": "read",
       "evidence_note": "Dart and Rust paths read by two reviewers. Not exercised against a server. No test covers a restricted room.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "The policy view prints the current rule but offers only invite, knock and public; _setPolicy passes the displayed rule as the expected value, so the compare-and-set accepts 'restricted' or 'knock_restricted'. change_room_policy admits only invite/public/knock and sends {join_rule: value}, with no allow list, and no other code in the app writes m.room.join_rules. The dialog is reached from the shared room details page on every platform."
+        "note": "_policy still offers only invite, knock and public and passes the displayed rule as the expected value (option loop moved from line 279 to 282, handler at 286); change_room_policy still accepts only those three values and sends {join_rule: value} without an allow list. In this dialog the commit changed only the pins branch (canPin through RoomPinsBackend). In room_dialogs.dart it moved the Pinned messages row out of the ConversationToolsBackend block; the Access and permissions row is still inside it (room_dialogs.dart:432). The new cases in conversation_tools_test.dart cover forwarding and pins, so there is still no test for a restricted room."
       },
       "status": "open",
       "fixed_in": null,
@@ -543,17 +545,17 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/media_store.rs:630",
         "packages/bloat_matrix/rust/src/api/media_transfer.rs:196",
         "packages/bloat_matrix/rust/src/api/media.rs:290",
-        "apps/bloat/lib/features/media/attachment_view.dart:694"
+        "apps/bloat/lib/features/media/attachment_view.dart:706"
       ],
       "claim": "create_media_upload_progress_info sizes an upload with media_store.get_media_content. The patched store returns None for chunked objects, so the size is 0 and every progress update is 0/0. The composer always uses the streamed (chunked) path.",
       "scenario": "Every attachment the app sends shows an indeterminate progress bar for the whole upload.",
       "evidence": "read",
       "evidence_note": "Chain read from SDK to adapter to Dart by two reviewers. The only progress assertion in tooling uses the buffered path the app does not use.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "Traced from create_media_upload_progress_info to the bar. The patched get_media_content_inner excludes rows that have a media_chunked entry (a store test pins None for a sealed chunked object), so bytes is 0, estimate_media_upload_progress returns 0/0 for every update and the final update is 0/0 as well; no thumbnail is queued, so the offsets are 0/0 too. The composer always takes sendAttachmentStream (NativeBackend implements MediaTransferBackend), which stages chunked media and calls send_attachment_from_cache; the Dart bar passes value null when total is 0. The only progress assertion (tool/matrix_process_tests.dart:586) drives the buffered send_attachment path."
+        "note": "The Rust chain is not part of the merge and reads as recorded: create_media_upload_progress_info sizes the upload with get_media_content, whose query excludes rows that have a media_chunked entry, and the composer path queues with send_attachment_from_cache. The Dart bar still passes value null when total is 0 (BloatProgress moved from line 694 to 706; the sidebar copy is at 892). The commit's forwarding work adds no upload in the real backend: native forward_message re-queues the existing content, and the upload-based forward exists only in the offline preview backend."
       },
       "status": "open",
       "fixed_in": null,
@@ -585,10 +587,10 @@
       "evidence": "read",
       "evidence_note": "Third pass, whole path read: chat_controller.dart backendForMessage and _threadMessages, polls.rs end_poll, message_actions.rs message_target, threads.rs open_thread_timeline (Thread focus unless opened at an event), Timeline::send, the patched early return, aggregator.rs routing, the room task's focus check and init_with_thread_root. Not run against a server.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
-        "verdict": "corrected",
-        "note": "Settled from the code; the open question is answered. ChatController.backendForMessage sends a root's actions to the main pane only when the root row was borrowed from it; once the thread is loaded to its start the root row belongs to the thread timeline, end_poll resolves it against that view's own active timeline (TimelineFocus::Thread) and sends through it. The patched aggregation ignores a closure while send_state is Some (also once Sent), the event cache routes a relation to a thread only if its target has an m.thread relation, and the room-update task ignores timeline diffs for a thread focus, so the echo never arrives. Evidence raised to read; scenario and claim made precise."
+        "verdict": "confirmed",
+        "note": "Not affected. Ending a poll is a PollCard action routed through ChatController.backendForMessage, which is unchanged and still at line 308; the commit added canForwardMessage directly below it and switched forwardMessage to the narrower MessageForwardingBackend type, nothing in poll routing. The message-menu regrouping does not contain poll actions. The vendored SDK files and polls.rs are not in the merge; re-read the patched early return (aggregations.rs:341), the thread routing (aggregator.rs:93), the focus check (tasks.rs:277) and end_poll (polls.rs:173)."
       },
       "status": "open",
       "fixed_in": null,
@@ -1040,7 +1042,7 @@
         "packages/bloat_matrix/rust/src/api/security.rs:244",
         "packages/bloat_matrix/rust/src/api/security.rs:258",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/room/mod.rs:1199",
-        "apps/bloat/lib/features/timeline/message_actions.dart:255",
+        "apps/bloat/lib/features/timeline/message_actions.dart:269",
         "apps/bloat/lib/features/account/user_verification.dart:338"
       ],
       "claim": "shares_joined_room falls back to room.get_member (a full /members sync for rooms not yet member-synced) for every room where the user is unknown, sequentially, with no cap or deadline.",
@@ -1048,10 +1050,10 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; reachable only from the message menu, not the member list.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "shares_joined_room first checks get_member_no_sync in every joined room, then calls room.get_member for each room where the user was unknown; get_member runs sync_members, a /members request (60 s timeout, 3 tries) for every room not yet marked member-synced, one after another with no cap. It only runs after ensure_user_verification_ready passes. The member-list button is shown for joined members only, who are found in the cache pass, so the slow path is reached from the message menu and the message security dialog."
+        "note": "The commit regrouped the message menu but kept this item: Verify user is still built from canVerifyUser(accountBackend, senderId) (message_actions.dart:162, now in the group with User actions and Message security) and still opens showUserVerification (handler moved from line 255 to 269). On iOS it is still listed under More in MobileMessageMenu. shares_joined_room and Room::get_member are unchanged, and the message security dialog's button (user_verification.dart:338) remains the second entry point."
       },
       "status": "open",
       "fixed_in": null,
@@ -1216,17 +1218,17 @@
         "packages/bloat_matrix/rust/src/api/media.rs:675",
         "packages/bloat_matrix/rust/src/api/media_transfer.rs:259",
         "packages/desktop_services/windows/windows_files.cpp:77",
-        "apps/bloat/lib/features/media/attachment_view.dart:189"
+        "apps/bloat/lib/features/media/attachment_view.dart:192"
       ],
       "claim": "Incoming attachment names are truncated to 255 characters; outgoing names reject control characters and separators. Bidi overrides and double extensions reach the attachment label and the native Save dialog.",
-      "scenario": "A sender names a file 'photo\\u202Egpj.exe': the label and the suggested save name look like a JPEG. A name with CR/LF or over 255 UTF-16 units makes Save fail with 'Invalid file name' on Windows.",
+      "scenario": "A sender names a file 'photo\\u202Egpj.exe': the label and the suggested save name look like a JPEG. On Windows a name that contains CR/LF or is longer than 255 UTF-16 units cannot be saved at all: the plugin rejects it before the Save dialog opens (internally 'Invalid file name.', returned to Dart as 'The file operation could not start.') and the app shows only 'Could not save the attachment. Try again.' or the image equivalent, so retrying fails the same way.",
       "evidence": "read",
       "evidence_note": "One reviewer; dialog rendering not checked.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
-        "verdict": "confirmed",
-        "note": "attachment() takes filename() (the filename or the body) and only keeps the first 255 characters; the Dart adapter and attachment view pass it unchanged to the label and to beginFileSave. Both upload entry points reject control characters and separators, so the asymmetry is as stated. The Windows Name() helper strips to the last path component and throws 'Invalid file name.' for more than 255 UTF-16 units or CR/LF (255 characters can exceed 255 units); macOS and Linux set the suggested name from the last path component without further filtering. Dialog rendering of bidi overrides was not checked."
+        "verdict": "corrected",
+        "note": "The finding stands and the commit did not change it: Rust still only truncates incoming names to 255 characters (media.rs:285) while both upload entry points reject control characters and separators, and AttachmentView still passes attachment.name unchanged to beginFileSave (moved from line 189 to 192), saveAttachment (276) and saveImage (420). The new image-menu Forward item re-sends the incoming content with its name as received, which the message menu already allowed. One wording correction that is not caused by the commit: the user never sees 'Invalid file name'. Name() throws that before the dialog opens, the Windows handler's catch-all replaces it with 'The file operation could not start.' (desktop_services_windows.cpp:467-473 for the streamed save, 502-510 for the buffered one), and the app then shows its generic save text (attachment_view.dart:297, 436). The scenario's second sentence is corrected accordingly."
       },
       "status": "open",
       "fixed_in": null,
@@ -1577,21 +1579,21 @@
       ],
       "windows_only": false,
       "where": [
-        "apps/bloat/lib/core/chat_controller.dart:2597",
-        "apps/bloat/lib/core/chat_controller.dart:2699",
-        "apps/bloat/lib/core/chat_controller.dart:2650",
-        "apps/bloat/lib/core/chat_controller.dart:2662",
-        "apps/bloat/lib/core/chat_controller.dart:557"
+        "apps/bloat/lib/core/chat_controller.dart:2602",
+        "apps/bloat/lib/core/chat_controller.dart:2704",
+        "apps/bloat/lib/core/chat_controller.dart:2655",
+        "apps/bloat/lib/core/chat_controller.dart:2667",
+        "apps/bloat/lib/core/chat_controller.dart:562"
       ],
       "claim": "_performRoomAction de-duplicates on (key, operation); joinRoom, startDirectMessage and createConversation use fixed keys whatever the target, so a second call returns the first call's future.",
       "scenario": "/join #b typed in another composer during a slow federated /join #a: the second reports success, its draft is cleared, and #b is never joined. A single composer or dialog cannot issue the second request.",
       "evidence": "read",
       "evidence_note": "Two independent reads; downgraded from P2 because a second entry point is needed.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "_performRoomAction returns the pending future when the key and operation match; joinRoom ('join-room'), startDirectMessage ('new-dm') and createConversation/createPrivateRoom ('create-room') use fixed keys, and the slash-command path then acknowledges the second draft. One composer cannot double-submit (beginSubmission is per draft key), but the same pane after switching rooms, the thread pane (it delegates to the parent controller) or a dialog can issue the second request."
+        "note": "The commit added five lines near the top of chat_controller.dart (canForwardMessage) and changed only the type test in forwardMessage, so every recorded line moved by five and the logic is the same: _performRoomAction returns the pending future when key and operation match (2597 to 2602); joinRoom ('join-room', 2704), startDirectMessage ('new-dm', 2655) and createConversation ('create-room', 2667; createPrivateRoom at 2694) keep fixed keys; the /join slash command still calls joinRoom and then acknowledges the draft (562, 573)."
       },
       "status": "open",
       "fixed_in": null,
@@ -1681,19 +1683,19 @@
       ],
       "windows_only": false,
       "where": [
-        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:283",
-        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:298",
-        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:258"
+        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:286",
+        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:301",
+        "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:261"
       ],
       "claim": "Each option button calls _setPolicy directly, with no confirmation for public or world_readable.",
       "scenario": "A mis-click opens an invite-only room to anyone until someone reverts it. See F009 for the restricted-room case that cannot be reverted.",
       "evidence": "read",
       "evidence_note": "Two independent reads. Buttons need the required power level and the write is compare-and-set.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "Each join-rule and history-visibility option is a button whose handler calls _setPolicy directly; _save shows no confirmation. The buttons are built only when the power level allows the state event and the Rust write is compare-and-set against the displayed value."
+        "note": "Each join-rule and history-visibility option still calls _setPolicy directly and _save shows no confirmation; the three recorded lines moved by three (283 to 286, 298 to 301, 258 to 261) because the commit added the pinTools getter and the canPin field above them. The commit changed only the pins branch of this dialog."
       },
       "status": "open",
       "fixed_in": null,
@@ -1747,8 +1749,8 @@
       "windows_only": false,
       "platform_note": "The warning is visible on desktop; on iOS the stale entry persists silently (see F020).",
       "where": [
-        "apps/bloat/lib/core/chat_controller.dart:922",
-        "apps/bloat/lib/core/chat_controller.dart:2752",
+        "apps/bloat/lib/core/chat_controller.dart:927",
+        "apps/bloat/lib/core/chat_controller.dart:2757",
         "apps/bloat/lib/core/read_coordinator.dart:434",
         "packages/bloat_matrix/rust/src/api/session.rs:926"
       ],
@@ -1757,10 +1759,10 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. No test covers a remote leave with pending thread reads.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "The online room-list branch prunes the conversation cache, _roomThreadViews, _threadOverviewPages and reads.progress for rooms no longer joined but leaves threadReads; only leaveRoom removes them, and nothing validates restored threadReads. mark_thread_read then fails in ChatSession::room with a non-retryable RoomUnavailable, which ReadCoordinator records in _blocked and publishes as the warning; Retry clears and re-blocks it, and the entry is persisted in the workspace."
+        "note": "The online room-list branch still prunes the conversation cache, _roomThreadViews, _threadOverviewPages and reads.progress for rooms no longer joined and leaves threadReads alone (922 to 927); only leaveRoom removes them (2752 to 2757). The commit only shifted these lines by five. read_coordinator.dart (warning text at 434) and session.rs (RoomUnavailable at 926) are not in the merge."
       },
       "status": "open",
       "fixed_in": null,
@@ -1883,7 +1885,7 @@
       "where": [
         "apps/bloat/lib/features/timeline/member_avatars.dart:71",
         "apps/bloat/lib/features/rooms/space_avatar.dart:86",
-        "apps/bloat/lib/features/media/attachment_view.dart:313",
+        "apps/bloat/lib/features/media/attachment_view.dart:316",
         "packages/bloat_matrix/rust/src/api/rooms.rs:224"
       ],
       "claim": "Avatars go straight to Image.memory with a decode-size hint; attachments first check the encoded dimensions (at most 8192 per side and 16.7 megapixels).",
@@ -1891,10 +1893,10 @@
       "evidence": "read",
       "evidence_note": "Gap confirmed twice; exploitability not verified (bytes are capped at 1 MiB and come from the thumbnail endpoint).",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "MemberAvatar and the Space icon pass the thumbnail bytes straight to Image.memory with cacheWidth/cacheHeight; only AttachmentView calls _validateImage (ImageDescriptor, at most 8192 per side and 16,777,216 pixels). Rust caps both thumbnails at 1 MiB and returns the server's bytes unmodified. MemberAvatar is also the sender avatar in every message row. Whether the engine performs a full-size decode for a declared-huge image was not verified."
+        "note": "MemberAvatar and the Space icon still pass thumbnail bytes straight to Image.memory with cacheWidth/cacheHeight; only AttachmentView runs _validateImage (at most 8192 per side and 16,777,216 pixels), which the commit did not change and which moved from line 313 to 316. The avatar files and rooms.rs are not in the merge."
       },
       "status": "open",
       "fixed_in": null,
@@ -1951,17 +1953,17 @@
       "where": [
         "apps/bloat/lib/features/timeline/message_text.dart:183",
         "apps/bloat/lib/features/rooms/message_link_dialog.dart:156",
-        "apps/bloat/lib/core/chat_controller.dart:1900"
+        "apps/bloat/lib/core/chat_controller.dart:1905"
       ],
       "claim": "HTML anchors to web links get the real host appended to a mismatching label and mentions replace an ID-like caption, but Matrix room and message links get neither; the join prompt shows only the resolved opaque room ID.",
       "scenario": "An anchor labelled #official-support:matrix.org pointing at another room renders with that label; the prompt 'Join linked room? !AbCd...' cannot be told apart from the labelled room.",
       "evidence": "read",
       "evidence_note": "One reviewer; hardening, the join confirmation is always shown.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "confirmed",
-        "note": "_link appends the host only for non-Matrix links (the shown label is unchanged when matrix is true) and replaces ID-like captions only for user mentions; a room or message permalink keeps any anchor label. _chooseLinkAccount shows only target.roomId, the ID returned by resolveMessageLink. A link to an already joined room navigates without a prompt."
+        "note": "Not affected. message_text.dart and message_link_dialog.dart are not in the merge: _link still appends the host only for non-Matrix links and the join prompt still shows only the resolved room ID. In chat_controller.dart the confirmJoin call moved from line 1900 to 1905 with no change to the link flow."
       },
       "status": "open",
       "fixed_in": null,
@@ -2845,10 +2847,10 @@
       "evidence": "read",
       "evidence_note": "One reviewer. Dart's recursive delete of <support>/idle-probe/.. and <support>/idle-probe/../accounts was run on Windows in a scratch directory (again in the third pass): both delete outside the probe folder. Not run on macOS or Linux, and no probe was launched. The host tools always generate a random run ID.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
-        "verdict": "corrected",
-        "note": "Real. Counts corrected: three probes (idle, retention, startup) and four integration tests use BLOAT_TEST_RUN unvalidated, and browser_login_test does the same with BLOAT_OAUTH_RUN. The probe deletes its root in a finally block, so even a run whose login fails deletes; the storage plugin accepts keys containing '/' or '..', so vault.delete() does not stop it. A scratch run on Windows confirmed that '..' removes the whole directory and '../accounts' the account stores; on macOS and Linux '..' resolves only if an idle-probe folder already exists (not run)."
+        "verdict": "confirmed",
+        "note": "The commit changed one finder in local_matrix_test.dart (line 1121, the emoji picker is now found by its semantics label). The run ID is still read unvalidated at line 73 and the root is still deleted recursively at line 205; the 16-hex check at line 85 applies only to older run folders. The probes and browser_login_test are not in the merge."
       },
       "status": "open",
       "fixed_in": null,
@@ -3485,7 +3487,7 @@
       ],
       "windows_only": false,
       "where": [
-        "apps/bloat/lib/features/media/attachment_view.dart:313",
+        "apps/bloat/lib/features/media/attachment_view.dart:316",
         "apps/bloat/test/image_viewer_test.dart:110",
         "apps/bloat/test/media_test.dart:704"
       ],
@@ -3494,10 +3496,10 @@
       "evidence": "read",
       "evidence_note": "One reviewer, rated plausible; not observed in this review's runs.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
         "verdict": "refuted",
-        "note": "Nothing awaited before the Image widget is built depends on wall-clock time. AttachmentView._validateImage awaits only ImmutableBuffer.fromUint8List and ImageDescriptor.encoded, and the pinned engine (Flutter 3.50.1: immutable_buffer.cc:41, image_descriptor.cc:130) invokes both callbacks synchronously on the UI thread, so they complete in microtasks that pump() flushes under FakeAsync; frame decoding starts only after the widget exists and is asserted in one place (media_test.dart:733), which waits on the ImageStream for up to 5 s rather than a fixed sleep. The sleeps are redundant on every host, including Windows, and cannot produce 'found 0 widgets'."
+        "note": "Still not a real issue; the invalid status holds after the merge. The commit did not touch _download or _validateImage (now at line 316), which still awaits only ImmutableBuffer.fromUint8List and ImageDescriptor.encoded; I re-read the pinned engine (Flutter 3.50.1 immutable_buffer.cc:41 and image_descriptor.cc:130) and both invoke their callback synchronously. The Forward branch added to _imageMenu returns before any image work. The steps added to image_viewer_test.dart (lines 160-165) use pumpAndSettle only and add no sleep; the existing sleeps at lines 110 and 148 are unchanged, as is media_test.dart, whose resolution reference (line 733) is still correct."
       },
       "status": "invalid",
       "fixed_in": null,
@@ -4176,7 +4178,7 @@
       "verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
-        "verdict": "confirmed",
+        "verdict": "refuted",
         "note": "The entry, including its invalid status and reason, is accurate. In the repository: verify_native.dart calls buildVerified(rebuild: true), which skips the Dart artifact cache and always calls buildSource; buildSource's Apple branch does not read `rebuild` and runs `nix develop .#apple --command dnix-apple-build`, so whether it recompiles is decided by dnix, pinned in flake.lock at 2fd2ed73 and not part of this repository. A clean checkout of that exact revision in the local pub cache (nix/apple-rust.sh:86-87, 109-113, 165-177) copies sources into a mktemp directory, builds with --target-dir inside it, copies the dylib out and deletes the directory, and its RUSTC_WRAPPER is a fixed-host shim rather than a compile cache. The same branch also serves the three iOS targets."
       },
       "status": "invalid",
@@ -4493,8 +4495,8 @@
       "platform_note": "The refusal is Windows-only. The plugin's explanatory message is discarded in shared Dart code, which also affects error text on macOS and Linux.",
       "where": [
         "packages/desktop_services/windows/windows_files.cpp:846",
-        "apps/bloat/lib/features/media/attachment_view.dart:294",
-        "apps/bloat/lib/features/media/attachment_view.dart:424",
+        "apps/bloat/lib/features/media/attachment_view.dart:297",
+        "apps/bloat/lib/features/media/attachment_view.dart:436",
         "apps/bloat/lib/features/search/history_export_dialog.dart:143"
       ],
       "claim": "OpenExport refuses to replace a destination that has any stream other than the default data stream. Every file downloaded by a browser or mail client carries Zone.Identifier. The plugin's 'Choose another filename' message is dropped by the callers, which show a generic 'Try again'.",
@@ -4502,10 +4504,10 @@
       "evidence": "read",
       "evidence_note": "One reviewer, by reading; found during the third pass. Not run. Interacts with F007: a fix that writes Zone.Identifier must exempt that stream here.",
       "verification": {
-        "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
-        "verdict": "not-rechecked",
-        "note": ""
+        "verdict": "confirmed",
+        "note": "First full check of this entry (its earlier verification was not-rechecked). OpenExport still refuses to replace a destination with any stream other than ::$DATA, with 'This destination has additional file streams. Choose another filename.' (windows_files.cpp:846-848, pinned by windows_services_native_test.cpp:227-236), and the Windows handler passes that text to Dart (desktop_services_windows.cpp:460, 494). The app drops it: AttachmentView._download shows 'Could not save the attachment. Try again.' for every save error that is not a ChatFailure (moved from line 294 to 297), the image menu shows 'Could not save the image. Try again.' (moved from 424 to 436), and ImageViewer (image_viewer.dart:85) and the history export do the same. The commit added a Forward item to the image menu and left the save and error branches unchanged. Read only, not run."
       },
       "status": "open",
       "fixed_in": null,
@@ -4686,6 +4688,41 @@
         "date": "2026-11-25",
         "verdict": "not-rechecked",
         "note": ""
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "updated": "2026-11-25"
+    },
+    {
+      "id": "F143",
+      "title": "No test runs the inline-image Forward wiring in the conversation view",
+      "severity": "P3",
+      "kind": "test-gap",
+      "area": "app/timeline",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios"
+      ],
+      "windows_only": false,
+      "platform_note": "The image menu opens on a secondary click, Shift+F10 or the context-menu key, so on iOS it needs a pointer or hardware keyboard.",
+      "where": [
+        "apps/bloat/lib/features/timeline/conversation_view.dart:736",
+        "apps/bloat/lib/features/media/attachment_view.dart:402",
+        "apps/bloat/lib/core/chat_controller.dart:315",
+        "apps/bloat/test/image_viewer_test.dart:129"
+      ],
+      "claim": "The commit adds Forward to the inline image menu. The only production code that supplies the callback is the row builder in ConversationView, which decides whether the item is offered (the row has an attachment and ChatController.canForwardMessage accepts it) and which controller, room and message the forwarding dialog receives. The only test of the new item builds AttachmentView on its own with a counting stub, so neither that gate nor those arguments are executed by any test. Forwarding from the message menu is tested, but through MessageActions, which is a different caller.",
+      "scenario": "A later change makes the row builder pass the main pane's controller for a row shown in a thread pane, or offer the item on a row canForwardMessage rejects: the dialog then resolves the row against the wrong timeline or fails on Forward, and every existing test still passes.",
+      "evidence": "read",
+      "evidence_note": "Searched apps/bloat/test and apps/bloat/integration_test for onForward, canForwardMessage and the Forward menu label: only image_viewer_test.dart (stub callback on a bare AttachmentView) and conversation_tools_test.dart (message menu through MessageActions) match. media_revision_test.dart opens the image menu inside a ConversationView but with a backend that cannot forward, and asserts only Copy and Save. The wiring itself traced correctly today for main-pane rows, thread-pane rows and a thread root that came from the parent pane. Tests were not run. Introduced by 72600da, which added the callback and its only caller.",
+      "verification": {
+        "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
+        "date": "2026-11-25",
+        "verdict": "confirmed",
+        "note": "Found in the review of merged master commit 72600da801025e24319c7e0b4adf20316d77e4b1. A second reviewer repeated the search of the tests and read the call site."
       },
       "status": "open",
       "fixed_in": null,
