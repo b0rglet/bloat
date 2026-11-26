@@ -357,6 +357,12 @@ Future<void> main(List<String> arguments) => toolMain(() async {
   if (!['core', 'desktop', 'smoke', 'all'].contains(suite)) {
     throw const ToolFailure('Choose core, desktop, smoke or all.', exitCode: 2);
   }
+  // The smoke test otherwise treats every host but macOS as Linux.
+  if (suite == 'smoke' && !Platform.isMacOS && !Platform.isLinux) {
+    throw const ToolFailure(
+      'The Matrix smoke suite currently targets macOS and Linux.',
+    );
+  }
   Future<void> execute() async {
     if (suite == 'all') {
       await run(['dart', 'analyze']);
