@@ -8,9 +8,9 @@ import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
-import 'package:yaml/yaml.dart';
 
 import 'lib/build_tools.dart';
+import 'lib/nsis.dart' show NsisFailure, workspaceWslDistribution;
 import 'lib/tool_runtime.dart' show ToolFailure;
 import 'package_windows.dart';
 
@@ -130,19 +130,11 @@ String _digest(Object value) =>
     sha256.convert(utf8.encode(jsonEncode(value))).toString();
 
 String? _distribution(Directory root) {
-  final pubspec =
-      loadYaml(File('${root.path}/pubspec.yaml').readAsStringSync()) as Map;
-  final value = (pubspec['hooks'] as Map?)?['user_defines'] as Map?;
-  final setting = (value?['bloat_matrix'] as Map?)?['wsl_distribution'];
-  if (setting == null) return null;
-  if (setting is! String ||
-      setting.trim().isEmpty ||
-      setting.contains('\u0000')) {
-    throw const ToolFailure(
-      'Invalid bloat_matrix wsl_distribution hook setting.',
-    );
+  try {
+    return workspaceWslDistribution(root);
+  } on NsisFailure catch (error) {
+    throw ToolFailure(error.message);
   }
-  return setting.trim();
 }
 
 Future<List<Map<String, Object>>> _fixtures(
@@ -388,6 +380,7 @@ Future<Directory> validateWindows({
         architecture,
         '--output',
         '${output.path}/candidate',
+        if (distribution != null) ...['--wsl-distribution', distribution!],
       ]);
       await stage('candidate', () async {
         final manifest = jsonDecode(
@@ -396,14 +389,22 @@ Future<Directory> validateWindows({
         final archive = File(
           '${output.path}/candidate/bloat-windows-$architecture.zip',
         );
+        final setup = File(
+          '${output.path}/candidate/bloat-windows-$architecture-setup.exe',
+        );
         final hash = sha256.convert(await archive.readAsBytes()).toString();
+        final setupHash = sha256.convert(await setup.readAsBytes()).toString();
+        final installer = manifest['installer'];
         if (manifest['architecture'] != architecture ||
-            manifest['archive_sha256'] != hash) {
+            manifest['archive_sha256'] != hash ||
+            installer is! Map ||
+            installer['sha256'] != setupHash) {
           throw const ToolFailure(
             'Candidate manifest/architecture/hash mismatch.',
           );
         }
         report['candidate_sha256'] = hash;
+        report['installer_sha256'] = setupHash;
         if (_digest(await _source(tools)) != _digest(source)) {
           throw const ToolFailure(
             'Checkout changed during validation. Review the changes and rerun.',

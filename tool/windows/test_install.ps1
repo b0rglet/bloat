@@ -21,10 +21,12 @@ function Write-Manifest {
     [IO.File]::WriteAllText((Join-Path $Directory 'bloat-install.json'), ($Manifest | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
 }
 function Candidate {
-    param([string]$Directory, [string]$Version)
+    param([string]$Directory, [string]$Version, [switch]$Uninstaller)
     $null = [IO.Directory]::CreateDirectory((Join-Path $Directory 'data/flutter_assets'))
     $files = [ordered]@{}
-    foreach ($name in @('bloat.exe', 'bloat_core.dll', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/font with spaces.ttf', 'install.ps1', 'uninstall.ps1', 'install_lib.ps1')) {
+    $names = @('bloat.exe', 'bloat_core.dll', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/font with spaces.ttf', 'install.ps1', 'uninstall.ps1', 'install_lib.ps1')
+    if ($Uninstaller) { $names += 'uninstall.exe' }
+    foreach ($name in $names) {
         $path = Join-Path $Directory $name
         [IO.File]::WriteAllText($path, $Version, (New-Object Text.UTF8Encoding($false)))
         $files[$name] = @{ size = (Get-Item -LiteralPath $path).Length; sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
@@ -90,6 +92,43 @@ try {
         Invoke-BloatUninstall $f.Destination $f.Destination $f.Lock $f.Run
         Assert (-not (Test-Path -LiteralPath $f.Destination)) 'Uninstall left application files.'
         Clean $f
+    }
+    Test 'NSIS candidate installs and removes its uninstaller as an owned file' {
+        $f = Fixture
+        $nsis = Candidate (Join-Path $root ([Guid]::NewGuid().ToString('N'))) 'nsis' -Uninstaller
+        Install $f $f.Old
+        Install $f $nsis
+        Assert (Test-Path -LiteralPath (Join-Path $f.Destination 'uninstall.exe')) 'Uninstaller was not installed.'
+        Install $f $f.New
+        Assert (-not (Test-Path -LiteralPath (Join-Path $f.Destination 'uninstall.exe'))) 'Upgrade kept the previous uninstaller.'
+        Install $f $nsis
+        Invoke-BloatUninstall $f.Destination $f.Destination $f.Lock $f.Run
+        Assert (-not (Test-Path -LiteralPath $f.Destination)) 'Uninstall left application files.'
+        Assert (@($f.Commands | Where-Object { $_ -eq 'nsis:--unregister' }).Count -eq 1) 'Uninstaller installation was not unregistered.'
+        Clean $f
+    }
+    Test 'Installed apps entry only points at the NSIS uninstaller' {
+        $f = Fixture
+        Assert ($null -eq (Get-BloatUninstallValues (Read-BloatInstallation $f.Old) '1.0.0+1' 'Publisher')) 'Script-only installation got an entry.'
+        $nsis = Read-BloatInstallation (Candidate (Join-Path $root ([Guid]::NewGuid().ToString('N'))) 'nsis' -Uninstaller)
+        $values = Get-BloatUninstallValues $nsis '1.2.3+4' 'dev.slopbot'
+        $uninstaller = '"' + (Join-Path $nsis.Root 'uninstall.exe') + '"'
+        Assert ($values.UninstallString -eq $uninstaller) 'Wrong uninstall command.'
+        Assert ($values.QuietUninstallString -eq ($uninstaller + ' /S')) 'Wrong quiet uninstall command.'
+        Assert ($values.InstallLocation -eq $nsis.Root) 'Wrong installation location.'
+        Assert ($values.DisplayIcon -eq (Join-Path $nsis.Root 'bloat.exe')) 'Wrong icon.'
+        Assert ($values.DisplayVersion -eq '1.2.3+4' -and $values.Publisher -eq 'dev.slopbot') 'Wrong version metadata.'
+        Assert ($values.NoModify -is [int] -and $values.NoRepair -is [int] -and $values.EstimatedSize -ge 1) 'Wrong DWORD values.'
+        $unversioned = Get-BloatUninstallValues $nsis '' $null
+        Assert (-not $unversioned.Contains('DisplayVersion') -and -not $unversioned.Contains('Publisher')) 'Empty metadata was written.'
+    }
+    Test 'Installed apps entry ownership follows the installation directory' {
+        $location = Join-Path ([IO.Path]::GetTempPath()) 'Programs/Bloat'
+        Assert ((Get-BloatUninstallOwner $null $location) -eq 'absent') 'Missing entry was claimed.'
+        Assert ((Get-BloatUninstallOwner ([pscustomobject]@{ InstallLocation = $location.ToUpperInvariant() + '\' }) $location) -eq 'owned') 'Own entry was not recognized.'
+        Assert ((Get-BloatUninstallOwner ([pscustomobject]@{ InstallLocation = $location + '.previous' }) $location) -eq 'foreign') 'Another directory was claimed.'
+        Assert ((Get-BloatUninstallOwner ([pscustomobject]@{ DisplayName = 'Bloat' }) $location) -eq 'foreign') 'Entry without location was claimed.'
+        Assert ((Get-BloatUninstallOwner ([pscustomobject]@{ InstallLocation = 7 }) $location) -eq 'foreign') 'Non-string location was claimed.'
     }
     Test 'failed upgrade restores files and registration' {
         $f = Fixture; Install $f $f.Old; $f.FailRegister = 'new'

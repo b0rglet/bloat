@@ -27,7 +27,7 @@ acceptance is recorded separately from implementation and compilation.
 | Preferences | Bloat's five notification settings persisted through its app channel, with the existing defaults |
 | Files | Native multi-file/save dialogs, file/image clipboard, WIC PNG normalization, OLE file/virtual-file drops, bounded payloads and captured destination revisions |
 | Window | Focus/visibility events, show/close, Windows 11 caption appearance, taskbar badge, checked-close coordination |
-| Distribution | Owned registration/removal commands, per-user installation scripts, local MSVC runtime bundling, architecture/hash/import checks and candidate ZIP manifests |
+| Distribution | Owned registration/removal commands, per-user installation scripts, pinned-NSIS setup and uninstaller, Installed apps entry, local MSVC runtime bundling, architecture/hash/import/version checks and candidate ZIP/setup manifests |
 
 The reusable code lives in `packages/desktop_services/windows`. Bloat explicitly
 constructs `WindowsDesktopServices` in its runner, sharing the primary store and
@@ -351,15 +351,32 @@ Matrix DLLs, development artifacts, links and unresolved non-system DLL imports.
 Executables/DLLs are checked as PE32+; Flutter's `data/app.so` is checked as a
 bounded ELF64 AOT snapshot with the matching CPU, as used by Dart's Windows ELF
 loader. Treating the snapshot as a PE DLL would incorrectly reject valid builds.
-It creates a local ZIP plus file hashes/import metadata. The ZIP includes
-`bloat-install.json`, covering every payload file and all three installer scripts
-with sizes and SHA-256 hashes. Windows path/device-name and installer-path
-collisions are rejected. These integrity checks do not claim
-Authenticode verification, Windows execution or a signed release.
+`bloat.exe`'s version resource must match `apps/bloat/pubspec.yaml`.
 
-After reviewing/extracting a candidate on Windows, run its `install.ps1` with
-PowerShell. Close Bloat first and run installation from a separately extracted
-candidate. It installs or upgrades `%LOCALAPPDATA%\Programs\Bloat` without
+The packager compiles [`tool/windows/bloat.nsi`](../tool/windows/bloat.nsi)
+with NSIS from the nixpkgs revision pinned in `flake.lock`, through WSL2/Nix on
+Windows. It compiles the NSIS uninstaller first and records its exact bytes as
+`uninstall.exe`. It then writes `bloat-install.json`, covering every payload
+file, all three installer scripts and `uninstall.exe` with sizes and SHA-256
+hashes. The ZIP and the second NSIS stage, `bloat-windows-<arch>-setup.exe`,
+both carry that receipt and payload. NSIS warnings fail the build. Windows
+path/device-name and installer-path collisions are rejected. These integrity
+checks do not claim Authenticode verification, Windows execution or a signed
+release.
+
+Install a candidate with either format. Close Bloat first.
+
+- **Setup:** run `bloat-windows-<arch>-setup.exe`. It needs no administrator
+  rights and refuses the wrong CPU or a Windows release older than 10. It
+  extracts the candidate to its private temporary directory and runs that
+  candidate's `install.ps1` with the native Windows PowerShell 5.1 and a
+  process-only execution policy. It never copies application files itself.
+  Failure shows PowerShell's output and offers a retry; `/S` runs silently and
+  exits non-zero on failure.
+- **ZIP:** extract it, review it, and run its `install.ps1` with PowerShell from
+  that separately extracted candidate.
+
+Either path installs or upgrades `%LOCALAPPDATA%\Programs\Bloat` without
 uninstalling first. The native `--prepare-install` command creates/checks the
 private application lease without reading credentials. Running apps share this
 lease through teardown; installation holds it exclusively to prevent a new
@@ -368,18 +385,32 @@ primary-owner check.
 
 Installation validates the candidate and any existing installation, stages a
 verified copy, journals the replacement, retains the old directory, then calls
-`bloat.exe --register`. Registration failure restores the old files and
-registration. Successful replacement removes the owned previous version. The
-transaction journal is retained if restoring registration also fails, so the
-same recovery can be retried after resolving the OS error. A shortcut, folder
-or other item that is not Bloat's own under Bloat's Start menu shortcut name is
-never replaced or deleted. `bloat.exe --register` then exits with code 3 and
-the installer names that shortcut as the cause; `--unregister` leaves the item
-alone and succeeds, so a failed fresh installation still rolls back completely
-and an existing installation can still be removed. The
-installed `uninstall.ps1` unregisters and removes the owned application files;
+`bloat.exe --register`. After native registration succeeds, it writes the
+per-user Installed apps entry
+(`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.slopbot.Bloat`)
+for installations that contain `uninstall.exe`. The entry's version and
+publisher come from `bloat.exe`, its size from the receipt, and its uninstall
+command runs that `uninstall.exe`. An entry whose `InstallLocation` names
+another directory is preserved and fails registration. Registration failure
+restores the old files, native registration and entry. Successful replacement
+removes the owned previous version. The transaction journal is retained if
+restoring registration also fails, so the same recovery can be retried after
+resolving the OS error. A shortcut, folder or other item that is not Bloat's
+own under Bloat's Start menu shortcut name is never replaced or deleted.
+`bloat.exe --register` then exits with code 3 and the installer names that
+shortcut as the cause; `--unregister` leaves the item alone and succeeds, so a
+failed fresh installation still rolls back completely and an existing
+installation can still be removed.
+
+Remove Bloat from **Settings → Apps → Installed apps**, by running the installed
+`uninstall.exe`, or by running the installed `uninstall.ps1`. The NSIS
+uninstaller runs from a temporary copy (NSIS leaves that small copy in
+`%TEMP%\~nsu*.tmp`, since a per-user process cannot delete its own image) and
+only invokes `uninstall.ps1`, which
+unregisters, removes the owned entry, and removes the owned application files;
 saved accounts and encrypted local data remain in their separate directory.
-Both scripts release their process working directory before renaming files.
+The scripts and uninstaller release their process working directory before
+renaming files.
 
 The adjacent `Bloat.pending`, `Bloat.previous` and `Bloat.transaction.json` paths
 belong to the active transaction. Rerunning the extracted candidate's install or
@@ -387,11 +418,16 @@ uninstall script recovers an interrupted transaction before proceeding. Partial
 staging copies and committed cleanup can be resumed. Modified/extra files in an
 existing installation, unexpected directories without a journal, and links are
 preserved with an error. Existing installations without a manifest are not
-silently adopted. Neither script forcibly terminates an app or deletes accounts.
+silently adopted. Neither the scripts nor the NSIS setup/uninstaller forcibly
+terminate an app or delete accounts; rerunning the setup also recovers.
 
-Filesystem transactions execute in the local PowerShell tests. Actual NTFS
-sharing, native registration, Windows PowerShell 5.1, certificate selection,
-Authenticode signing and clean-machine acceptance remain Windows release work.
+Filesystem transactions and the Installed apps entry's values and ownership
+rules execute in the local PowerShell tests, which never touch the registry.
+Packaging tests check the receipt, staged NSIS payload and compiler invocation;
+they simulate only the makensis process. Actual NTFS sharing, native
+registration, the registry entry, the NSIS setup and uninstaller at runtime,
+certificate selection, Authenticode signing and clean-machine acceptance remain
+Windows release work.
 
 ## Native acceptance still to run
 
@@ -428,7 +464,9 @@ items 2 to 7 are not recorded for x64, and no item has a native ARM64 run:
    cancellation while a dialog or provider is active.
 7. Exercise keyboard navigation, Ctrl shortcuts, IME, accessibility, mixed DPI,
    multiple monitors, minimize/restore, theme changes, scrolling, session end
-   and clean-machine installation/upgrade/removal. Include failed registration,
+   and clean-machine installation/upgrade/removal through both the setup and
+   the ZIP, including silent setup, Installed apps removal and upgrades between
+   the two formats. Include failed registration, a foreign Installed apps entry,
    concurrent launch/installation, interrupted copy/replacement/cleanup, and
    rerunning recovery. Confirm app removal preserves data.
 
