@@ -1,9 +1,9 @@
 # Building releases
 
 Build local Release candidates with the workflows below. macOS has an audited
-ARM64 app/ZIP packager; Windows has an audited ZIP packager; Linux currently
-produces a manual application bundle. Publishing and distribution signing are
-separate from these commands.
+ARM64 app/ZIP packager; Windows has an audited ZIP and NSIS setup packager;
+Linux currently produces a manual application bundle. Publishing and
+distribution signing are separate from these commands.
 
 Run commands from the repository root unless a block changes directory.
 
@@ -118,16 +118,34 @@ For ARM64, use `apps/bloat/build/windows/arm64/runner/Release`, `--arch arm64`,
 and a separate output such as `.tools/windows-candidate-arm64`. The output
 directory must be new and outside the build bundle.
 
-Each output contains `bloat-windows-x86_64.zip` or `bloat-windows-arm64.zip`,
-plus `manifest.json` with file and archive hashes. The ZIP includes the full
-`Bloat/` payload, an installation receipt, and PowerShell installer/uninstaller
-scripts. See the [Windows installation guide](windows-support.md#build-and-install-on-each-windows-architecture)
-for installation and upgrade behavior.
+Each output contains two delivery formats of the same audited files, plus
+`manifest.json` with file, archive and setup hashes:
+
+| Output | Contents |
+| --- | --- |
+| `bloat-windows-<arch>.zip` | The `Bloat/` payload, installation receipt, PowerShell installer/uninstaller scripts and `uninstall.exe` |
+| `bloat-windows-<arch>-setup.exe` | An NSIS setup that extracts that same payload privately and runs its `install.ps1` |
+
+Both formats carry one receipt and install identical files through the same
+transaction, so either can upgrade an installation made by the other. See the
+[Windows installation guide](windows-support.md#build-and-install-on-each-windows-architecture)
+for installation, upgrade and removal behavior.
+
+NSIS comes only from the nixpkgs revision pinned in
+[`flake.lock`](../packages/bloat_matrix/flake.lock) (currently NSIS 3.12). The
+packager runs it through WSL2 and Nix on Windows, like the native Matrix
+build, and never uses an NSIS installed on `PATH`. Choose the WSL distribution
+with `--wsl-distribution`; it defaults to the workspace `wsl_distribution` hook
+setting. The manifest records the NSIS version, Nix store path and nixpkgs
+reference. Repeated runs with the same inputs produce identical setup bytes.
 
 The audit checks CPU consistency, the locked Matrix DLL, required assets and
 dependencies, license assets, and absence of development/fixture artifacts.
-It does not sign or execute the application. Authenticode and clean-machine
-runtime acceptance remain separate work on both architectures.
+It also requires `bloat.exe`'s version resource to match the version in
+`apps/bloat/pubspec.yaml`, so a stale bundle cannot be labeled as a new
+release. It does not sign or execute the application, the setup or the
+uninstaller. Authenticode and clean-machine runtime acceptance remain separate
+work on both architectures.
 
 For the complete native Windows validation, build, and packaging sequence:
 

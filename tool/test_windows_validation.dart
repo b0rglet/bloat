@@ -18,7 +18,10 @@ class FixtureTools extends BuildTools {
   final int machine;
   final commands = <List<String>>[];
   String? failStage, badFixture;
-  bool missingWsl = false, mutateSource = false, corruptArchive = false;
+  bool missingWsl = false,
+      mutateSource = false,
+      corruptArchive = false,
+      corruptSetup = false;
   int? wrongMachine;
   @override
   Future<String> output(
@@ -81,12 +84,16 @@ class FixtureTools extends BuildTools {
       final arch = command[command.indexOf('--arch') + 1];
       await Directory(output).create(recursive: true);
       final bytes = utf8.encode('synthetic archive');
+      final setup = utf8.encode('synthetic setup');
       await File('$output/bloat-windows-$arch.zip')
           .writeAsBytes(corruptArchive ? [0] : bytes);
+      await File('$output/bloat-windows-$arch-setup.exe')
+          .writeAsBytes(corruptSetup ? [0] : setup);
       await File('$output/manifest.json').writeAsString(
         jsonEncode({
           'architecture': arch,
           'archive_sha256': sha256.convert(bytes).toString(),
+          'installer': {'sha256': sha256.convert(setup).toString()},
         }),
       );
     }
@@ -142,6 +149,10 @@ void main() {
         expect(value['native_fixtures'], hasLength(10));
         expect(value['wsl_source_rebuild_verified'], isTrue);
         expect(value['flutter_release_built'], isTrue);
+        expect(
+          value['installer_sha256'],
+          sha256.convert(utf8.encode('synthetic setup')).toString(),
+        );
         for (final flag in [
           'app_runtime_executed',
           'authenticode_verified',
@@ -249,21 +260,33 @@ void main() {
       expect(value['app_runtime_executed'], isFalse);
     });
   }
-  for (final mutate in [false, true]) {
-    test(
-      '${mutate ? 'changed source' : 'corrupt archive'} cannot pass validation',
-      () async {
-        final tools = FixtureTools(root: root)
-          ..mutateSource = mutate
-          ..corruptArchive = !mutate;
-        await expectLater(
-          validateWindows(tools: tools, host: host()),
-          throwsA(isA<ToolFailure>()),
-        );
-        final value = await report();
-        expect(value['status'], 'failed');
-        expect((value['checks'] as Map)['candidate']['status'], 'failed');
-      },
+  test('selected WSL distribution also builds the NSIS setup', () async {
+    await File('${root.path}/pubspec.yaml').writeAsString(
+      'hooks:\n  user_defines:\n    bloat_matrix:\n      wsl_distribution: "Fixture Linux"\n',
     );
+    final tools = FixtureTools(root: root);
+    await validateWindows(tools: tools, host: host());
+    final package = tools.commands.singleWhere(
+      (value) => value.contains('tool/package_windows.dart'),
+    );
+    expect(package.sublist(package.length - 2), [
+      '--wsl-distribution',
+      'Fixture Linux',
+    ]);
+  });
+  for (final fault in ['changed source', 'corrupt archive', 'corrupt setup']) {
+    test('$fault cannot pass validation', () async {
+      final tools = FixtureTools(root: root)
+        ..mutateSource = fault == 'changed source'
+        ..corruptArchive = fault == 'corrupt archive'
+        ..corruptSetup = fault == 'corrupt setup';
+      await expectLater(
+        validateWindows(tools: tools, host: host()),
+        throwsA(isA<ToolFailure>()),
+      );
+      final value = await report();
+      expect(value['status'], 'failed');
+      expect((value['checks'] as Map)['candidate']['status'], 'failed');
+    });
   }
 }

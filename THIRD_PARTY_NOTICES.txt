@@ -31,6 +31,17 @@ The oauth2-reqwest and decancer supplements explicitly record their published
 sibling/historical sources because the current crate archives omit the texts.
 These notices do not grant rights to third-party trademarks.
 
+Windows installer
+-----------------
+The Windows setup (bloat-windows-<arch>-setup.exe) and the uninstall.exe it
+installs are built with NSIS 3.12 from the hash-pinned nixpkgs revision in
+packages/bloat_matrix/flake.lock. They contain unmodified NSIS stub and plug-in
+code. NSIS uses the zlib/libpng license, except its LZMA compression module,
+which uses the Common Public License 1.0 with its authors' linking exception.
+That code is provided without warranty. Its source is the official
+nsis-3.12-src.tar.bz2 release (https://nsis.sourceforge.io/Download), which
+nixpkgs also pins by hash.
+
 Separate development tools
 --------------------------
 Test homeservers and other fixture installations are separate tools, excluded
