@@ -81,6 +81,31 @@ pub(super) fn action_error(action: &str, error: &matrix_sdk::Error) -> CoreError
     CoreError::new(kind, &message, retryable)
 }
 
+/// The picture shown for a room: its own `m.room.avatar`, or for a one-to-one
+/// direct chat without one, the other person's avatar in that room, as other
+/// clients show it. The profile comes from the local state store, so building
+/// room summaries never waits on the network.
+pub(super) async fn room_avatar(room: &Room) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+    if let Some(url) = room.avatar_url() {
+        return Some(url);
+    }
+    if room.is_space() {
+        return None;
+    }
+    let targets = room.direct_targets();
+    let mut targets = targets.iter();
+    let (Some(target), None) = (targets.next(), targets.next()) else {
+        return None;
+    };
+    room.client()
+        .state_store()
+        .get_profile(room.room_id(), target.as_user_id()?)
+        .await
+        .ok()??
+        .content
+        .avatar_url
+}
+
 pub(super) async fn summary(
     room: &Room,
     notification_mode: Option<RoomNotificationMode>,
@@ -137,10 +162,7 @@ pub(super) async fn summary(
         marked_unread: room.is_marked_unread(),
         latest_event_id: latest.event_id().map(|id| id.to_string()),
         latest_activity_ms: latest.timestamp().map(|ts| u64::from(ts.0)),
-        space_avatar: room
-            .avatar_url()
-            .filter(|_| room.is_space())
-            .map(|url| url.to_string()),
+        avatar: room_avatar(room).await.map(|url| url.to_string()),
         read_event_id: receipts
             .latest_active
             .map(|receipt| receipt.event_id.to_string()),
@@ -149,25 +171,36 @@ pub(super) async fn summary(
 }
 
 impl ChatSession {
-    pub async fn space_thumbnail(
+    /// A small preview of the room's current picture (see [`room_avatar`]).
+    /// A stale `expected` URI returns `None` so callers never show an old image.
+    pub async fn room_thumbnail(
         &self,
         room_id: String,
         expected: String,
     ) -> Result<Option<Vec<u8>>, CoreError> {
-        use matrix_sdk::media::{MediaFormat, MediaThumbnailSettings};
+        use matrix_sdk::{
+            media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
+            ruma::events::room::MediaSource,
+        };
         self.ensure_open()?;
         let room = self.room(&room_id)?;
-        if !room.is_space()
-            || room.avatar_url().as_deref().map(|uri| uri.as_str()) != Some(&expected)
-        {
-            return Ok(None);
-        }
-        let size = MediaThumbnailSettings::new(96u32.into(), 96u32.into());
-        let bytes = room
-            .avatar(MediaFormat::Thumbnail(size))
+        let Some(avatar) = room_avatar(&room)
             .await
-            .map_err(|err| action_error("load the Space avatar", &err))?;
-        Ok(bytes.filter(|value| !value.is_empty() && value.len() <= 1024 * 1024))
+            .filter(|uri| uri.as_str() == expected)
+        else {
+            return Ok(None);
+        };
+        let request = MediaRequestParameters {
+            source: MediaSource::Plain(avatar),
+            format: MediaFormat::Thumbnail(MediaThumbnailSettings::new(96u32.into(), 96u32.into())),
+        };
+        let bytes = self
+            .client
+            .media()
+            .get_media_content(&request, true)
+            .await
+            .map_err(|err| action_error("load the room picture", &err))?;
+        Ok((!bytes.is_empty() && bytes.len() <= 1024 * 1024).then_some(bytes))
     }
 
     pub async fn member_profile(

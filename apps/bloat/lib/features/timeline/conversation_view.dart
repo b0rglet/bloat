@@ -22,6 +22,7 @@ import '../../core/models.dart';
 import '../../core/read_state.dart';
 import '../composer/message_composer.dart';
 import '../threads/mobile_thread_header.dart';
+import '../rooms/room_avatar.dart';
 import '../rooms/room_dialogs.dart';
 import '../rooms/conversation_tools_dialog.dart';
 import '../rooms/message_link_dialog.dart';
@@ -1085,6 +1086,19 @@ class _ConversationViewState extends State<ConversationView> {
                     ),
               child: Row(
                 children: [
+                  if (!state.isThread && room.avatar != null) ...[
+                    SizedBox.square(
+                      key: const ValueKey('conversation-room-avatar'),
+                      dimension: 28,
+                      child: roomAvatar(
+                        widget.controller,
+                        room,
+                        size: 28,
+                        fallback: const SizedBox.shrink(),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
                   Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,

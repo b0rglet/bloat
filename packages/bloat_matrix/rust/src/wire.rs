@@ -96,7 +96,7 @@ record!(
     notification_mode,
     favourite,
     latest_activity_ms,
-    space_avatar,
+    avatar,
     unread_threads
 );
 record!(

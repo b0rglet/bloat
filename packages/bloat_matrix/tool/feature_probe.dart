@@ -317,16 +317,16 @@ Future<void> main() async {
           owner.rooms.any(
             (r) => r.id == publicRoom && r.latestActivityMs != null,
           ) &&
-          owner.rooms.any((r) => r.id == spaceId && r.spaceAvatar != null),
+          owner.rooms.any((r) => r.id == spaceId && r.avatar != null),
       'room_activity_and_avatar_sync',
     );
-    final avatar = owner.rooms.firstWhere((r) => r.id == spaceId).spaceAvatar!;
+    final avatar = owner.rooms.firstWhere((r) => r.id == spaceId).avatar!;
     _check(
-      (await session.spaceThumbnail(spaceId, avatar))?.isNotEmpty == true,
+      (await session.roomThumbnail(spaceId, avatar))?.isNotEmpty == true,
       'space_thumbnail',
     );
     _check(
-      await session.spaceThumbnail(spaceId, 'mxc://fixture/stale') == null,
+      await session.roomThumbnail(spaceId, 'mxc://fixture/stale') == null,
       'stale_space_thumbnail',
     );
     final mentions = await session.roomHighlights(publicRoom, cached: false);

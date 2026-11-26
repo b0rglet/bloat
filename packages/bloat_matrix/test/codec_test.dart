@@ -214,7 +214,7 @@ void main() {
       expect(change.room!.notificationMode, mode);
       expect(change.room!.favourite, isTrue);
       expect(change.room!.latestActivityMs, 1234567);
-      expect(change.room!.spaceAvatar, 'mxc://test/avatar');
+      expect(change.room!.avatar, 'mxc://test/avatar');
       expect(change.room!.unreadThreads, [
         (root: r'$thread', unread: 8, notifications: 4, mentions: 1),
       ]);

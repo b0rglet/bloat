@@ -346,6 +346,12 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+Room pictures keep the ABI 33 layout. The room summary avatar key, added for
+Spaces in ABI 27, now covers every room: the room's own `m.room.avatar`, or for
+a one-to-one direct chat without one, the other person's room profile avatar
+from the local state store. Operation 212 returns the thumbnail for that
+current key in any room and returns nothing for a stale key.
+
 ABI 33 adds operation 217 on an owner session. It takes the pusher app ID,
 push key, opaque local account scope and optional HTTPS gateway URL and returns
 an empty success reply. Omitting the URL removes the pusher. The SDK owns the

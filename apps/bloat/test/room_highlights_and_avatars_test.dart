@@ -24,7 +24,7 @@ const picturedSpace = ChatRoom(
   id: '!space:test',
   name: 'Pictured',
   isSpace: true,
-  spaceAvatar: 'first',
+  avatar: 'first',
 );
 const _target = (
   eventId: r'$outside',
@@ -34,7 +34,7 @@ const _target = (
 );
 
 class _Backend extends MultiAccountBackend
-    implements RoomHighlightsBackend, SpaceAvatarBackend {
+    implements RoomHighlightsBackend, RoomAvatarBackend {
   _Backend(super.name) {
     joined = [mentionedRoom, picturedSpace];
   }
@@ -55,7 +55,7 @@ class _Backend extends MultiAccountBackend
   }
 
   @override
-  Future<Uint8List?> spaceThumbnail(String room, String avatar) async {
+  Future<Uint8List?> roomThumbnail(String room, String avatar) async {
     images.add(avatar);
     return avatar == 'first' ? pending.future : null;
   }
@@ -107,6 +107,59 @@ void main() {
       expect(find.text('Search older messages'), findsNothing);
     },
   );
+  testWidgets('sidebar rooms show their picture and keep the lock badge', (
+    tester,
+  ) async {
+    const pictured = ChatRoom(
+      id: '!pictured:test',
+      name: 'Pictured room',
+      encrypted: true,
+      avatar: 'first',
+    );
+    final backend = _Backend('@u0:test')..joined = [mentionedRoom, pictured];
+    final controller = ChatController(backend)..start();
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    });
+    await tester.pumpWidget(
+      BloatApplication(
+        home: RoomSidebar(
+          controller: controller,
+          onSwitchRoom: () {},
+          onToggleTheme: () {},
+          onSignOut: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(backend.images, ['first']);
+    final avatar = find.byKey(const ValueKey('room-avatar-!pictured:test'));
+    expect(avatar, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('room-avatar-${'!shared:test'}')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: avatar, matching: find.byType(Image)),
+      findsNothing,
+    );
+    backend.pending.complete(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQmjABAAIyAUs9rAI+AAAAAElFTkSuQmCC',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: avatar, matching: find.byType(Image)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: avatar, matching: find.byIcon(CupertinoIcons.lock)),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
   for (final accounts in [1, 2]) {
     testWidgets(
       'mention badge opens the exact historical event for its owner ($accounts accounts)',
@@ -215,7 +268,7 @@ void main() {
             id: '!space:test',
             name: 'Changed studio',
             isSpace: true,
-            spaceAvatar: 'second',
+            avatar: 'second',
           ),
         ];
         owner.publish();

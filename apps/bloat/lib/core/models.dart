@@ -81,7 +81,7 @@ class ChatRoom {
     this.markedUnread = false,
     this.latestEventId,
     this.latestActivityMs,
-    this.spaceAvatar,
+    this.avatar,
     this.readEventId,
     this.fullyReadEventId,
     this.isSpace = false,
@@ -101,7 +101,7 @@ class ChatRoom {
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
   final int? latestActivityMs;
-  final String? spaceAvatar;
+  final String? avatar;
   final RoomNotificationMode? notificationMode;
   final bool favourite;
 
@@ -123,7 +123,7 @@ class ChatRoom {
           latestActivityMs == other.latestActivityMs &&
           readEventId == other.readEventId &&
           fullyReadEventId == other.fullyReadEventId &&
-          spaceAvatar == other.spaceAvatar &&
+          avatar == other.avatar &&
           notificationMode == other.notificationMode &&
           favourite == other.favourite &&
           listEquals(spaceChildren, other.spaceChildren);
@@ -143,7 +143,7 @@ class ChatRoom {
     latestActivityMs,
     readEventId,
     fullyReadEventId,
-    spaceAvatar,
+    avatar,
     notificationMode,
     favourite,
     Object.hashAll(spaceChildren),
@@ -167,7 +167,7 @@ class ChatRoom {
     markedUnread: reminder,
     latestEventId: latestEventId,
     latestActivityMs: latestActivityMs,
-    spaceAvatar: spaceAvatar,
+    avatar: avatar,
     readEventId: readEventId,
     fullyReadEventId: fullyReadEventId,
     isSpace: isSpace,
