@@ -88,12 +88,14 @@ class MessageReaders extends StatelessWidget {
   const MessageReaders({
     super.key,
     required this.message,
+    required this.senderReceipt,
     required this.room,
     required this.directory,
     required this.compact,
     this.controller,
   });
   final ChatMessage message;
+  final MessageReader? senderReceipt;
   final String? room;
   final MemberDirectory? directory;
   final ChatController? controller;
@@ -164,6 +166,18 @@ class MessageReaders extends StatelessWidget {
   Widget build(BuildContext context) {
     final readers = message.readers;
     final shown = visible(readers.length, compact);
+    // The author's portrait is in the receipt gutter on this row. Keep it
+    // visible even when other readers overflow into the details list.
+    final author = senderReceipt;
+    final visibleReaders =
+        author == null || readers.first.userId == author.userId
+        ? readers
+        : [
+            author,
+            ...readers
+                .where((r) => r.userId != message.senderId)
+                .take(shown - 1),
+          ];
     return SelectionContainer.disabled(
       child: Semantics(
         label:
@@ -181,8 +195,15 @@ class MessageReaders extends StatelessWidget {
                   Positioned(
                     left: i * 14.0,
                     child: _Reader(
-                      key: ValueKey(readers[i].userId),
-                      reader: readers[i],
+                      key: ValueKey(visibleReaders[i].userId),
+                      reader: visibleReaders[i],
+                      senderProfile:
+                          visibleReaders[i].userId == message.senderId
+                          ? (
+                              name: message.senderName,
+                              avatarKey: message.senderAvatar,
+                            )
+                          : null,
                       others: compact ? readers.length - 1 : 0,
                       room: room,
                       directory: directory,
@@ -217,12 +238,14 @@ class _Reader extends StatelessWidget {
     required this.reader,
     required this.room,
     required this.directory,
+    this.senderProfile,
     this.details = false,
     this.others = 0,
   });
   final MessageReader reader;
   final String? room;
   final MemberDirectory? directory;
+  final MemberProfile? senderProfile;
   final bool details;
   final int others;
 
@@ -234,12 +257,12 @@ class _Reader extends StatelessWidget {
         ? null
         : bloatTimestamp(context, time, showDate: true, showSeconds: true);
     Widget tile(MemberProfile? profile) {
-      final name = profile?.name ?? user;
+      final name = profile?.name ?? senderProfile?.name ?? user;
       final avatar = MemberAvatar(
         user: user,
         name: name,
         room: room,
-        avatar: profile?.avatarKey,
+        avatar: profile?.avatarKey ?? senderProfile?.avatarKey,
         directory: directory,
         size: details ? 28 : TimelineLayout.readerAvatarSize,
       );
@@ -274,6 +297,7 @@ class _Reader extends StatelessWidget {
     }
 
     final source = directory, roomId = room;
+    if (senderProfile?.avatarKey != null) return tile(senderProfile);
     return source == null || roomId == null
         ? tile(null)
         : FutureBuilder<MemberProfile>(

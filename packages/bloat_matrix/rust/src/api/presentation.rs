@@ -332,10 +332,7 @@ pub(super) fn map_window_for_user<'a>(
                 read_by: event
                     .read_receipts()
                     .iter()
-                    .filter(|(reader, _)| {
-                        reader.as_str() != event.sender().as_str()
-                            && user.is_none_or(|own| own.as_str() != reader.as_str())
-                    })
+                    .filter(|(reader, _)| user.is_none_or(|own| own.as_str() != reader.as_str()))
                     .map(|(reader, receipt)| super::types::MessageReader {
                         user_id: reader.to_string(),
                         timestamp_ms: receipt.ts.map(|time| u64::from(time.get())),

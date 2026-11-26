@@ -682,7 +682,20 @@ Future<void> main() async {
           .firstWhere(
             (m) => m.body == 'A reply while the conversation is visible',
           )
-          .eventId;
+          .eventId!;
+      final replyMarker = find.byKey(ValueKey('read-receipts-$activeEvent'));
+      await until(
+        () {
+          final bobReceipts = controller.timeline.value.messages.where(
+            (m) => m.readers.any((reader) => reader.userId == bob!.userId),
+          );
+          return bobReceipts.length == 1 &&
+              bobReceipts.single.eventId == activeEvent &&
+              replyMarker.evaluate().isNotEmpty &&
+              marker.evaluate().isEmpty;
+        },
+        'reader avatar moves from the earlier message to the reader’s own reply',
+      );
       expect(find.byKey(ValueKey('first-unread-$activeEvent')), findsNothing);
       expect(desktop.calls.where((call) => call.$1 == 'deliver'), isEmpty);
       await until(
