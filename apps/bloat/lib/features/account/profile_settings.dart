@@ -213,10 +213,7 @@ class _ProfileSettingsState extends State<ProfileSettings> {
             : null,
       );
       try {
-        if (!mounted ||
-            files.isEmpty ||
-            owner != widget.backend ||
-            !widget.enabled) {
+        if (!mounted || files.isEmpty || owner != widget.backend) {
           return false;
         }
         if (files.length != 1 ||
@@ -236,7 +233,7 @@ class _ProfileSettingsState extends State<ProfileSettings> {
         await for (final chunk in file.openRead()) {
           bytes.add(chunk);
         }
-        if (!mounted || owner != widget.backend || !widget.enabled) {
+        if (!mounted || owner != widget.backend) {
           return false;
         }
         await owner.setProfileAvatar(file.mime, bytes.takeBytes());

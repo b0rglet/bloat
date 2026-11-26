@@ -4,6 +4,7 @@ import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
 import '../../core/member_directory.dart';
+import '../../core/avatar_image.dart';
 import '../../core/models.dart';
 import 'timeline_layout.dart';
 
@@ -68,11 +69,9 @@ class MemberAvatar extends StatelessWidget {
                     future: source.thumbnail(roomId, user, key),
                     builder: (context, snapshot) => snapshot.data == null
                         ? fallback
-                        : Image.memory(
-                            snapshot.data!,
+                        : Image(
+                            image: AvatarImage(snapshot.data!, 64),
                             fit: BoxFit.cover,
-                            cacheWidth: 64,
-                            cacheHeight: 64,
                             excludeFromSemantics: true,
                             errorBuilder: (_, _, _) => fallback,
                           ),

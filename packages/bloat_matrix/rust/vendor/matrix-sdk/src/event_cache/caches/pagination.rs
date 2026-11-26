@@ -17,7 +17,6 @@
 use std::{pin::Pin, sync::Arc, time::Duration};
 
 use eyeball::{ObservableWriteGuard, SharedObservable};
-use eyeball_im::VectorDiff;
 use futures_util::{
     FutureExt as _,
     future::{Either, Shared, ready},
@@ -259,14 +258,12 @@ where
 
                 LoadMoreEventsBackwardsOutcome::Events {
                     events,
-                    timeline_event_diffs,
                     reached_start,
                 } => {
                     return Ok(Some(
                         self.cache
                             .conclude_backwards_pagination_from_disk(
                                 events,
-                                timeline_event_diffs,
                                 reached_start,
                             )
                             .await,
@@ -361,7 +358,6 @@ pub(in super::super) trait PaginatedCache {
     fn conclude_backwards_pagination_from_disk(
         &self,
         events: Vec<Event>,
-        timeline_event_diffs: Vec<VectorDiff<Event>>,
         reached_start: bool,
     ) -> impl Future<Output = BackPaginationOutcome> + SendOutsideWasm;
 
@@ -442,5 +438,5 @@ pub(in super::super) enum LoadMoreEventsBackwardsOutcome {
     StartOfTimeline,
 
     /// Events have been inserted.
-    Events { events: Vec<Event>, timeline_event_diffs: Vec<VectorDiff<Event>>, reached_start: bool },
+    Events { events: Vec<Event>, reached_start: bool },
 }

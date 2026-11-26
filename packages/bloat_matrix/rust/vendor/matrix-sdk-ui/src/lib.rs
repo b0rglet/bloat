@@ -27,6 +27,22 @@ pub mod search_service;
 pub mod spaces;
 pub mod sync_service;
 pub mod timeline;
+
+// Bound work before html5ever builds a tree. The unformatted body is retained.
+fn bound_message_html(message: &mut ruma::events::room::message::MessageType) {
+    use matrix_sdk::ruma::events::room::message::MessageType;
+    let formatted = match message {
+        MessageType::Text(text) => &mut text.formatted,
+        MessageType::Notice(notice) => &mut notice.formatted,
+        MessageType::Emote(emote) => &mut emote.formatted,
+        _ => return,
+    };
+    if formatted.as_ref().is_some_and(|value| {
+        value.body.len() > 64_000 || value.body.bytes().filter(|&b| b == b'<').take(129).count() > 128
+    }) {
+        *formatted = None;
+    }
+}
 pub mod unable_to_decrypt_hook;
 
 pub use self::{room_list_service::RoomListService, timeline::Timeline};

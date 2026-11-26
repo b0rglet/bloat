@@ -72,10 +72,11 @@ impl SqliteEventCacheStore {
             for event in events {
                 let (Some(id), Some(ty)) = (event.event_id(), event.kind.event_type()) else { continue };
                 let key = encryption.encode_event_id(keys::EVENTS, id);
-                // An `unsigned` object that serde_json cannot build as a `Value`
-                // is not evidence of a redaction; it must not fail the batch.
-                let redacted = event.raw().get_field::<serde_json::Value>("unsigned").ok().flatten()
-                    .is_some_and(|unsigned| unsigned.get("redacted_because").is_some_and(|value| !value.is_null()));
+                // Read only the marker. Unrelated unsigned fields are opaque.
+                #[derive(serde::Deserialize)]
+                struct RedactionMarker { redacted_because: Option<serde::de::IgnoredAny> }
+                let redacted = event.raw().get_field::<RedactionMarker>("unsigned").ok().flatten()
+                    .is_some_and(|unsigned| unsigned.redacted_because.is_some());
                 if !redacted && known.exists([&key])? {
                     continue;
                 }

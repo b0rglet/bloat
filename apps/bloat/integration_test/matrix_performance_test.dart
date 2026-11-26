@@ -1,6 +1,9 @@
 import 'package:bloat/dev/fixture_credentials.dart';
 
 import 'dart:async';
+
+import 'package:bloat/dev/performance_histogram.dart';
+
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
@@ -81,14 +84,14 @@ void main() {
       'BLOAT_PROFILE_IDLE_SECONDS',
       defaultValue: 300,
     );
-    final frames = <String, List<(int, int)>>{};
+    final frames = <String, FramePerformanceHistogram>{};
     final intervals = <Map<String, Object>>[];
     final metrics = <String, Object>{};
     final coldSwitches = <double>[];
     final warmSwitches = <double>[];
     var phase = 'setup';
     void collect(List<FrameTiming> values) {
-      final target = frames.putIfAbsent(phase, () => []);
+      final target = frames.putIfAbsent(phase, FramePerformanceHistogram.new);
       for (final value in values) {
         target.add((
           value.buildDuration.inMicroseconds,
@@ -384,7 +387,7 @@ void main() {
         'window_logical_height':
             tester.view.physicalSize.height / tester.view.devicePixelRatio,
         'frames': {
-          for (final entry in frames.entries) entry.key: _frames(entry.value),
+          for (final entry in frames.entries) entry.key: entry.value.report(),
         },
         'intervals': intervals,
         'cold_room_switch_ms': _summary(coldSwitches),
@@ -420,9 +423,3 @@ Map<String, num> _summary(List<double> values) {
     'max': sorted.last,
   };
 }
-
-Map<String, Object> _frames(List<(int, int)> values) => {
-  'build_ms': _summary(values.map((v) => v.$1 / 1000).toList()),
-  'raster_ms': _summary(values.map((v) => v.$2 / 1000).toList()),
-  'over_16_667_ms': values.where((v) => v.$1 > 16667 || v.$2 > 16667).length,
-};

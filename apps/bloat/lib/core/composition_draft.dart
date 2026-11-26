@@ -54,7 +54,7 @@ class CompositionDraft {
       transactionId: value.target.transactionId,
       senderId: value.target.senderId,
       senderName: String.fromCharCodes(value.target.senderName.runes.take(128)),
-      preview: String.fromCharCodes(value.target.body.runes.take(512)),
+      preview: String.fromCharCodes(value.target.previewBody.runes.take(512)),
       isOwn: value.target.isOwn,
       text: value.kind == CompositionKind.edit ? text : '',
     );

@@ -1877,18 +1877,8 @@ impl QueueStorage {
         // There's only a single media to be sent, so it has at most one thumbnail.
         let thumbnail_file_sizes = vec![thumbnail.as_ref().map(|t| t.file_size)];
 
-        let thumbnail_info = self
-            .push_thumbnail_and_media_uploads(
-                store,
-                &content_type,
-                send_event_txn.clone(),
-                created_at,
-                upload_file_txn.clone(),
-                file_media_request,
-                thumbnail,
-            )
-            .await?;
-
+        // Persist the dependency before its runnable upload.
+        let thumbnail_info = thumbnail.as_ref().map(|t| t.finish_upload_thumbnail_info.clone());
         // Push the dependent request for the event itself.
         store
             .save_dependent_queued_request(
@@ -1904,6 +1894,20 @@ impl QueueStorage {
                 },
             )
             .await?;
+        if let Err(error) = self
+            .push_thumbnail_and_media_uploads(
+                store,
+                &content_type,
+                send_event_txn.clone(),
+                created_at,
+                upload_file_txn.clone(),
+                file_media_request,
+                thumbnail,
+            )
+            .await {
+            store.remove_dependent_queued_request(&self.room_id, &send_event_txn.into()).await?;
+            return Err(error);
+        }
 
         self.thumbnail_file_sizes
             .lock()
@@ -2075,8 +2079,24 @@ impl QueueStorage {
         {
             let upload_thumbnail_txn = thumbnail_info.txn.clone();
 
-            // Save the thumbnail upload request.
+            // Save the file upload request as a dependent request of the thumbnail upload.
             store
+                .save_dependent_queued_request(
+                    &self.room_id,
+                    &upload_thumbnail_txn,
+                    upload_file_txn.clone().into(),
+                    created_at,
+                    DependentQueuedRequestKind::UploadFileOrThumbnail {
+                        content_type: content_type.to_string(),
+                        cache_key: file_media_request,
+                        related_to: send_event_txn.clone(),
+                        parent_is_thumbnail_upload: true,
+                    },
+                )
+                .await?;
+
+            // Save the thumbnail upload request.
+            if let Err(error) = store
                 .save_send_queue_request(
                     &self.room_id,
                     upload_thumbnail_txn.clone(),
@@ -2091,23 +2111,10 @@ impl QueueStorage {
                     },
                     Self::LOW_PRIORITY,
                 )
-                .await?;
-
-            // Save the file upload request as a dependent request of the thumbnail upload.
-            store
-                .save_dependent_queued_request(
-                    &self.room_id,
-                    &upload_thumbnail_txn,
-                    upload_file_txn.into(),
-                    created_at,
-                    DependentQueuedRequestKind::UploadFileOrThumbnail {
-                        content_type: content_type.to_string(),
-                        cache_key: file_media_request,
-                        related_to: send_event_txn,
-                        parent_is_thumbnail_upload: true,
-                    },
-                )
-                .await?;
+                .await {
+                store.remove_dependent_queued_request(&self.room_id, &upload_file_txn.into()).await?;
+                return Err(error.into());
+            }
 
             Ok(Some(thumbnail_info))
         } else {

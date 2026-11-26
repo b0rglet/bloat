@@ -280,8 +280,7 @@ cancellation. Await each `write(chunk)` (at most 256 KiB), then `commit()`; alwa
 `cancel()` if the operation does not finish. After all writes succeed, commit publishes the file atomically. macOS uses
 Foundation’s private replacement directory on the destination volume. Windows
 stages a private sibling in the selected directory. No app-owned persistent plaintext cache is created. An
-engine can have one file dialog at a time. Linux file services explicitly report
-unsupported until implemented; browser sign-in is similarly gated in Bloat.
+engine can have one file dialog at a time. Linux implements file selection and export through GTK and opens browser sign-in in the default browser.
 
 Drops remain disabled until `files.setDropContext` binds a
 `DesktopDropContext(context: opaqueOwner, epoch: destinationRevision)`. Change

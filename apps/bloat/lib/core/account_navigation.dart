@@ -162,9 +162,14 @@ class AccountNavigation extends ChangeNotifier {
   void _checkSpace() {
     final selected = _selectedSpace;
     if (selected == null) return;
-    final controller = account(selected.accountId)?.controller;
-    if (controller?.connection.value == ConnectionStatus.online &&
-        !controller!.rooms.value.any(
+    final owner = account(selected.accountId);
+    final controller = owner?.controller;
+    if (controller == null) {
+      if (owner?.error != null && !owner!.restoring) _selectedSpace = null;
+      return;
+    }
+    if (controller.connection.value == ConnectionStatus.online &&
+        !controller.rooms.value.any(
           (room) => room.isSpace && room.id == selected.spaceId,
         )) {
       _selectedSpace = null;

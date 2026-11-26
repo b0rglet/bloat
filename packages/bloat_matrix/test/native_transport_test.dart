@@ -118,6 +118,8 @@ void main() {
 
     final streamOwner = NativeHandle((1 << 50) + 1);
     final first = Completer<void>();
+    final pausedDone = Completer<void>();
+    var received = 0;
     late StreamSubscription<TimelineUpdate> sub;
     sub = NativeTransport.instance
         .watch(
@@ -130,13 +132,22 @@ void main() {
           readTimelineUpdate,
           owner: streamOwner,
         )
-        .listen((_) {
-          sub.pause();
-          if (!first.isCompleted) first.complete();
-        }, onError: (Object error) => expect(error, isA<CoreError>()));
+        .listen(
+          (_) {
+            received++;
+            if (!first.isCompleted) {
+              sub.pause();
+              first.complete();
+            }
+          },
+          onError: pausedDone.completeError,
+          onDone: pausedDone.complete,
+        );
     await first.future;
     streamOwner.dispose();
-    await sub.cancel().timeout(const Duration(seconds: 10));
+    sub.resume();
+    await pausedDone.future.timeout(const Duration(seconds: 10));
+    expect(received, lessThan(256));
     await ManualTransport().empty();
 
     final closingOwner = NativeHandle((1 << 50) + 2);

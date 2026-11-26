@@ -2638,6 +2638,75 @@ diff -ruN a/LICENSE b/LICENSE
 +   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 +   See the License for the specific language governing permissions and
 +   limitations under the License.
+diff -ruN a/src/deserialized_responses.rs b/src/deserialized_responses.rs
+--- a/src/deserialized_responses.rs
++++ b/src/deserialized_responses.rs
+@@ -876,42 +876,35 @@
+ }
+ 
+ impl<'de> Deserialize<'de> for TimelineEvent {
+-    /// Custom deserializer for [`TimelineEvent`], to support older formats.
+-    ///
+-    /// Ideally we might use an untagged enum and then convert from that;
+-    /// however, that doesn't work due to a [serde bug](https://github.com/serde-rs/json/issues/497).
+-    ///
+-    /// Instead, we first deserialize into an unstructured JSON map, and then
+-    /// inspect the json to figure out which format we have.
+     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+     where
+         D: serde::Deserializer<'de>,
+     {
+-        use serde_json::{Map, Value};
+-
+-        // First, deserialize to an unstructured JSON map
+-        let value = Map::<String, Value>::deserialize(deserializer)?;
+-
+-        // If we have a top-level `event`, it's V0
+-        if value.contains_key("event") {
+-            let v0: SyncTimelineEventDeserializationHelperV0 =
+-                serde_json::from_value(Value::Object(value)).map_err(|e| {
+-                    serde::de::Error::custom(format!(
+-                        "Unable to deserialize V0-format TimelineEvent: {e}",
+-                    ))
+-                })?;
+-            Ok(v0.into())
++        // The embedded Matrix event is raw JSON in both store formats. Decoding
++        // through Value first recursively materialized an unrelated event body.
++        #[derive(Deserialize)]
++        struct Stored {
++            event: Option<Raw<AnySyncTimelineEvent>>,
++            kind: Option<TimelineEventKind>,
++            encryption_info: Option<Arc<EncryptionInfo>>,
++            unsigned_encryption_info: Option<BTreeMap<UnsignedEventLocation, UnsignedDecryptionResult>>,
++            timestamp: Option<MilliSecondsSinceUnixEpoch>,
++            #[serde(default)]
++            push_actions: Vec<Action>,
++            #[serde(default)]
++            thread_summary: ThreadSummaryStatus,
+         }
+-        // Otherwise, it's V1
+-        else {
+-            let v1: SyncTimelineEventDeserializationHelperV1 =
+-                serde_json::from_value(Value::Object(value)).map_err(|e| {
+-                    serde::de::Error::custom(format!(
+-                        "Unable to deserialize V1-format TimelineEvent: {e}",
+-                    ))
+-                })?;
+-            Ok(v1.into())
++        let stored = Stored::deserialize(deserializer)?;
++        if let Some(event) = stored.event {
++            return Ok(SyncTimelineEventDeserializationHelperV0 {
++                event, encryption_info: stored.encryption_info, push_actions: stored.push_actions,
++                unsigned_encryption_info: stored.unsigned_encryption_info,
++            }.into());
+         }
++        Ok(SyncTimelineEventDeserializationHelperV1 {
++            kind: stored.kind.ok_or_else(|| serde::de::Error::missing_field("kind"))?,
++            timestamp: stored.timestamp, push_actions: stored.push_actions, thread_summary: stored.thread_summary,
++        }.into())
+     }
+ }
+ 
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs

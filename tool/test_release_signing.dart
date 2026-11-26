@@ -19,6 +19,7 @@ const localSigning =
 const distributionSigning =
     'CodeDirectory flags=0x10000(runtime)\nAuthority=Developer ID Application';
 const localException = {
+  'com.apple.security.app-sandbox': true,
   'com.apple.security.cs.disable-library-validation': true,
 };
 
@@ -89,6 +90,10 @@ class PackagingTools extends BuildTools {
     await assertLocked();
     if (command.first == 'bash') {
       events.add('finalize');
+    } else if (command.first == '/bin/chmod') {
+      expect(command.sublist(1, 3), ['-R', 'a+rX']);
+      final result = await Process.run(command.first, command.skip(1).toList());
+      expect(result.exitCode, 0);
     } else if (command[1] == '-c') {
       events.add('archive');
       await File(command.last).writeAsString('mock archive');
@@ -144,12 +149,29 @@ void main() {
         throwsA(isA<ToolFailure>()),
       );
       expect(
-        releaseSigningPolicy(
-          distributionSigning,
-          {},
-        )['library_validation_enabled'],
+        releaseSigningPolicy(distributionSigning, {
+          'com.apple.security.app-sandbox': true,
+        })['library_validation_enabled'],
         isTrue,
       );
+    },
+  );
+  test(
+    'the release audit requires a sandbox and rejects unreviewed grants',
+    () {
+      for (final entitlements in <Map<String, dynamic>>[
+        {},
+        {'com.apple.security.app-sandbox': false},
+        {
+          'com.apple.security.app-sandbox': true,
+          'com.apple.security.print': true,
+        },
+      ]) {
+        expect(
+          () => releaseSigningPolicy(distributionSigning, entitlements),
+          throwsA(isA<ToolFailure>()),
+        );
+      }
     },
   );
   test(
@@ -550,7 +572,7 @@ void main() {
       },
       onPlatform: macosBuildLock,
     );
-    test('running alpha retains the validated stage and does not promote', () async {
+    test('running alpha removes the unused stage and does not promote', () async {
       tools.processList =
           '123 ${root.path}/.tools/alpha/current/Bloat.app/Contents/MacOS/Bloat';
       await expectLater(
@@ -572,7 +594,7 @@ void main() {
             .list()
             .where((e) => e is Directory && e.path.contains('.stage-'))
             .length,
-        1,
+        0,
       );
     }, onPlatform: macosBuildLock);
   });

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
+import '../../core/avatar_image.dart';
 import '../../core/models.dart';
 import '../../core/room_features_backend.dart';
 
@@ -83,13 +84,11 @@ class _SpaceAvatarState extends State<_SpaceAvatar> {
       if (bytes == null || bytes.isEmpty) return widget.fallback;
       return ClipRRect(
         borderRadius: BorderRadius.circular(7),
-        child: Image.memory(
-          bytes,
+        child: Image(
+          image: AvatarImage(bytes, 96),
           width: 32,
           height: 32,
           fit: BoxFit.cover,
-          cacheWidth: 96,
-          cacheHeight: 96,
           excludeFromSemantics: true,
           errorBuilder: (_, _, _) => widget.fallback,
         ),

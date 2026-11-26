@@ -1,4 +1,5 @@
 //! SDK-derived presentation facts. Never infer identity from a display name.
+use matrix_sdk::ruma::events::room::message::MessageType;
 use std::collections::HashMap;
 
 use super::types::{
@@ -159,6 +160,48 @@ pub(super) fn message_body(content: &TimelineItemContent) -> Option<(String, Mes
     }
 }
 
+pub(super) fn has_spoiler_markup(html: &str) -> bool {
+    let marker = b"data-mx-spoiler";
+    html.as_bytes()
+        .windows(marker.len())
+        .any(|word| word.eq_ignore_ascii_case(marker))
+}
+
+pub(super) fn spoiler_content(content: &serde_json::Value) -> bool {
+    content["format"] == "org.matrix.custom.html"
+        && content["formatted_body"]
+            .as_str()
+            .is_some_and(has_spoiler_markup)
+}
+
+fn formatted_message(content: &TimelineItemContent) -> Option<&str> {
+    let message = content.as_message()?;
+    let formatted = match message.msgtype() {
+        MessageType::Text(value) => value.formatted.as_ref(),
+        MessageType::Notice(value) => value.formatted.as_ref(),
+        MessageType::Image(value) => value.formatted.as_ref(),
+        MessageType::File(value) => value.formatted.as_ref(),
+        MessageType::Video(value) => value.formatted.as_ref(),
+        MessageType::Audio(value) => value.formatted.as_ref(),
+        MessageType::Emote(value) => value.formatted.as_ref(),
+        _ => None,
+    }?;
+    (formatted.format == matrix_sdk::ruma::events::room::message::MessageFormat::Html)
+        .then_some(formatted.body.as_str())
+}
+
+pub(super) fn preview_body(content: &TimelineItemContent) -> Option<(String, MessageKind)> {
+    let (body, kind) = message_body(content)?;
+    Some((
+        if formatted_message(content).is_some_and(has_spoiler_markup) {
+            "Spoiler".to_owned()
+        } else {
+            body
+        },
+        kind,
+    ))
+}
+
 fn send_status(value: &EventSendState) -> MessageStatus {
     match value {
         EventSendState::NotSentYet { .. } => MessageStatus::Pending,
@@ -171,7 +214,6 @@ pub(super) fn map_window_for_user<'a>(
     items: impl DoubleEndedIterator<Item = &'a TimelineItem>,
     user: Option<&matrix_sdk::ruma::UserId>,
 ) -> Vec<TimelineMessage> {
-    use matrix_sdk::ruma::events::room::message::MessageType;
     let mut events = items
         .rev()
         .filter_map(|item| {
@@ -212,7 +254,7 @@ pub(super) fn map_window_for_user<'a>(
                         (
                             target.sender().to_string(),
                             profile_name(target),
-                            message_body(target.content())
+                            preview_body(target.content())
                                 .map(|value| value.0)
                                 .unwrap_or_else(|| "Earlier event".to_owned()),
                             false,
@@ -230,7 +272,7 @@ pub(super) fn map_window_for_user<'a>(
                         (
                             target.sender.to_string(),
                             name,
-                            message_body(&target.content)
+                            preview_body(&target.content)
                                 .map(|value| value.0)
                                 .unwrap_or_else(|| "Earlier event".to_owned()),
                             false,
@@ -306,21 +348,14 @@ pub(super) fn map_window_for_user<'a>(
                     _ => None,
                 },
                 body,
-                formatted_body: event.content().as_message().and_then(|message| {
-                    let formatted = match message.msgtype() {
-                        MessageType::Text(value) => value.formatted.as_ref(),
-                        MessageType::Notice(value) => value.formatted.as_ref(),
-                        MessageType::Image(value) => value.formatted.as_ref(),
-                        MessageType::File(value) => value.formatted.as_ref(),
-                        MessageType::Video(value) => value.formatted.as_ref(),
-                        MessageType::Audio(value) => value.formatted.as_ref(),
-                        MessageType::Emote(value) => value.formatted.as_ref(),
-                        _ => None,
-                    }?;
-                    (formatted.format
-                        == matrix_sdk::ruma::events::room::message::MessageFormat::Html
-                        && formatted.body.len() <= 64_000)
-                        .then(|| formatted.body.clone())
+                formatted_body: formatted_message(event.content()).and_then(|html| {
+                    if html.len() <= 64_000 {
+                        Some(html.to_owned())
+                    } else if has_spoiler_markup(html) {
+                        Some("<span data-mx-spoiler>Spoiler</span>".to_owned())
+                    } else {
+                        None
+                    }
                 }),
                 timestamp_ms: u64::from(event.timestamp().get()).min(i64::MAX as u64) as i64,
                 is_own: event.is_own(),

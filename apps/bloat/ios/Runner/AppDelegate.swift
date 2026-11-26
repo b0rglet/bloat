@@ -71,6 +71,26 @@ final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
       case "takeAction":
         reply(self.pending)
         self.pending = nil
+      case "delivered":
+        guard let account = call.arguments as? String else { reply([]); return }
+        UNUserNotificationCenter.current().getDeliveredNotifications { alerts in
+          let targets = alerts.compactMap { alert -> [String: String]? in
+            Self.deliveredTarget(alert.request.content.userInfo, account: account, id: alert.request.identifier)
+          }
+          DispatchQueue.main.async { reply(targets) }
+        }
+      case "clearDelivered":
+        guard let args = call.arguments as? [String: Any], let account = args["account"] as? String,
+          let requested = args["ids"] as? [String] else { reply(nil); return }
+        let identifiers = Set(requested)
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { alerts in
+          let owned = alerts.compactMap {
+            Self.readAlertID($0.request, account: account, identifiers: identifiers)
+          }
+          center.removeDeliveredNotifications(withIdentifiers: owned)
+          DispatchQueue.main.async { reply(nil) }
+        }
       case "clear":
         guard let account = call.arguments as? String else {
           reply(nil)
@@ -92,6 +112,14 @@ final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
+  static func readAlertID(
+    _ request: UNNotificationRequest, account: String, identifiers: Set<String>
+  ) -> String? {
+    guard identifiers.contains(request.identifier),
+      target(request.content.userInfo)?["account"] == account else { return nil }
+    return request.identifier
+  }
+
   func registered(_ data: Data?) {
     registering = false
     failed = data == nil
@@ -105,7 +133,8 @@ final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
     let center = UNUserNotificationCenter.current()
     center.getNotificationSettings { settings in
       if request && settings.authorizationStatus == .notDetermined {
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, error in
+        // Badge counts need a foreground and background owner before requesting access.
+        center.requestAuthorization(options: [.alert, .sound]) { _, error in
           DispatchQueue.main.async {
             if error != nil {
               reply(
@@ -144,6 +173,12 @@ final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
       let event = info["event_id"] as? String, event.hasPrefix("$"), event.utf8.count <= 255
     else { return nil }
     return ["account": account, "room": room, "event": event]
+  }
+
+  static func deliveredTarget(_ info: [AnyHashable: Any], account: String, id: String) -> [String: String]? {
+    guard var target = target(info), target["account"] == account else { return nil }
+    target["id"] = id
+    return target
   }
 
   func opened(_ response: UNNotificationResponse) {

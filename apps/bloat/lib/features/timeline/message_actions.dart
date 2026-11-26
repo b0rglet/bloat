@@ -168,6 +168,12 @@ class _MessageActionsState extends State<MessageActions> {
           if (message.status == SendStatus.failed)
             const BloatMenuItem(value: 'retry', child: Text('Retry send')),
           const BloatMenuItem(value: 'cancel', child: Text('Cancel send')),
+          if (targetRoom != null &&
+              controller.accountBackend is RoomSendRecoveryBackend)
+            const BloatMenuItem(
+              value: 'failed-sends',
+              child: Text('Review failed sends…'),
+            ),
         ]);
       }
       for (final change in message.pendingChanges) {
@@ -239,13 +245,19 @@ class _MessageActionsState extends State<MessageActions> {
         return;
       }
       final String action = choice;
-      if ((action == 'forward' || action == 'pins') && targetRoom != null) {
+      final roomTool = switch (action) {
+        'forward' => RoomTool.forwarding,
+        'pins' => RoomTool.pins,
+        'failed-sends' => RoomTool.failedSends,
+        _ => null,
+      };
+      if (roomTool != null && targetRoom != null) {
         await _run(
           () => showConversationTool(
             context,
             controller,
             targetRoom,
-            action == 'forward' ? RoomTool.forwarding : RoomTool.pins,
+            roomTool,
             message: message,
           ),
         );

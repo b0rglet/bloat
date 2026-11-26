@@ -624,6 +624,7 @@ void main() {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       int? requestedView;
+      final picker = Completer<void>();
       final bytes = Uint8List.fromList([137, 80, 78, 71]);
       final closed = <String>[];
       var size = bytes.length;
@@ -632,6 +633,7 @@ void main() {
         switch (call.method) {
           case 'files.pick':
             requestedView = args['viewId'] as int?;
+            await picker.future;
             return [
               {
                 'id': 'avatar',
@@ -658,8 +660,10 @@ void main() {
       final chooser = find.text('Choose profile image');
       final viewId = View.of(tester.element(chooser)).viewId;
       await tester.tap(chooser);
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(requestedView, viewId);
+      picker.complete();
+      await tester.pumpAndSettle();
       expect(account.avatar, bytes);
       expect(account.profileReads, 2);
       size = 4 * 1024 * 1024 + 1;

@@ -210,10 +210,17 @@ final coreProcessCases = <String, MatrixTest>{
           args: {'room': c.room, 'count': 160},
           timeout: const Duration(seconds: 180),
         );
+        await c.waitMessage(c.alice, 'Navigation fixture 159');
         final before = await eventually(() async {
           final rows = await c.rows(c.alice);
-          return rows.length >= 160 ? rows : null;
-        });
+          if (rows.length >= 160 &&
+              rows.any((row) => row['event'] == target['event'])) {
+            return rows;
+          }
+          // A limited sync can deliver the latest event without earlier seed messages.
+          await c.a('paginate');
+          return null;
+        }, description: 'loaded history including the edit target');
         await c.a('close_view', {'room': c.room});
         await c.b('edit', {
           'room': c.room,
@@ -359,6 +366,31 @@ final coreProcessCases = <String, MatrixTest>{
           isFalse,
         );
       },
+  'ProcessReliabilityTests.test_transient_send_failure_recovers_during_healthy_sync':
+      (c) async {
+        const first = 'Queued during send service outage';
+        const second = 'Queued after send service recovery';
+        c.proxy.sendServiceUnavailable = true;
+        await c.a('send', {'room': c.room, 'body': first});
+        await eventually(
+          () async => (await c.rows(c.alice))
+              .any((row) => row['body'] == first && row['status'] == 'Failed'),
+        );
+        await c.b('send', {'room': c.room, 'body': 'Sync stayed available'});
+        await c.waitMessage(c.alice, 'Sync stayed available');
+        expect((await c.a('state'))['state'], 'Online');
+        c.proxy.sendServiceUnavailable = false;
+        await c.a('send', {'room': c.room, 'body': second});
+        await eventually(
+          () async =>
+              (await c.rows(c.bob))
+                  .any((row) => row['body'] == second && row['event'] != null),
+          timeout: const Duration(seconds: 90),
+          description: 'peer delivery after automatic send queue recovery',
+        );
+        await c.assertOnce(c.bob, first);
+        await c.assertOnce(c.bob, second);
+      },
   'ProcessReliabilityTests.test_cancelled_failed_message_restores_healthy_sending':
       (c) async {
         c.proxy.rejectNextMutation = true;
@@ -384,6 +416,63 @@ final coreProcessCases = <String, MatrixTest>{
           (await c.rows(c.bob))
               .any((row) => row['body'] == 'Rejected message to cancel'),
           isFalse,
+        );
+      },
+  'ProcessReliabilityTests.test_recovers_failed_edit_from_another_timeline_after_restart':
+      (c) async {
+        final root = (await c.waitMessage(
+          c.alice,
+          'Encrypted baseline',
+        ))['event'];
+        await c.a('open', {'room': c.room, 'root': root});
+        await c.a('thread_send', {
+          'room': c.room,
+          'root': root,
+          'body': 'Reply to edit',
+        });
+        final target = await c.waitMessage(c.alice, 'Reply to edit');
+        c.proxy.rejectNextMutation = true;
+        await c.a('edit', {
+          'room': c.room,
+          'row': target['id'],
+          'body': 'Rejected edit',
+        });
+        final failed = await eventually(
+          () => c.a('failed_room_send', {'room': c.room}),
+        );
+        expect(failed['kind'], 'edit');
+        expect(failed['retry'], true);
+        await c.a('open', {'room': c.room});
+        expect(
+          (await c.rows(c.alice)).expand((row) => row['changes'] as List),
+          isEmpty,
+        );
+        await c.a('send', {'room': c.room, 'body': 'After the blocked edit'});
+        await eventually(
+          () async =>
+              (await c.a('queue', {'room': c.room}) as List).length >= 2,
+        );
+        await c.alice.kill();
+        final restored = await c.restoreAlice();
+        await restored.call('start_sync');
+        await restored.call('open', args: {'room': c.room});
+        expect(
+          await restored.call('failed_room_send', args: {'room': c.room}),
+          failed,
+        );
+        expect(
+          (await c.rows(c.bob))
+              .any((row) => row['body'] == 'After the blocked edit'),
+          isFalse,
+        );
+        await restored.call(
+          'cancel',
+          args: {'room': c.room, 'transaction': failed['transaction']},
+        );
+        await c.waitMessage(c.bob, 'After the blocked edit');
+        expect(
+          await restored.call('failed_room_send', args: {'room': c.room}),
+          isNull,
         );
       },
   'ProcessReliabilityTests.test_cancelled_failed_reaction_restores_healthy_sending':
@@ -583,52 +672,58 @@ final coreProcessCases = <String, MatrixTest>{
           payload.take(64).toList(),
         );
       },
-  'ProcessReliabilityTests.test_upload_reports_progress_and_can_cancel_before_media_ack':
-      (c) async {
-        c.proxy.holdNextUpload = true;
-        c.addCleanup(c.proxy.releaseUpload.set);
-        await c.a('attachment', {
-          'room': c.room,
-          'name': 'In flight.bin',
-          'mime': 'application/octet-stream',
-          'bytes': List.filled(256 * 1024, 42),
-        });
-        await c.proxy.acceptedUpload.wait(timeout: const Duration(seconds: 30));
-        final pending = await eventually(
-          () async => (await c.rows(c.alice))
-              .where(
-                (m) =>
-                    m['body'] == 'In flight.bin' &&
-                    m['attachment'] != null &&
-                    m['attachment']['total'] > 0,
-              )
-              .firstOrNull,
-        );
-        expect(pending!['attachment']['transferred'], greaterThan(0));
-        expect(
-          pending['attachment']['transferred'],
-          lessThanOrEqualTo(pending['attachment']['total']),
-        );
-        await c.a('cancel', {
-          'room': c.room,
-          'transaction': pending['transaction'],
-        });
-        c.proxy.releaseUpload.set();
-        await eventually(
-          () async =>
-              (await c.rows(c.alice))
-                  .every((m) => m['body'] != 'In flight.bin'),
-        );
-        await c.a('send', {
-          'room': c.room,
-          'body': 'After upload cancellation',
-        });
-        await c.waitMessage(c.bob, 'After upload cancellation');
-        expect(
-          (await c.rows(c.bob)).every((m) => m['body'] != 'In flight.bin'),
-          isTrue,
-        );
-      },
+  for (final streamed in [false, true])
+    'ProcessReliabilityTests.test_${streamed ? 'streamed_' : ''}upload_reports_progress_and_can_cancel_before_media_ack':
+        (c) async {
+          c.proxy.holdNextUpload = true;
+          c.addCleanup(c.proxy.releaseUpload.set);
+          await c.a(streamed ? 'attachment_generated_stream' : 'attachment', {
+            'room': c.room,
+            'name': 'In flight.bin',
+            if (streamed) 'size': 256 * 1024,
+            if (!streamed) ...{
+              'mime': 'application/octet-stream',
+              'bytes': List.filled(256 * 1024, 42),
+            },
+          });
+          await c.proxy.acceptedUpload.wait(
+            timeout: const Duration(seconds: 30),
+          );
+          final pending = await eventually(
+            () async => (await c.rows(c.alice))
+                .where(
+                  (m) =>
+                      m['body'] == 'In flight.bin' &&
+                      m['attachment'] != null &&
+                      m['attachment']['total'] > 0,
+                )
+                .firstOrNull,
+          );
+          expect(pending!['attachment']['transferred'], greaterThan(0));
+          expect(
+            pending['attachment']['transferred'],
+            lessThanOrEqualTo(pending['attachment']['total']),
+          );
+          await c.a('cancel', {
+            'room': c.room,
+            'transaction': pending['transaction'],
+          });
+          c.proxy.releaseUpload.set();
+          await eventually(
+            () async =>
+                (await c.rows(c.alice))
+                    .every((m) => m['body'] != 'In flight.bin'),
+          );
+          await c.a('send', {
+            'room': c.room,
+            'body': 'After upload cancellation',
+          });
+          await c.waitMessage(c.bob, 'After upload cancellation');
+          expect(
+            (await c.rows(c.bob)).every((m) => m['body'] != 'In flight.bin'),
+            isTrue,
+          );
+        },
   'ProcessReliabilityTests.test_audio_and_video_files_remain_downloadable':
       (c) async {
         final payload = utf8.encode(

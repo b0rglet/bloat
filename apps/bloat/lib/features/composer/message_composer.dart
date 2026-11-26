@@ -966,7 +966,7 @@ class _MessageComposerState extends State<MessageComposer> {
                               ? 'The original message needs to be loaded before sending.'
                               : _invalidTarget
                               ? 'This message can no longer be changed. Your text is kept below.'
-                              : _composition!.target.body,
+                              : _composition!.target.previewBody,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1090,6 +1090,7 @@ class _MessageComposerState extends State<MessageComposer> {
                         desktop: widget.desktop,
                         onInvoked: widget.controller.recordComposerInteraction,
                         stage: _stage,
+                        editing: () => _composition != null,
                         insertText: (text) {
                           final value = _text.value;
                           final range = value.selection.isValid
@@ -1195,6 +1196,7 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
     required this.desktop,
     required this.onInvoked,
     required this.stage,
+    required this.editing,
     required this.insertText,
     required this.alive,
     required this.onError,
@@ -1202,6 +1204,7 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
   final DesktopServices desktop;
   final VoidCallback onInvoked;
   final ValueChanged<List<DesktopFile>> stage;
+  final bool Function() editing;
   final ValueChanged<String> insertText;
   final bool Function() alive;
   final VoidCallback onError;
@@ -1229,7 +1232,18 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
         if (error.code != 'unsupported') rethrow;
         files = const [];
       }
-      if (files.isNotEmpty) {
+      if (files.isNotEmpty && editing()) {
+        await Future.wait(files.map((file) => file.close()));
+        final text =
+            clipboardText ??
+            (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+        if (!alive()) return;
+        if (text != null && text.isNotEmpty) {
+          insertText(text);
+        } else {
+          onError();
+        }
+      } else if (files.isNotEmpty) {
         stage(files);
       } else if (alive()) {
         if (clipboardText case final text?) {

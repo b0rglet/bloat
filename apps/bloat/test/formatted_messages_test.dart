@@ -63,6 +63,22 @@ Iterable<TextSpan> spans(InlineSpan value) sync* {
 
 void main() {
   testWidgets(
+    'the plain fallback conceals a spoiler when formatting exceeds the parse budget',
+    (tester) async {
+      for (final suffix in ['<br>' * 129, ' ' * 65000]) {
+        await showMessage(
+          tester,
+          body: 'birthday',
+          html: '<span data-mx-spoiler>birthday</span>$suffix',
+        );
+        expect(
+          paragraph(tester).text.toPlainText(),
+          isNot(contains('birthday')),
+        );
+      }
+    },
+  );
+  testWidgets(
     'forward separators disappear without altering links or literal slashes',
     (tester) async {
       const link = 'https://example.org/one/two';

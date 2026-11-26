@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/native_history_archive.dart';
+import 'package:bloat/core/native_backend.dart';
 import 'package:bloat/platform/account_registry.dart';
 import 'package:bloat/platform/desktop_services.dart';
 import 'package:bloat/platform/session_vault.dart';
@@ -521,6 +522,21 @@ void main() {
       registry.writeNotificationPreferences(alice.storeId, legacy),
       throwsA(isA<ChatFailure>()),
     );
+  });
+
+  test('explicit removal detaches a damaged sign-in while preserving its protected record', () async {
+    final first = await registry.register(alice);
+    await registry.register(bob);
+    values[credential(alice)] = 'old unreadable record';
+    await expectLater(first.read(), throwsA(isA<DamagedAccountRecord>()));
+    await NativeBackend.removeSavedSignIn(vault: first);
+    expect((await registry.list()).map((a) => a.storeId), [bob.storeId]);
+    expect(
+      values['$namespace.damaged-account.${alice.storeId}.v1'],
+      'old unreadable record',
+    );
+    await registry.register(account('c', 'alice'));
+    expect(await registry.list(), hasLength(2));
   });
 
   test('Windows registry uses only the private OS vault', () async {

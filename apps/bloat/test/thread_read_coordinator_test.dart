@@ -46,6 +46,33 @@ class ConcurrentReadFixture extends ThreadReadsFixture
 }
 
 void main() {
+  test('an observed departure releases only the departed room’s pending thread reads', () async {
+    final backend = ThreadReadsFixture();
+    final chat = ChatController(backend)..start();
+    try {
+      final room = backend.current;
+      backend.roomStream.add(
+        RoomListUpdate(rooms: [room], status: ConnectionStatus.online),
+      );
+      await Future<void>.delayed(Duration.zero);
+      chat.recordThreadRead(room.id, r'$root', r'$seen');
+      expect(
+        chat.threadReads.value.values.map((p) => p.roomId),
+        contains(room.id),
+      );
+      backend.roomStream.add(
+        const RoomListUpdate(rooms: [], status: ConnectionStatus.online),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        chat.threadReads.value.values.map((p) => p.roomId),
+        isNot(contains(room.id)),
+      );
+    } finally {
+      await chat.dispose();
+      await backend.roomStream.close();
+    }
+  });
   test('cold restore retries a persisted thread receipt without opening or reading a room', () async {
     final key = conversationKey('!restored:test', r'$root');
     final backend = ThreadReadsFixture(

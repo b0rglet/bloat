@@ -224,6 +224,8 @@ impl ChatSession {
             .map(|store| store.unread_thread_changes())
             .unwrap_or_default();
         let mut info_open = true;
+        let mut send_errors = self.client.send_queue().subscribe_errors();
+        let mut retry_sends_after = None;
         let mut retry_seconds = 1;
         let mut status = SyncStatus::Connecting;
         self.client
@@ -251,6 +253,12 @@ impl ChatSession {
                 tokio::select! {
                     _ = self.stop.cancelled() => break 'sync,
                     result = &mut sync => break result,
+                    error = send_errors.recv() => match error {
+                        Ok(error) if error.is_recoverable => { retry_sends_after.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(30)); }
+                        Err(broadcast::error::RecvError::Lagged(_)) => { retry_sends_after.get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(30)); }
+                        Err(broadcast::error::RecvError::Closed) => break 'sync,
+                        Ok(_) => {}
+                    },
                     update = room_info.recv(), if info_open => {
                         if matches!(update, Err(broadcast::error::RecvError::Closed)) { info_open = false; continue; }
                         if !metadata_dirty {
@@ -279,8 +287,13 @@ impl ChatSession {
             match result {
                 Ok(_) => {
                     self.notifications_ready.store(true, Ordering::SeqCst);
-                    if status == SyncStatus::Reconnecting && !self.resume_queue().await {
-                        break;
+                    if status == SyncStatus::Reconnecting
+                        || retry_sends_after.is_some_and(|time| tokio::time::Instant::now() >= time)
+                    {
+                        if !self.resume_queue().await {
+                            break;
+                        }
+                        retry_sends_after = None;
                     }
                     status = SyncStatus::Online;
                     retry_seconds = 1;

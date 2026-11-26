@@ -27,7 +27,7 @@ class DeviceVerificationNotice extends StatefulWidget {
 class DeviceVerificationNoticeState extends State<DeviceVerificationNotice> {
   SecurityInfo? _security;
   Timer? _retry;
-  int _generation = 0;
+  int _generation = 0, _pollSeconds = 10;
   bool _failed = false, _managing = false;
   @override
   void initState() {
@@ -38,6 +38,7 @@ class DeviceVerificationNoticeState extends State<DeviceVerificationNotice> {
 
   void _connection() {
     if (widget.connection.value == ConnectionStatus.online) {
+      _pollSeconds = 10;
       unawaited(refresh());
     } else {
       _retry?.cancel();
@@ -56,7 +57,8 @@ class DeviceVerificationNoticeState extends State<DeviceVerificationNotice> {
       });
       if (!value.verified &&
           widget.connection.value == ConnectionStatus.online) {
-        _retry = Timer(const Duration(seconds: 10), refresh);
+        _retry = Timer(Duration(seconds: _pollSeconds), refresh);
+        _pollSeconds = (_pollSeconds * 2).clamp(10, 300);
       }
     } catch (_) {
       if (!mounted || generation != _generation) return;

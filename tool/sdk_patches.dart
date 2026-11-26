@@ -10,6 +10,10 @@ import 'lib/build_tools.dart';
 import 'lib/tool_runtime.dart';
 
 const sdkPackages = {
+  'ruma-common': (
+    '0.20.2',
+    '5b496f80bc1cca375294fba5170bfb5d00f0de0ed655675dc72fa782643f54ea',
+  ),
   'eyeball': (
     '0.8.8',
     'd93bd0ebf93d61d6332d3c09a96e97975968a44e19a64c947bde06e6baff383f',

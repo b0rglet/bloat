@@ -83,7 +83,7 @@ class HistoryExportWriter {
 
 String _textRecord(HistoryMessage message) =>
     '[${message.timestamp?.toUtc().toIso8601String() ?? 'Unknown time'}] ${message.senderId}\n'
-    '  ${message.body.replaceAll('\n', '\n  ')}\n\n';
+    '  ${message.body.replaceAll(RegExp(r'\r\n|[\n\r\u0085\u2028\u2029]'), '\n  ')}\n\n';
 
 Map<String, Object?> _record(HistoryMessage message) => {
   'event_id': message.eventId,

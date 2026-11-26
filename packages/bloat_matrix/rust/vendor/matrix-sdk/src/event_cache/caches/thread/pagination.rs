@@ -15,7 +15,6 @@
 use std::{fmt, sync::Arc};
 
 use eyeball::SharedObservable;
-use eyeball_im::VectorDiff;
 use matrix_sdk_base::{
     event_cache::{Event, Gap},
     linked_chunk::{ChunkContent, LinkedChunkId, Update},
@@ -209,9 +208,17 @@ impl PaginatedCache for ThreadEventCacheWrapper {
             ChunkContent::Items(events) => {
                 trace!(?reached_start, "reloaded chunk from disk ({} items)", events.len());
 
+                if !timeline_event_diffs.is_empty() {
+                    self.cache.update_sender.send(
+                        ThreadEventCacheUpdate::UpdateTimelineEvents(TimelineVectorDiffs {
+                            diffs: timeline_event_diffs,
+                            origin: EventsOrigin::Cache,
+                        }),
+                        Some(RoomEventCacheGenericUpdate { room_id: self.cache.room_id.clone() }),
+                    );
+                }
                 LoadMoreEventsBackwardsOutcome::Events {
                     events,
-                    timeline_event_diffs,
                     reached_start,
                 }
             }
@@ -257,19 +264,8 @@ impl PaginatedCache for ThreadEventCacheWrapper {
     async fn conclude_backwards_pagination_from_disk(
         &self,
         events: Vec<Event>,
-        timeline_event_diffs: Vec<VectorDiff<Event>>,
         reached_start: bool,
     ) -> BackPaginationOutcome {
-        if !timeline_event_diffs.is_empty() {
-            self.cache.update_sender.send(
-                ThreadEventCacheUpdate::UpdateTimelineEvents(TimelineVectorDiffs {
-                    diffs: timeline_event_diffs,
-                    origin: EventsOrigin::Cache,
-                }),
-                Some(RoomEventCacheGenericUpdate { room_id: self.cache.room_id.clone() }),
-            );
-        }
-
         BackPaginationOutcome {
             reached_start,
             // This is a backwards pagination. `BackPaginationOutcome` expects events to

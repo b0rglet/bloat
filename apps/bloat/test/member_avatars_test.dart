@@ -14,6 +14,73 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show ControlledBackend;
 
 void main() {
+  testWidgets(
+    'member avatars preserve the encoded aspect ratio and enforce dimension limits',
+    (tester) async {
+      // Grayscale PNGs with ordinary pixel counts. The second is a wide, one-pixel strip.
+      for (final (width, encoded) in [
+        (
+          120,
+          'iVBORw0KGgoAAAANSUhEUgAAAHgAAAA8CAAAAACIxiF0AAAAHklEQVR4nO3BgQAAAADDoPlTH+ECVQEAAAAAAAB8AxxcAAFmR7oxAAAAAElFTkSuQmCC',
+        ),
+        (
+          8193,
+          'iVBORw0KGgoAAAANSUhEUgAAIAEAAAABCAAAAAC84hSCAAAAH0lEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAACAfwMgAgABp80LZwAAAABJRU5ErkJggg==',
+        ),
+      ]) {
+        final members = MemberDirectory(
+          loadProfile: (_, _) async => (name: 'A', avatarKey: 'pic'),
+          loadThumbnail: (_, _, _) async => base64Decode(encoded),
+        );
+        await tester.pumpWidget(
+          BloatApplication(
+            home: MemberAvatar(
+              key: ValueKey(width),
+              name: 'Alice',
+              user: '@a:test',
+              room: '!r:test',
+              avatar: 'pic',
+              directory: members,
+            ),
+          ),
+        );
+        await tester.pump();
+        final provider = tester.widget<Image>(find.byType(Image)).image;
+        final result = await tester.runAsync(() async {
+          final value = Completer<Object>();
+          final stream = provider.resolve(ImageConfiguration.empty);
+          final listener = ImageStreamListener(
+            (image, _) {
+              if (!value.isCompleted) {
+                value.complete(
+                  Size(
+                    image.image.width.toDouble(),
+                    image.image.height.toDouble(),
+                  ),
+                );
+              }
+              image.dispose();
+            },
+            onError: (Object error, _) {
+              if (!value.isCompleted) value.complete(error);
+            },
+          );
+          stream.addListener(listener);
+          try {
+            return await value.future.timeout(const Duration(seconds: 8));
+          } finally {
+            stream.removeListener(listener);
+          }
+        });
+        if (width == 120) {
+          expect(result, const Size(64, 32));
+        } else {
+          expect(result, isA<FormatException>());
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   test(
     'thumbnail requests coalesce and separate rooms and avatar changes',
     () async {

@@ -117,14 +117,12 @@ final class DesktopMediaView: AVPlayerView {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    guard let window = window else { player?.pause(); return }
+    guard !disposed, window !== observedWindow else { return }
     if let closeObserver = closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
-    closeObserver = nil
-    if window == nil, observedWindow != nil { dispose() }
     observedWindow = window
-    if let window = window {
-      closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
-        object: window, queue: .main) { [weak self] _ in self?.dispose() }
-    }
+    closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
+      object: window, queue: .main) { [weak self] _ in self?.dispose() }
   }
 
   func dispose() {

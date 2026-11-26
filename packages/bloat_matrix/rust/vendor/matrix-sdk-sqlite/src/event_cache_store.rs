@@ -556,7 +556,11 @@ impl SqliteEventCacheStore {
         let mut guard = self.search.clone().lock_owned().await;
         guard.closed = true;
         if guard.writer.is_some() {
-            let _ = tokio::task::spawn_blocking(move || drop(guard.writer.take())).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Some(writer) = guard.writer.take() {
+                    writer.finish();
+                }
+            }).await;
         }
     }
 
@@ -935,6 +939,12 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
             txn.set_db_version(20)
         })
         .await?;
+    }
+    if version < 21 {
+        conn.with_transaction(|txn| {
+            txn.execute_batch(include_str!("../migrations/event_cache_store/021_scoped_search_relations.sql"))?;
+            txn.set_db_version(21)
+        }).await?;
     }
     Ok(())
 }

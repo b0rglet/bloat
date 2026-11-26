@@ -12,7 +12,7 @@ import 'thread_backend.dart';
 class ThreadOverviewController extends ChangeNotifier {
   ThreadOverviewController(this.chat) {
     chat.selection.addListener(_roomChanged);
-    chat.rooms.addListener(_activity);
+    chat.rooms.addListener(_roomsChanged);
     chat.timeline.addListener(_activity);
     chat.connection.addListener(_connectionChanged);
     chat.threadPanel.addListener(_paneChanged);
@@ -22,6 +22,9 @@ class ThreadOverviewController extends ChangeNotifier {
   }
   final ChatController chat;
   String? _room;
+  ChatRoom? _lastOverviewRoom;
+  ChatRoom? get _roomSummary =>
+      chat.rooms.value.where((room) => room.id == _room).firstOrNull;
   final _server = <String, ThreadOverviewEntry>{};
   String? nextBatch, error;
   bool loading = false, _visible = false, _disposed = false, _dirty = true;
@@ -35,7 +38,7 @@ class ThreadOverviewController extends ChangeNotifier {
   bool get online => chat.connection.value == ConnectionStatus.online;
   List<ThreadOverviewEntry> get items {
     final all = Map.of(_server);
-    final room = chat.rooms.value.where((room) => room.id == _room).firstOrNull;
+    final room = _roomSummary;
     final unread = {
       for (final thread in room?.unreadThreads ?? const <UnreadThread>[])
         thread.root: thread,
@@ -128,6 +131,7 @@ class ThreadOverviewController extends ChangeNotifier {
     final room = chat.selection.value?.id;
     if (room == _room) return;
     _room = room;
+    _lastOverviewRoom = _roomSummary;
     _generation++;
     _refreshTimer?.cancel();
     _refreshTimer = null;
@@ -164,6 +168,13 @@ class ThreadOverviewController extends ChangeNotifier {
     } else {
       unawaited(_fetch(more: false, background: true));
     }
+  }
+
+  void _roomsChanged() {
+    final selected = _roomSummary;
+    if (selected == _lastOverviewRoom) return;
+    _lastOverviewRoom = selected;
+    _activity();
   }
 
   void _activity() {
@@ -289,7 +300,7 @@ class ThreadOverviewController extends ChangeNotifier {
     _generation++;
     _refreshTimer?.cancel();
     chat.selection.removeListener(_roomChanged);
-    chat.rooms.removeListener(_activity);
+    chat.rooms.removeListener(_roomsChanged);
     chat.timeline.removeListener(_activity);
     chat.connection.removeListener(_connectionChanged);
     chat.threadPanel.removeListener(_paneChanged);

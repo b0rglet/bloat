@@ -74,7 +74,8 @@ class NativeBackend
         IncomingVerificationBackend,
         MaintenanceBackend,
         SearchIndexStatusBackend,
-        PagedCachedSearchBackend {
+        PagedCachedSearchBackend,
+        ThreadCachedSearchBackend {
   NativeBackend._(
     this._session,
     this._account,
@@ -524,6 +525,21 @@ class NativeBackend
   );
 
   @override
+  Stream<CachedSearchSnapshot> searchCachedThread(
+    String query,
+    String room,
+    String root, {
+    bool oldestFirst = false,
+  }) => mapCachedSearchSnapshots(
+    _session.searchCachedMessages(
+      query,
+      roomId: room,
+      threadRoot: root,
+      oldestFirst: oldestFirst,
+    ),
+  );
+
+  @override
   Future<void> nextCachedSearchPage(int searchId) =>
       coreCall(() => _session.nextCachedSearchPage(searchId));
 
@@ -897,7 +913,12 @@ class NativeBackend
       // A refresh may have rotated tokens while logout was in flight. Retain the
       // live session on failure; the original stream is still subscribed.
       _saveRecord(await _session.sessionRecord());
-      if (error is matrix.CoreError) throw chatFailure(error);
+      if (error is matrix.CoreError) {
+        throw const ChatFailure(
+          'Could not finish signing out. Bloat will retry sign-out on the next launch.',
+          retryable: true,
+        );
+      }
       rethrow;
     }
     // Native logout cancels the owner. Awaiting this stream first would wait

@@ -214,12 +214,14 @@ class ChatSession extends NativeHandle {
     String query, {
     String? roomId,
     bool oldestFirst = false,
+    String? threadRoot,
   }) => _watch(
     80,
     WireWriter()
       ..string(query)
       ..optionalString(roomId)
-      ..boolean(oldestFirst),
+      ..boolean(oldestFirst)
+      ..optionalString(threadRoot),
     readCachedSearchBatch,
   );
 
@@ -408,6 +410,12 @@ class ChatSession extends NativeHandle {
       ..boolean(public);
     return _call(71, w, (r) {});
   }
+
+  Future<PendingChange?> failedRoomSend(String roomId) => _call(
+    218,
+    WireWriter()..string(roomId),
+    (r) => r.optional(() => readPendingChange(r)),
+  );
 
   Future<void> retryMessage({
     required String roomId,

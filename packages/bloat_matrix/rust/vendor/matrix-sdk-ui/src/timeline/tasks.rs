@@ -34,12 +34,28 @@ use ruma::OwnedEventId;
 #[cfg(feature = "unstable-msc4426")]
 use ruma::{OwnedUserId, UserId};
 use tokio::sync::broadcast::{Receiver, error::RecvError};
-use tracing::{error, instrument, trace, warn};
+use tracing::{instrument, trace, warn};
 
 use crate::timeline::{
     TimelineController, TimelineFocus, controller::ActiveCallInfo, event_item::RemoteEventOrigin,
     traits::RoomDataProvider,
 };
+
+// The owning timeline aborts this task on disposal. Keep its receiver alive
+// through a temporary cache error without consuming diffs against a stale snapshot.
+async fn retry_subscription<T, E: std::fmt::Debug, F: Future<Output = Result<T, E>>>(
+    subscribe: impl Fn() -> F,
+) -> T {
+    let mut delay = 1;
+    loop {
+        match subscribe().await {
+            Ok(subscription) => return subscription,
+            Err(error) => warn!(?error, "Retrying a timeline cache subscription"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+        delay = (delay * 2).min(30);
+    }
+}
 
 /// Long-lived task, in the pinned events focus mode, that updates the timeline
 /// after any changes in the pinned events.
@@ -66,16 +82,7 @@ pub(in crate::timeline) async fn pinned_events_task(
                 // The updates might have lagged, but the room event cache might have
                 // events, so retrieve them and add them back again to the timeline,
                 // after clearing it.
-                let (initial_events, subscriber) = match pinned_events_cache.subscribe().await {
-                    Ok(initial_events) => initial_events,
-                    Err(err) => {
-                        error!(
-                            ?err,
-                            "Failed to replace the initial remote events in the event cache"
-                        );
-                        break;
-                    }
-                };
+                let (initial_events, subscriber) = retry_subscription(|| pinned_events_cache.subscribe()).await;
                 pinned_events_recv = subscriber;
 
                 timeline_controller
@@ -125,10 +132,7 @@ pub(in crate::timeline) async fn event_focused_task(
                 // The updates might have lagged, but the room event cache might have
                 // events, so retrieve them and add them back again to the timeline,
                 // after clearing it.
-                let Ok((initial_events, subscriber)) = event_cache.subscribe().await else {
-                    error!("Failed to subscribe to the event-focused cache");
-                    break;
-                };
+                let (initial_events, subscriber) = retry_subscription(|| event_cache.subscribe()).await;
                 event_focused_events_recv = subscriber;
 
                 timeline_controller
@@ -170,13 +174,8 @@ pub(in crate::timeline) async fn thread_updates_task(
                 // The updates might have lagged, but the room event cache might
                 // have events, so retrieve them and add them back again to the
                 // timeline, after clearing it.
-                match timeline_controller.init_with_thread_root(&event_cache).await {
-                    Ok((_, subscriber)) => thread_event_cache_subscriber = subscriber,
-                    Err(err) => {
-                        error!(?err, "Failed to reset the thread timeline after lag");
-                        break;
-                    }
-                }
+                (_, thread_event_cache_subscriber) =
+                    retry_subscription(|| timeline_controller.init_with_thread_root(&event_cache)).await;
 
                 continue;
             }
@@ -238,21 +237,15 @@ pub(in crate::timeline) async fn room_event_cache_updates_task(
                 // Reset both halves of the same atomic cache subscription.
                 // The old receiver still contains diffs included in this
                 // snapshot; replaying them would duplicate or misindex items.
-                let (initial_events, subscriber) = match room_event_cache.subscribe().await {
-                    Ok(initial) => initial,
-                    Err(err) => {
-                        error!(
-                            ?err,
-                            "Failed to replace the initial remote events in the event cache"
-                        );
-                        break;
-                    }
-                };
+                let (initial_events, subscriber) = retry_subscription(|| room_event_cache.subscribe()).await;
                 room_event_cache_subscriber = subscriber;
-
-                timeline_controller
-                    .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
-                    .await;
+                if matches!(timeline_focus, TimelineFocus::Live { .. }) {
+                    timeline_controller
+                        .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
+                        .await;
+                } else if matches!(timeline_focus, TimelineFocus::Event { .. }) {
+                    timeline_controller.handle_remote_aggregations(vec![eyeball_im::VectorDiff::Append { values: initial_events.into_iter().collect() }], RemoteEventOrigin::Cache).await;
+                }
 
                 continue;
             }

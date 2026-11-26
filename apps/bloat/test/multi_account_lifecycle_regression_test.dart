@@ -6,6 +6,7 @@ import 'package:bloat/app/connected_account.dart';
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/account_backend.dart';
+import 'package:bloat/core/account_lifecycle.dart';
 import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/models.dart';
@@ -192,6 +193,45 @@ void main() {
     );
   }
 
+  testWidgets(
+    'Remove saved sign-in chooses local removal after a failed revocation',
+    (tester) async {
+      _prepare(tester);
+      final first = _Backend('@a:test');
+      final actions = <String>[];
+      await tester.pumpWidget(
+        BloatApp(
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => first,
+            ),
+            AccountRestoreRequest(
+              id: 'inactive',
+              userId: '@b:test',
+              restore: () async => throw LogoutCleanupFailure(
+                retryCleanup: () async => actions.add('retry server'),
+              ),
+              removeSavedSignIn: () async => actions.add('remove locally'),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey(('account-menu', 'inactive'))),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Remove saved sign-in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove saved sign-in'));
+      await tester.pumpAndSettle();
+      expect(actions, ['remove locally']);
+      expect(_shell(tester).navigation!.account('inactive'), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   for (final failRemoval in [false, true]) {
     testWidgets(
       'saved sign-in removal blocks concurrent restore and releases failed removal (failure: $failRemoval)',

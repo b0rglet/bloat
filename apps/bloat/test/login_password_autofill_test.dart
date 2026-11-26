@@ -451,6 +451,17 @@ void main() {
       await tester.enterText(field(1), '  other-user  ');
       await tester.enterText(field(2), '  other-password  ');
       expect(fieldWidget(tester, 2).obscureText, isTrue);
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is BloatIconButton && widget.tooltip == 'Show password',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final revealed = fieldWidget(tester, 2);
+      expect(revealed.obscureText, isFalse);
+      expect(revealed.autocorrect, isFalse);
+      expect(revealed.enableSuggestions, isFalse);
       expect(signIns, isEmpty);
       await press(tester, 'Sign in');
       await tester.pumpAndSettle();

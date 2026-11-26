@@ -124,6 +124,15 @@ abstract interface class CachedSearchBackend {
   });
 }
 
+abstract interface class ThreadCachedSearchBackend {
+  Stream<CachedSearchSnapshot> searchCachedThread(
+    String query,
+    String room,
+    String root, {
+    bool oldestFirst = false,
+  });
+}
+
 /// A demand-paged immutable result snapshot, released by stream cancellation.
 abstract interface class PagedCachedSearchBackend
     implements CachedSearchBackend {

@@ -12,7 +12,7 @@ import 'lib/tool_runtime.dart';
 Future<void> main() => cli(
   () => withDesktopBuildLock(() async {
     final output = await evidenceDirectory('sleep-wake'),
-        environment = desktopEnvironment();
+        environment = profileEnvironment();
     await fixtureRun(
       [
         'swiftc',

@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom, secondRoom;
 import 'message_identity_test.dart' show ActionPane, publish, row;
+import 'polls_test.dart' show pollMessage;
 import 'thread_panes_test.dart' show settleController;
 
 class _RecoveryBackend extends ActionPane implements EventNavigationBackend {
@@ -337,6 +338,26 @@ void main() {
       expect(side.calls, isEmpty);
     },
   );
+
+  test('a poll borrowed from the room closes inside the open thread', () async {
+    final backend = _RecoveryBackend();
+    final main = ChatController(backend)..start();
+    addTearDown(main.dispose);
+    await main.selectRoom(firstRoom);
+    final open = pollMessage();
+    final root = open.eventId!;
+    publish(backend, main, [open]);
+    await main.openThread(firstRoom, root);
+    final pane = main.threadPanel.value!;
+    publish(backend.views.single, pane, [row('reply', r'$reply', root: root)]);
+    expect(pane.timeline.value.messages.first.poll?.closed, isFalse);
+    publish(backend, main, [pollMessage(closed: true)], sequence: 1);
+    expect(pane.timeline.value.messages.first.poll?.closed, isTrue);
+    expect(
+      pane.backendForMessage(pane.timeline.value.messages.first),
+      same(backend),
+    );
+  });
 
   test(
     'borrowed root refresh rebinds ID and permission without side publication',

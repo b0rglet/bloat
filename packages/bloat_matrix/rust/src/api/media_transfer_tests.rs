@@ -5,6 +5,7 @@ use matrix_sdk::{
     ruma::{OwnedMxcUri, UserId, api::MatrixVersion, events::room::EncryptedFile},
 };
 use sha2::{Digest, Sha256};
+use std::path::Path;
 use std::{io::Write, net::TcpListener, sync::Arc, time::Duration};
 
 struct Server {

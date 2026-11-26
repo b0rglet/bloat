@@ -363,6 +363,22 @@ void main() {
         };
       });
 
+      test('install and uninstall preserve a foreign launcher link', () async {
+        if (!Platform.isLinux) {
+          markTestSkipped(_linuxHostOnly);
+          return;
+        }
+        final launcher = Link('${home.path}/.local/bin/bloat');
+        await launcher.parent.create(recursive: true);
+        await launcher.create('../my-launcher');
+        final installed = await script('install.sh');
+        expect(installed.exitCode, 0, reason: '${installed.stderr}');
+        expect(installed.stderr, contains('left unchanged'));
+        expect(await launcher.target(), '../my-launcher');
+        final removed = await script('uninstall.sh');
+        expect(removed.exitCode, 0, reason: '${removed.stderr}');
+        expect(await launcher.target(), '../my-launcher');
+      });
       test('installs, reinstalls and uninstalls for one user', () async {
         if (!Platform.isLinux) {
           markTestSkipped(_linuxHostOnly);

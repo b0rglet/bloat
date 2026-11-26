@@ -8,6 +8,25 @@ import 'models.dart';
 import 'chat_controller.dart';
 import 'thread_backend.dart';
 
+String _notificationTitle(String sender, String room) {
+  const maxBytes = 8192;
+  final title = '$sender — $room';
+  if (title.length * 3 <= maxBytes) return title;
+  var bytes = 0;
+  var codeUnits = 0;
+  for (final rune in title.runes) {
+    bytes += switch (rune) {
+      <= 0x7f => 1,
+      <= 0x7ff => 2,
+      <= 0xffff => 3,
+      _ => 4,
+    };
+    if (bytes > maxBytes) return title.substring(0, codeUnits);
+    codeUnits += rune > 0xffff ? 2 : 1;
+  }
+  return title;
+}
+
 class NotificationCoordinator {
   NotificationCoordinator(
     this.controller, {
@@ -382,7 +401,8 @@ class NotificationCoordinator {
         'room': event.roomId,
         'event': event.eventId,
         'visibilityTarget': _visibilityTarget(event),
-        'title': '${event.senderName} — ${event.roomName}',
+        // The native notification adapters accept at most 8192 UTF-8 bytes.
+        'title': _notificationTitle(event.senderName, event.roomName),
         'body': event.authenticity.warning == null
             ? (event.body ?? 'New encrypted message')
             : '${event.authenticity.warning}. ${event.body ?? 'Open the conversation to review this message.'}',

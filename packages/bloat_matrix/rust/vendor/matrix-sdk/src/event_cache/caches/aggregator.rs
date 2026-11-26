@@ -95,7 +95,7 @@ pub async fn aggregate_timeline_and_read_receipts_for_threads<'sync, 'state>(
                 | RelationType::Reference
                 | _ => {
                     // First, look for the related event in `timeline` backwards.
-                    if let Some(thread_root) = match timeline.events[..nth]
+                    let thread_root = match timeline.events[..nth]
                         .iter()
                         .rev()
                         .find(|event| event.event_id() == Some(&related_event_id))
@@ -114,7 +114,8 @@ pub async fn aggregate_timeline_and_read_receipts_for_threads<'sync, 'state>(
                             ),
                             None => None,
                         },
-                    } {
+                    };
+                    if let Some(thread_root) = thread_root.or_else(|| existing_threads.contains_key(&related_event_id).then(|| related_event_id.clone())) {
                         new_events_by_thread
                             .entry(thread_root)
                             .or_insert_with(default_entry)

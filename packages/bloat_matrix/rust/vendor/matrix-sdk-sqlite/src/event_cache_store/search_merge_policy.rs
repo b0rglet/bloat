@@ -68,6 +68,13 @@ impl MergePolicy for BoundedMergePolicy {
                 result.push(MergeCandidate(group));
             }
         }
+        // Rewrite a delete-heavy segment alone when no bounded group included it.
+        let grouped: std::collections::HashSet<_> = result.iter().flat_map(|group| group.0.iter().copied()).collect();
+        for segment in segments {
+            if !grouped.contains(&segment.id()) && segment.num_deleted_docs() > segment.max_doc() / 4 && sizes[&segment.id()] <= MERGED_SEGMENT_BYTES {
+                result.push(MergeCandidate(vec![segment.id()]));
+            }
+        }
         result
     }
 }

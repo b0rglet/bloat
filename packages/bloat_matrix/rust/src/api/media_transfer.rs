@@ -1,7 +1,6 @@
 //! Opaque, bounded attachment transfers backed by the SDK's protected cache.
 use std::{
     io::{self, Read},
-    path::Path,
     sync::{
         Arc, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -380,7 +379,18 @@ impl ChatSession {
                     .map_err(transfer_error)?;
             }
         } else {
-            download_into(&transfer, source).await?;
+            tokio::time::timeout(
+                std::time::Duration::from_secs(60 * 60),
+                download_into(&transfer, source),
+            )
+            .await
+            .map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Network,
+                    "Attachment download timed out.",
+                    true,
+                )
+            })??;
         }
         let size = transfer
             .client
@@ -450,11 +460,7 @@ async fn download_into(
         .pop_if_empty()
         .extend(prefix)
         .extend([server.as_str(), id]);
-    let test_ca = std::env::var_os("BLOAT_MATRIX_TEST_CA");
-    let roots = super::client_setup::local_test_certificates(
-        &client.homeserver(),
-        test_ca.as_deref().map(Path::new),
-    )?;
+    let roots = super::client_setup::configured_test_certificates(&client.homeserver())?;
     let fetcher = super::media::BoundedMediaFetcher::streaming(&client.homeserver(), roots)?;
     let response = fetcher
         .response(client, url, authenticated)
@@ -532,6 +538,11 @@ async fn download_into(
             )
         })?;
         let length = chunk.len() as u64;
+        if offset.saturating_add(length) > 4 * 1024 * 1024 * 1024 {
+            return Err(CoreError::invalid(
+                "Attachments larger than 4 GiB cannot be saved.",
+            ));
+        }
         transfer
             .client
             .media()

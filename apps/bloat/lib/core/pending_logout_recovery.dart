@@ -44,7 +44,20 @@ class PendingLogoutRecovery {
       );
       _finished = true;
     } catch (_) {
-      throw LogoutCleanupFailure(retryCleanup: run);
+      throw LogoutCleanupFailure(
+        retryCleanup: run,
+        prepareLocalRemoval: _prepareLocalRemoval,
+      );
+    }
+  }
+
+  Future<void> _prepareLocalRemoval() async {
+    if (_session == null) return;
+    if (_revoked) {
+      await _stopSession();
+      _releaseSession();
+    } else {
+      await _checkpointFailedSession();
     }
   }
 

@@ -28,6 +28,22 @@ WorkspaceSnapshot _restore(WorkspaceSnapshot saved) =>
     );
 
 void main() {
+  test('an echoed unread reminder still gates pending automatic receipts', () {
+    const room = ChatRoom(id: '!room:test', name: 'Room', markedUnread: true);
+    final tracker = ReadTracker({
+      room.id: const RoomReadProgress(
+        seen: r'$seen',
+        pending: true,
+        reminder: true,
+      ),
+    });
+    addTearDown(tracker.dispose);
+    tracker.roomUpdate(room);
+    expect(tracker.forRoom(room.id)!.reminder, isNull);
+    expect(tracker.reminderActive(room.id), isTrue);
+    tracker.roomUpdate(const ChatRoom(id: '!room:test', name: 'Room'));
+    expect(tracker.reminderActive(room.id), isFalse);
+  });
   test('restore repairs only the receipt flag without a target', () {
     const saved = WorkspaceSnapshot(
       drafts: {'!draft:test': 'Keep this draft'},

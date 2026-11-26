@@ -52,7 +52,7 @@ Future<Map<String, String>> _tools() async {
   final derivation = await _nix([
     'eval',
     '--raw',
-    '--no-write-lock-file',
+    '--no-update-lock-file',
     '.#x86_64-pc-windows-msvc.drvPath',
   ]);
   final store = p.dirname(derivation);
@@ -76,7 +76,7 @@ Future<Map<String, String>> _tools() async {
       'build',
       '$path^$selected',
       '--no-link',
-      '--no-write-lock-file',
+      '--no-update-lock-file',
       '--print-out-paths',
     ]);
   }

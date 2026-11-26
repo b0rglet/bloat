@@ -209,6 +209,7 @@ void main() {
     const signing =
         'CodeDirectory flags=0x10000(runtime)\nAuthority=Bloat Local Development';
     const entitlement = {
+      'com.apple.security.app-sandbox': true,
       'com.apple.security.cs.disable-library-validation': true,
     };
     expect(

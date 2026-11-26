@@ -1,4 +1,5 @@
 import 'fixture_credentials.dart';
+import 'fixture_store.dart';
 
 // Explicit local fixture. Normal Flutter binding and the production app/backend.
 import 'dart:async';
@@ -32,8 +33,11 @@ Future<void> main() async {
     throw StateError('Invalid fixture namespace.');
   }
   final vault = SessionVault(namespace: 'bloat.sleep.$run');
-  final root =
-      '${(await getApplicationSupportDirectory()).path}/sleep-probe/$run';
+  final root = await FixtureStore.sleep.prepare(
+    await getApplicationSupportDirectory(),
+    run,
+    launchScope: config['BLOAT_TEST_LAUNCH_SCOPE'],
+  );
   NativeBackend? backend;
   ChatController? controller;
   bool passed = false;

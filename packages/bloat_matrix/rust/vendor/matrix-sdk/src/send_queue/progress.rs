@@ -94,18 +94,22 @@ impl RoomSendQueue {
         };
 
         // Get the size of the file being uploaded from the event cache.
-        let bytes = match room.client().media_store().lock().await {
-            Ok(cache) => match cache.get_media_content(cache_key).await {
-                Ok(Some(content)) => content.len(),
-                Ok(None) => 0,
+        let bytes = if let Ok(Some(size)) = room.client().media().chunked_media_size(cache_key).await {
+            usize::try_from(size).unwrap_or(usize::MAX)
+        } else {
+            match room.client().media_store().lock().await {
+                Ok(cache) => match cache.get_media_content(cache_key).await {
+                    Ok(Some(content)) => content.len(),
+                    Ok(None) => 0,
+                    Err(err) => {
+                        warn!("error when reading media content from media store: {err}");
+                        0
+                    }
+                },
                 Err(err) => {
-                    warn!("error when reading media content from media store: {err}");
+                    warn!("couldn't acquire media store lock: {err}");
                     0
                 }
-            },
-            Err(err) => {
-                warn!("couldn't acquire media store lock: {err}");
-                0
             }
         };
 

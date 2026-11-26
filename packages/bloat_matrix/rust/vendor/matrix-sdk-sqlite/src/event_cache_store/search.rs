@@ -3,14 +3,14 @@
 //! Thus interrupted indexing resumes, including events stored only in threads
 //! and decryption updates which never reach an in-memory timeline.
 
-use super::{Encryption, SqliteEventCacheStore, keys};
+use super::{Encryption, SqliteEventCacheStore, can_be_read_back, keys, readable_copy};
 use crate::{
     error::{Error, Result},
     utils::SqliteAsyncConnExt,
 };
 use matrix_sdk_base::deserialized_responses::TimelineEvent;
 use matrix_sdk_search::EncryptedMmapDirectory;
-use ruma::OwnedRoomId;
+use ruma::{OwnedEventId, OwnedRoomId};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -182,6 +182,21 @@ pub struct LocalSearchMessage {
     pub body: String,
 }
 
+impl LocalSearchMessage {
+    /// The relation on the original message, independent of edits to its text.
+    pub fn thread_root(&self) -> Option<OwnedEventId> {
+        #[derive(Deserialize)]
+        struct Content {
+            #[serde(rename = "m.relates_to")]
+            relation: Option<Relation>,
+        }
+        #[derive(Deserialize)]
+        struct Relation { rel_type: String, event_id: OwnedEventId }
+        let relation = self.event.raw().get_field::<Content>("content").ok()??.relation?;
+        (relation.rel_type == "m.thread" && self.event.event_id() != Some(relation.event_id.as_ref())).then_some(relation.event_id)
+    }
+}
+
 /// Chronological page direction.
 #[derive(Clone, Copy, Debug)]
 pub enum SearchOrder {
@@ -203,6 +218,7 @@ pub struct LocalSearchPage {
 struct Fields {
     key: Field,
     room: Field,
+    thread: Field,
     sender: Field,
     grams: Field,
     date: Field,
@@ -214,6 +230,7 @@ impl Fields {
         let mut builder = Schema::builder();
         let key = builder.add_bytes_field("key", INDEXED);
         let room = builder.add_text_field("room", STRING);
+        let thread = builder.add_text_field("thread", STRING);
         let sender = builder.add_text_field("sender", STRING);
         let grams = builder.add_text_field(
             "grams",
@@ -231,6 +248,7 @@ impl Fields {
             Self {
                 key,
                 room,
+                thread,
                 sender,
                 grams,
                 date,
@@ -251,6 +269,15 @@ pub(super) struct SearchWriter {
     writer: IndexWriter,
     reader: IndexReader,
     fields: Fields,
+}
+
+impl SearchWriter {
+    pub(super) fn finish(self) {
+        drop(self.reader);
+        if let Err(error) = self.writer.wait_merging_threads() {
+            tracing::warn!(?error, "Error finishing local search merges");
+        }
+    }
 }
 
 /// Handle to the event store's encrypted search index. Clones share its writer.
@@ -316,7 +343,7 @@ impl LocalSearchIndex {
             return Err(Error::StoreClosed);
         }
         if guard.writer.is_none() {
-            let path = self.store.db_path.with_file_name("local-message-search-v3");
+            let path = self.store.db_path.with_file_name("local-message-search-v4");
             let fresh = !path.join("meta.json").exists();
             let password = self
                 .store
@@ -326,7 +353,7 @@ impl LocalSearchIndex {
                 .map(|cipher| {
                     Zeroizing::new(
                         cipher
-                            .hash_key("local-message-search-v3", b"directory-password")
+                            .hash_key("local-message-search-v4", b"directory-password")
                             .iter()
                             .map(|byte| format!("{byte:02x}"))
                             .collect::<String>(),
@@ -344,10 +371,30 @@ impl LocalSearchIndex {
             guard = tokio::task::spawn_blocking(move || -> Result<_> {
                 std::fs::create_dir_all(&path).map_err(index_error)?;
                 // The input is a 256-bit derived key, not a user password.
-                let directory = EncryptedMmapDirectory::open_or_create(&path, &password, 1)
-                    .map_err(index_error)?;
                 let (schema, fields) = Fields::schema();
-                let index = Index::open_or_create(directory, schema).map_err(index_error)?;
+                let opened = EncryptedMmapDirectory::open_or_create(&path, &password, 1)
+                    .map_err(tantivy::TantivyError::from)
+                    .and_then(|directory| Index::open_or_create(directory, schema));
+                let index = match opened {
+                    Ok(index) => index,
+                    Err(error) => {
+                        use tantivy::{TantivyError, directory::error::OpenDirectoryError};
+                        let damaged = match &error {
+                            TantivyError::DataCorruption(_) => true,
+                            TantivyError::OpenDirectoryError(OpenDirectoryError::IoError { io_error, .. })
+                            | TantivyError::IoError(io_error) => matches!(io_error.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof),
+                            _ => false,
+                        };
+                        if damaged {
+                            // Preserve the old directory for diagnosis. On retry the fresh-index
+                            // path requeues every authoritative SQLite event before creating metadata.
+                            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                                .map_err(index_error)?.as_nanos();
+                            std::fs::rename(&path, path.with_extension(format!("damaged-{stamp}"))).map_err(index_error)?;
+                        }
+                        return Err(index_error(error));
+                    }
+                };
                 index.tokenizers().register(
                     "substring",
                     NgramTokenizer::new(2, 3, false).map_err(index_error)?,
@@ -371,13 +418,20 @@ impl LocalSearchIndex {
         let rooms = self.rooms.clone();
         let (batch,digest_upgrades) = self.store.read().await?.interact(move |conn| -> Result<_> {
             prepare_known_rooms(conn, &rooms)?;
-            let mut pending = conn.prepare("SELECT o.sequence,o.event_id,o.room_id,e.content,e.search_digest FROM local_search_outbox o JOIN local_search_known_rooms k ON k.room_id=o.room_id LEFT JOIN events e ON e.event_id=o.event_id AND e.room_id=o.room_id ORDER BY o.sequence LIMIT ?")?;
+            let mut pending = conn.prepare("SELECT o.sequence,o.event_id,o.room_id,e.content,e.search_digest FROM local_search_outbox o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL) ORDER BY o.sequence LIMIT ?")?;
             let rows = pending.query_map([BATCH], |row| Ok((row.get::<_,u64>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,Vec<u8>>(2)?,row.get::<_,Option<Vec<u8>>>(3)?,row.get::<_,Option<Vec<u8>>>(4)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut result = Vec::with_capacity(rows.len());
             let mut upgrades = Vec::new();
             for (sequence,key,room,content,digest) in rows {
                 let message = if let (Some(room_id),Some(content)) = (rooms.get(&room),content) {
                     let original = encryption.decode_event(&content)?;
+                    // Old stores can contain a raw event whose content is too large for
+                    // the structured search document. Keep the source and index its readable copy.
+                    let original = if can_be_read_back(&serde_json::to_vec(&original)?) {
+                        original
+                    } else {
+                        readable_copy(&original)?
+                    };
                     if digest.is_none() {upgrades.push((key.clone(),content.clone(),encryption.search_digest(&original)?));}
 stored_projection(conn,&encryption,room_id,&original)?.and_then(|state|state.finish())
     .map(|(body,source)| LocalSearchMessage {order_key:sequence,room_id:room_id.clone(),event:original,source,body})
@@ -414,6 +468,9 @@ stored_projection(conn,&encryption,room_id,&original)?.and_then(|state|state.fin
                     let mut doc = TantivyDocument::default();
                     doc.add_bytes(index.fields.key, &key);
                     doc.add_text(index.fields.room, message.room_id.as_str());
+                    // Every event can become a thread root, including after this commit.
+                    if let Some(id) = message.event.event_id() { doc.add_text(index.fields.thread, id.as_str()); }
+                    if let Some(root) = message.thread_root() { doc.add_text(index.fields.thread, root.as_str()); }
                     if let Some(sender) = message.event.sender() {
                         doc.add_text(index.fields.sender, sender.as_str());
                     }
@@ -446,7 +503,7 @@ stored_projection(conn,&encryption,room_id,&original)?.and_then(|state|state.fin
             for (key,content,digest) in digest_upgrades {upgrade.execute(params![digest,key,content])?;}
             let mut remove = txn.prepare("DELETE FROM local_search_outbox WHERE event_id=? AND sequence=?")?;
             for (sequence,key) in ack { remove.execute(params![key,sequence])?; }
-            Ok(txn.query_row("SELECT COUNT(*) FROM local_search_outbox o JOIN local_search_known_rooms k ON k.room_id=o.room_id", [], |row| row.get(0))?)
+            Ok(txn.query_row("SELECT COUNT(*) FROM local_search_outbox o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL)", [], |row| row.get(0))?)
         }).await?;
         drop(guard);
         Ok(IndexProgress {
@@ -473,6 +530,7 @@ stored_projection(conn,&encryption,room_id,&original)?.and_then(|state|state.fin
             searcher: index.reader.searcher(),
             fields: index.fields.clone(),
             rooms,
+            thread: None,
             query,
             order,
             before: None,
@@ -503,6 +561,7 @@ pub struct LocalSearchSnapshot {
     searcher: Searcher,
     fields: Fields,
     rooms: Vec<OwnedRoomId>,
+    thread: Option<OwnedEventId>,
     query: Option<String>,
     order: SearchOrder,
     before: Option<(u64, u64)>,
@@ -529,6 +588,12 @@ fn range(field: Field, value: u64, newer: bool) -> Box<dyn Query> {
     })
 }
 impl LocalSearchSnapshot {
+    /// Restrict this new snapshot to its root and replies before collecting a page.
+    pub fn in_thread(mut self, root: OwnedEventId) -> Self {
+        self.thread = Some(root);
+        self
+    }
+
     /// Read one bounded page; work is CPU/disk bound, so callers should run it
     /// on a blocking worker rather than an async runtime/UI thread.
     pub fn next_page(&mut self, page_size: usize) -> Result<LocalSearchPage> {
@@ -548,6 +613,9 @@ impl LocalSearchSnapshot {
                     break;
                 }
                 let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+                if let Some(root) = &self.thread {
+                    clauses.push((Occur::Must, term(self.fields.thread, root.as_str())));
+                }
                 if !self.rooms.is_empty() {
                     clauses.push((
                         Occur::Must,

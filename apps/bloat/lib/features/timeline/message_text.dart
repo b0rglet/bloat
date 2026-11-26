@@ -8,6 +8,7 @@ import '../../app/glass_widgets.dart';
 import '../../core/conversation_tools_backend.dart';
 import '../../core/matrix_links.dart';
 import '../../core/member_directory.dart';
+import '../../core/models.dart' show concealedPreview;
 import '../../platform/external_links.dart';
 import 'message_code_block.dart';
 
@@ -416,8 +417,12 @@ class _MessageTextState extends State<MessageText> {
     _nodes = _linkCount = _codeBlocks = 0;
     _truncated = false;
     final markup = widget.formattedBody;
-    if (markup == null || markup.length > 64000) {
-      return _spans = _plain(_withoutForwardSeparator(widget.body));
+    List<InlineSpan> fallback() =>
+        _plain(_withoutForwardSeparator(concealedPreview(widget.body, markup)));
+    if (markup == null ||
+        markup.length > 64000 ||
+        '<'.allMatches(markup).take(129).length > 128) {
+      return _spans = fallback();
     }
     final spans = <InlineSpan>[];
     try {
@@ -472,12 +477,12 @@ class _MessageTextState extends State<MessageText> {
         );
       }
       if (spans.every((span) => span.toPlainText().trim().isEmpty)) {
-        return _spans = _plain(_withoutForwardSeparator(widget.body));
+        return _spans = fallback();
       }
       return _spans = spans;
     } catch (_) {
       _clear();
-      return _spans = _plain(_withoutForwardSeparator(widget.body));
+      return _spans = fallback();
     }
   }
 

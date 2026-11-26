@@ -696,6 +696,43 @@ diff -ruN a/LICENSE b/LICENSE
 +   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 +   See the License for the specific language governing permissions and
 +   limitations under the License.
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -27,6 +27,22 @@
+ pub mod spaces;
+ pub mod sync_service;
+ pub mod timeline;
++
++// Bound work before html5ever builds a tree. The unformatted body is retained.
++fn bound_message_html(message: &mut ruma::events::room::message::MessageType) {
++    use matrix_sdk::ruma::events::room::message::MessageType;
++    let formatted = match message {
++        MessageType::Text(text) => &mut text.formatted,
++        MessageType::Notice(notice) => &mut notice.formatted,
++        MessageType::Emote(emote) => &mut emote.formatted,
++        _ => return,
++    };
++    if formatted.as_ref().is_some_and(|value| {
++        value.body.len() > 64_000 || value.body.bytes().filter(|&b| b == b'<').take(129).count() > 128
++    }) {
++        *formatted = None;
++    }
++}
+ pub mod unable_to_decrypt_hook;
+ 
+ pub use self::{room_list_service::RoomListService, timeline::Timeline};
+diff -ruN a/src/notification_client.rs b/src/notification_client.rs
+--- a/src/notification_client.rs
++++ b/src/notification_client.rs
+@@ -1171,6 +1171,7 @@
+                     SyncRoomMessageEvent::Original(ev),
+                 )) = &mut event
+                 {
++                    crate::bound_message_html(&mut ev.content.msgtype);
+                     ev.content.sanitize(DEFAULT_SANITIZER_MODE, RemoveReplyFallback::Yes);
+                 }
+                 NotificationEvent::Timeline(Box::new(event))
 diff -ruN a/src/timeline/builder.rs b/src/timeline/builder.rs
 --- a/src/timeline/builder.rs
 +++ b/src/timeline/builder.rs
@@ -1075,6 +1112,25 @@ diff -ruN a/src/timeline/event_handler.rs b/src/timeline/event_handler.rs
          self.meta.aggregations.add(target.clone(), aggregation.clone());
          find_item_and_apply_aggregation(
              &self.meta.aggregations,
+diff -ruN a/src/timeline/event_item/content/message.rs b/src/timeline/event_item/content/message.rs
+--- a/src/timeline/event_item/content/message.rs
++++ b/src/timeline/event_item/content/message.rs
+@@ -51,6 +51,7 @@
+         edit: Option<RoomMessageEventContentWithoutRelation>,
+         remove_reply_fallback: RemoveReplyFallback,
+     ) -> Self {
++        crate::bound_message_html(&mut msgtype);
+         msgtype.sanitize(DEFAULT_SANITIZER_MODE, remove_reply_fallback);
+ 
+         let mut ret = Self { msgtype, edited: false, mentions };
+@@ -66,6 +67,7 @@
+     pub(crate) fn apply_edit(&mut self, mut new_content: RoomMessageEventContentWithoutRelation) {
+         trace!("applying edit to a Message");
+         // Edit's content is never supposed to contain the reply fallback.
++        crate::bound_message_html(&mut new_content.msgtype);
+         new_content.msgtype.sanitize(DEFAULT_SANITIZER_MODE, RemoveReplyFallback::No);
+         self.msgtype = new_content.msgtype;
+         self.mentions = new_content.mentions;
 diff -ruN a/src/timeline/event_item/content/mod.rs b/src/timeline/event_item/content/mod.rs
 --- a/src/timeline/event_item/content/mod.rs
 +++ b/src/timeline/event_item/content/mod.rs
@@ -1463,74 +1519,114 @@ diff -ruN a/src/timeline/tasks.rs b/src/timeline/tasks.rs
  // Copyright 2025 The Matrix.org Foundation C.I.C.
  //
  // Licensed under the Apache License, Version 2.0 (the "License");
-@@ -62,7 +66,7 @@
+@@ -30,13 +34,29 @@
+ #[cfg(feature = "unstable-msc4426")]
+ use ruma::{OwnedUserId, UserId};
+ use tokio::sync::broadcast::{Receiver, error::RecvError};
+-use tracing::{error, instrument, trace, warn};
++use tracing::{instrument, trace, warn};
+ 
+ use crate::timeline::{
+     TimelineController, TimelineFocus, controller::ActiveCallInfo, event_item::RemoteEventOrigin,
+     traits::RoomDataProvider,
+ };
+ 
++// The owning timeline aborts this task on disposal. Keep its receiver alive
++// through a temporary cache error without consuming diffs against a stale snapshot.
++async fn retry_subscription<T, E: std::fmt::Debug, F: Future<Output = Result<T, E>>>(
++    subscribe: impl Fn() -> F,
++) -> T {
++    let mut delay = 1;
++    loop {
++        match subscribe().await {
++            Ok(subscription) => return subscription,
++            Err(error) => warn!(?error, "Retrying a timeline cache subscription"),
++        }
++        tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
++        delay = (delay * 2).min(30);
++    }
++}
++
+ /// Long-lived task, in the pinned events focus mode, that updates the timeline
+ /// after any changes in the pinned events.
+ #[instrument(
+@@ -62,16 +82,8 @@
                  // The updates might have lagged, but the room event cache might have
                  // events, so retrieve them and add them back again to the timeline,
                  // after clearing it.
 -                let (initial_events, _) = match pinned_events_cache.subscribe().await {
-+                let (initial_events, subscriber) = match pinned_events_cache.subscribe().await {
-                     Ok(initial_events) => initial_events,
-                     Err(err) => {
-                         error!(
-@@ -72,6 +76,7 @@
-                         break;
-                     }
-                 };
+-                    Ok(initial_events) => initial_events,
+-                    Err(err) => {
+-                        error!(
+-                            ?err,
+-                            "Failed to replace the initial remote events in the event cache"
+-                        );
+-                        break;
+-                    }
+-                };
++                let (initial_events, subscriber) = retry_subscription(|| pinned_events_cache.subscribe()).await;
 +                pinned_events_recv = subscriber;
  
                  timeline_controller
                      .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
-@@ -120,10 +125,11 @@
+@@ -120,10 +132,8 @@
                  // The updates might have lagged, but the room event cache might have
                  // events, so retrieve them and add them back again to the timeline,
                  // after clearing it.
 -                let Ok((initial_events, _)) = event_cache.subscribe().await else {
-+                let Ok((initial_events, subscriber)) = event_cache.subscribe().await else {
-                     error!("Failed to subscribe to the event-focused cache");
-                     break;
-                 };
+-                    error!("Failed to subscribe to the event-focused cache");
+-                    break;
+-                };
++                let (initial_events, subscriber) = retry_subscription(|| event_cache.subscribe()).await;
 +                event_focused_events_recv = subscriber;
  
                  timeline_controller
                      .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
-@@ -164,7 +170,13 @@
+@@ -164,7 +174,8 @@
                  // The updates might have lagged, but the room event cache might
                  // have events, so retrieve them and add them back again to the
                  // timeline, after clearing it.
 -                _ = timeline_controller.init_with_thread_root(&event_cache).await;
-+                match timeline_controller.init_with_thread_root(&event_cache).await {
-+                    Ok((_, subscriber)) => thread_event_cache_subscriber = subscriber,
-+                    Err(err) => {
-+                        error!(?err, "Failed to reset the thread timeline after lag");
-+                        break;
-+                    }
-+                }
++                (_, thread_event_cache_subscriber) =
++                    retry_subscription(|| timeline_controller.init_with_thread_root(&event_cache)).await;
  
                  continue;
              }
-@@ -223,8 +235,11 @@
+@@ -223,21 +234,19 @@
                  // The updates might have lagged, but the room event cache might have
                  // events, so retrieve them and add them back again to the timeline,
                  // after clearing it.
 -                let initial_events = match room_event_cache.events().await {
 -                    Ok(initial_events) => initial_events,
+-                    Err(err) => {
+-                        error!(
+-                            ?err,
+-                            "Failed to replace the initial remote events in the event cache"
+-                        );
+-                        break;
+-                    }
+-                };
 +                // Reset both halves of the same atomic cache subscription.
 +                // The old receiver still contains diffs included in this
 +                // snapshot; replaying them would duplicate or misindex items.
-+                let (initial_events, subscriber) = match room_event_cache.subscribe().await {
-+                    Ok(initial) => initial,
-                     Err(err) => {
-                         error!(
-                             ?err,
-@@ -233,6 +248,7 @@
-                         break;
-                     }
-                 };
++                let (initial_events, subscriber) = retry_subscription(|| room_event_cache.subscribe()).await;
 +                room_event_cache_subscriber = subscriber;
++                if matches!(timeline_focus, TimelineFocus::Live { .. }) {
++                    timeline_controller
++                        .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
++                        .await;
++                } else if matches!(timeline_focus, TimelineFocus::Event { .. }) {
++                    timeline_controller.handle_remote_aggregations(vec![eyeball_im::VectorDiff::Append { values: initial_events.into_iter().collect() }], RemoteEventOrigin::Cache).await;
++                }
  
-                 timeline_controller
-                     .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
-@@ -378,3 +394,6 @@
+-                timeline_controller
+-                    .replace_with_initial_remote_events(initial_events, RemoteEventOrigin::Cache)
+-                    .await;
+-
+                 continue;
+             }
+         };
+@@ -378,3 +387,6 @@
          }
      }
  }

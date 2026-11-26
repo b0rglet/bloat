@@ -253,6 +253,11 @@ class ChatPoll {
 
 typedef MessageReader = ({String userId, DateTime? timestamp});
 
+String concealedPreview(String body, String? formattedBody) =>
+    formattedBody?.toLowerCase().contains('data-mx-spoiler') == true
+    ? 'Spoiler'
+    : body;
+
 @immutable
 class ChatMessage {
   const ChatMessage({
@@ -298,6 +303,7 @@ class ChatMessage {
   final String senderName;
   final String body;
   final String? formattedBody;
+  String get previewBody => concealedPreview(body, formattedBody);
   final DateTime timestamp;
   final bool timestampKnown;
   final bool isOwn;

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/media_backend.dart';
+import 'package:bloat/core/conversation_tools_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/chat_backend.dart';
 import 'package:bloat/core/thread_backend.dart';
@@ -16,7 +17,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'chat_controller_test.dart' show firstRoom;
+import 'chat_controller_test.dart' show firstRoom, secondRoom;
 import 'thread_panes_test.dart' show settleController;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 import 'support/glass_finders.dart';
@@ -50,6 +51,19 @@ class RevisionBackend extends WorkspaceTestBackend
     Uint8List bytes, {
     String? caption,
   }) async {}
+}
+
+class _ForwardingImages extends RevisionBackend
+    implements MessageForwardingBackend {
+  final forwarded = <(String, String, String)>[];
+  @override
+  Future<void> forwardMessage(
+    String room,
+    String row,
+    String destination,
+  ) async {
+    forwarded.add((room, row, destination));
+  }
 }
 
 class SaveDesktop extends DesktopServices {
@@ -137,8 +151,9 @@ void main() {
   testWidgets(
     'actual conversation invalidates repeated same-name and same-size image edits',
     (tester) async {
-      final backend = RevisionBackend(), layout = TimelineLayout();
-      final chat = ChatController(backend);
+      final backend = _ForwardingImages(), layout = TimelineLayout();
+      final chat = ChatController(backend)..start();
+      await tester.pump();
       await chat.selectRoom(firstRoom);
       Future<void> publish(int sequence, String revision) async {
         backend.timelines[chat.timelineGeneration]!.add(
@@ -188,7 +203,13 @@ void main() {
       expect(find.text('Copy image'), findsOneWidget);
       expect(find.text('Save image…'), findsOneWidget);
       expect(find.text('Copy text'), findsNothing);
-      await tester.tapAt(const Offset(5, 5));
+      await tester.tap(find.text('Forward…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('${secondRoom.name} · ${secondRoom.id}'));
+      await tester.pump();
+      await tester.tap(find.text('Forward'));
+      await tester.pumpAndSettle();
+      expect(backend.forwarded, [(firstRoom.id, 'stable-row', secondRoom.id)]);
       await tester.pumpAndSettle();
       expect(backend.requested, [
         ('stable-row', 'a'),

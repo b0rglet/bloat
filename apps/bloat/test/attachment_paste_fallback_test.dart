@@ -9,9 +9,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'chat_controller_test.dart' show ControlledBackend, firstRoom;
+import 'chat_controller_test.dart' show firstRoom;
+import 'message_actions_controller_test.dart' show ActionBackend, actionMessage;
 
-class _MediaBackend extends ControlledBackend implements MediaBackend {
+class _MediaBackend extends ActionBackend implements MediaBackend {
   final sent = <String>[];
 
   @override
@@ -265,6 +266,34 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  for (final edit in [false, true]) {
+    testWidgets(
+      'a mixed clipboard pastes text into an active ${edit ? "edit" : "reply"}',
+      (tester) async {
+        nativePaste = () async => [
+          {'name': 'Preview.png', 'mime': 'image/png', 'bytes': Uint8List(1)},
+        ];
+        await open(tester);
+        final controller = tester
+            .widget<MessageComposer>(find.byType(MessageComposer))
+            .controller;
+        final target = actionMessage('source');
+        if (edit) {
+          controller.beginEdit(firstRoom.id, target);
+        } else {
+          controller.beginReply(firstRoom.id, target);
+        }
+        await tester.pump();
+        await tester.enterText(input, '');
+        await paste(tester);
+        expect(text(tester), clipboardText);
+        expect(find.byKey(const ValueKey('staged-files')), findsNothing);
+        expect(controller.compositionFor(firstRoom.id)?.target.id, 'source');
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+  }
 
   testWidgets(
     'unsupported paste completion after disposal does not read text',

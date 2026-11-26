@@ -216,7 +216,16 @@ class NativeAccountOpening {
     required SessionVault vault,
     String? storageRoot,
   }) async {
-    final account = await _readOpeningAccount(vault, storageRoot: storageRoot);
+    StoredAccount? account;
+    try {
+      account = await _readOpeningAccount(vault, storageRoot: storageRoot);
+    } on DamagedAccountRecord {
+      // The explicit removal action can clear a broken catalogue entry.
+      // An OS vault access error has a different type and still propagates.
+      if (vault is! AccountSessionVault) rethrow;
+      await vault.removeDamagedRecord();
+      return;
+    }
     if (account == null) return;
     final path = await _dataPath(account.storeId, storageRoot: storageRoot);
     final recovered = await _retryFailedOpening(vault, path);

@@ -253,19 +253,50 @@ async fn shares_joined_room(client: &Client, user: &UserId) -> Result<bool, Core
     // A lazy-loaded room can lack this member locally. Check those rooms only
     // after exhausting the cache, and don't let one unavailable room hide a
     // valid shared membership in another room.
-    let mut failed = false;
-    for room in unknown {
-        match room.get_member(user).await {
-            Ok(Some(member)) if member.membership() == &MembershipState::Join => return Ok(true),
-            Err(_) => failed = true,
-            _ => {}
+    use futures_util::{StreamExt, stream};
+    use matrix_sdk::ruma::{api::client::state::get_state_event_for_key, events::StateEventType};
+    let checks = stream::iter(unknown)
+        .map(|room| async move {
+            let request = get_state_event_for_key::v3::Request::new(
+                room.room_id().to_owned(),
+                StateEventType::RoomMember,
+                user.to_string(),
+            );
+            match room.client().send(request).await {
+                Ok(response) => response
+                    .into_content()
+                    .get_field::<MembershipState>("membership")
+                    .ok()
+                    .flatten()
+                    .map(|membership| membership == MembershipState::Join),
+                Err(e)
+                    if e.as_client_api_error()
+                        .is_some_and(|e| e.status_code.as_u16() == 404) =>
+                {
+                    Some(false)
+                }
+                Err(_) => None,
+            }
+        })
+        .buffer_unordered(4);
+    tokio::pin!(checks);
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let mut uncertain = false;
+        while let Some(result) = checks.next().await {
+            match result {
+                Some(true) => return Ok(true),
+                Some(false) => {}
+                None => uncertain = true,
+            }
         }
-    }
-    if failed {
-        Err(security_error())
-    } else {
-        Ok(false)
-    }
+        if uncertain {
+            Err(security_error())
+        } else {
+            Ok(false)
+        }
+    })
+    .await
+    .map_err(|_| security_error())?
 }
 
 pub struct DeviceVerification {

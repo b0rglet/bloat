@@ -113,7 +113,8 @@ class _ThreadNameDialogState extends State<_ThreadNameDialog> {
   );
   bool _busy = false;
   String? _error;
-
+  bool _edited = false;
+  String? _displayedName;
   @override
   void dispose() {
     _input.dispose();
@@ -161,6 +162,10 @@ class _ThreadNameDialogState extends State<_ThreadNameDialog> {
       final enabled = widget.names.enabled;
       final queued = state.pendingName != null;
       final canSave = enabled && state.canRename && !queued && !_busy;
+      if (!_edited && state.error == null && state.name != _displayedName) {
+        _displayedName = state.name;
+        _input.text = state.name ?? '';
+      }
       return PopScope(
         canPop: !_busy,
         child: BloatDialog(
@@ -175,6 +180,7 @@ class _ThreadNameDialogState extends State<_ThreadNameDialog> {
                   key: const ValueKey('thread-name-input'),
                   controller: _input,
                   enabled: canSave,
+                  onChanged: (_) => _edited = true,
                   autofocus: true,
                   autocorrect: false,
                   enableSuggestions: false,

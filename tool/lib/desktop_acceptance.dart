@@ -16,6 +16,18 @@ String atRoot(String value) => '$rootPath/$value';
 String get notificationHelper => atRoot(
   '.tools/notification-automation/Bloat Notification Automation.app/Contents/MacOS/BloatNotificationAutomation',
 );
+const profileBundle = 'dev.slopbot.bloat.profile-fixture';
+const profileDisplayName = 'Bloat Profile Fixture';
+const fixtureNameSetting = 'FLUTTER_XCODE_BLOAT_DISPLAY_NAME';
+const fixtureBundleSetting = 'FLUTTER_XCODE_PRODUCT_BUNDLE_IDENTIFIER';
+Map<String, String> profileEnvironment([
+  Map<String, String> extra = const {},
+]) => desktopEnvironment({
+  ...extra,
+  fixtureBundleSetting: profileBundle,
+  fixtureNameSetting: profileDisplayName,
+});
+
 Map<String, String> desktopEnvironment([
   Map<String, String> extra = const {},
 ]) => {
@@ -287,14 +299,20 @@ class OwnedProcess {
     Map<String, String>? environment,
     String? directory,
     bool credentials = true,
-    String bundleIdentifier = 'dev.slopbot.bloat',
+    String? bundleIdentifier,
     bool newSession = false,
   }) async {
     final values =
         nativeWindowBuildEnvironment(args, environment) ??
         Map<String, String>.of(Platform.environment);
     final safe = credentials
-        ? await secureEnvironment(values, bundleIdentifier: bundleIdentifier)
+        ? await secureEnvironment(
+            values,
+            bundleIdentifier:
+                bundleIdentifier ??
+                values[fixtureBundleSetting] ??
+                'dev.slopbot.bloat',
+          )
         : values;
     return OwnedProcess._(
       await ManagedProcess.start(
@@ -371,7 +389,11 @@ class _FixtureBuildTools extends BuildTools {
     return command(
       arguments,
       directory: (cwd ?? root).path,
-      environment: await secureEnvironment(environment ?? Platform.environment),
+      environment: await secureEnvironment(
+        environment ?? Platform.environment,
+        bundleIdentifier:
+            environment?[fixtureBundleSetting] ?? 'dev.slopbot.bloat',
+      ),
     );
   }
 }
@@ -403,7 +425,11 @@ Future<void> restoreNormalBuilds(
     mode: mode,
     kind: MacosArtifactKind.application,
     arguments: const ['--target=lib/main.dart'],
-    environment: environment,
+    environment: environment[fixtureBundleSetting] == profileBundle
+        ? (Map<String, String>.of(environment)
+            ..remove(fixtureBundleSetting)
+            ..remove(fixtureNameSetting))
+        : environment,
   );
   try {
     await restore(mode);

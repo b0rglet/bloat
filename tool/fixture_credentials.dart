@@ -30,9 +30,6 @@ Future<Map<String, String>> secureEnvironment(
   }
   if (values.isEmpty) return result;
   registerToolCleanup(cleanupFixtureCredentials);
-  if (Platform.isWindows) {
-    throw const ToolFailure('Private fixture pipes require macOS or Linux.');
-  }
   final data = Uint8List.fromList(utf8.encode(jsonEncode(values)));
   if (data.length > 65536) {
     data.fillRange(0, data.length, 0);
@@ -44,6 +41,10 @@ Future<Map<String, String>> secureEnvironment(
       .hasMatch(bundleIdentifier)) {
     data.fillRange(0, data.length, 0);
     throw const ToolFailure('Invalid fixture bundle identity.');
+  }
+  if (Platform.isWindows) {
+    data.fillRange(0, data.length, 0);
+    throw const ToolFailure('Private fixture pipes require macOS or Linux.');
   }
   ensurePrivateUmask();
   Directory root;

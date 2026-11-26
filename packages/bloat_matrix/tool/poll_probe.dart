@@ -151,6 +151,7 @@ Future<void> main() async {
     );
     await until(
       () =>
+          message(0, 'Encrypted lunch?')?.eventId != null &&
           poll(0, 'Encrypted lunch?')?.canVote == true &&
           poll(1, 'Encrypted lunch?')?.canVote == true,
     );
@@ -304,8 +305,6 @@ Future<void> main() async {
     // Match the app's viewport prefetch: a new subscription alone does not
     // fetch the thread root and its earlier relations.
     await Future.wait(views.map((view) => view.loadEarlier(subscriptionId: 1)));
-    // An empty thread may omit the root from its own window. Bloat retains the
-    // parent timeline's root while the side owner accepts the first reply.
     marker('create_thread_poll');
     await views[0].createPoll(
       roomId: room,
@@ -330,6 +329,14 @@ Future<void> main() async {
     );
     marker('wait_for_thread_vote');
     await until(() => threaded(0)?.poll?.totalVoters == 1);
+    marker('open_thread_root_poll');
+    await views[1].loadEarlier(subscriptionId: 1);
+    Poll? peerThreadRoot() =>
+        threadRows[1].where((m) => m.eventId == a.eventId).firstOrNull?.poll;
+    // Empty or locally populated thread windows can borrow the root from the
+    // room controller. Those users receive the room update checked below.
+    final nativeRootLoaded = peerThreadRoot() != null;
+    if (nativeRootLoaded) check(peerThreadRoot()!.closed == false);
     marker('cancel_thread_subscription');
     threadSubscriptions[0].pause();
     await threadSubscriptions[0].cancel().timeout(const Duration(seconds: 10));
@@ -340,6 +347,8 @@ Future<void> main() async {
     marker('close_room_poll_after_view_shutdown');
     await alice.endPoll(roomId: room, messageId: a.id);
     await until(() => poll(1, 'Encrypted lunch?')?.closed == true);
+    marker('closed_poll_reaches_open_thread');
+    if (nativeRootLoaded) await until(() => peerThreadRoot()?.closed == true);
     marker('redact_poll');
     await alice.redactMessage(roomId: room, messageId: ha.id);
     await until(
@@ -371,6 +380,7 @@ Future<void> main() async {
       'closed_poll_guard': true,
       'offline_queue_and_closure_cancellation': true,
       'thread_polls': true,
+      'thread_root_in_native_window': nativeRootLoaded,
       'encrypted_room_and_thread_notifications': true,
       'paused_subscription_cancellation': true,
       'redaction': true,

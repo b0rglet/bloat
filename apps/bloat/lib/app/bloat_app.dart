@@ -82,6 +82,7 @@ class BloatApp extends StatefulWidget {
 }
 
 class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
+  static const _mobileSettingsRoute = 'mobile-settings';
   MobilePushService? _mobilePush;
   final _pushAccounts = <String, MobilePushAccount>{};
   MobilePushTarget? _pendingPush;
@@ -127,7 +128,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       }
       _navigation.selectAccount(target.account, userInitiated: false);
       _navigator.currentState?.popUntil(
-        (route) => route.settings.name != 'mobile-account-settings',
+        (route) => route.settings.name != _mobileSettingsRoute,
       );
       setState(() {
         _revealedPush = (account: target.account, intent: intent);
@@ -150,7 +151,14 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   final _accounts = <String, ConnectedAccount>{};
   final _savedAccounts = <String, AccountRestoreRequest>{};
   final _accountErrors = <String, String>{};
-  final _accountCleanups = <String, Future<void> Function()>{};
+  final _accountCleanups =
+      <
+        String,
+        ({
+          Future<void> Function() retry,
+          Future<void> Function()? prepareLocalRemoval,
+        })
+      >{};
   final _openingAccounts = <String>{};
   final _notificationRouterAccountIds = <String>{};
   final _notificationStarts = <ConnectedAccount, Future<void>>{};
@@ -396,7 +404,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         final destination = await Navigator.of(context, rootNavigator: true)
             .push<MobileDestination>(
               CupertinoPageRoute<MobileDestination>(
-                settings: const RouteSettings(name: 'mobile-settings'),
+                settings: const RouteSettings(name: _mobileSettingsRoute),
                 builder: (_) => panel,
               ),
             );
@@ -769,7 +777,12 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       _updatingAccounts = false;
     }
     if (_mobilePush case final service? when backend is MobilePushBackend) {
-      final push = MobilePushAccount(id, backend as MobilePushBackend, service);
+      final push = MobilePushAccount(
+        id,
+        backend as MobilePushBackend,
+        service,
+        reads: controller.reads,
+      );
       _pushAccounts[id] = push;
       unawaited(push.refresh(request: true));
     }
@@ -964,11 +977,11 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   Future<void> _finishQuitCleanup() async {
     if (_quitCleanup == null) return;
     await _quitCleanup!();
-    _quitCleanup = null;
     for (final id in _notificationRouterAccountIds.toList()) {
       await _notificationRouter.remove(id);
+      _notificationRouterAccountIds.remove(id);
     }
-    _notificationRouterAccountIds.clear();
+    _quitCleanup = null;
     try {
       await _notificationRouter.resumeAfterQuit();
     } catch (_) {
@@ -1101,7 +1114,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     try {
       final cleanup = _accountCleanups[request.id];
       if (cleanup != null) {
-        await cleanup();
+        await cleanup.retry();
         _accountCleanups.remove(request.id);
         await _refreshArchives();
         _savedAccounts.remove(request.id);
@@ -1129,7 +1142,10 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       }
     } catch (error) {
       if (error is LogoutCleanupFailure && error.retryCleanup != null) {
-        _accountCleanups[request.id] = error.retryCleanup!;
+        _accountCleanups[request.id] = (
+          retry: error.retryCleanup!,
+          prepareLocalRemoval: error.prepareLocalRemoval,
+        );
       }
       _accountErrors[request.id] = error is ChatFailure
           ? error.message
@@ -1244,8 +1260,13 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
               id: id,
               userId: controller.backend.userId,
               restore: () async => null,
+              // This owner has already revoked the session. Its retry completes local teardown.
+              removeSavedSignIn: controller.backend.logout,
             );
-            _accountCleanups[id] = controller.backend.logout;
+            _accountCleanups[id] = (
+              retry: controller.backend.logout,
+              prepareLocalRemoval: null,
+            );
             _accountErrors[id] = cleanupFailure.message;
           }
           if (_activeId == id) _activeId = null;
@@ -1572,13 +1593,13 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     }
     if (mounted) setState(_syncViews);
     try {
-      final remove =
-          _accountCleanups[id] ?? _savedAccounts[id]?.removeSavedSignIn;
+      final remove = _savedAccounts[id]?.removeSavedSignIn;
       if (remove == null) {
         throw const ChatFailure(
           'This saved sign-in could not be removed. Retry opening the account.',
         );
       }
+      await _accountCleanups[id]?.prepareLocalRemoval?.call();
       await remove();
       await _refreshArchives();
       _savedAccounts.remove(id);
@@ -1601,7 +1622,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       builder: (context) => BloatDialog(
         title: const Text('Remove saved sign-in?'),
         content: Text(
-          'Remove ${account.userId} from Bloat on this computer? Encrypted local history is retained. This does not revoke the session on the server.',
+          'Remove ${account.userId} from Bloat on this device? Encrypted local history is retained. This does not revoke the session on the server.',
         ),
         actions: [
           BloatTextButton(
@@ -1779,6 +1800,19 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                         controller: _controller!,
                         navigation: _navigation,
                         onAddAccount: _addAccount,
+                        onRetryAccount: _retryAccount,
+                        retryReadForAccount: (id) {
+                          final reads = _accounts[id]?.reads;
+                          return reads != null && reads.canRetry
+                              ? reads.retry
+                              : null;
+                        },
+                        onRemoveAccount: (id) {
+                          final request = _savedAccounts[id];
+                          if (request != null) {
+                            unawaited(_confirmRemoveAccount(request));
+                          }
+                        },
                         onLogout: _logout,
                       )
                     : DesktopShell(

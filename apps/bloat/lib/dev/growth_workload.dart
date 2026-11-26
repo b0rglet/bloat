@@ -412,6 +412,19 @@ class GrowthWorkload {
           () => controller.connection.value == ConnectionStatus.online,
           seconds: 90,
         );
+        final barrier = '$text audit barrier';
+        await controller.sendText(room.id, barrier);
+        await changed(
+          controller.timeline,
+          () => controller.timeline.value.messages.any(
+            (m) =>
+                m.isOwn &&
+                m.body == barrier &&
+                m.eventId != null &&
+                m.status == SendStatus.sent,
+          ),
+          seconds: 90,
+        );
         final audit = await control({
           'kind': 'audit_queue',
           'room': room.id,

@@ -261,15 +261,11 @@ impl VerificationInbox {
             return;
         }
         let Some(id) = next_offer_id() else { return };
-        let removed = if pending.len() >= 8 {
-            let oldest = pending
-                .iter()
-                .min_by_key(|(_, p)| p.received)
-                .map(|(id, _)| id.clone());
-            oldest.and_then(|id| pending.remove(&id))
-        } else {
-            None
-        };
+        if pending.len() >= 8 {
+            drop(pending);
+            let _ = tokio::time::timeout(Duration::from_secs(2), request.cancel()).await;
+            return;
+        }
         let offer = VerificationOffer {
             id: id.clone(),
             user_id: request.other_user_id().to_string(),
@@ -286,9 +282,6 @@ impl VerificationInbox {
         );
         drop(pending);
         self.changed.notify_waiters();
-        if let Some(removed) = removed {
-            let _ = tokio::time::timeout(Duration::from_secs(2), removed.request.cancel()).await;
-        }
     }
     pub(super) async fn offers(&self) -> Vec<VerificationOffer> {
         let mut pending = self.pending.lock().await;

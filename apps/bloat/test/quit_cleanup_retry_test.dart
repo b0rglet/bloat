@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
+import 'notification_coordinator_test.dart' show TestDesktop;
 import 'concurrent_threads_test.dart' show PaneBackend;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 
@@ -51,6 +52,32 @@ class _Backend extends WorkspaceTestBackend implements CheckedShutdownBackend {
     }
     closes++;
     await super.shutdown();
+  }
+}
+
+class _NotifyingBackend extends _Backend implements NotificationBackend {
+  @override
+  String get notificationAccountId => 'quit-fixture';
+  @override
+  Stream<IncomingMessageNotification> watchNotifications() =>
+      const Stream.empty();
+  @override
+  Future<void> markRoomRead(String roomId, String eventId) async {}
+}
+
+class _RegistrationDesktop extends TestDesktop {
+  bool registrationAvailable = false;
+  int registrations = 0;
+
+  @override
+  Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
+    if (method == 'accounts') {
+      registrations++;
+      if (!registrationAvailable) {
+        throw const ChatFailure('Notification registration failed');
+      }
+    }
+    return super.invoke<T>(method, args);
   }
 }
 
@@ -219,6 +246,45 @@ void main() {
       expect(backend.attempts, 3);
       expect(backend.shutdowns, 1);
       expect(view.attempts, 2);
+    },
+  );
+
+  testWidgets(
+    'committed reopen retries native notification scopes before restore',
+    (tester) async {
+      final backend = _NotifyingBackend()..commitGate = Completer<void>();
+      final presentation = _Presentation();
+      final desktop = _RegistrationDesktop();
+      int? registrationsAtRestore;
+      await tester.pumpWidget(
+        BloatApp(
+          initialBackend: backend,
+          desktopServices: desktop,
+          quitPresentation: presentation,
+          restoreSession: () async {
+            registrationsAtRestore = desktop.registrations;
+            return WorkspaceTestBackend();
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(desktop.registrations, greaterThan(0));
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pump();
+      expect(backend.commits, 1);
+      presentation.reopen();
+      backend.commitGate!.complete();
+      await _advance(tester);
+      expect(await exit, AppExitResponse.cancel);
+      expect(registrationsAtRestore, isNull);
+      final failed = desktop.registrations;
+      desktop.registrationAvailable = true;
+      await tester.tap(find.text('Retry'));
+      await _advance(tester);
+      expect(registrationsAtRestore, greaterThan(failed));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      unawaited(desktop.eventStream.close());
     },
   );
 

@@ -209,6 +209,45 @@ void main() {
   );
 
   testWidgets(
+    'reloaded name populates an untouched dialog and preserves edits',
+    (tester) async {
+      final backend = _Backend();
+      final chat = _dialogController(tester, backend);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Builder(
+            builder: (context) => BloatButton(
+              onPressed: () =>
+                  showThreadNameDialog(context, chat, '!room:test', r'$root'),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      backend.streams.single.add(const ThreadName(error: 'Unavailable'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reload name'));
+      await tester.pumpAndSettle();
+      backend.streams.last.add(
+        const ThreadName(name: 'Restored', canRename: true),
+      );
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('thread-name-input'));
+      expect(tester.widget<BloatTextField>(input).controller!.text, 'Restored');
+      await tester.enterText(input, 'My edit');
+      backend.streams.last.add(
+        const ThreadName(name: 'Updated', canRename: true),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('save-thread-name')));
+      await tester.pumpAndSettle();
+      expect(backend.names, ['My edit']);
+    },
+  );
+
+  testWidgets(
     'pending name exposes retry and cancellation without allowing another rename',
     (tester) async {
       final backend = _Backend();

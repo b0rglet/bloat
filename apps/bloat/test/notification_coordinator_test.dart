@@ -82,6 +82,7 @@ void main() {
     String id, {
     String? room,
     String sender = '@someone:test',
+    String senderName = 'Someone',
     DateTime? timestamp,
     bool highlighted = false,
     String? body = 'hello',
@@ -90,7 +91,7 @@ void main() {
     eventId: id,
     roomName: 'First',
     senderId: sender,
-    senderName: 'Someone',
+    senderName: senderName,
     timestamp: timestamp ?? now,
     body: body,
     noisy: true,
@@ -107,6 +108,18 @@ void main() {
     await controller.dispose();
     await backend.incoming.close();
     await desktop.eventStream.close();
+  });
+
+  testWidgets('notification titles fit the native UTF-8 limit', (tester) async {
+    await coordinator.start();
+    final asciiName = 'A' * 3072;
+    backend.incoming.add(message('ascii', senderName: asciiName));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(desktop.delivered.single['title'], '$asciiName — First');
+    final fourByteName = '😀' * 2048;
+    backend.incoming.add(message('unicode', senderName: fourByteName));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(desktop.delivered.last['title'], fourByteName);
   });
 
   test('a delayed native action cannot route after logout', () async {

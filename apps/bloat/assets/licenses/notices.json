@@ -11,7 +11,7 @@
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu"
   ],
-  "cargo_lock_sha256": "00ea1611ae7f9404164acb4a717886adf6c90ca7958e6a1d91f6dd0120e657bf",
+  "cargo_lock_sha256": "bf8a6653f2c8bc9c5c6189ed2feb74b44e7da91921e4e56fa324107e55fd0088",
   "licenses": [
     {
       "packages": [

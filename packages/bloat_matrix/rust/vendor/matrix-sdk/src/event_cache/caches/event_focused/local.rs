@@ -101,7 +101,7 @@ impl EventFocusedCacheState {
             .as_ref()
             .expect("local pagination is selected");
         let boundary = if forward { &local.after } else { &local.before }.clone();
-        let mut page = fetch_local_page(&room, boundary, limit, forward).await?;
+        let mut page = fetch_local_page(&room, boundary, limit, forward, &self.pagination_mode).await?;
         let events = self.filter_local_events(&room, page.events);
         if !forward
             && let EventFocusedPaginationMode::Thread { thread_root } = &self.pagination_mode
@@ -152,6 +152,7 @@ async fn fetch_local_page(
     mut boundary: ContextBoundary,
     limit: u16,
     forward: bool,
+    mode: &EventFocusedPaginationMode,
 ) -> Result<LocalContextPage> {
     loop {
         match boundary {
@@ -190,7 +191,10 @@ async fn fetch_local_page(
                 }
                 .into_token();
                 boundary = token.map_or(ContextBoundary::End, |token| ContextBoundary::Gap {
-                    timeline: OwnedLinkedChunkId::Room(room.room_id().to_owned()),
+                    timeline: match mode {
+                        EventFocusedPaginationMode::Room { .. } => OwnedLinkedChunkId::Room(room.room_id().to_owned()),
+                        EventFocusedPaginationMode::Thread { thread_root } => OwnedLinkedChunkId::Thread(room.room_id().to_owned(), thread_root.clone()),
+                    },
                     token,
                 });
             }

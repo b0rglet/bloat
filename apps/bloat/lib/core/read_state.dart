@@ -244,6 +244,8 @@ class ReadTracker extends ChangeNotifier {
   final _coverage = <(String, String), (int, List<(double, double)>)>{};
   Map<String, RoomReadProgress> get progress => Map.unmodifiable(_progress);
   RoomReadProgress? forRoom(String room) => _progress[room];
+  bool reminderActive(String room) =>
+      _progress[room]?.reminder ?? _rooms[room]?.markedUnread ?? false;
 
   void roomUpdate(ChatRoom room) {
     final prior = _rooms[room.id];

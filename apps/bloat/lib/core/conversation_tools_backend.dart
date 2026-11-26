@@ -1,4 +1,9 @@
 import 'room_management_backend.dart';
+import 'models.dart';
+
+abstract interface class RoomSendRecoveryBackend {
+  Future<PendingChange?> failedRoomSend(String roomId);
+}
 
 enum NotificationOverride {
   inherit('Use account default'),

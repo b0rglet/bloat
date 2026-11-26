@@ -11,7 +11,7 @@ import 'lib/tool_runtime.dart';
 Future<void> main() => cli(
   () => withDesktopBuildLock(() async {
     final output = await evidenceDirectory('performance', '-startup'),
-        environment = desktopEnvironment();
+        environment = profileEnvironment();
     final roomCount = int.parse(
       Platform.environment['BLOAT_STARTUP_ROOM_COUNT'] ?? '1000',
     );

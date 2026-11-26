@@ -211,7 +211,13 @@ Future<void> main(List<String> arguments) => cli(
                                     row['attachment'] != null,
                               )
                               .toList();
-                      return texts.isNotEmpty && files.isNotEmpty
+                      final drained = rows.any(
+                        (row) =>
+                            row['body'] ==
+                                'Alpha recovered queue audit barrier' &&
+                            row['status'] == 'Sent',
+                      );
+                      return drained && texts.isNotEmpty && files.isNotEmpty
                           ? (texts: texts, files: files)
                           : null;
                     }, timeout: const Duration(seconds: 90));

@@ -23,9 +23,50 @@ Future<void> main() => toolMain(
           .map((m) => m['event'])
           .firstOrNull,
     );
-    final proxy = await FaultProxy.create(
+    var measuringPage = false, roomPages = 0, relationPages = 0;
+    late FaultProxy proxy;
+    proxy = await FaultProxy.create(
       fixture.server.url,
       controlSecret: fixtureSecret(32),
+      onRequest: (kind) {
+        if (measuringPage && kind == 'messages') roomPages++;
+        if (measuringPage && kind == 'relations') relationPages++;
+      },
+      setupRoom: (request) async {
+        switch (request['phase']) {
+          case 'stage_uncached_thread_reply':
+            proxy.holdSyncResponses = true;
+            await bob.call('open', args: {'room': room});
+            await bob.call(
+              'send',
+              args: {'room': room, 'body': 'Unrelated to the thread page'},
+            );
+            await bob.call('open', args: {'room': room, 'root': event});
+            const body = 'Reply beyond local thread history';
+            await bob.call(
+              'thread_send',
+              args: {'room': room, 'root': event, 'body': body},
+            );
+            final reply = await eventually(
+              () async =>
+                  (await bob.call('messages', args: {'room': room}) as List)
+                      .where(
+                        (row) => row['body'] == body && row['event'] != null,
+                      )
+                      .map((row) => row['event'])
+                      .firstOrNull,
+            );
+            measuringPage = true;
+            return {'event': reply};
+          case 'release_thread_page':
+            measuringPage = false;
+            proxy.holdSyncResponses = false;
+            proxy.releaseSync.set();
+            return {'messages': roomPages, 'relations': relationPages};
+          default:
+            throw StateError('Unknown thread fixture phase.');
+        }
+      },
     );
     try {
       await runJsonProbe(
@@ -43,6 +84,18 @@ Future<void> main() => toolMain(
         recordKey: 'bloat_threads',
         onRecord: (record, input) async {
           switch (record['stage']) {
+            case 'long_name_history':
+              proxy.redactedNameHistoryRoot = event as String;
+              await bob.call(
+                'send',
+                args: {'room': room, 'body': 'Ready for long name history'},
+              );
+            case 'long_name_history_resolved':
+              require(
+                proxy.completedNameHistoryWalks > 0,
+                'The name resolver did not reach the real server page.',
+              );
+              proxy.redactedNameHistoryRoot = null;
             case 'unopened_thread':
               await bob.call('open', args: {'room': room, 'root': event});
               await bob.call(
@@ -168,6 +221,18 @@ Future<void> main() => toolMain(
                 );
                 await bob.call('open', args: {'room': room});
               }
+            case 'reject_thread_name':
+              proxy.rejectNextMutation = true;
+              await bob.call(
+                'send',
+                args: {'room': room, 'body': 'Ready for rejected thread name'},
+              );
+            case 'reject_thread_edit':
+              proxy.rejectNextMutation = true;
+              await bob.call(
+                'send',
+                args: {'room': room, 'body': 'Ready for rejected thread edit'},
+              );
             case 'paused':
               await bob.call('open', args: {'room': room, 'root': event});
               for (var index = 0; index < 8; index++) {

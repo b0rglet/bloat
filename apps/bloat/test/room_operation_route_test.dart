@@ -121,6 +121,13 @@ void main() {
         r'https://matrix.to/#/!direct:test/$destination?via=two.test',
       );
       await tester.pumpAndSettle();
+      expect(find.text(directRoom.id), findsOneWidget);
+      expect(
+        find.text(
+          r'https://matrix.to/#/!direct:test/$destination?via=two.test',
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Open as @there:two.test'));
       await tester.pumpAndSettle();
       expect(await opening, isTrue);

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../platform/account_registry.dart';
+import 'read_state.dart';
 
 abstract interface class MobilePushBackend {
   Future<void> configurePush(String appId, String key, String? gateway);
@@ -66,6 +67,30 @@ class MobilePushService {
   }
 
   Future<void> clear(String id) => channel.invokeMethod<void>('clear', id);
+
+  Future<void> clearViewed(
+    String id,
+    bool Function(String, String) viewed,
+  ) async {
+    final alerts =
+        await channel.invokeListMethod<Object?>('delivered', id) ?? const [];
+    final identifiers = <String>[
+      for (final alert in alerts)
+        if (alert case {
+          'id': final String identifier,
+          'room': final String room,
+          'event': final String event,
+        })
+          if (viewed(room, event)) identifier,
+    ];
+    if (identifiers.isNotEmpty) {
+      await channel.invokeMethod<void>('clearDelivered', {
+        'account': id,
+        'ids': identifiers,
+      });
+    }
+  }
+
   void dispose() => channel.setMethodCallHandler(null);
 }
 
@@ -76,7 +101,44 @@ class MobilePushAccount extends ChangeNotifier {
     this.backend,
     this.service, {
     this.registry = const AccountRegistry(),
-  });
+    this.reads,
+  }) {
+    reads?.addListener(_readsChanged);
+  }
+  final ReadTracker? reads;
+  Timer? _readTimer;
+  bool _withdrawing = false, _readChangedDuringClear = false;
+
+  void _readsChanged() {
+    if (!service.configured ||
+        !enabled ||
+        _closed ||
+        _loggingOut ||
+        reads == null) {
+      return;
+    }
+    if (_withdrawing) {
+      _readChangedDuringClear = true;
+      return;
+    }
+    _readTimer ??= Timer(const Duration(milliseconds: 250), () async {
+      _readTimer = null;
+      if (_closed || _loggingOut) return;
+      _withdrawing = true;
+      try {
+        await service.clearViewed(id, reads!.locallyViewed);
+      } on PlatformException {
+        // Notification Center may be unavailable. Reconcile on the next read or resume.
+      } finally {
+        _withdrawing = false;
+        if (_readChangedDuringClear) {
+          _readChangedDuringClear = false;
+          _readsChanged();
+        }
+      }
+    });
+  }
+
   final String id;
   final MobilePushBackend backend;
   final MobilePushService service;
@@ -112,6 +174,7 @@ class MobilePushAccount extends ChangeNotifier {
         final saved = await registry.readPushBinding(id);
         if (_closed || _loggingOut) return;
         final configured = service.configured;
+        _readsChanged();
         final state = enabled && configured
             ? await service.registration(request)
             : const {};
@@ -201,6 +264,8 @@ class MobilePushAccount extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    reads?.removeListener(_readsChanged);
+    _readTimer?.cancel();
     _retry?.cancel();
     super.dispose();
   }
