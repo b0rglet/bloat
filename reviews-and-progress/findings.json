@@ -58,7 +58,8 @@
       "Second pass at 245c100: independent re-check of every first-pass finding, and first review of the update 76b4944..245c100, the vendored SDK patch deltas, tooling, tests and documentation.",
       "Third pass at the verification commit: every entry F001 to F128 was re-checked by a reviewer told to refute it; the result is in \"verification\". Entries from F129 on were found during that pass and have been checked once, unless their evidence says reproduced.",
       "Merge re-check at bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1: master commit 72600da801025e24319c7e0b4adf20316d77e4b1 was merged into the review branch. The 15 entries whose code it touched were re-checked against the merged tree (their \"verification.commit\" is the merge) and the commit itself was reviewed, which added 1 entry. The commit fixed no tracked finding. Every other entry keeps its earlier verification; its line numbers still hold because the merge did not change those files. On the merged tree dart analyze, the app tests (1,537) and the bloat_matrix Dart tests passed on Windows; the merge changed no Rust or native build input, so those checks were not repeated.",
-      "Windows-only fix pass on branch slop/windows-only-fixes (from dcadb2555d62baeb1afb25cc8ca43fd611ea1ff5, code at ec9e5d5bb23f792860f95719e86d0e5f2f56abde, 2026-11-26): every entry was gone over. The 26 entries with \"windows_only\" true were worked on: 23 are fixed, the others stay open with a \"resolution\" that says what was done and what remains. The 112 open entries that affect another platform were not touched; each has a note in \"notes\" saying which platforms and why. Open entries whose files changed on the branch had their \"where\" lines brought up to date (\"where_commit\"). 1 finding(s) made during the pass were appended. Checks, all on Windows 11 x86_64 and none on macOS, Linux, iOS or Windows ARM64: tool/validate_windows.dart at 6810e391d3fcfbd88310c7759637a0be211f93c8 passed fifteen stages (ten native fixtures, the independent WSL rebuild matching dnix.lock for x86_64, analysis, 1,537 app tests, 67 plugin tests, 42 tooling tests, 42 installer tests on Windows PowerShell 5.1, 66 Matrix package tests with one skipped, 107 Glass and 12 showcase tests) and failed its release build only on the checkout path length recorded in F144; the release build and the packager then passed through a subst drive letter, and two packaging runs gave identical archives. Rust formatting, Clippy and the 188 core tests passed, the six SDK patches still reconstruct the vendored crates, and both Windows native libraries were rebuilt and independently verified against the updated lock. Not run: the cross-check (needs macOS or Linux), the application itself, an installed candidate, and anything interactive."
+      "Windows-only fix pass on branch slop/windows-only-fixes (from dcadb2555d62baeb1afb25cc8ca43fd611ea1ff5, code at ec9e5d5bb23f792860f95719e86d0e5f2f56abde, 2026-11-26): every entry was gone over. The 26 entries with \"windows_only\" true were worked on: 23 are fixed, the others stay open with a \"resolution\" that says what was done and what remains. The 112 open entries that affect another platform were not touched; each has a note in \"notes\" saying which platforms and why. Open entries whose files changed on the branch had their \"where\" lines brought up to date (\"where_commit\"). 1 finding(s) made during the pass were appended. Checks, all on Windows 11 x86_64 and none on macOS, Linux, iOS or Windows ARM64: tool/validate_windows.dart at 6810e391d3fcfbd88310c7759637a0be211f93c8 passed fifteen stages (ten native fixtures, the independent WSL rebuild matching dnix.lock for x86_64, analysis, 1,537 app tests, 67 plugin tests, 42 tooling tests, 42 installer tests on Windows PowerShell 5.1, 66 Matrix package tests with one skipped, 107 Glass and 12 showcase tests) and failed its release build only on the checkout path length recorded in F144; the release build and the packager then passed through a subst drive letter, and two packaging runs gave identical archives. Rust formatting, Clippy and the 188 core tests passed, the six SDK patches still reconstruct the vendored crates, and both Windows native libraries were rebuilt and independently verified against the updated lock. Not run: the cross-check (needs macOS or Linux), the application itself, an installed candidate, and anything interactive.",
+      "Verification of the Windows-only fixes (branch slop/windows-only-fixes, code at 173c9caa6cb1f607e8fdbecdf407bedb4e5572d8, 2026-11-26, Windows 11 x86_64): every fix on the branch was tested again, and each entry's \"notes\" say what was run for it. Removal checks: eighteen fixes, or the code that new tests cover, were taken out one at a time; every time the covering test failed, and it passed again once the code was restored. Real behaviour: scratch builds of the plugin's own sources ran the save path on NTFS and on the WSL 9P share, the clipboard reader against the real Windows clipboard inside a private window station, the registration command with a throwaway identity, and the combined store write against the real DPAPI backend. The Windows cross-check was run inside WSL for both CPUs, which also compiled every changed C++ file with Clang. A regression test was added for F050, and F145 was found and fixed. Final checks at 173c9caa6cb1f607e8fdbecdf407bedb4e5572d8: tool/validate_windows.dart passed fifteen stages (ten native fixtures, the independent WSL rebuild matching dnix.lock, analysis, 1,537 app tests, 67 plugin tests, 42 tooling tests, 42 installer tests on Windows PowerShell 5.1, 66 Matrix package tests with one skipped, 107 Glass and 12 showcase tests); its release build failed only on the checkout path length (F144) and passed through a subst drive letter, and two packaging runs of that bundle gave identical archives whose native library matches the lock. Rust formatting, Clippy and 189 core tests passed, and both Windows libraries were rebuilt and independently verified against the updated lock. Not run: bloat.exe itself, the installer and registration against Bloat's real identity, the handlers that show a dialog or the Settings app, and anything on macOS, native Linux, iOS or Windows ARM64 hardware."
     ],
     "not_covered": [
       "Unpatched upstream Matrix SDK code, except where a finding led into it.",
@@ -66,7 +67,7 @@
       "The patched SDK crates' own test suites other than matrix-sdk-sqlite, the Windows integration tests and the Windows installer tests were not run."
     ]
   },
-  "next_id": "F145",
+  "next_id": "F146",
   "findings": [
     {
       "id": "F001",
@@ -198,9 +199,9 @@
         "apps/bloat/lib/app/bloat_app.dart:1132",
         "apps/bloat/lib/core/pending_logout_recovery.dart:47",
         "apps/bloat/lib/core/native_account_opening.dart:167",
-        "packages/bloat_matrix/rust/src/api/session.rs:650"
+        "packages/bloat_matrix/rust/src/api/session.rs:654"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "_removeAccount uses _accountCleanups[id] ?? removeSavedSignIn. When the cleanup is the PendingLogoutRecovery retry it must complete session.logout() on the server; Rust accepts only an invalid-token reply as success. The dialog text says removal does not revoke.",
       "scenario": "An account has a pending sign-out intent and its homeserver is unreachable or gone. Retry and Remove both fail with the cleanup error on every launch, and the access token and store secret stay in OS credential storage with no in-app way out.",
       "evidence": "read",
@@ -337,6 +338,13 @@
       "status": "fixed",
       "fixed_in": "194a8707e05bb47f547e841a135808c61f616812",
       "resolution": "CommitExport marks every file it saves with a Zone.Identifier stream holding only ZoneId=3 (no URL, sender or server) before publishing it, so SmartScreen, Protected View and macro blocking apply as they do to a browser download. The mark is skipped where the volume reports no named streams and when the Attachment Manager policy value SaveZoneInformation is 1. Tests: Exports() in windows_services_native_test.cpp checks the mark on a new file, on a replacement, its absence with the policy override, and its presence after the by-name fallback. Not done: IAttachmentExecute is not used, so no antivirus hook runs; the Save dialog is still pre-filled with the sender's file name (F035).",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: with the mark not written the fixture fails, and it passes with the fix. A scratch build of the real save path saved a file on NTFS; Windows itself (MapUrlToZone, through System.Security.Policy.Zone) classified it as Internet and an ordinary file beside it as MyComputer. With the probe process's registry view redirected to a throwaway key, SaveZoneInformation=1 left a saved file unmarked and 2 marked it; the real policy was not read or changed."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -368,6 +376,13 @@
       "status": "fixed",
       "fixed_in": "194a8707e05bb47f547e841a135808c61f616812",
       "resolution": "When the by-handle POSIX rename reports that it is unsupported (ERROR_INVALID_PARAMETER, ERROR_INVALID_FUNCTION or ERROR_NOT_SUPPORTED), CommitExport releases the destination handle and replaces the destination by name with the classic rename; any other refusal stays final. OpenExport also stopped failing first on such volumes: it asks the volume for FILE_NAMED_STREAMS and FILE_PERSISTENT_ACLS and skips the stream enumeration and the DACL copy where the volume has neither. Run end to end with a scratch build of the real save path against the WSL 9P share (new file, two replacements, nothing left behind) and against NTFS; the native fixture simulates the unsupported rename through a test seam and checks bytes, permissions and creation time. exFAT, FAT and SMB were not available. The trade-off: between releasing the handle and the rename, the exclusion of other writers is given up on those volumes. The save UIs still show a generic text for other save failures (see F136).",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: without the by-name replacement the fixture fails. The real save path was run again against the WSL 9P share, which has no named streams, access control lists or POSIX rename: a new file and two replacements succeeded and nothing was left behind."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -745,9 +760,9 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/event_cache/caches/event_focused/local.rs:180",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/event_cache/caches/event_focused/local.rs:217",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/local_context.rs:305",
-        "packages/bloat_matrix/rust/src/api/session.rs:577"
+        "packages/bloat_matrix/rust/src/api/session.rs:581"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "When a local boundary is Unknown, fetch_local_page resolves it with /context and always builds a room-wide gap, regardless of pagination mode. In thread mode the continuation therefore uses room /messages and filter_local_events keeps only the thread's events, whereas the non-local path uses /relations for the same focus. Forward this is hit at the end of the locally stored thread, backward when the event has no stored topology.",
       "scenario": "A thread reply opened from search in an old thread of a busy room: after the locally stored replies, each Load newer fetches 50 room events, usually adds no rows, and the button stays until the room's live end is reached. Load earlier behaves the same for an event retained without chunk links, until the page holding the thread root is reached.",
       "evidence": "read",
@@ -878,6 +893,13 @@
       "status": "fixed",
       "fixed_in": "765b6adfd264e8d22c6f104a9d6ee7ad423c0158",
       "resolution": "The isolated StartupHost constructor takes an optional stand-in for the legacy roaming root, and windows_activation_native_test.cpp now calls DataPath and AccountDirectories: a new account goes to the private local root, an existing legacy store is kept in place, a store present in both roots is refused, a file or a junction in place of a store is refused in either root without being followed, and malformed store ids create nothing. The production host passes no legacy root and behaves as before. Still exercised only by running the application: the dataPath and accountDirectories channel methods in flutter_window.cpp and the one-line channel call in native_account_opening.dart.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Two removal checks: without the both-roots refusal, and without keeping an existing legacy store, the activation fixture fails with the matching message each time."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -909,6 +931,13 @@
       "status": "fixed",
       "fixed_in": "c942358e64faa050b4781e149dfc876b31891f1b",
       "resolution": "Handlers() in windows_runner_native_test.cpp decodes each reply and drives capabilities, storage.read/write/delete, notifications.requestAuthorization, scopes, configureScope, view, clearTarget, clearScope, clearAll, badge and takeActions, window.state, appearance and close, authentication.start and cancel, and files.dropContext, read, closeRead, writeSave, commitSave, cancelSave, beginSave, save and copyImage: accepted values, missing, mistyped, oversized and out-of-range arguments, the error code of each refusal, a storage failure, file work refused while quitting, and replies delivered by the file worker. Not executed because they show UI or use the clipboard: files.pick, files.paste, window.show, notifications.openSettings, and the success paths of files.save, files.beginSave, files.copyImage and authentication.start.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Two removal checks: letting the channel write the adapter's reserved keys, and doubling the file read bound, fail the runner fixture at storage.read and at files.read."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -941,6 +970,13 @@
       "status": "fixed",
       "fixed_in": "194a8707e05bb47f547e841a135808c61f616812",
       "resolution": "windows_services_native_test.cpp now feeds synthetic producers through ReadWindowsFileSelection and the drop path: 24- and 32-bit, palette, bit-field and version 5 bitmaps (pixels compared after decoding the PNG), allocation padding, nine malformed headers, PNG pass-through and preference, CF_HDROP lists with names, types, bounded source reads and refusals, a dropped bitmap and file list through the worker and Poll, and source reads and export updates by id. The bitmap Bloat copies is built by WindowsClipboardBitmap, which the test round-trips with alpha. The real clipboard is neither read nor set. Not covered: Pick, Paste and the Save dialogs, which need the real dialog or clipboard, and placing the bitmap on the clipboard itself.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Two removal checks (pixel offset, channel order of the copied bitmap) fail the fixture. The same reader was also run against the real Windows clipboard in a private window station, so the user's clipboard was not touched: CF_DIB in 24 and 32 bits, CF_DIB with bit fields, CF_BITMAP, Bloat's own CF_DIBV5 with alpha, the PNG format and CF_HDROP all came back as placed."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -1161,11 +1197,11 @@
       ],
       "windows_only": false,
       "where": [
-        "packages/bloat_matrix/rust/src/api/session.rs:278",
-        "packages/bloat_matrix/rust/src/api/session.rs:727",
+        "packages/bloat_matrix/rust/src/api/session.rs:282",
+        "packages/bloat_matrix/rust/src/api/session.rs:731",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/send_queue/mod.rs:1076"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "resume_queue runs only on the Reconnecting to Online transition and nothing subscribes to send-queue errors. The SDK disables a room queue after any send error.",
       "scenario": "A /send fails with 429 or 5xx past the short retries while /sync stays healthy: that message shows Failed and later ones in the room stay pending until the user retries the failed one, sync drops and recovers, or the app restarts.",
       "evidence": "read",
@@ -1245,10 +1281,10 @@
       "windows_only": false,
       "where": [
         "packages/bloat_matrix/rust/src/api/thread_names.rs:432",
-        "packages/bloat_matrix/rust/src/api/session.rs:715",
-        "packages/bloat_matrix/rust/src/api/session.rs:785"
+        "packages/bloat_matrix/rust/src/api/session.rs:719",
+        "packages/bloat_matrix/rust/src/api/session.rs:789"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "The retry branch calls queue.set_enabled(true) directly instead of resume_room_queue, which takes queue_lifecycle and checks the global flag. ensure_open runs only at entry, before awaits that can reach the network.",
       "scenario": "Quit or sign-out runs try_shutdown during a thread-name retry: the retry re-enables that room's queue and queued events can still be sent.",
       "evidence": "read",
@@ -1373,10 +1409,10 @@
         "packages/bloat_matrix/rust/src/api/client_setup.rs:234",
         "packages/bloat_matrix/rust/src/api/client_setup.rs:165",
         "packages/bloat_matrix/rust/src/api/media_transfer.rs:453",
-        "packages/bloat_matrix/rust/src/api/session.rs:328",
+        "packages/bloat_matrix/rust/src/api/session.rs:332",
         "packages/bloat_matrix/rust/src/api/types.rs:39"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "build_client reads BLOAT_MATRIX_TEST_CA unconditionally. If the entered homeserver is not loopback it returns an error, so with the variable set no real account can sign in or restore. If the entered homeserver is loopback the CA is merged into the account and media clients, and it stays trusted after discovery moves the client to a remote base URL; https_only is derived from the entered URL the same way. BLOAT_TIMELINE_TRACE and BLOAT_CORE_DIAGNOSTICS print counts and categories only.",
       "scenario": "(1) A developer exports the variable for fixture work and launches the installed app from that shell: every real account fails to restore. (2) With the variable set, a sign-in to http://localhost:8008 whose well-known delegates to a remote server trusts the test CA for that remote session.",
       "evidence": "read",
@@ -1775,11 +1811,11 @@
       "where": [
         "packages/bloat_matrix/rust/src/api/read_state.rs:147",
         "packages/bloat_matrix/rust/src/api/read_state.rs:14",
-        "packages/bloat_matrix/rust/src/api/session.rs:369",
+        "packages/bloat_matrix/rust/src/api/session.rs:373",
         "apps/bloat/lib/core/read_coordinator.dart:376",
         "apps/bloat/lib/core/read_state.dart:446"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "When the caller passes no fully-read position and the room has no local m.fully_read, advance_read_state sends initial_anchor() as the marker. That anchor is recomputed on every call and prefers the SDK's latest active receipt, which also follows the user's own sent events, while a timeline subscription captures its anchor once. The Dart coordinator normally passes the position derived from the anchor the timeline published, so the fallback only runs when the subscription started with no anchor at all: no marker, no receipt and no synced create event.",
       "scenario": "A room is opened before its state has synced, for example straight after joining, so that subscription never publishes a fully-read anchor. The first read sets m.fully_read to the create event. If a second read goes out before that account data has echoed back and the latest receipt has moved in the meantime (its echo arrived first, or the user sent a message), the marker jumps to that receipt across messages the app never proved contiguous.",
       "evidence": "traced",
@@ -1896,9 +1932,9 @@
         "apps/bloat/lib/app/bloat_app.dart:1214",
         "apps/bloat/lib/core/native_backend.dart:889",
         "apps/bloat/lib/core/native_account_opening.dart:166",
-        "packages/bloat_matrix/rust/src/api/session.rs:656"
+        "packages/bloat_matrix/rust/src/api/session.rs:660"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "The sign-out intent is written before the local flushes and the server logout and is never cleared when the attempt fails, including when only a local flush failed. The next launch refuses to open chat and revokes the session.",
       "scenario": "Sign out while offline: the notice says 'Your session has been kept; reconnect and try again', the account stays usable, and after a relaunch it is signed out without further action.",
       "evidence": "read",
@@ -2032,7 +2068,14 @@
       },
       "status": "fixed",
       "fixed_in": "6810e391d3fcfbd88310c7759637a0be211f93c8",
-      "resolution": "ChatSession::logout returns success once the server has revoked the token or reports it already invalid, and no longer returns the result of the store shutdown that follows. Only the Windows-only pause can make that shutdown fail, so on Windows a store handle that is released late no longer turns a completed sign-out into a failed one, and Dart finishes the local cleanup instead of saving the revoked session again. Other platforms behave as before, but the Rust source change alters the native library for every target: both Windows libraries were rebuilt and independently verified and their dnix.lock entries updated; the macOS, iOS and Linux entries remain stale (F128). No test: forcing the close timeout needs a SQLite reader held inside the SDK.",
+      "resolution": "ChatSession::logout returns success once the server has revoked the token or reports it already invalid, and no longer returns the result of the store shutdown that follows. Only the Windows-only pause can make that shutdown fail, so on Windows a store handle that is released late no longer turns a completed sign-out into a failed one, and Dart finishes the local cleanup instead of saving the revoked session again. Other platforms behave as before, but the Rust source change alters the native library for every target: both Windows libraries were rebuilt and independently verified and their dnix.lock entries updated; the macOS, iOS and Linux entries remain stale (F128). Test, added in a251832f3b65481d1b2055834f133345f8158c1f: logout_is_complete_once_the_token_is_revoked_even_if_the_store_does_not_close in src/api/session/shutdown_tests.rs forces the store-close failure with a test-only switch.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "A regression test now exists. With the store-close failure forced, sign-out succeeds after the server accepts it and after M_UNKNOWN_TOKEN, and still fails with the session open after a 500. Removal check: with the old behaviour restored the test fails on the first case. The forced failure is a test-only switch; a real late SQLite handle was not produced."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -2053,9 +2096,9 @@
         "apps/bloat/lib/core/chat_controller.dart:927",
         "apps/bloat/lib/core/chat_controller.dart:2757",
         "apps/bloat/lib/core/read_coordinator.dart:434",
-        "packages/bloat_matrix/rust/src/api/session.rs:932"
+        "packages/bloat_matrix/rust/src/api/session.rs:948"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "The room-list pruning for external departures drops read progress, thread views and overview pages but not threadReads; explicit leaveRoom does prune them.",
       "scenario": "A thread read is still unsent when the user is kicked, banned or leaves from another device: 'Read progress is saved locally. This joined room is not available.' appears, Retry always fails, and it returns after every restart.",
       "evidence": "read",
@@ -2776,6 +2819,13 @@
       "status": "open",
       "fixed_in": null,
       "resolution": "Partly done in d2d48f3d00e67aed8b75f06b5b83768718228d82: a toast that reaches submission commits its seen marker and its delivery metadata in one ProtectedStore::PutAll transaction instead of two, so the protected store is rewritten once per shown toast; the runner fixture checks the single publication and that the marker is recorded after every outcome. Remaining: that one write, and the one for a post that is not submitted, still run synchronously on the platform thread in the DPAPI store that also holds credentials, and a storage failure is still reported to the user as a notification settings problem (that text is chosen in shared Dart code). Moving notification state to its own file or off the platform thread is a design change.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal checks: writing the two records separately fails the runner fixture with 'a submitted toast rewrote the protected store more than once', and publishing unchanged values fails protected_store_test. PutAll was also run against the real DPAPI backend in a throwaway directory: one combined write stores both values beside an intact credential, an unchanged write does not rewrite the file, and a refused write changes nothing."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -2841,6 +2891,13 @@
       "status": "fixed",
       "fixed_in": "766d398479954dfe12f420a679361a2f210771df",
       "resolution": "UnregisterWindowsApplication deletes only a shortcut that carries Bloat's identity and points at the running executable; a foreign shortcut, a directory, a link or an unreadable file under the same name is left in place and no longer makes removal fail, so the installer's rollback and uninstall complete. Registration still refuses to replace such an item; bloat.exe --register then exits with code 3 and install_lib.ps1 names the Start menu shortcut as the cause instead of asking to close Bloat. Tests: ForeignShortcut() in windows_runner_native_test.cpp plants a foreign shortcut and a directory under a fixture identity's name; test_install.ps1 covers the message and the complete rollback of a fresh install (42 installer tests pass on Windows PowerShell 5.1). An upgrade whose old version cannot be registered again still keeps its journal until the shortcut is removed, as documented.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: making removal throw on a foreign shortcut again fails the runner fixture. StartupHost::ChangeRegistration, the code behind bloat.exe --register and --unregister, was run with a throwaway identity and data directory: with a foreign shortcut the registration ends with exit code 3, removal succeeds and leaves the shortcut and no protocol key, and with the name free registration and removal work. The 42 installer tests pass on Windows PowerShell 5.1. Not run: bloat.exe itself, because its fixed identity would write Bloat's real registration."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -3221,6 +3278,13 @@
       "status": "fixed",
       "fixed_in": "30f7da970292176278ea6b813cf73c75c80cb818",
       "resolution": "The Windows branch of buildSource is now buildSnapshotWithWsl, which removes its wsl-* directory when the build fails; buildVerified and update_native_lock.dart call releaseSourceBuild once they have read the library, also on a hash mismatch. Cleanup retries briefly and then warns instead of failing a verified build. Tests with a fake WSL builder in native_snapshot_test.dart, and a real lock update plus two verifications on this host left no new wsl-* directory. Directories left by earlier builds are not removed.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: without the release call the verification test fails. Two real lock updates and five verifications on this host with the fixed tool left no new wsl-* directory; one verification that overlapped the removal check and loaded the altered tool did leave one, which is the defect itself."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -3252,6 +3316,13 @@
       "status": "fixed",
       "fixed_in": "8b306451a705a7c6d1506edd57dfc6b8755cefc3",
       "resolution": "For a .bat or .cmd whose path or arguments contain characters cmd.exe acts on, the job bootstrap starts the system cmd.exe with /e:ON /v:OFF /s /c and a command line in which the script and those arguments are quoted and each percent sign is neutralised; a quote or a line break is refused with a ProcessException before any process starts. Other launches are unchanged. Test in tool/test_build_tools.dart runs a real batch file under paths such as 'sdk&x' and 'sdk(1)' with hostile arguments and checks that a decoy script never runs. It relies on Dart passing an executable string that already contains a quote to CreateProcess unchanged; the test fails if that changes.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: without the quoted cmd.exe command line the test fails with the original symptom, cmd.exe reporting the part of the path before the ampersand and the part after it as unknown commands. The validator ran every flutter.bat stage through the job wrapper."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -3281,6 +3352,13 @@
       "status": "fixed",
       "fixed_in": "9edcf23a8fb9e6223911a288f1cc986d1ee79f97",
       "resolution": "createWindowsPackage sets lastModTime on every entry and gives the encoder a fixed modified date, as the Linux packager and the licence archive do. A test packages the same bundle twice two seconds apart and compares the reports, archive hashes and entry dates. The real packager was also run twice on the release bundle built at the end of this pass and produced two archives with the same SHA-256.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: without the pinned timestamps the reproducibility test fails. The real packager produced two archives with the same SHA-256 from the release bundle built on this branch."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -4112,6 +4190,13 @@
       "status": "fixed",
       "fixed_in": "30f7da970292176278ea6b813cf73c75c80cb818",
       "resolution": "The three symlink cases in native_snapshot_test.dart now run on Windows and skip at run time only when the host cannot create symbolic links (error 1314); a Windows-only junction case, which needs no privilege, also checks the refusal message and that no output directory is created. All four pass on this host, which has Developer Mode; the skip path was not exercised.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: with links accepted, four cases fail, so the link cases do run on this host."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -4253,6 +4338,13 @@
       "status": "fixed",
       "fixed_in": "481c9f7aa92822d6267a913f886c884a39e7d714",
       "resolution": "The test gives the legacy flutter_secure_storage channel a working mock over the same records and requires that it is never called, that the Windows channel was consulted without a write, and that the stored record is unchanged. A scratch storage with a real fallback made each new assertion fail.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: a storage that falls back to the legacy provider when the Windows vault fails makes the test fail."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -4327,6 +4419,13 @@
       "status": "fixed",
       "fixed_in": "7cb982d375cb0a46c720f40076bd73818e42862b",
       "resolution": "docs/architecture.md and docs/development.md now say the bounded user-quit deadline exists on macOS and Linux only, and that Windows close is always checked, waits for pending sends and offers retry, keep-open or discard, with no native deadline.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "All 214 relative links in the five edited guides resolve, including the ones this entry's fix added."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -4423,6 +4522,13 @@
       "status": "fixed",
       "fixed_in": "7cb982d375cb0a46c720f40076bd73818e42862b",
       "resolution": "docs/windows-support.md links the two dated review records and states what they establish for Windows x64 (the 18 validator stages, ten native fixtures, the WSL rebuild against dnix.lock, installer tests, release build, package audit and a synthetic toast through real COM activation), with the records' own caveat that this predates the desktop merge. Interactive x64 acceptance and all ARM64 acceptance are still listed as outstanding. docs/native-ffi.md and packages/desktop_services/README.md carry the same split.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "The links to both dated records and their headings resolve."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -4886,6 +4992,13 @@
       "status": "fixed",
       "fixed_in": "6810e391d3fcfbd88310c7759637a0be211f93c8",
       "resolution": "vendor/matrix-sdk-search/BLOAT-PATCH.md now says that on Windows the directory sync does nothing because Tantivy 0.26.2 leaves sync_directory empty there, so publication rests on the atomic write alone; matrix-sdk-search.patch carries the same text and still reconstructs the vendored crate. The file is a pinned native build input: the two Windows libraries were rebuilt and verified with this change, and the macOS, iOS and Linux lock entries remain stale (F128).",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "tool/sdk_patches.dart --offline reconstructs all six vendored crates from their archives and patches, including the edited one."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -4977,7 +5090,7 @@
         "packages/bloat_matrix/tool/wsl_build.dart:32",
         "packages/bloat_matrix/tool/native_build.dart:415"
       ],
-      "where_commit": "ec9e5d5bb23f792860f95719e86d0e5f2f56abde",
+      "where_commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
       "claim": "The F002 fix changes vendored Rust source, which is a native build input for every target. Only the two Windows libraries can be rebuilt from a Windows host (the WSL handoff is hard-wired to bloat_core.dll), so the five Apple and two Linux hashes in dnix.lock still describe the previous source and the build hook will refuse to bundle those libraries.",
       "scenario": "flutter build, run or test on macOS, iOS or Linux from this branch fails the native reproducibility check until update_native_lock.dart and verify_native.dart are run for the five Apple and two Linux targets. docs/native-ffi.md gives the recipe for an Apple Silicon Mac, which can rebuild all of them; a Linux host can rebuild only the two Linux ones.",
       "evidence": "read",
@@ -5309,6 +5422,13 @@
       "status": "open",
       "fixed_in": null,
       "resolution": "Partly done in 194a8707e05bb47f547e841a135808c61f616812: a destination whose only extra stream is its own Zone.Identifier download mark can now be replaced, which covers files saved by browsers, mail clients and Bloat itself; the native fixture saves over a marked file. Remaining: a destination with any other stream (some sync tools add one) is still refused, by design, to avoid destroying that stream, and the save UIs still replace the plugin's explanation with a generic text. That text is chosen in shared Dart code that macOS and Linux also run, so it was not changed in the Windows-only fix pass.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: refusing a destination's own download mark again fails the fixture. The real save path replaced a file carrying a browser-style Zone.Identifier with ReferrerUrl and HostUrl; the new file's mark holds only ZoneId=3. A file with another program's stream was refused with the documented message and its stream intact."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -5337,7 +5457,14 @@
       },
       "status": "fixed",
       "fixed_in": "194a8707e05bb47f547e841a135808c61f616812",
-      "resolution": "Png() skips the three colour masks that a synthesized CF_DIBV5 repeats after its header: it recognises them when the header is at least a version 4 header with bit-field compression, the twelve bytes after it equal the header's own masks, and the buffer has room for them before the pixels. Tests cover a version 5 bitmap written the application way, the synthesized form, pixels that happen to equal the masks, and allocation padding. The live clipboard was not used, so the premise that Windows writes those masks is handled rather than observed.",
+      "resolution": "Png() skips the three colour masks that a synthesized CF_DIBV5 repeats after its header: it recognises them when the header is at least a version 4 header with bit-field compression, the twelve bytes after it equal the header's own masks, and the buffer has room for them before the pixels. Tests cover a version 5 bitmap written the application way, the synthesized form, pixels that happen to equal the masks, and allocation padding. The premise was then observed on the real clipboard in a private window station (see the notes).",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Removal check: without the skip the fixture fails on 'a synthesized version 5 bitmap was shifted by its repeated masks'. Observed on the real clipboard in a private window station: for a CF_DIB with bit fields and for a CF_BITMAP, the CF_DIBV5 that Windows synthesizes is 12 bytes longer than header plus pixels and repeats the masks after the header, and the reader returned every pixel as placed."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -5368,7 +5495,14 @@
       },
       "status": "fixed",
       "fixed_in": "640da38a291ccad4855dd66e5d66b505abe10647",
-      "resolution": "tool/cross_windows_native.dart lists file_operation_queue_test with no extra sources, matching CMake, and the guide says ten executables per CPU. Not run: the cross-check refuses Windows and needs Nix on macOS or Linux. Checked instead: the fixture's headers are already cross-compiled through windows_files.cpp and CMake links it with no extra libraries.",
+      "resolution": "tool/cross_windows_native.dart lists file_operation_queue_test with no extra sources, matching CMake, and the guide says ten executables per CPU. Run inside WSL with the pinned toolchain once F145 was fixed: the fixture compiles, links and passes the PE check for both CPUs.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Run for real inside WSL (Linux, Flutter 3.50.1, the pinned dnix toolchain): file_operation_queue_test compiles, links and passes the PE check for x86_64 and aarch64, along with the other eighteen fixtures and the runner objects. The run first failed for the reason recorded as F145."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -5399,6 +5533,13 @@
       "status": "fixed",
       "fixed_in": "b74b2f830462ba9b70a98c9deb583ad854e6df95",
       "resolution": "tool/local_matrix_probe.dart refuses the smoke suite on any host that is not macOS or Linux before doing anything, and tool/setup_tuwunel.dart, which the wrapper runs first, refuses Windows with a message naming Nix and the supported hosts. Run by hand on Windows; there is no automated test.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "Run by hand: both tools print their refusal and exit with code 1."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -5504,6 +5645,13 @@
       "status": "fixed",
       "fixed_in": "481c9f7aa92822d6267a913f886c884a39e7d714",
       "resolution": "On Windows the test polls for up to 20 seconds for the accounts directory to empty, which is the documented background cleanup, and has a one-minute timeout; other hosts keep the immediate assertion.",
+      "notes": [
+        {
+          "date": "2026-11-26",
+          "by": "Verification of the Windows-only fixes (slop/windows-only-fixes)",
+          "note": "The test passed five times in a row while native library builds were running on the host."
+        }
+      ],
       "updated": "2026-11-26"
     },
     {
@@ -5576,6 +5724,36 @@
       "status": "open",
       "fixed_in": null,
       "resolution": "Documented in docs/windows-support.md with the subst workaround in ec9e5d5bb23f792860f95719e86d0e5f2f56abde. Not done: the validator does not detect the condition before it starts.",
+      "updated": "2026-11-26"
+    },
+    {
+      "id": "F145",
+      "title": "The Windows cross-check fails on Linux hosts for lack of a header alias",
+      "severity": "P3",
+      "kind": "tooling",
+      "area": "tooling/windows",
+      "platforms": [
+        "windows"
+      ],
+      "windows_only": true,
+      "platform_note": "The Windows-target cross-check, on Linux hosts only. macOS filesystems ignore case by default, so the include resolves there.",
+      "where": [
+        "tool/cross_windows_native.dart:115",
+        "packages/desktop_services/windows/windows_shell.cpp:14"
+      ],
+      "claim": "The cross-check builds a case-alias view of the lower-cased xwin SDK from the names that SDK headers include. windows_shell.cpp includes winrt/Windows.Foundation.Collections.h, which no SDK header includes under that spelling, so no alias existed and the compile failed on a case-sensitive host.",
+      "scenario": "On Linux, dart tool/cross_windows_native.dart stopped at windows_activation_native_test with 'file not found' after seven fixtures. Nothing after it was compiled, so a Windows compile error in the plugin or the runner would have gone unnoticed there.",
+      "evidence": "reproduced",
+      "evidence_note": "Run inside WSL on this host with Flutter 3.50.1 for Linux and the pinned toolchain at f51dc11: failed as described. The include has been in windows_shell.cpp since the Windows services were added, so the failure predates this branch.",
+      "verification": {
+        "commit": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
+        "date": "2026-11-26",
+        "verdict": "confirmed",
+        "note": "Found and reproduced while verifying the Windows-only fixes."
+      },
+      "status": "fixed",
+      "fixed_in": "173c9caa6cb1f607e8fdbecdf407bedb4e5572d8",
+      "resolution": "The alias view also covers the names that the project's own Windows sources and runner include. With the fix, all twenty fixtures compile, link and pass the PE check and the runner and plugin sources compile, for x86_64 and aarch64, inside WSL.",
       "updated": "2026-11-26"
     }
   ]
