@@ -657,7 +657,13 @@ impl ChatSession {
                 true,
             ));
         }
-        self.try_shutdown().await
+        // The access token is revoked from here on, so the account is signed
+        // out whatever becomes of the local store. On Windows the shutdown can
+        // report a store handle that was not released in time. Returning that
+        // would make the caller keep, and save again, a session whose token no
+        // longer works. The handle is released when the session is disposed.
+        self.shutdown().await;
+        Ok(())
     }
 
     pub async fn retry_message(
