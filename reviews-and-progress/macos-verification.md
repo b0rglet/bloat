@@ -1,5 +1,7 @@
 # macOS verification of the review branch
 
+The [27 November follow-up](status-audit-20261127.md) records the subsequent work on all 180 findings, the Apple test results and the Windows and Linux handoff. The counts below describe the earlier revision.
+
 Review baseline `dcadb2555d62baeb1afb25cc8ca43fd611ea1ff5`. The branch includes `master` through `47eee780734f61efeae6ea4a7e904feb2147335c`. Baseline app reproductions used a separate checkout of that master revision. The reviewed implementation is `d470185d96737b35bdf250f0369efe807c8337a8`.
 
 | Tracker status | Count |
