@@ -279,7 +279,13 @@ save larger virtual items to a normal file before attaching them.
 cancellation. Await each `write(chunk)` (at most 256 KiB), then `commit()`; always
 `cancel()` if the operation does not finish. After all writes succeed, commit publishes the file atomically. macOS uses
 Foundation’s private replacement directory on the destination volume. Windows
-stages a private sibling in the selected directory. No app-owned persistent plaintext cache is created. An
+stages a `.bloat-export-*.tmp` file beside the destination, created with the
+destination's permissions (or the folder's inherited ones for a new file), and
+replaces the destination with it by handle. Where the volume cannot do that
+(FAT, exFAT and some network shares), the destination is released and replaced
+by name, so other writers are excluded only until that moment and the replace is
+only as atomic as that filesystem's rename. A process kill can
+leave the staging file behind. No app-owned persistent plaintext cache is created. An
 engine can have one file dialog at a time. Linux implements file selection and export through GTK and opens browser sign-in in the default browser.
 
 Drops remain disabled until `files.setDropContext` binds a
