@@ -14,6 +14,8 @@ const OTHER: &str = "@other:localhost";
 const PICTURED: &str = "!pictured:localhost";
 const DIRECT: &str = "!direct:localhost";
 const GROUP: &str = "!group:localhost";
+const PARTIAL_GROUP: &str = "!partial-group:localhost";
+const FORMER_DM: &str = "!former-dm:localhost";
 const PNG: &[u8] = b"\x89PNG fixture";
 
 fn member(user: &str, avatar: Option<&str>) -> Value {
@@ -44,10 +46,17 @@ fn joined_room(extra: Vec<Value>) -> Value {
 }
 
 fn sync_response() -> Value {
+    let mut partial = joined_room(vec![
+        member(USER, None),
+        member(PEER, Some("mxc://localhost/peer")),
+    ]);
+    partial["summary"] = json!({"m.joined_member_count": 3});
+    let mut former_peer = member(PEER, Some("mxc://localhost/peer"));
+    former_peer["content"]["membership"] = json!("leave");
     json!({
         "next_batch": "s1",
         "account_data": {"events": [
-            {"type": "m.direct", "content": {PEER: [DIRECT]}}
+            {"type": "m.direct", "content": {PEER: [DIRECT, GROUP, PARTIAL_GROUP, FORMER_DM]}}
         ]},
         "rooms": {"join": {
             PICTURED: joined_room(vec![
@@ -62,6 +71,8 @@ fn sync_response() -> Value {
                 member(USER, Some("mxc://localhost/me")),
                 member(PEER, Some("mxc://localhost/peer")),
             ]),
+            PARTIAL_GROUP: partial,
+            FORMER_DM: joined_room(vec![member(USER, None), former_peer, member(OTHER, None)]),
             GROUP: joined_room(vec![
                 member(USER, None),
                 member(PEER, Some("mxc://localhost/peer")),
@@ -221,6 +232,8 @@ async fn rooms_show_their_picture_and_direct_chats_fall_back_to_the_peer() {
     assert_eq!(avatars[DIRECT].as_deref(), Some("mxc://localhost/peer"));
     // A group without a picture does not borrow a member's.
     assert_eq!(avatars[GROUP], None);
+    assert_eq!(avatars[PARTIAL_GROUP], None);
+    assert_eq!(avatars[FORMER_DM], None);
     session.shutdown().await;
 }
 
@@ -236,7 +249,9 @@ async fn room_thumbnails_require_the_current_picture() {
     for (room, stale) in [
         (DIRECT, "mxc://localhost/me"),
         (PICTURED, "mxc://localhost/old"),
-        (GROUP, "mxc://localhost/other"),
+        (GROUP, "mxc://localhost/peer"),
+        (PARTIAL_GROUP, "mxc://localhost/peer"),
+        (FORMER_DM, "mxc://localhost/peer"),
     ] {
         assert_eq!(
             session

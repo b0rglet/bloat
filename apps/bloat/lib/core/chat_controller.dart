@@ -20,6 +20,8 @@ import 'workspace.dart';
 import 'room_management_backend.dart';
 import 'room_notification_backend.dart';
 import 'room_directory_backend.dart';
+import 'room_avatar_cache.dart';
+import 'room_features_backend.dart' show RoomAvatarBackend;
 import 'read_state.dart';
 import 'scroll_anchor.dart';
 import 'message_actions_backend.dart';
@@ -31,6 +33,9 @@ class ChatController {
       _cacheOwner = Object(),
       _parent = null,
       _account = ChatAccountState(
+        roomAvatars: backend is RoomAvatarBackend
+            ? RoomAvatarCache(backend as RoomAvatarBackend)
+            : null,
         persistence: backend is WorkspaceBackend
             ? backend as WorkspaceBackend
             : null,
@@ -89,6 +94,7 @@ class ChatController {
   }
 
   final ChatBackend backend;
+  RoomAvatarCache? get roomAvatars => _account.roomAvatars;
   late final ThreadNamesController threadNames =
       _parent?.threadNames ?? ThreadNamesController(backend);
 

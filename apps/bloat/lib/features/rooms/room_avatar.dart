@@ -1,11 +1,11 @@
-import 'dart:async';
-import 'dart:collection' show Queue;
 import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
-import '../../core/room_features_backend.dart';
+import '../../core/room_avatar_cache.dart';
 
 String _initials(String name) {
   final initials = name
@@ -46,139 +46,87 @@ Widget roomAvatar(
   required double size,
   required Widget fallback,
   double? radius,
+  Widget? badge,
 }) {
-  final source = owner.accountBackend, avatar = room.avatar;
-  if (source is! RoomAvatarBackend || avatar == null) return fallback;
+  final cache = owner.roomAvatars, avatar = room.avatar;
+  if (cache == null || avatar == null) return fallback;
+  final key = (room: room.id, avatar: avatar);
   return _RoomAvatar(
-    key: ValueKey((owner, room.id, avatar, size)),
-    controller: owner,
-    cacheKey: (source, room.id, avatar),
-    load: () => (source as RoomAvatarBackend).roomThumbnail(room.id, avatar),
+    key: ValueKey((cache, key, size)),
+    cache: cache,
+    avatarKey: key,
     size: size,
     radius: radius ?? size * .22,
     fallback: fallback,
+    badge: badge,
   );
-}
-
-typedef _AvatarKey = (Object backend, String room, String avatar);
-
-/// Thumbnails shared by every row that shows the same room, so scrolling and
-/// rebuilding do not reload them. The SDK keeps the persistent media cache.
-final class _AvatarCache {
-  _AvatarCache._();
-  static const _capacity = 400, _concurrent = 4;
-  // Map literals keep insertion order, which makes this a small LRU.
-  static final _entries = <_AvatarKey, Future<Uint8List?>>{};
-  static final _waiting = Queue<Completer<void>>();
-  static int _running = 0;
-
-  static Future<Uint8List?> get(
-    _AvatarKey key,
-    Future<Uint8List?> Function() load,
-  ) {
-    final cached = _entries.remove(key);
-    if (cached != null) return _entries[key] = cached;
-    final future = _limited(load).then<Uint8List?>(
-      (bytes) => bytes,
-      onError: (Object _) {
-        // Allow a later rebuild or reconnect to retry.
-        _entries.remove(key);
-        return null;
-      },
-    );
-    _entries[key] = future;
-    while (_entries.length > _capacity) {
-      _entries.remove(_entries.keys.first);
-    }
-    return future;
-  }
-
-  static void forget(_AvatarKey key) => _entries.remove(key);
-
-  static Future<Uint8List?> _limited(Future<Uint8List?> Function() load) async {
-    if (_running >= _concurrent) {
-      final slot = Completer<void>();
-      _waiting.add(slot);
-      await slot.future;
-    }
-    _running++;
-    try {
-      return await load();
-    } finally {
-      _running--;
-      if (_waiting.isNotEmpty) _waiting.removeFirst().complete();
-    }
-  }
 }
 
 class _RoomAvatar extends StatefulWidget {
   const _RoomAvatar({
     super.key,
-    required this.controller,
-    required this.cacheKey,
-    required this.load,
+    required this.cache,
+    required this.avatarKey,
     required this.size,
     required this.radius,
     required this.fallback,
+    required this.badge,
   });
-  final ChatController controller;
-  final _AvatarKey cacheKey;
-  final Future<Uint8List?> Function() load;
+  final RoomAvatarCache cache;
+  final RoomAvatarKey avatarKey;
   final double size, radius;
   final Widget fallback;
+  final Widget? badge;
 
   @override
   State<_RoomAvatar> createState() => _RoomAvatarState();
 }
 
 class _RoomAvatarState extends State<_RoomAvatar> {
-  late Future<Uint8List?> _image;
-  Uint8List? _loaded;
+  late final ValueListenable<Uint8List?> _image;
 
   @override
   void initState() {
     super.initState();
-    _image = _AvatarCache.get(widget.cacheKey, widget.load);
-    widget.controller.connection.addListener(_connectionChanged);
-  }
-
-  void _connectionChanged() {
-    // A picture that failed while offline is retried once the account is back.
-    if (_loaded == null &&
-        widget.controller.connection.value == ConnectionStatus.online) {
-      _AvatarCache.forget(widget.cacheKey);
-      setState(() => _image = _AvatarCache.get(widget.cacheKey, widget.load));
-    }
+    _image = widget.cache.watch(widget.avatarKey);
   }
 
   @override
   void dispose() {
-    widget.controller.connection.removeListener(_connectionChanged);
+    widget.cache.unwatch(widget.avatarKey);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-    future: _image,
-    builder: (context, snapshot) {
-      final bytes = _loaded = snapshot.data;
-      if (bytes == null || bytes.isEmpty) return widget.fallback;
-      final pixels = (widget.size * MediaQuery.devicePixelRatioOf(context))
-          .ceil()
-          .clamp(1, 192);
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(widget.radius),
-        child: Image.memory(
-          bytes,
-          width: widget.size,
-          height: widget.size,
-          fit: BoxFit.cover,
-          cacheWidth: pixels,
-          cacheHeight: pixels,
-          gaplessPlayback: true,
-          excludeFromSemantics: true,
-          errorBuilder: (_, _, _) => widget.fallback,
+  Widget build(BuildContext context) => ValueListenableBuilder<Uint8List?>(
+    valueListenable: _image,
+    builder: (context, bytes, _) {
+      if (bytes == null) return widget.fallback;
+      // Keep the SDK's full 96px thumbnail so a square crop has the detail
+      // available in the shorter side. Rows and headers share this decode.
+      return Image(
+        image: ResizeImage(
+          MemoryImage(bytes),
+          width: 96,
+          height: 96,
+          policy: ResizeImagePolicy.fit,
         ),
+        width: widget.size,
+        height: widget.size,
+        fit: BoxFit.cover,
+        excludeFromSemantics: true,
+        frameBuilder: (_, child, frame, _) {
+          if (frame == null) return widget.fallback;
+          final picture = ClipRRect(
+            borderRadius: BorderRadius.circular(widget.radius),
+            child: child,
+          );
+          final badge = widget.badge;
+          return badge == null
+              ? picture
+              : Stack(clipBehavior: Clip.none, children: [picture, badge]);
+        },
+        errorBuilder: (_, _, _) => widget.fallback,
       );
     },
   );

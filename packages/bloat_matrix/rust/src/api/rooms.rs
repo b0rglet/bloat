@@ -89,7 +89,7 @@ pub(super) async fn room_avatar(room: &Room) -> Option<matrix_sdk::ruma::OwnedMx
     if let Some(url) = room.avatar_url() {
         return Some(url);
     }
-    if room.is_space() {
+    if room.is_space() || room.active_members_count() > 2 {
         return None;
     }
     let targets = room.direct_targets();
@@ -97,9 +97,25 @@ pub(super) async fn room_avatar(room: &Room) -> Option<matrix_sdk::ruma::OwnedMx
     let (Some(target), None) = (targets.next(), targets.next()) else {
         return None;
     };
-    room.client()
-        .state_store()
-        .get_profile(room.room_id(), target.as_user_id()?)
+    let peer = target.as_user_id()?;
+    let me = room.own_user_id();
+    if peer == me {
+        return None;
+    }
+    // m.direct can outlive a membership change. Use only the synced local
+    // member index here; a room-list update must never fetch /members.
+    let client = room.client();
+    let store = client.state_store();
+    let active = store
+        .get_user_ids(room.room_id(), RoomMemberships::ACTIVE)
+        .await
+        .ok()?;
+    if active.len() != 2 || !active.iter().any(|id| id == me) || !active.iter().any(|id| id == peer)
+    {
+        return None;
+    }
+    store
+        .get_profile(room.room_id(), peer)
         .await
         .ok()??
         .content

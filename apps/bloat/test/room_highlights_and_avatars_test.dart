@@ -144,6 +144,12 @@ void main() {
       find.descendant(of: avatar, matching: find.byType(Image)),
       findsNothing,
     );
+    final locks = find.descendant(
+      of: avatar,
+      matching: find.byIcon(CupertinoIcons.lock),
+    );
+    expect(locks, findsOneWidget);
+    expect(tester.widget<Icon>(locks).size, 16);
     backend.pending.complete(
       base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQmjABAAIyAUs9rAI+AAAAAElFTkSuQmCC',
@@ -154,10 +160,12 @@ void main() {
       find.descendant(of: avatar, matching: find.byType(Image)),
       findsOneWidget,
     );
-    expect(
-      find.descendant(of: avatar, matching: find.byIcon(CupertinoIcons.lock)),
-      findsOneWidget,
-    );
+    final image = find.descendant(of: avatar, matching: find.byType(Image));
+    final provider = tester.widget<Image>(image).image;
+    await tester.runAsync(() => precacheImage(provider, tester.element(image)));
+    await tester.pump();
+    expect(locks, findsOneWidget);
+    expect(tester.widget<Icon>(locks).size, 8);
     expect(tester.takeException(), isNull);
   });
   for (final accounts in [1, 2]) {

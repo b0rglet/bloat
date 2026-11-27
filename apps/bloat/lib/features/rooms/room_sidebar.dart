@@ -680,37 +680,29 @@ class _RoomSidebarState extends State<RoomSidebar> {
                         SizedBox.square(
                           key: ValueKey('room-avatar-${room.id}'),
                           dimension: 20,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned.fill(
-                                child: roomAvatar(
-                                  owner,
-                                  room,
-                                  size: 20,
-                                  fallback: Center(child: symbol),
-                                ),
-                              ),
-                              // Rooms with a picture keep their encryption
-                              // state visible as a small badge.
-                              if (room.encrypted)
-                                Positioned(
-                                  right: -4,
-                                  bottom: -4,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(1.5),
-                                    decoration: BoxDecoration(
-                                      color: colors.surface,
-                                      shape: BoxShape.circle,
+                          child: roomAvatar(
+                            owner,
+                            room,
+                            size: 20,
+                            fallback: Center(child: symbol),
+                            badge: room.encrypted
+                                ? Positioned(
+                                    right: -4,
+                                    bottom: -4,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(1.5),
+                                      decoration: BoxDecoration(
+                                        color: colors.surface,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: BloatSymbolIcon(
+                                        BloatSymbol.lock,
+                                        size: 8,
+                                        color: symbolColor,
+                                      ),
                                     ),
-                                    child: BloatSymbolIcon(
-                                      BloatSymbol.lock,
-                                      size: 8,
-                                      color: symbolColor,
-                                    ),
-                                  ),
-                                ),
-                            ],
+                                  )
+                                : null,
                           ),
                         ),
                       const SizedBox(width: 9),
