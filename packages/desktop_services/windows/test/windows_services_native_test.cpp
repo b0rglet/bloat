@@ -31,10 +31,12 @@ struct WindowsFilesTestAccess {
       std::function<bool(void*, const StoreBytes&)> write = {},
       std::function<bool(void*)> flush = {},
       std::function<bool(void*, const std::wstring&)> replace = {},
-      std::optional<bool> mark = std::nullopt) {
+      std::optional<bool> mark = std::nullopt,
+      std::function<std::optional<std::uint32_t>(void*)> volume = {}) {
     return WindowsFiles::SaveToPath(
         path.wstring(), bytes, alive,
-        {std::move(write), std::move(flush), std::move(replace), mark});
+        {std::move(write), std::move(flush), std::move(replace), mark,
+         std::move(volume)});
   }
 };
 }  // namespace desktop_services
@@ -302,7 +304,31 @@ void Exports() {
     Require(SavedBytes(marked) == replacement &&
                 SavedBytes(mark_of(marked)) == zone,
             "fallback replacement is not marked as downloaded");
+    // Without an override the mark follows the system policy.
+    success(WindowsFilesTestAccess::Save(marked, original, alive));
+    Require(unmarked(marked) != WindowsDownloadMarksAllowed(),
+            "the default export mark does not follow the system policy");
     Require(DeleteFileW(marked.c_str()), "export mark fixture cleanup failed");
+
+    // A staging path that fits MAX_PATH but leaves no room for the stream's
+    // name after it (Windows' default LongPathsEnabled=0). The staging name is
+    // about 35 characters, so a 215-character folder puts it near 251.
+    auto deep = root;
+    while (deep.wstring().size() < 190)
+      deep /= std::wstring(
+          std::min<std::size_t>(40, 214 - deep.wstring().size()), L'd');
+    if (deep.wstring().size() < 214)
+      deep /= std::wstring(214 - deep.wstring().size(), L'e');
+    Require(deep.wstring().size() >= 214 && deep.wstring().size() <= 216,
+            "deep export fixture has an unexpected length");
+    std::filesystem::create_directories(deep);
+    const auto deep_file = deep / L"marked.bin";
+    success(WindowsFilesTestAccess::Save(deep_file, original, alive, {}, {}, {},
+                                         true));
+    Require(SavedBytes(deep_file) == original &&
+                SavedBytes(mark_of(deep_file)) == zone,
+            "an export into a deep folder is not marked as downloaded");
+    std::filesystem::remove_all(root / deep.lexically_relative(root).begin()->wstring());
 
     // A stream other than the download mark is data this export would lose.
     const auto stream = std::filesystem::path(target.wstring() + L":fixture");
@@ -313,7 +339,18 @@ void Exports() {
     Require(result.error.find("additional file streams") != std::string::npos &&
                 SavedBytes(stream) == StoreBytes({4, 2}),
             "export lost an alternate stream or gave an unclear refusal");
-    Require(DeleteFileW(stream.c_str()), "export stream fixture cleanup failed");
+    // A volume that reports neither named streams nor ACLs (FAT, exFAT, some
+    // shares) is not inspected for either and gets no mark.
+    std::vector<void*> probed;
+    success(WindowsFilesTestAccess::Save(
+        target, replacement, alive, {}, {}, {}, true,
+        [&](void* handle) -> std::optional<std::uint32_t> {
+          probed.push_back(handle);
+          return 0u;
+        }));
+    Require(SavedBytes(target) == replacement && unmarked(target) &&
+                probed.size() == 2,
+            "a volume without streams or ACLs was inspected or marked");
   }
   if (flags & FILE_PERSISTENT_ACLS) {
     FixtureHandle token;
@@ -1300,6 +1337,75 @@ void Drops(HWND window) {
       throw 1;
   }
 }
+// Names chosen by a sender are offered in the Save dialog in a form Windows
+// accepts; anything else makes saving with the suggestion fail.
+void SaveNames() {
+  const std::pair<const wchar_t*, const wchar_t*> cases[] = {
+      {L"notes 10:30.txt", L"notes 10_30.txt"},
+      {L"a|b?.txt", L"a_b_.txt"},
+      {L"<\"x\">*.pdf", L"__x___.pdf"},
+      {L"tab\tname", L"tab_name"},
+      {L"con.txt", L"_con.txt"},
+      {L"Nul", L"_Nul"},
+      {L"com1 .log", L"_com1 .log"},
+      {L"console.txt", L"console.txt"},
+      {L"report. . ", L"report"},
+      {L"...", L"_"},
+      {L"plain name.png", L"plain name.png"},
+  };
+  for (const auto& [name, expected] : cases)
+    Require(WindowsSaveName(name) == expected,
+            "a sender's file name is not offered in a form Windows accepts");
+}
+// SaveZoneInformation = 1 under the user or machine Attachments policy turns
+// the download mark off. This process's HKCU and HKLM are redirected to
+// throwaway volatile keys; the real policy is neither read nor changed.
+void DownloadPolicy() {
+  const std::wstring base =
+      L"Software\\BloatNativeTest-" + std::to_wstring(GetCurrentProcessId());
+  const auto policy =
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Attachments";
+  HKEY user = nullptr, machine = nullptr;
+  Require(RegCreateKeyExW(HKEY_CURRENT_USER, (base + L"\\user").c_str(), 0,
+                          nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+                          &user, nullptr) == ERROR_SUCCESS &&
+              RegCreateKeyExW(HKEY_CURRENT_USER, (base + L"\\machine").c_str(),
+                              0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS,
+                              nullptr, &machine, nullptr) == ERROR_SUCCESS,
+          "policy fixture keys unavailable");
+  struct Restore {
+    HKEY user, machine;
+    std::wstring base;
+    ~Restore() {
+      RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+      RegOverridePredefKey(HKEY_LOCAL_MACHINE, nullptr);
+      RegCloseKey(user);
+      RegCloseKey(machine);
+      RegDeleteTreeW(HKEY_CURRENT_USER, base.c_str());
+    }
+  } restore{user, machine, base};
+  Require(RegOverridePredefKey(HKEY_LOCAL_MACHINE, machine) == ERROR_SUCCESS &&
+              RegOverridePredefKey(HKEY_CURRENT_USER, user) == ERROR_SUCCESS,
+          "policy fixture redirection failed");
+  auto set = [&](HKEY root, DWORD value) {
+    HKEY key = nullptr;
+    Require(RegCreateKeyExW(root, policy, 0, nullptr, REG_OPTION_VOLATILE,
+                            KEY_SET_VALUE, nullptr, &key, nullptr) ==
+                    ERROR_SUCCESS &&
+                RegSetValueExW(key, L"SaveZoneInformation", 0, REG_DWORD,
+                               reinterpret_cast<const BYTE*>(&value),
+                               sizeof(value)) == ERROR_SUCCESS,
+            "policy fixture value unavailable");
+    RegCloseKey(key);
+  };
+  Require(WindowsDownloadMarksAllowed(), "marks are off without any policy");
+  set(HKEY_CURRENT_USER, 1);
+  Require(!WindowsDownloadMarksAllowed(), "user policy 1 did not turn marks off");
+  set(HKEY_CURRENT_USER, 2);
+  Require(WindowsDownloadMarksAllowed(), "user policy 2 turned marks off");
+  set(HKEY_LOCAL_MACHINE, 1);
+  Require(!WindowsDownloadMarksAllowed(), "machine policy 1 did not turn marks off");
+}
 }  // namespace
 int main() {
   if (FAILED(OleInitialize(nullptr))) return 1;
@@ -1312,6 +1418,8 @@ int main() {
   if (!window) return 1;
   try {
     Exports();
+    SaveNames();
+    DownloadPolicy();
     Transfers();
     Selections();
     ClipboardImages();

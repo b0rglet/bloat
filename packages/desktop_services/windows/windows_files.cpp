@@ -854,6 +854,28 @@ std::optional<DWORD> VolumeFlags(HANDLE file) {
     return std::nullopt;
   return flags;
 }
+using VolumeProbe = std::function<std::optional<std::uint32_t>(void*)>;
+std::optional<DWORD> Volume(HANDLE file, const VolumeProbe& probe) {
+  if (!probe) return VolumeFlags(file);
+  const auto flags = probe(file);
+  if (!flags) return std::nullopt;
+  return static_cast<DWORD>(*flags);
+}
+// The same file in extended-length form, which MAX_PATH does not limit. With
+// long paths off (the Windows default), a staging path that fits within
+// MAX_PATH can leave no room for a stream's name after it.
+std::wstring ExtendedPath(const std::wstring& path) {
+  if (path.rfind(L"\\\\?\\", 0) == 0 || path.rfind(L"\\\\.\\", 0) == 0)
+    return path;
+  const DWORD size = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+  if (size == 0) return path;
+  std::wstring full(size, L'\0');
+  const DWORD written = GetFullPathNameW(path.c_str(), size, full.data(), nullptr);
+  if (written == 0 || written >= size) return path;
+  full.resize(written);
+  if (full.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + full.substr(2);
+  return L"\\\\?\\" + full;
+}
 // Administrators can turn download marks off for every program that saves
 // attachments ("Do not preserve zone information in file attachments").
 bool DownloadMarksAllowed() {
@@ -875,21 +897,26 @@ bool DownloadMarksAllowed() {
 // or server. A filesystem without named streams cannot hold it; the save
 // proceeds there unmarked, as a browser's does. Such a filesystem can also
 // turn the stream's name into that of another file, so nothing is attempted
-// unless the volume reports named streams.
-void MarkDownloaded(HANDLE stage, const std::wstring& staging) {
-  const auto volume = VolumeFlags(stage);
+// unless the volume reports named streams. A volume that reports them but
+// refuses the mark fails the save rather than publishing the file unmarked.
+void MarkDownloaded(HANDLE stage, const std::wstring& staging,
+                    const VolumeProbe& probe) {
+  const auto volume = Volume(stage, probe);
   if (!volume || !(*volume & FILE_NAMED_STREAMS)) return;
   static constexpr char kMark[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
   // The staging handle holds delete access to the whole file, so every other
   // open of it, including one of another stream, must share deletion.
-  const Handle stream{CreateFileW((staging + L":Zone.Identifier").c_str(),
-                                  GENERIC_WRITE,
-                                  FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-                                  nullptr)};
-  if (stream.value == INVALID_HANDLE_VALUE) return;
+  const Handle stream{CreateFileW(
+      (ExtendedPath(staging) + L":Zone.Identifier").c_str(), GENERIC_WRITE,
+      FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+      FILE_ATTRIBUTE_NORMAL, nullptr)};
   DWORD written = 0;
-  WriteFile(stream.value, kMark, sizeof(kMark) - 1, &written, nullptr);
+  if (stream.value == INVALID_HANDLE_VALUE ||
+      !WriteFile(stream.value, kMark, sizeof(kMark) - 1, &written, nullptr) ||
+      written != sizeof(kMark) - 1)
+    throw FileFailure{
+        "The file could not be marked as downloaded from the Internet, so it "
+        "was not saved. Choose another folder."};
 }
 // Renames the staging file over the destination through the staging handle.
 bool RenameOver(HANDLE stage, const std::wstring& path, bool posix) {
@@ -910,7 +937,8 @@ bool RenameOver(HANDLE stage, const std::wstring& path, bool posix) {
                                     buffer.data(),
                                     static_cast<DWORD>(buffer.size())) != FALSE;
 }
-std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
+std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path,
+                                         const VolumeProbe& probe = {}) {
   auto writer = std::make_shared<ExportWriter>();
   writer->path = path;
     const auto slash = path.find_last_of(L"/\\");
@@ -953,7 +981,7 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
       // access control lists has none to copy. FAT, exFAT and shares such as
       // WSL's fail those inspections outright, so ask the volume first; one
       // that cannot answer is inspected as before.
-      const auto volume = VolumeFlags(destination.value);
+      const auto volume = Volume(destination.value, probe);
       const bool has_streams = !volume || (*volume & FILE_NAMED_STREAMS);
       const bool has_acls = !volume || (*volume & FILE_PERSISTENT_ACLS);
       if (has_streams)
@@ -1042,11 +1070,11 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
 void CommitExport(
     ExportWriter& writer,
     const std::function<bool(void*, const std::wstring&)>& replace = {},
-    std::optional<bool> mark = std::nullopt) {
+    std::optional<bool> mark = std::nullopt, const VolumeProbe& probe = {}) {
   if (writer.failed)
     throw FileFailure{"The selected destination could not be fully saved."};
   if (mark.value_or(DownloadMarksAllowed()))
-    MarkDownloaded(writer.stage.value, writer.staging);
+    MarkDownloaded(writer.stage.value, writer.staging, probe);
   if (writer.replacing &&
       !SetFileInformationByHandle(writer.stage.value, FileBasicInfo,
                                   &writer.metadata, sizeof(writer.metadata)))
@@ -1080,7 +1108,26 @@ void CommitExport(
     throw FileFailure{"The completed file could not replace the selected destination."};
   writer.stage.published = true;
 }
+}  // namespace
+std::wstring WindowsSaveName(std::wstring name) {
+  for (auto& c : name) {
+    if (c < 0x20 || std::wcschr(L"<>:\"/\\|?*", c)) c = L'_';
+  }
+  while (!name.empty() && (name.back() == L'.' || name.back() == L' '))
+    name.pop_back();
+  if (name.empty()) return L"_";
+  auto stem = name.substr(0, name.find(L'.'));
+  while (!stem.empty() && stem.back() == L' ') stem.pop_back();
+  static constexpr const wchar_t* kReserved[] = {
+      L"CON",  L"PRN",  L"AUX",  L"NUL",  L"COM1", L"COM2", L"COM3", L"COM4",
+      L"COM5", L"COM6", L"COM7", L"COM8", L"COM9", L"LPT1", L"LPT2", L"LPT3",
+      L"LPT4", L"LPT5", L"LPT6", L"LPT7", L"LPT8", L"LPT9"};
+  for (const auto* reserved : kReserved) {
+    if (_wcsicmp(stem.c_str(), reserved) == 0) return L"_" + name;
+  }
+  return name;
 }
+bool WindowsDownloadMarksAllowed() { return DownloadMarksAllowed(); }
 FileResult WindowsFiles::SaveToPath(const std::wstring& path,
                                    const StoreBytes& bytes,
                                    const std::atomic_bool& alive,
@@ -1089,7 +1136,7 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
     if (bytes.empty() || bytes.size() > kMaxBytes)
       throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
     if (!alive) return FileResult{{}, true, {}};
-    auto writer = OpenExport(path);
+    auto writer = OpenExport(path, operations.volume);
     DWORD written = 0;
     const bool wrote = operations.write
         ? operations.write(writer->stage.value, bytes)
@@ -1098,7 +1145,8 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
     if (!wrote || (operations.flush && !operations.flush(writer->stage.value)))
       throw FileFailure{"The selected destination could not be fully saved."};
     if (!alive) return FileResult{{}, true, {}};
-    CommitExport(*writer, operations.replace, operations.mark);
+    CommitExport(*writer, operations.replace, operations.mark,
+                 operations.volume);
     return FileResult{};
   } catch (const FileFailure& error) {
     return FileResult{{}, false, error.message};
@@ -1107,7 +1155,7 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
 bool WindowsFiles::BeginSave(std::string name, Completion done) {
   auto parent = impl_->parent;
   auto saves = impl_->saves;
-  auto suggested = Wide(Name(Wide(name)));
+  auto suggested = WindowsSaveName(Wide(Name(Wide(name))));
   return impl_->Start([parent, suggested, saves](Worker& state) {
     winrt::com_ptr<IFileSaveDialog> dialog;
     Check(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -1189,7 +1237,7 @@ bool WindowsFiles::Save(std::string name, StoreBytes bytes, Completion done) {
   if (bytes.empty() || bytes.size() > kMaxBytes)
     throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
   auto parent = impl_->parent;
-  auto suggested = Wide(Name(Wide(name)));
+  auto suggested = WindowsSaveName(Wide(Name(Wide(name))));
   return impl_->Start(
       [parent, suggested, bytes = std::move(bytes)](Worker& state) {
         winrt::com_ptr<IFileSaveDialog> dialog;
