@@ -311,14 +311,26 @@ disabled in this app's Windows CMake configuration: JNI arrives transitively
 through Android's path provider, and Bloat's Windows implementation has no Java
 runtime dependency. Installing a JDK must not change the Windows bundle.
 
-Keep the checkout path short. Unless Windows long-path support is enabled, a
-repository root longer than about 60 characters makes the Release build fail
-with MSBuild error MSB3491, because a build file of that same plugin then
-exceeds 260 characters. A git worktree in a deep folder is the usual cause.
-Building through a drive letter mapped to the checkout with `subst` works,
-provided the build outputs under `apps/bloat/build`, `.dart_tool/flutter_build`,
-`.dart_tool/hooks_runner` and `apps/bloat/windows/flutter/ephemeral` are removed
-first; a directory junction does not help.
+Unless Windows long-path support is enabled, a repository root longer than
+about 60 characters makes the Release build fail with MSBuild error MSB3491,
+because a build file of that same plugin then exceeds 260 characters. A git
+worktree in a deep folder is the usual cause. `build_windows_release.sh` and
+`tool/validate_windows.dart` therefore build a checkout longer than 60
+characters through a temporary drive letter: they map the first letter Windows
+does not report, from `Z:` down to `D:`, to the checkout with `subst`, build
+from `<letter>:\apps\bloat`, and remove that mapping afterwards, also when the
+build fails. They never reuse or remove a mapping they did not make. Generated
+build state records the path a build ran from, so `apps/bloat/build`,
+`apps/bloat/windows/flutter/ephemeral`, `apps/bloat/.dart_tool/flutter_build`,
+`.dart_tool/flutter_build` and `.dart_tool/hooks_runner` are removed before and
+after that build, except the bundle in
+`apps/bloat/build/windows/<cpu>/runner/Release`; the next Flutter build or test
+recreates them. The bundle is packaged from the checkout's own path, because
+WSL, which compiles the NSIS setup, cannot see a subst drive. If every letter is
+in use, both stop and say so: free a drive letter or use a shorter checkout,
+such as `C:\src\bloat`. An interrupted run can leave its drive mapped; both
+print the letter, and `subst <letter>: /D` removes it. A directory
+junction does not help, because the build tools resolve it to the long path.
 
 The complete local validation command, run from the repository root with the
 native Flutter SDK's Dart, is:

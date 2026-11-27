@@ -19,11 +19,60 @@ esac
 missing=()
 
 # MSBuild cannot write past Windows' 260-character path limit, and the deepest
-# C++ build files sit about 195 characters inside the checkout.
+# C++ build files sit about 195 characters inside the checkout. A longer
+# checkout is built through a temporary drive letter mapped to it with subst:
+# the first one Windows does not report, from Z: down to D: (as in
+# tool/validate_windows.dart).
 checkout=$(cygpath -w "$PWD")
+build_drive=
 if (( ${#checkout} > 60 )); then
-  missing+=("A shorter checkout path: $checkout has ${#checkout} characters; use 60 or fewer, such as C:\\src\\bloat")
+  if used=$(powershell.exe -NoLogo -NoProfile -NonInteractive -Command '[Environment]::GetLogicalDrives() -join ""'); then
+    for letter in Z Y X W V U T S R Q P O N M L K J I H G F E D; do
+      if [[ $used != *"$letter:"* ]]; then
+        build_drive="$letter:"
+        break
+      fi
+    done
+    if [[ -z $build_drive ]]; then
+      missing+=("A free drive letter or a shorter checkout path: $checkout has ${#checkout} characters, more than 60, and every letter from D to Z is in use. Free a drive letter, or use a checkout such as C:\\src\\bloat")
+    fi
+  else
+    missing+=('Windows PowerShell (powershell.exe), to find a free drive letter for this long checkout path')
+  fi
 fi
+
+# Generated build state that records the path a build ran from: CMake's cache
+# and MSBuild's files, Flutter's build stamps and plugin links, and the
+# native-asset hook results (as in tool/validate_windows.dart). With
+# keep-bundle, the Release bundle is kept for packaging.
+remove_path_build_state() {
+  rm -rf apps/bloat/windows/flutter/ephemeral apps/bloat/.dart_tool/flutter_build \
+    .dart_tool/flutter_build .dart_tool/hooks_runner
+  if [[ ${1:-} == keep-bundle ]]; then
+    local dir=apps/bloat/build keep entry
+    for keep in windows "$cpu" runner Release; do
+      if [[ ! -d $dir ]]; then return 0; fi
+      for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+        if [[ ( -e $entry || -L $entry ) && ${entry##*/} != "$keep" ]]; then
+          rm -rf -- "$entry"
+        fi
+      done
+      dir="$dir/$keep"
+    done
+  else
+    rm -rf apps/bloat/build
+  fi
+}
+
+# Removes the temporary drive and the build state that records it. The bundle
+# is packaged from the checkout's own path, because WSL, which compiles the NSIS
+# setup, cannot see a subst drive.
+finish_drive_build() {
+  if ! MSYS_NO_PATHCONV=1 subst "$build_drive" /D; then
+    echo "Could not remove the temporary drive $build_drive. Remove it with: subst $build_drive /D" >&2
+  fi
+  remove_path_build_state keep-bundle
+}
 
 # Git
 command -v git >/dev/null 2>&1 || missing+=('Git (https://git-scm.com)')
@@ -90,7 +139,21 @@ fi
 
 echo "Building Bloat for Windows $arch. The first build compiles the Matrix library and can take a while."
 "${flutter[@]}" --suppress-analytics pub get --enforce-lockfile
-(cd apps/bloat && "${flutter[@]}" --suppress-analytics build windows --release --target=lib/main.dart)
+if [[ -z $build_drive ]]; then
+  (cd apps/bloat && "${flutter[@]}" --suppress-analytics build windows --release --target=lib/main.dart)
+else
+  echo "The checkout path has ${#checkout} characters, so the build runs through the temporary drive $build_drive."
+  if ! MSYS_NO_PATHCONV=1 subst "$build_drive" "$checkout"; then
+    echo "Could not map the temporary drive $build_drive to $checkout with subst." >&2
+    exit 1
+  fi
+  # Only the mapping made here is removed, also when the build fails.
+  trap 'status=$?; finish_drive_build; exit $status' EXIT
+  remove_path_build_state
+  (cd "$build_drive/apps/bloat" && "${flutter[@]}" --suppress-analytics build windows --release --target=lib/main.dart)
+  trap - EXIT
+  finish_drive_build
+fi
 
 bundle="apps/bloat/build/windows/$cpu/runner/Release"
 if [[ ! -d "$bundle" ]]; then

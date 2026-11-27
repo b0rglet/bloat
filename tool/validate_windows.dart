@@ -1,5 +1,7 @@
 // Native Windows acceptance preparation. Runs local fixtures and builds an
 // unsigned candidate; never starts Bloat, installs it, or changes registrations.
+// A checkout path too long for MSBuild is built through a temporary subst
+// drive letter, which is removed again after the build.
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -182,13 +184,88 @@ Future<List<Map<String, Object>>> _fixtures(
 
 /// MSBuild cannot write past Windows' 260-character path limit, and the
 /// deepest C++ build files sit about 195 characters inside the checkout
-/// (the same limit as build_windows_release.sh).
+/// (the same limit as build_windows_release.sh). A longer checkout is built
+/// through a temporary drive letter mapped to it with subst.
 const windowsReleaseCheckoutLimit = 60;
+
+/// Letters tried for that drive, in order (the same as
+/// build_windows_release.sh). A to C are never used.
+const windowsBuildDriveLetters = 'ZYXWVUTSRQPONMLKJIHGFED';
+
+/// Generated build state, relative to the repository root, that records the
+/// path a Flutter build ran from: CMake's cache and MSBuild's files, Flutter's
+/// build stamps and plugin links, and the native-asset hook results. A build
+/// through a drive letter leaves that letter in them, and a later build from
+/// the checkout's own path or another letter cannot use them. The next Flutter
+/// build or test regenerates them.
+const windowsPathBuildState = [
+  'apps/bloat/build',
+  'apps/bloat/windows/flutter/ephemeral',
+  'apps/bloat/.dart_tool/flutter_build',
+  '.dart_tool/flutter_build',
+  '.dart_tool/hooks_runner',
+];
+
+/// The drive letters Windows reports in this logon session, including subst
+/// and network mappings and removable drives without media.
+Set<String> windowsDriveLetters() {
+  final mask = DynamicLibrary.open('kernel32.dll')
+      .lookupFunction<Uint32 Function(), int Function()>('GetLogicalDrives')();
+  if (mask == 0) {
+    throw const ToolFailure('Could not list the Windows drive letters.');
+  }
+  return {
+    for (var bit = 0; bit < 26; bit++)
+      if (mask & (1 << bit) != 0) String.fromCharCode(0x41 + bit),
+  };
+}
+
+/// Deletes [directory] except the descendant directory named by the path
+/// segments in [keep]. Links are deleted, not followed.
+Future<void> _prune(Directory directory, List<String> keep) async {
+  if (!await directory.exists()) return;
+  if (keep.isEmpty) {
+    await directory.delete(recursive: true);
+    return;
+  }
+  await for (final entity in directory.list(followLinks: false)) {
+    if (entity is Directory && p.basename(entity.path) == keep.first) {
+      if (keep.length > 1) await _prune(entity, keep.sublist(1));
+    } else {
+      await entity.delete(recursive: true);
+    }
+  }
+}
+
+/// Removes [windowsPathBuildState] from [root], except the Release bundle for
+/// [keepBundle] (`x64` or `arm64`) when given.
+Future<void> _removePathBuildState(Directory root, {String? keepBundle}) async {
+  for (final relative in windowsPathBuildState) {
+    final directory = Directory(p.join(root.path, relative));
+    try {
+      await _prune(directory, [
+        if (keepBundle != null && relative == 'apps/bloat/build') ...[
+          'windows',
+          keepBundle,
+          'runner',
+          'Release',
+        ],
+      ]);
+    } on FileSystemException catch (error) {
+      throw ToolFailure(
+        'Could not remove ${directory.path}, which records the path of a '
+        'drive-letter build (${error.message}). Remove it before the next '
+        'build.',
+      );
+    }
+  }
+}
 
 Future<Directory> validateWindows({
   required BuildTools tools,
   required WindowsValidationHost host,
   int releaseCheckoutLimit = windowsReleaseCheckoutLimit,
+  Set<String> Function() driveLetters = windowsDriveLetters,
 }) async {
   final architecture = host.architecture;
   final cpu = architecture == 'arm64' ? 'arm64' : 'x64';
@@ -376,20 +453,69 @@ Future<Directory> validateWindows({
         );
       }
       await stage('release-build', () async {
+        final build = [
+          flutter,
+          '--suppress-analytics',
+          'build',
+          'windows',
+          '--release',
+        ];
+        final log = File('${output.path}/release-build.log');
         final checkout = p.normalize(p.absolute(tools.root.path));
-        if (checkout.length > releaseCheckoutLimit) {
+        if (checkout.length <= releaseCheckoutLimit) {
+          await tools.logged(build, log, cwd: app);
+          return;
+        }
+        // Only a letter Windows does not report is mapped, and only the
+        // mapping made here is removed.
+        final used = driveLetters();
+        final letter = windowsBuildDriveLetters
+            .split('')
+            .firstWhere(
+              (value) => !used.contains(value),
+              orElse: () => throw ToolFailure(
+                'The Release build needs a checkout path of '
+                '$releaseCheckoutLimit characters or fewer, or a free drive '
+                'letter to build through; $checkout has ${checkout.length} '
+                "and every letter from D to Z is in use. MSBuild cannot write "
+                "past Windows' 260-character path limit. Free a drive letter, "
+                r'or use a shorter checkout, such as C:\src\bloat.',
+              ),
+            );
+        final drive = '$letter:';
+        try {
+          await tools.output(['subst', drive, checkout]);
+        } on ToolFailure {
           throw ToolFailure(
-            'The Release build needs a checkout path of $releaseCheckoutLimit '
-            'characters or fewer; $checkout has ${checkout.length}. MSBuild '
-            "cannot write past Windows' 260-character path limit. Use a "
-            r'shorter checkout, such as C:\src\bloat, or a subst drive letter.',
+            'Could not map the temporary drive $drive to $checkout with subst '
+            'for the Release build.',
           );
         }
-        await tools.logged(
-          [flutter, '--suppress-analytics', 'build', 'windows', '--release'],
-          File('${output.path}/release-build.log'),
-          cwd: app,
+        report['release_build_drive'] = drive;
+        stdout.writeln(
+          'Building through $drive because $checkout has ${checkout.length} '
+          'characters. If this run is interrupted, remove the drive with: '
+          'subst $drive /D',
         );
+        try {
+          await _removePathBuildState(tools.root);
+          await tools.logged(build, log, cwd: Directory('$drive\\apps\\bloat'));
+        } finally {
+          try {
+            try {
+              await tools.output(['subst', drive, '/D']);
+            } on ToolFailure {
+              throw ToolFailure(
+                'Could not remove the temporary drive $drive after the Release '
+                'build. Remove it with: subst $drive /D',
+              );
+            }
+          } finally {
+            // The bundle is packaged from the checkout's own path, because
+            // WSL, which compiles the NSIS setup, cannot see a subst drive.
+            await _removePathBuildState(tools.root, keepBundle: cpu);
+          }
+        }
       });
       report['flutter_release_built'] = true;
       await command('package', [

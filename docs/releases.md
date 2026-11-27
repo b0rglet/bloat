@@ -101,7 +101,9 @@ need it at runtime.
 
 For a one-step build, run `./build_windows_release.sh` in Git Bash. It checks
 these prerequisites, runs the commands below for the PC's CPU, and prints the
-new output directory under `.tools/windows-release/`.
+new output directory under `.tools/windows-release/`. A checkout path longer
+than 60 characters is built through a temporary drive letter (see
+[the path limit](windows-support.md#build-and-install-on-each-windows-architecture)).
 
 The installed Flutter SDK selects the native host architecture. Build from the
 app directory, then return to the repository root:
