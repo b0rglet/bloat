@@ -560,6 +560,114 @@ void Channels() {
   }
   registration.Remove();
 }
+// A launch leaves the registration of another existing copy (the installed
+// one) alone and takes it over only once that copy is gone; a development
+// build writes no registration at all; the explicit command always writes.
+void RegistrationPolicies() {
+  Registration registration;
+  const auto& id = registration.identity;
+  const auto command_key =
+      L"Software\\Classes\\" + id.protocol + L"\\shell\\open\\command";
+  const auto server_key =
+      L"Software\\Classes\\CLSID\\" + id.activator_clsid + L"\\LocalServer32";
+  PWSTR programs = nullptr;
+  Check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &programs)),
+        "Start Menu folder unavailable");
+  const auto shortcut =
+      std::wstring(programs) + L"\\" + id.display_name + L".lnk";
+  CoTaskMemFree(programs);
+  wchar_t executable[32768]{}, temporary[MAX_PATH + 1]{};
+  Check(GetModuleFileNameW(nullptr, executable, 32768) != 0 &&
+            GetTempPathW(MAX_PATH + 1, temporary) != 0,
+        "fixture paths unavailable");
+  // Another copy of the application: a real executable elsewhere.
+  const auto other = std::wstring(temporary) + L"bloat-other-copy-" +
+                     std::to_wstring(GetCurrentProcessId()) + L".exe";
+  // Runs before Registration's cleanup: point any registration back at this
+  // executable, which unregistering removes, even after a failed check.
+  struct Cleanup {
+    std::wstring path;
+    WindowsIdentity identity;
+    const bool& removed;
+    ~Cleanup() {
+      if (!removed) try {
+          WindowsShell restore(identity, nullptr);
+        } catch (...) {
+        }
+      DeleteFileW(path.c_str());
+    }
+  } cleanup{other, id, registration.removed};
+  Check(CopyFileW(executable, other.c_str(), FALSE) != FALSE,
+        "other copy fixture failed");
+  auto value = [](const std::wstring& key) {
+    wchar_t text[32768]{};
+    DWORD size = sizeof(text);
+    return RegGetValueW(HKEY_CURRENT_USER, key.c_str(), nullptr, RRF_RT_REG_SZ,
+                        nullptr, text, &size) == ERROR_SUCCESS
+               ? std::wstring(text)
+               : std::wstring();
+  };
+  auto set = [](const std::wstring& key, const std::wstring& text) {
+    Check(RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), nullptr, REG_SZ,
+                          text.c_str(),
+                          static_cast<DWORD>((text.size() + 1) *
+                                             sizeof(wchar_t))) == ERROR_SUCCESS,
+          "registry fixture write failed");
+  };
+  auto link = [&](const std::wstring* retarget) {
+    winrt::com_ptr<IShellLinkW> shell_link;
+    Check(SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr,
+                                     CLSCTX_INPROC_SERVER,
+                                     IID_PPV_ARGS(shell_link.put()))) &&
+              SUCCEEDED(shell_link.as<IPersistFile>()->Load(shortcut.c_str(),
+                                                            STGM_READWRITE)),
+          "shortcut fixture could not be read");
+    if (retarget)
+      Check(SUCCEEDED(shell_link->SetPath(retarget->c_str())) &&
+                SUCCEEDED(shell_link.as<IPersistFile>()->Save(shortcut.c_str(),
+                                                              TRUE)),
+            "shortcut fixture could not be changed");
+    wchar_t target[32768]{};
+    Check(SUCCEEDED(shell_link->GetPath(target, 32768, nullptr, SLGP_RAWPATH)),
+          "shortcut fixture target unavailable");
+    return std::wstring(target);
+  };
+  auto starts = [](const std::wstring& text, const std::wstring& path) {
+    return text.rfind(L"\"" + path + L"\"", 0) == 0;
+  };
+  {
+    WindowsShell shell(id, nullptr, WindowsRegistration::kNone);
+    Check(!shell.HasNotifications() && !shell.HasAuthentication() &&
+              value(command_key).empty() && value(server_key).empty() &&
+              GetFileAttributesW(shortcut.c_str()) == INVALID_FILE_ATTRIBUTES,
+          "a development build wrote registration");
+  }
+  { WindowsShell shell(id, nullptr); }  // The registration command.
+  Check(starts(value(command_key), executable) &&
+            starts(value(server_key), executable) && link(nullptr) == executable,
+        "the registration command did not register this executable");
+  // The installed copy registered itself; this copy is then launched.
+  set(command_key, L"\"" + other + L"\" " + id.callback_argument + L" \"%1\"");
+  set(server_key, L"\"" + other + L"\" -Embedding");
+  link(&other);
+  {
+    WindowsShell shell(id, nullptr, WindowsRegistration::kKeepOtherCopies);
+    Check(shell.HasAuthentication(),
+          "keeping another copy's URL handler disabled browser callbacks");
+  }
+  Check(starts(value(command_key), other) && starts(value(server_key), other) &&
+            link(nullptr) == other,
+        "a launch took over another existing copy's registration");
+  // Once that copy is gone, the launch registers itself.
+  Check(DeleteFileW(other.c_str()) != FALSE, "other copy cleanup failed");
+  { WindowsShell shell(id, nullptr, WindowsRegistration::kKeepOtherCopies); }
+  Check(starts(value(command_key), executable) &&
+            starts(value(server_key), executable) && link(nullptr) == executable,
+        "a launch kept the registration of a copy that no longer exists");
+  registration.Remove();
+  Check(GetFileAttributesW(shortcut.c_str()) == INVALID_FILE_ATTRIBUTES,
+        "registration fixture left its shortcut");
+}
 // Another program's shortcut under the application's name is never replaced
 // or deleted, and it does not stop registration from being removed: the
 // installer rolls back a failed registration by unregistering.
@@ -946,6 +1054,7 @@ int main() {
     NotificationFailures();
     RetiredScopeMarkers();
     LongNotificationText();
+    RegistrationPolicies();
     Handlers();
     ForeignShortcut();
   } catch (const std::exception& error) {

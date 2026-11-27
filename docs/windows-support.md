@@ -140,9 +140,23 @@ eligible toast. A denied setting suppresses submission.
 The per-user Start menu shortcut carries the AppUserModelID and toast activator.
 COM registration points to the quoted executable with `-Embedding`; protocol
 registration uses the app-supplied callback verb and a quoted `%1`. Registration
-checks ownership before changing existing entries or a shortcut. Registration
-failure does not disable messaging or credential storage; notification/browser
-capabilities and calls reflect the failed OS registration.
+checks ownership before changing existing entries or a shortcut. Setup and
+`install.ps1` register the installed copy with `bloat.exe --register`. A
+release build that is simply started leaves a registration that points at
+another existing copy alone, so running an unpacked copy does not take over the
+installed one; it registers itself only where nothing is registered or the
+registered executable no longer exists. Activations that reach the other copy
+are handed to the running instance. Registration failure does not disable
+messaging or credential storage; notification/browser capabilities and calls
+reflect the failed OS registration.
+
+Debug and profile builds (`flutter run`, integration tests and development
+entrypoints) use their own data directory
+(`%LOCALAPPDATA%\dev.slopbot.Bloat.Development`), vault and activation pipe,
+read no roaming legacy accounts, and write no registration, so they cannot
+reach the installed app's accounts or change its URL handler, toast activator
+or shortcut. Without registration they have no toasts and no browser sign-in;
+`--register` refuses to run in them. Use a release build to test those.
 
 File selection allows four files at a time. Ordinary files are held by opaque
 native handles and read in bounded chunks, without a fixed total attachment-size

@@ -72,6 +72,10 @@ class StartupHost {
   std::unique_ptr<desktop_services::StartupRouter> router_;
   std::unique_ptr<desktop_services::WindowsActivationServer> pipe_;
   std::optional<desktop_services::WindowsIdentity> identity_;
+  // What a primary launch does with the per-user registration; the explicit
+  // --register command always writes it, except in development builds.
+  desktop_services::WindowsRegistration registration_ =
+      desktop_services::WindowsRegistration::kKeepOtherCopies;
   std::unique_ptr<desktop_services::WindowsShell> shell_;
   void* window_ = nullptr;
 };

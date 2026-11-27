@@ -11,8 +11,7 @@
 
 namespace bloat {
 namespace {
-constexpr auto kNamespace = L"dev.slopbot.bloat";
-std::wstring Directory() {
+std::wstring Directory(const wchar_t* leaf) {
   PWSTR path = nullptr;
   if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path))) {
     throw std::runtime_error("Windows startup storage is unavailable.");
@@ -21,16 +20,44 @@ std::wstring Directory() {
     PWSTR value;
     ~Memory() { CoTaskMemFree(value); }
   } memory{path};
-  return std::wstring(path) + L"\\dev.slopbot.Bloat";
+  return std::wstring(path) + L"\\" + leaf;
 }
+#ifdef BLOAT_DEVELOPMENT_BUILD
+// Debug and profile builds (flutter run, integration tests, development
+// entrypoints) keep their own data, vault and activation pipe, and never write
+// the per-user registration, so they cannot read the installed app's accounts
+// or take over its URL handler, toast activator and shortcut. Without that
+// registration they have no toasts and no browser sign-in.
+constexpr auto kNamespace = L"dev.slopbot.bloat.development";
+constexpr auto kDirectory = L"dev.slopbot.Bloat.Development";
+constexpr auto kRegistration = desktop_services::WindowsRegistration::kNone;
+const desktop_services::WindowsIdentity kIdentity{
+    L"dev.slopbot.Bloat.Development", L"Bloat (development)",
+    L"dev.slopbot.bloat.development", L"{8D7D3627-7265-4EB2-A7BE-422553E9885F}",
+    L"--bloat-show", L"--bloat-callback"};
+#else
+constexpr auto kNamespace = L"dev.slopbot.bloat";
+constexpr auto kDirectory = L"dev.slopbot.Bloat";
+// A launch keeps another existing copy's registration; setup and install.ps1
+// register the installed copy explicitly with --register.
+constexpr auto kRegistration =
+    desktop_services::WindowsRegistration::kKeepOtherCopies;
+const desktop_services::WindowsIdentity kIdentity{
+    L"dev.slopbot.Bloat", L"Bloat", L"dev.slopbot.bloat",
+    L"{C87254B7-C3CB-45A7-99DA-7AF60D68A983}", L"--bloat-show",
+    L"--bloat-callback"};
+#endif
 }  // namespace
 StartupHost::StartupHost()
-    : directory_(Directory()),
+    : directory_(Directory(kDirectory)),
       namespace_(kNamespace),
-      identity_(desktop_services::WindowsIdentity{
-          L"dev.slopbot.Bloat", L"Bloat", L"dev.slopbot.bloat",
-          L"{C87254B7-C3CB-45A7-99DA-7AF60D68A983}", L"--bloat-show",
-          L"--bloat-callback"}) {}
+#ifdef BLOAT_DEVELOPMENT_BUILD
+      // No roaming legacy root: never read the installed app's old accounts.
+      legacy_(directory_ + L"\\no-legacy-root"),
+#endif
+      identity_(kIdentity),
+      registration_(kRegistration) {
+}
 StartupHost::StartupHost(
     std::wstring directory, std::wstring activation_namespace,
     std::wstring legacy_root,
@@ -49,13 +76,13 @@ std::wstring StartupHost::LegacyRoot() const {
              : legacy_;
 }
 void StartupHost::PrepareInstallation() {
-  desktop_services::WindowsStoreBackend owner(directory_.empty() ? Directory()
-                                                                 : directory_);
+  desktop_services::WindowsStoreBackend owner(directory_);
   auto files = owner.HoldApplicationFiles();
   owner.ClaimPrimaryInstance();
 }
 void StartupHost::ChangeRegistration(bool remove) {
-  if (!identity_ || owner_)
+  if (!identity_ || owner_ ||
+      registration_ == desktop_services::WindowsRegistration::kNone)
     throw std::runtime_error("Invalid registration state.");
   desktop_services::WindowsStoreBackend owner(directory_);
   owner.ClaimPrimaryInstance();
@@ -75,8 +102,7 @@ std::optional<desktop_services::HandoffStatus> StartupHost::Start(
   using namespace desktop_services;
   if (owner_)
     throw std::runtime_error("Windows startup was already initialized.");
-  owner_ = std::make_unique<WindowsStoreBackend>(
-      directory_.empty() ? Directory() : directory_);
+  owner_ = std::make_unique<WindowsStoreBackend>(directory_);
   application_files_ = owner_->HoldApplicationFiles();
   const auto name = namespace_.empty() ? kNamespace : namespace_;
   try {
@@ -111,7 +137,8 @@ std::optional<desktop_services::HandoffStatus> StartupHost::Start(
       name, [this](const Activation& value) { return Receive(value); });
   if (identity_)
     shell_ = std::make_unique<WindowsShell>(
-        *identity_, [this](const Activation& value) { return Receive(value); });
+        *identity_, [this](const Activation& value) { return Receive(value); },
+        registration_);
   if (Receive(activation) != ActivationResult::kAccepted)
     return HandoffStatus::kUnavailable;
   return std::nullopt;

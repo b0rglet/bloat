@@ -75,6 +75,33 @@ void ClaimRegistration(const std::wstring& key, const WindowsIdentity& id) {
   }
   Registry(key, L"DesktopServicesOwner", id.app_id);
 }
+// The executable that a registered command line starts: its leading quoted
+// path, as this file writes it.
+std::optional<std::wstring> CommandExecutable(
+    const std::optional<std::wstring>& command) {
+  if (!command || command->size() < 3 || (*command)[0] != L'"')
+    return std::nullopt;
+  const auto end = command->find(L'"', 1);
+  if (end == std::wstring::npos || end == 1) return std::nullopt;
+  return command->substr(1, end - 1);
+}
+// Whether `path` is an existing executable other than this process's own.
+bool OtherCopy(const std::optional<std::wstring>& path) {
+  if (!path || path->empty() || _wcsicmp(path->c_str(), Executable().c_str()) == 0)
+    return false;
+  const auto attributes = GetFileAttributesW(path->c_str());
+  return attributes != INVALID_FILE_ATTRIBUTES &&
+         !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+// Whether this application's registration under `owner_key` already starts
+// another copy of it that still exists.
+bool RegisteredToOtherCopy(const std::wstring& owner_key,
+                           const std::wstring& command_key,
+                           const WindowsIdentity& id) {
+  const auto owner = RegistryValue(owner_key, L"DesktopServicesOwner");
+  return owner && *owner == id.app_id &&
+         OtherCopy(CommandExecutable(RegistryValue(command_key, nullptr)));
+}
 std::wstring Shortcut(const WindowsIdentity& id) {
   PWSTR programs = nullptr;
   Check(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &programs));
@@ -116,6 +143,17 @@ ShortcutOwner OwnerOfShortcut(const std::wstring& path,
                  _wcsicmp(target, Executable().c_str()) == 0
              ? ShortcutOwner::kThisExecutable
              : ShortcutOwner::kThisApplication;
+}
+std::optional<std::wstring> ShortcutTarget(const std::wstring& path) {
+  winrt::com_ptr<IShellLinkW> link;
+  if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(link.put()))) ||
+      FAILED(link.as<IPersistFile>()->Load(path.c_str(), STGM_READ)))
+    return std::nullopt;
+  wchar_t target[32768]{};
+  if (FAILED(link->GetPath(target, 32768, nullptr, SLGP_RAWPATH)))
+    return std::nullopt;
+  return std::wstring(target);
 }
 std::wstring Tag(const std::string& identifier) {
   BYTE digest[32];
@@ -294,7 +332,8 @@ struct WindowsShell::Impl {
 };
 WindowsShell::WindowsShell(
     WindowsIdentity identity,
-    std::function<ActivationResult(const Activation&)> receive)
+    std::function<ActivationResult(const Activation&)> receive,
+    WindowsRegistration registration)
     : impl_(std::make_unique<Impl>()) {
   impl_->state = std::make_shared<CallbackState>(
       CallbackState{std::move(identity), std::move(receive)});
@@ -316,48 +355,63 @@ WindowsShell::WindowsShell(
   Check(CLSIDFromString(id.activator_clsid.c_str(), &clsid));
   const auto executable = Executable();
   Check(SetCurrentProcessExplicitAppUserModelID(id.app_id.c_str()));
+  if (registration == WindowsRegistration::kNone) return;
+  // Another copy's registration stays as it is while that copy exists: the
+  // URL handler and activator start it, and it hands activations to this
+  // primary instance over the activation pipe.
+  const bool keep = registration == WindowsRegistration::kKeepOtherCopies;
   const auto protocol = L"Software\\Classes\\" + id.protocol;
   try {
-    ClaimRegistration(protocol, id);
-    Registry(protocol, nullptr, L"URL:" + id.display_name);
-    Registry(protocol, L"URL Protocol", L"");
-    Registry(protocol + L"\\shell\\open\\command", nullptr,
-             L"\"" + executable + L"\" " + id.callback_argument + L" \"%1\"");
+    if (!keep || !RegisteredToOtherCopy(
+                     protocol, protocol + L"\\shell\\open\\command", id)) {
+      ClaimRegistration(protocol, id);
+      Registry(protocol, nullptr, L"URL:" + id.display_name);
+      Registry(protocol, L"URL Protocol", L"");
+      Registry(protocol + L"\\shell\\open\\command", nullptr,
+               L"\"" + executable + L"\" " + id.callback_argument + L" \"%1\"");
+    }
     impl_->authentication_registered = true;
   } catch (...) { /* Browser methods report the actual registration failure. */
   }
   try {
     const auto com_key = L"Software\\Classes\\CLSID\\" + id.activator_clsid;
-    ClaimRegistration(com_key, id);
-    Registry(com_key + L"\\LocalServer32", nullptr,
-             L"\"" + executable + L"\" -Embedding");
+    if (!keep ||
+        !RegisteredToOtherCopy(com_key, com_key + L"\\LocalServer32", id)) {
+      ClaimRegistration(com_key, id);
+      Registry(com_key + L"\\LocalServer32", nullptr,
+               L"\"" + executable + L"\" -Embedding");
+    }
     // Stable per-user shortcut identity, shared across processor architectures.
     const auto shortcut = Shortcut(id);
-    if (OwnerOfShortcut(shortcut, id) == ShortcutOwner::kOther)
+    const auto owner = OwnerOfShortcut(shortcut, id);
+    if (owner == ShortcutOwner::kOther)
       throw StoreFailure(StoreError::kUnavailable);
-    winrt::com_ptr<IShellLinkW> link;
-    Check(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
-                           IID_PPV_ARGS(link.put())));
-    Check(link->SetPath(executable.c_str()));
-    Check(link->SetArguments(id.show_argument.c_str()));
-    Check(link->SetIconLocation(executable.c_str(), 0));
-    auto properties = link.as<IPropertyStore>();
-    PROPVARIANT value{};
-    Check(InitPropVariantFromString(id.app_id.c_str(), &value));
-    auto hr = properties->SetValue(PKEY_AppUserModel_ID, value);
-    PropVariantClear(&value);
-    Check(hr);
-    Check(InitPropVariantFromCLSID(clsid, &value));
-    hr = properties->SetValue(PKEY_AppUserModel_ToastActivatorCLSID, value);
-    PropVariantClear(&value);
-    Check(hr);
-    Check(properties->Commit());
-    Check(link.as<IPersistFile>()->Save(shortcut.c_str(), TRUE));
+    if (!keep || owner != ShortcutOwner::kThisApplication ||
+        !OtherCopy(ShortcutTarget(shortcut))) {
+      winrt::com_ptr<IShellLinkW> link;
+      Check(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                             IID_PPV_ARGS(link.put())));
+      Check(link->SetPath(executable.c_str()));
+      Check(link->SetArguments(id.show_argument.c_str()));
+      Check(link->SetIconLocation(executable.c_str(), 0));
+      auto properties = link.as<IPropertyStore>();
+      PROPVARIANT value{};
+      Check(InitPropVariantFromString(id.app_id.c_str(), &value));
+      auto hr = properties->SetValue(PKEY_AppUserModel_ID, value);
+      PropVariantClear(&value);
+      Check(hr);
+      Check(InitPropVariantFromCLSID(clsid, &value));
+      hr = properties->SetValue(PKEY_AppUserModel_ToastActivatorCLSID, value);
+      PropVariantClear(&value);
+      Check(hr);
+      Check(properties->Commit());
+      Check(link.as<IPersistFile>()->Save(shortcut.c_str(), TRUE));
+    }
     impl_->notifier = winrt::Windows::UI::Notifications::
         ToastNotificationManager::CreateToastNotifier(id.app_id);
     auto* factory = new Factory(impl_->state);
-    hr = CoRegisterClassObject(clsid, factory, CLSCTX_LOCAL_SERVER,
-                               REGCLS_MULTIPLEUSE, &impl_->cookie);
+    auto hr = CoRegisterClassObject(clsid, factory, CLSCTX_LOCAL_SERVER,
+                                    REGCLS_MULTIPLEUSE, &impl_->cookie);
     factory->Release();
     Check(hr);
   } catch (...) {
