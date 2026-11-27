@@ -264,7 +264,15 @@ class _MessageComposerState extends State<MessageComposer> {
 
   DesktopFile? _transferringAttachment;
 
+  Completer<void>? _pickerLifetime;
+
+  void _dismissStickers() {
+    final picker = _pickerLifetime;
+    if (picker != null && !picker.isCompleted) picker.complete();
+  }
+
   Future<void> _openStickers() async {
+    if (_pickerLifetime != null) return;
     final owner = widget.controller;
     if (!owner.acceptingSends) {
       showBloatNotice(
@@ -273,13 +281,34 @@ class _MessageComposerState extends State<MessageComposer> {
       );
       return;
     }
-    await showStickerPicker(
-      context,
-      owner,
-      widget.room.id,
-      threadRootId: widget.threadRootId,
-    );
-    if (mounted && widget.active && widget.controller == owner) {
+    final room = widget.room.id;
+    final thread = widget.threadRootId;
+    final draftKey = _draftKey;
+    final lifetime = _pickerLifetime = Completer<void>();
+    try {
+      await showStickerPicker(
+        context,
+        owner,
+        room,
+        threadRootId: thread,
+        dismissed: lifetime.future,
+        isCurrent: () =>
+            mounted &&
+            !lifetime.isCompleted &&
+            widget.active &&
+            widget.controller == owner &&
+            _draftKey == draftKey &&
+            _composition == null &&
+            owner.isCurrentComposer(room, thread),
+      );
+    } finally {
+      _dismissStickers();
+      _pickerLifetime = null;
+    }
+    if (mounted &&
+        widget.active &&
+        widget.controller == owner &&
+        ModalRoute.of(context)?.isCurrent == true) {
       _focus.requestFocus();
     }
   }
@@ -515,6 +544,13 @@ class _MessageComposerState extends State<MessageComposer> {
   @override
   void didUpdateWidget(MessageComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.active ||
+        oldWidget.controller != widget.controller ||
+        oldWidget.room.id != widget.room.id ||
+        oldWidget.draftKey != widget.draftKey ||
+        oldWidget.threadRootId != widget.threadRootId) {
+      _dismissStickers();
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.typingPreferences.removeListener(
         _typingPreferenceChanged,
@@ -574,6 +610,7 @@ class _MessageComposerState extends State<MessageComposer> {
     final focus =
         next?.kind != _composition?.kind ||
         next?.target.id != _composition?.target.id;
+    if (focus) _dismissStickers();
     _composition = next;
     _syncFromController();
     setState(() {});
@@ -683,6 +720,7 @@ class _MessageComposerState extends State<MessageComposer> {
 
   @override
   void dispose() {
+    _dismissStickers();
     for (final file in _attachments.where(
       (file) => !identical(file, _transferringAttachment),
     )) {

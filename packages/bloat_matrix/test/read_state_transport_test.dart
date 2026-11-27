@@ -1,4 +1,4 @@
-// Read errors through the real ABI and an owned loopback homeserver fixture.
+// Room operations through the real ABI and an owned loopback homeserver fixture.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -20,6 +20,7 @@ class _Fixture {
   final Directory directory;
   late final ChatSession session;
   final stopped = Completer<void>();
+  final sentSticker = Completer<Map<String, dynamic>>();
   final writes = <({String path, Map<String, dynamic> body})>[];
   int status = HttpStatus.forbidden;
   String code = 'M_FORBIDDEN';
@@ -94,6 +95,18 @@ class _Fixture {
                 'state': {
                   'events': [
                     {
+                      'type': 'im.ponies.room_emotes',
+                      'state_key': 'cats',
+                      'sender': _user,
+                      'event_id': r'$pack',
+                      'origin_server_ts': 3,
+                      'content': {
+                        'images': {
+                          'wave': {'url': 'mxc://localhost/cat', 'body': 'Cat'},
+                        },
+                      },
+                    },
+                    {
                       'type': 'm.room.create',
                       'state_key': '',
                       'sender': _user,
@@ -142,6 +155,16 @@ class _Fixture {
           'device_keys': <String, Object>{},
           'failures': <String, Object>{},
         };
+      } else if (path.contains('/relations/')) {
+        responseStatus = HttpStatus.ok;
+        body = {'chunk': <Object>[]};
+      } else if (request.method == 'PUT' && path.contains('/send/m.sticker/')) {
+        final event = jsonDecode(
+          await utf8.decoder.bind(request).join(),
+        ) as Map<String, dynamic>;
+        if (!sentSticker.isCompleted) sentSticker.complete(event);
+        responseStatus = HttpStatus.ok;
+        body = {'event_id': r'$sent-sticker'};
       } else if (path.endsWith('/pushers/set') ||
           path.endsWith('/read_markers') ||
           path.contains('/receipt/') ||
@@ -220,6 +243,56 @@ void main() {
   setUp(() async {
     fixture = await _Fixture.open();
     addTearDown(fixture.close);
+  });
+
+  test('a side timeline sends the selected sticker to its thread through the native ABI', () async {
+    final view = await fixture.session.createTimelineView();
+    final timeline = StreamIterator(
+      view.watchTimeline(
+        roomId: _room,
+        subscriptionId: 2,
+        threadRootId: _event,
+      ),
+    );
+    try {
+      expect(
+        await timeline.moveNext().timeout(const Duration(seconds: 10)),
+        isTrue,
+      );
+      final pack = (await view.stickerPacks(_room)).packs.single;
+      final cat = pack.stickers.single;
+      expect(cat.body, 'Cat');
+      expect(
+        await view.stickerThumbnail(_room, 'mxc://localhost/unlisted'),
+        isNull,
+      );
+      Future<void> send(String url) => view.sendSticker(
+        roomId: _room,
+        packId: pack.id,
+        shortcode: cat.shortcode,
+        expectedUrl: url,
+        threadRootId: _event,
+      );
+      await expectLater(
+        send('mxc://localhost/dog'),
+        _error(CoreErrorKind.invalidInput, false),
+      );
+      await send(cat.url);
+      final event = await fixture.sentSticker.future.timeout(
+        const Duration(seconds: 10),
+      );
+      expect(event['url'], 'mxc://localhost/cat');
+      final relation = event['m.relates_to'] as Map<String, dynamic>;
+      expect(relation['rel_type'], 'm.thread');
+      expect(relation['event_id'], _event);
+    } finally {
+      await timeline.cancel();
+      try {
+        await view.shutdown();
+      } finally {
+        view.dispose();
+      }
+    }
   });
 
   test('SDK posts a privacy-preserving pusher, removes it and rejects insecure gateways', () async {

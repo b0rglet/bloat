@@ -315,7 +315,8 @@ class ChatController {
 
   bool canForwardMessage(ChatMessage message) =>
       message.eventId != null &&
-      message.kind == MessageKind.text &&
+      (message.kind == MessageKind.text ||
+          message.kind == MessageKind.sticker) &&
       backendForMessage(message) is MessageForwardingBackend;
 
   MessageActionsBackend _actionsFor(ChatMessage message) {
@@ -670,6 +671,24 @@ class ChatController {
 
   bool get canUsePolls => backend is PollBackend;
 
+  /// A detached side pane can still hold its old selection for a frame while
+  /// the parent opens a different thread or switches rooms.
+  bool isCurrentComposer(String room, String? thread) {
+    if (!acceptingSends ||
+        selection.value?.id != room ||
+        timeline.value.threadRootId != thread) {
+      return false;
+    }
+    final parent = _parent;
+    return parent == null ||
+        (parent.selection.value?.id == room &&
+            parent.threadTargetRoot.value == thread &&
+            parent.threadPanel.value == this &&
+            parent.threadSidebarOpen.value &&
+            parent.threadSidebarPage.value == ThreadSidebarPage.thread &&
+            parent.inspectorPage.value == ConversationInspectorPage.threads);
+  }
+
   bool get canUseStickers => backend is StickerBackend;
 
   StickerBackend _stickerBackend(ChatBackend owner) {
@@ -697,9 +716,13 @@ class ChatController {
       );
     }
     final generation = _generation;
-    await _stickerBackend(
-      backend,
-    ).sendSticker(room, pack.id, sticker.shortcode, threadRootId: threadRootId);
+    await _stickerBackend(backend).sendSticker(
+      room,
+      pack.id,
+      sticker.shortcode,
+      expectedUrl: sticker.url,
+      threadRootId: threadRootId,
+    );
     await revealQueuedMessages(room, generation: generation);
   }, isSend: true);
 

@@ -852,12 +852,14 @@ class NativeBackend
     String roomId,
     String packId,
     String shortcode, {
+    required String expectedUrl,
     String? threadRootId,
   }) => coreCall(
     () => _session.sendSticker(
       roomId: roomId,
       packId: packId,
       shortcode: shortcode,
+      expectedUrl: expectedUrl,
       threadRootId: threadRootId,
     ),
   );

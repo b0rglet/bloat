@@ -40,6 +40,7 @@ abstract interface class StickerBackend {
     String roomId,
     String packId,
     String shortcode, {
+    required String expectedUrl,
     String? threadRootId,
   });
 }

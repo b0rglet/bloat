@@ -346,8 +346,9 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
-ABI 34 adds `MessageKind.sticker`. Sticker rows carry an image `Attachment`
-resolved through the existing download operations. Operation 218 returns a
+ABI 35 adds `MessageKind.sticker`. Operation 218 is reserved for failed
+room-send lookup. Sticker rows carry an image `Attachment` resolved through
+the existing download operations. Operation 219 returns a
 sticker catalog: the room's packs and a list of readable notices for sources
 that could not be loaded. Packs come from the user's image pack, the user's
 Element sticker-picker widget, the room's packs, then globally enabled room
@@ -357,11 +358,15 @@ packs (`im.ponies.*` or `m.image_pack*` image packs from synced state). For a
 published by maunium/stickerpicker. That fetch is HTTPS-only, sends no Matrix
 credentials, follows only same-origin redirects and pack files, is bounded in
 size and count, and is cached for ten minutes. Each pack has an opaque ID, a
-name and stickers with a key, description and plain `mxc://` URI. Operation
-219 returns an optional bounded preview for a URI that a current pack offers
-in that room. Operation 220 takes a room, pack ID, sticker key and optional
-thread root, resolves the sticker again from the same sources, and queues an
-`m.sticker` event.
+name and stickers with a key, description and plain `mxc://` URI. Widget
+sticker keys derive from the media URI and label and survive pack reordering.
+Operation 219 also indexes the preview URIs for that room. Operation 220 checks
+this index before fetching a thumbnail. Each timeline view retains up to two
+room indexes for ten minutes and shares a refresh across concurrent lookups.
+Reopening the picker refreshes the index. Operation 221 verifies the selected
+media URI and resolves the sticker again from its room, pack ID and key before
+queuing an `m.sticker` event.
+On a side timeline the send requires the active thread root.
 
 ABI 33 adds operation 217 on an owner session. It takes the pusher app ID,
 push key, opaque local account scope and optional HTTPS gateway URL and returns
