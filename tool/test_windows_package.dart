@@ -797,6 +797,38 @@ void main() {
         expect(output.existsSync(), isFalse);
       }
     });
+    test('an NSIS release other than the pinned one is rejected', () async {
+      compiler = FakeNsisCompiler()..version = 'v3.13';
+      final output = Directory('${(await outputParent()).path}/candidate');
+      await expectLater(
+        package(output),
+        throwsA(
+          isA<WindowsPackageFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('not the pinned $pinnedNsisVersion'),
+          ),
+        ),
+      );
+      expect(output.existsSync(), isFalse);
+    });
+    test('the receipt lists files in sorted order', () async {
+      final output = Directory('${(await outputParent()).path}/candidate');
+      await package(output);
+      final zip = ZipDecoder().decodeBytes(
+        File('${output.path}/bloat-windows-x86_64.zip').readAsBytesSync(),
+      );
+      final receipt = jsonDecode(
+        utf8.decode(
+          zip.files
+                  .singleWhere((f) => f.name == 'Bloat/bloat-install.json')
+                  .content
+              as List<int>,
+        ),
+      ) as Map;
+      final names = (receipt['files'] as Map).keys.cast<String>().toList();
+      expect(names, [...names]..sort());
+    });
     test('a compiler change between NSIS stages is rejected', () async {
       compiler = _ChangingCompiler();
       final output = Directory('${(await outputParent()).path}/candidate');

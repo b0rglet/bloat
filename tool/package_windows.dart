@@ -448,6 +448,9 @@ Future<Map<String, Object>> auditWindowsBundle(
 }
 
 const _installerScripts = ['install.ps1', 'uninstall.ps1', 'install_lib.ps1'];
+
+/// The NSIS release that THIRD_PARTY_NOTICES.txt and docs/releases.md name.
+const pinnedNsisVersion = 'v3.12';
 const _uninstaller = 'uninstall.exe';
 const _receipt = 'bloat-install.json';
 
@@ -578,6 +581,16 @@ Future<Map<String, Object>> createWindowsPackage({
       ...defines,
       'BLOAT_STAGE': 'uninstaller',
     });
+    // flake.lock pins NSIS only through its nixpkgs revision. A lock update
+    // must not silently change the stubs shipped in setup.exe and
+    // uninstall.exe, or leave THIRD_PARTY_NOTICES.txt naming another release.
+    if (nsis['version'] != pinnedNsisVersion) {
+      _fail(
+        'Nix provided NSIS ${nsis['version']}, not the pinned $pinnedNsisVersion. '
+        'Update pinnedNsisVersion, THIRD_PARTY_NOTICES.txt and docs/releases.md '
+        'together.',
+      );
+    }
     payload[_uninstaller] = await _nsisImage(
       File(p.join(stage.path, _uninstaller)),
     );
@@ -588,7 +601,14 @@ Future<Map<String, Object>> createWindowsPackage({
       };
     }
     receipt = utf8.encode(
-      '${const JsonEncoder.withIndent('  ').convert({'installer': 'bloat-windows-v1', 'schema': 1, 'architecture': architecture, 'native_release': report['native_release'], 'files': files})}\n',
+      // Files in sorted order, independent of how the volume lists them.
+      '${const JsonEncoder.withIndent('  ').convert({
+        'installer': 'bloat-windows-v1',
+        'schema': 1,
+        'architecture': architecture,
+        'native_release': report['native_release'],
+        'files': {for (final name in files.keys.toList()..sort()) name: files[name]},
+      })}\n',
     );
     payload[_receipt] = receipt;
     final names = payload.keys.toList()..sort();
