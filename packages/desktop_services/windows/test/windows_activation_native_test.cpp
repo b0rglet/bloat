@@ -2,6 +2,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winioctl.h>
+#include <objbase.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 #include "../windows_activation.h"
 #include "../windows_store.h"
 #include "../../../../apps/bloat/windows/runner/startup_host.h"
@@ -394,6 +397,79 @@ int wmain(int argc, wchar_t** argv) {
       }  // Terminate only the fixture child; the OS must release its file lease.
       WindowsStoreBackend recovered(crash_root.wstring());
       recovered.ClaimPrimaryInstance();
+    }
+    {
+      // `bloat.exe --register` with another program's shortcut under the
+      // application's name: ChangeRegistration reports a conflict (main.cpp
+      // exits 3 for it) and leaves that shortcut alone. A throwaway identity
+      // stands in for Bloat's; its registration is removed afterwards.
+      Check(SUCCEEDED(OleInitialize(nullptr)), "COM unavailable");
+      struct Com {
+        ~Com() { OleUninitialize(); }
+      } com;
+      GUID guid{};
+      Check(SUCCEEDED(CoCreateGuid(&guid)), "fixture GUID failed");
+      wchar_t clsid[40]{};
+      Check(StringFromGUID2(guid, clsid, 40) != 0, "fixture GUID text failed");
+      std::wstring suffix(clsid + 1, 36);
+      for (auto& c : suffix)
+        if (c >= L'A' && c <= L'F') c += L'a' - L'A';
+      const WindowsIdentity identity{L"dev.slopbot.fixture." + suffix,
+                                     L"Bloat fixture " + suffix,
+                                     L"bloat-fixture-" + suffix, clsid,
+                                     L"--show", L"--callback"};
+      PWSTR programs = nullptr;
+      Check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &programs)),
+            "Start Menu folder unavailable");
+      const auto shortcut =
+          std::wstring(programs) + L"\\" + identity.display_name + L".lnk";
+      CoTaskMemFree(programs);
+      struct Cleanup {
+        WindowsIdentity identity;
+        std::wstring shortcut;
+        ~Cleanup() {
+          DeleteFileW(shortcut.c_str());
+          try { UnregisterWindowsApplication(identity); } catch (...) {}
+        }
+      } cleanup{identity, shortcut};
+      auto exists = [&] {
+        return GetFileAttributesW(shortcut.c_str()) != INVALID_FILE_ATTRIBUTES;
+      };
+      {
+        IShellLinkW* link = nullptr;
+        IPersistFile* file = nullptr;
+        Check(SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr,
+                                         CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+                                         reinterpret_cast<void**>(&link))),
+              "shortcut fixture unavailable");
+        const bool saved =
+            SUCCEEDED(link->SetPath(executable)) &&
+            SUCCEEDED(link->QueryInterface(IID_IPersistFile,
+                                           reinterpret_cast<void**>(&file))) &&
+            SUCCEEDED(file->Save(shortcut.c_str(), TRUE));
+        if (file) file->Release();
+        link->Release();
+        Check(saved, "foreign shortcut fixture failed");
+      }
+      bloat::StartupHost host(root.wstring(), name + L"-registration", {},
+                              identity);
+      bool conflict = false;
+      try {
+        host.ChangeRegistration(false);
+      } catch (const bloat::RegistrationConflict&) {
+        conflict = true;
+      }
+      Check(conflict, "a foreign shortcut did not make registration a conflict");
+      Check(exists() && ForeignWindowsShortcut(identity),
+            "registration replaced another program's shortcut");
+      // With the name free the same command registers, and removal deletes
+      // exactly the shortcut it wrote.
+      Check(DeleteFileW(shortcut.c_str()) != FALSE, "foreign shortcut cleanup failed");
+      host.ChangeRegistration(false);
+      Check(exists() && !ForeignWindowsShortcut(identity),
+            "registration did not write the application's shortcut");
+      host.ChangeRegistration(true);
+      Check(!exists(), "removing registration left the application's shortcut");
     }
     std::filesystem::remove_all(root);
     std::filesystem::remove_all(crash_root);

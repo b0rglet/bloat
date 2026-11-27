@@ -31,12 +31,14 @@ StartupHost::StartupHost()
           L"dev.slopbot.Bloat", L"Bloat", L"dev.slopbot.bloat",
           L"{C87254B7-C3CB-45A7-99DA-7AF60D68A983}", L"--bloat-show",
           L"--bloat-callback"}) {}
-StartupHost::StartupHost(std::wstring directory,
-                         std::wstring activation_namespace,
-                         std::wstring legacy_root)
+StartupHost::StartupHost(
+    std::wstring directory, std::wstring activation_namespace,
+    std::wstring legacy_root,
+    std::optional<desktop_services::WindowsIdentity> identity)
     : directory_(std::move(directory)),
       namespace_(std::move(activation_namespace)),
-      legacy_(std::move(legacy_root)) {
+      legacy_(std::move(legacy_root)),
+      identity_(std::move(identity)) {
   if (directory_.empty() || namespace_.empty())
     throw std::runtime_error("Invalid Windows startup identity.");
 }

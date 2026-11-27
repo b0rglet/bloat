@@ -23,8 +23,11 @@ class StartupHost {
   // the application's directory or shell registration. Identity is app policy.
   // The legacy root stands in for the roaming-profile directory that held
   // account stores before the private local root; empty means the real one.
+  // A throwaway identity lets a test drive ChangeRegistration.
   StartupHost(std::wstring directory, std::wstring activation_namespace,
-              std::wstring legacy_root = {});
+              std::wstring legacy_root = {},
+              std::optional<desktop_services::WindowsIdentity> identity =
+                  std::nullopt);
   ~StartupHost();
   // nullopt means primary; any value means exit without creating an engine.
   std::optional<desktop_services::HandoffStatus> Start(
