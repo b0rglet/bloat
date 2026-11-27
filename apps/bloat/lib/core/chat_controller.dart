@@ -26,6 +26,8 @@ import 'read_state.dart';
 import 'scroll_anchor.dart';
 import 'message_actions_backend.dart';
 import 'poll_backend.dart';
+import 'picker_recents.dart';
+import 'sticker_backend.dart';
 
 class ChatController {
   ChatController(this.backend, {ConversationCache? cache})
@@ -320,7 +322,8 @@ class ChatController {
 
   bool canForwardMessage(ChatMessage message) =>
       message.eventId != null &&
-      message.kind == MessageKind.text &&
+      (message.kind == MessageKind.text ||
+          message.kind == MessageKind.sticker) &&
       backendForMessage(message) is MessageForwardingBackend;
 
   MessageActionsBackend _actionsFor(ChatMessage message) {
@@ -674,6 +677,80 @@ class ChatController {
   }
 
   bool get canUsePolls => backend is PollBackend;
+
+  /// A detached side pane can still hold its old selection for a frame while
+  /// the parent opens a different thread or switches rooms.
+  bool isCurrentComposer(String room, String? thread) {
+    if (!acceptingSends ||
+        selection.value?.id != room ||
+        timeline.value.threadRootId != thread) {
+      return false;
+    }
+    final parent = _parent;
+    return parent == null ||
+        (parent.selection.value?.id == room &&
+            parent.threadTargetRoot.value == thread &&
+            parent.threadPanel.value == this &&
+            parent.threadSidebarOpen.value &&
+            parent.threadSidebarPage.value == ThreadSidebarPage.thread &&
+            parent.inspectorPage.value == ConversationInspectorPage.threads);
+  }
+
+  bool get canUseStickers => backend is StickerBackend;
+
+  StickerBackend _stickerBackend(ChatBackend owner) {
+    if (owner is! StickerBackend) {
+      throw const ChatFailure('Sign in to Matrix to use stickers.');
+    }
+    return owner as StickerBackend;
+  }
+
+  /// Emoji and stickers recently chosen in this account's composers.
+  PickerRecents get pickerRecents => _workspace.recents;
+
+  void useEmoji(String glyph) => _useRecent(pickerRecents.useEmoji(glyph));
+
+  void useSticker(StickerPackChoice pack, StickerChoice sticker) => _useRecent(
+    pickerRecents.useSticker((
+      pack: pack.id,
+      shortcode: sticker.shortcode,
+      url: sticker.url,
+    )),
+  );
+
+  void _useRecent(PickerRecents next) {
+    if (_disposed || identical(next, pickerRecents)) return;
+    _saveWorkspace(recents: next);
+  }
+
+  Future<StickerCatalogChoice> stickerPacks(String room) =>
+      _stickerBackend(backend).stickerPacks(room);
+
+  Future<Uint8List?> stickerThumbnail(String room, String url) =>
+      _stickerBackend(backend).stickerThumbnail(room, url);
+
+  Future<void> sendSticker(
+    String room,
+    StickerPackChoice pack,
+    StickerChoice sticker, {
+    String? threadRootId,
+  }) => finishBeforeShutdown(() async {
+    if (roomActions.value[room]?.blocksSending == true) {
+      throw const ChatFailure(
+        'Wait for this room action to finish before sending.',
+      );
+    }
+    final generation = _generation;
+    await _stickerBackend(backend).sendSticker(
+      room,
+      pack.id,
+      sticker.shortcode,
+      expectedUrl: sticker.url,
+      threadRootId: threadRootId,
+    );
+    (_parent ?? this).useSticker(pack, sticker);
+    await revealQueuedMessages(room, generation: generation);
+  }, isSend: true);
 
   PollBackend _pollBackend(ChatBackend owner) {
     if (owner is! PollBackend) {
@@ -1119,6 +1196,7 @@ class ChatController {
       showTyping: typingPreferences.value.show,
       shareReadReceipts: shareReadReceipts.value,
       scrollAnchors: _workspace.scrollAnchors,
+      recents: _workspace.recents,
     );
     _publishWorkspace(next);
   }
@@ -1166,6 +1244,7 @@ class ChatController {
       showTyping: typingPreferences.value.show,
       shareReadReceipts: _workspace.shareReadReceipts,
       scrollAnchors: Map.unmodifiable(anchors),
+      recents: _workspace.recents,
     );
     _publishWorkspace(next);
   }
@@ -1178,9 +1257,14 @@ class ChatController {
     bool clearSelection = false,
     AppearancePreferences? appearance,
     ThreadSort? threadSort,
+    PickerRecents? recents,
   }) {
     if (_parent != null) {
-      _parent._saveWorkspace(appearance: appearance, threadSort: threadSort);
+      _parent._saveWorkspace(
+        appearance: appearance,
+        threadSort: threadSort,
+        recents: recents,
+      );
       return;
     }
     final next = WorkspaceSnapshot(
@@ -1200,6 +1284,7 @@ class ChatController {
       showTyping: typingPreferences.value.show,
       shareReadReceipts: shareReadReceipts.value,
       scrollAnchors: _workspace.scrollAnchors,
+      recents: recents ?? _workspace.recents,
     );
     _publishWorkspace(next);
   }

@@ -158,6 +158,22 @@ class _Backend extends ControlledBackend
 }
 
 void main() {
+  test('a sent sticker exposes forwarding while a pending sticker waits for its event ID', () async {
+    final controller = ChatController(_Backend());
+    addTearDown(controller.dispose);
+    ChatMessage sticker(String? event) => ChatMessage(
+      id: 'row',
+      eventId: event,
+      senderId: '@user:test',
+      senderName: 'User',
+      body: 'Sticker',
+      timestamp: DateTime(2026),
+      kind: MessageKind.sticker,
+    );
+    expect(controller.canForwardMessage(sticker(r'$sticker')), isTrue);
+    expect(controller.canForwardMessage(sticker(null)), isFalse);
+  });
+
   testWidgets(
     'a preview message can be forwarded, pinned and unpinned from its menu',
     (tester) async {

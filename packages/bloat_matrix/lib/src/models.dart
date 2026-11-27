@@ -43,7 +43,36 @@ extension MessageAuthenticityPresentation on MessageAuthenticity {
   };
 }
 
-enum MessageKind { text, missingKeys, redacted, unsupported, poll }
+enum MessageKind { text, missingKeys, redacted, unsupported, poll, sticker }
+
+/// One sticker from an image pack. [url] is a plain `mxc://` URI used only to
+/// request its preview from the native core.
+class StickerItem {
+  const StickerItem({
+    required this.shortcode,
+    required this.body,
+    required this.url,
+  });
+  final String shortcode, body, url;
+}
+
+/// A sticker pack available in a room. [id] is opaque.
+class StickerPack {
+  const StickerPack({
+    required this.id,
+    required this.name,
+    required this.stickers,
+  });
+  final String id, name;
+  final List<StickerItem> stickers;
+}
+
+/// Packs offered in a room, plus reasons any source could not be read.
+class StickerCatalog {
+  const StickerCatalog({required this.packs, required this.notices});
+  final List<StickerPack> packs;
+  final List<String> notices;
+}
 
 enum MessageStatus { pending, sent, failed }
 

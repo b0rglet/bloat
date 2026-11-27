@@ -15,10 +15,12 @@ pub mod rooms;
 mod runtime_value;
 pub mod security;
 pub mod session;
+mod stickers;
 mod thread_names;
 pub mod threads;
 mod timeline_cache;
 pub mod types;
+mod widget_stickers;
 
 pub use session::*;
 pub use types::*;

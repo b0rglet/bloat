@@ -131,6 +131,7 @@ pub(crate) fn encode_timeline(value: TimelineUpdate) -> Vec<u8> {
                 MessageKind::Redacted => 2,
                 MessageKind::Unsupported => 3,
                 MessageKind::Poll => 4,
+                MessageKind::Sticker => 5,
             },
         );
     }

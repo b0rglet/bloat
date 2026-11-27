@@ -144,6 +144,33 @@ pub enum MessageKind {
     Redacted,
     Unsupported,
     Poll,
+    Sticker,
+}
+
+/// One sticker from an image pack. `url` is a plain `mxc://` URI; packs never
+/// carry encrypted media.
+#[derive(Clone, Debug)]
+pub struct StickerItem {
+    pub shortcode: String,
+    pub body: String,
+    pub url: String,
+}
+
+/// An image pack with at least one sticker. `id` is opaque to Dart and is
+/// resolved again from synced state when sending.
+#[derive(Clone, Debug)]
+pub struct StickerPack {
+    pub id: String,
+    pub name: String,
+    pub stickers: Vec<StickerItem>,
+}
+
+/// Every pack offered in a room, plus readable reasons for sources that
+/// could not be loaded (such as an unreachable sticker widget).
+#[derive(Clone, Debug)]
+pub struct StickerCatalog {
+    pub packs: Vec<StickerPack>,
+    pub notices: Vec<String>,
 }
 
 #[derive(Clone, Debug)]

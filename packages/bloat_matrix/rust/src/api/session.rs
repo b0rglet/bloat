@@ -63,6 +63,7 @@ pub struct ChatSession {
     timeline_generation: AtomicU32,
     pub(super) active_timeline: Mutex<Option<ActiveTimeline>>,
     pub(super) recent_timelines: Mutex<TimelineCache<Arc<Timeline>>>,
+    pub(super) sticker_previews: Mutex<super::stickers::StickerPreviewIndex>,
     pub(super) room_changes: Arc<Notify>,
     pub(super) search_status: tokio::sync::watch::Sender<SearchIndexStatus>,
     pub(super) action_revision: Arc<AtomicU32>,
@@ -835,6 +836,7 @@ impl ChatSession {
             timeline_generation: AtomicU32::new(0),
             active_timeline: Mutex::new(None),
             recent_timelines: Mutex::new(TimelineCache::default()),
+            sticker_previews: Mutex::default(),
             room_changes: Arc::new(Notify::new()),
             search_status: tokio::sync::watch::Sender::new(SearchIndexStatus::Ready),
             action_revision: Arc::new(AtomicU32::new(0)),
@@ -879,6 +881,7 @@ impl ChatSession {
             timeline_generation: AtomicU32::new(0),
             active_timeline: Mutex::new(None),
             recent_timelines: Mutex::new(TimelineCache::default()),
+            sticker_previews: Mutex::default(),
             room_changes: self.room_changes.clone(),
             search_status: self.search_status.clone(),
             action_revision: self.action_revision.clone(),
@@ -901,7 +904,7 @@ impl ChatSession {
 
     pub(crate) fn allows_operation(&self, op: u32) -> bool {
         !self.view_only
-            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=45 | 70..=71 | 81 | 88 | 94..=96 | 180 | 184 | 194)
+            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=45 | 70..=71 | 81 | 88 | 94..=96 | 180 | 184 | 194 | 219..=221)
     }
 
     pub(super) fn ensure_open(&self) -> Result<(), CoreError> {
