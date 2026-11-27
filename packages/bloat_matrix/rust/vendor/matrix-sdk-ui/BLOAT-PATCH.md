@@ -57,9 +57,24 @@ Each valid closure retains its event ID. Redacting a closure, including the
 SDK's cancellation of an in-flight send, restores the next earliest closure
 or reopens the poll when none remain.
 The poll regressions cover unauthorized and moderator closures, deferred
-aggregation, cancellation and timestamp ordering. Crypto and vote aggregation
+aggregation, cancellation and timestamp ordering. A thread-timeline regression
+ends a poll that is the thread root through the SDK's sync-to-cache path and
+checks that the open thread timeline closes it; the SDK forwards relations
+that target a cached thread root to that thread. Crypto and vote aggregation
 remain SDK-owned.
 
 Rich text, edits and notification bodies share a markup budget before HTML
-sanitization. If formatting exceeds the budget and contains a spoiler, the
-replacement keeps concealment in both plain previews and the timeline.
+sanitization: at most 64,000 bytes, and either at most 128 '<' characters of
+any kind, or at most 2,048 in strictly nested markup with at most 64 open
+elements, of which at most 8 are formatting elements. Strictly nested markup
+has no comments, every end tag closes the most recently opened element, and it
+contains no raw-text, RCDATA, plaintext, SVG, MathML, template or select
+elements; tags are found as the HTML tokenizer finds them. The parser then
+holds no more open elements than the scanner, apart from table sections it
+implies, and re-creates at most 8 formatting elements per tag. This bounds
+both the nesting that overflowed the sanitizer's stack and the quadratic
+re-creation of formatting elements, while long lists, many paragraphs and
+tables keep their formatting. The Flutter app applies the identical rule
+before its own parser. If formatting exceeds the budget and contains a
+spoiler, the replacement keeps concealment in both plain previews and the
+timeline.
