@@ -69,7 +69,8 @@
       "Merge of slop/project-review-ce2842 (2201df22c0f4a1b4c4921da6e85f926655d8248f) into slop/windows-only-fixes at 8c0fd6df91e8ec582344401e7140c83e74feafd3 (2026-11-26): it brings in the shared fixes of 4b9cf6bb2a8a325786224efe2e9c849b5327bae6 (ABI 34, a vendored and patched ruma-common, rewritten SDK patches) and the Apple Silicon review of this tracker. Twelve files conflicted. Where both branches fixed the same Windows finding (F083, F108, F110 to F113, F115, F124, F125, F138, F139, F142) the Windows branch's tested version was kept; each of those entries has a note saying what was kept. The automatic merge also left two duplicates, which were removed: file_operation_queue_test listed twice in tool/cross_windows_native.dart and a second Windows smoke-suite refusal in tool/local_matrix_probe.dart. docs/development.md lost a repeated host sentence, and docs/releases.md combines both branches' packaging sentences. The search-crate patch was resolved by hand; all seven SDK patches reconstruct the vendored crates. The licence inventory and MPL source archive were regenerated and pass the licence check. dnix.lock is the review branch's, and no entry matches the merged source (F128). This tracker was merged entry by entry: the review branch's entries and header, with the Windows branch's notes, update rules, passes, Windows statuses (11 entries the review branch had left open for a Windows run are fixed here, F142 included) and F144 and F145. Checks on the merged tree on Windows 11 x86_64: flutter analyze found no issues; the Windows package, validation and build-tool tests passed (60, with 2 POSIX-only skips); Rust formatting and Clippy passed, 192 Rust core tests passed with 4 ignored, and the search crate's Clippy and 23 tests passed; the seven SDK patches reconstruct the vendored crates and the licence check passed. The build hook built the x86_64 Windows library from the merged source in WSL, using the review branch's --no-update-lock-file flag, then refused it because it does not match dnix.lock, as expected, and left no wsl-* directory. Not run: the app and Matrix package suites and tool/validate_windows.dart, which need the native library; the installer tests, because the merge changed no installer file; and anything on macOS, Linux, iOS or Windows ARM64.",
       "Windows review after the merge, on slop/windows-only-fixes at 8c0fd6df91e8ec582344401e7140c83e74feafd3 (2026-11-26, Windows 11 x86_64). Six independent reviewers read everything the merge brought in, by area: Rust core and the C ABI, the vendored SDK patches, app core and Apple native code, app UI, and tooling, packaging and docs, including the NSIS packager merged at 9813d75, which had had no review. A sixth gave this branch's Windows-only fixes a fresh read. Each checked the review branch's fixes in its area: 15 are incomplete and were re-opened with what remains (F006, F011, F024, F026, F036, F047, F048, F052, F073, F076, F085, F094, F107, F114, F118); the others have a note confirming them by reading. 28 new findings were recorded (F146 to F173), 13 of them Windows-only; each entry's verification note says whether its claim was re-checked. Two claims were tested on Windows: the concern that a drive-relative sender name could escape the Save dialog's folder was refuted (F153), and the download mark being skipped on long paths was confirmed (F154). Both Windows native libraries were rebuilt for the merged source and independently verified (F128). Tests on Windows: tool/validate_windows.dart passed preflight, doctor, dependencies, source, the ten native fixtures, the independent WSL rebuild and analysis, and failed at app-tests on one test that cannot pass on Windows (F157; 1,568 passed). Its remaining stages were then run with the same commands: plugin tests 67, Matrix package tests 66 (two POSIX-only skips), Glass 107 and showcase 12, installer tests 45 under Windows PowerShell 5.1, and the Windows tooling tests 96 (six POSIX-only skips; the SDK patch test also needs diff on PATH, F173). The release build passed through a subst drive letter (F144), and two packaging runs of that bundle with the real NSIS 3.12 compiler gave byte-identical ZIP, setup and manifest whose DLL matches the lock. Rust: formatting, Clippy and 192 core tests; every patched-SDK suite from check.sh with its Clippy run (matrix-sdk-common 166, eyeball 18, the matrix-sdk-sqlite filters 43, the matrix-sdk filters 162, matrix-sdk-ui 367, matrix-sdk-search 23); the full matrix-sdk-sqlite library (302 passed; two upstream test-vector tests need fixtures the crates.io package does not ship); the patched ruma-common's 265 library tests; the wire interop check; the seven SDK patches; and the licence check. The Windows cross-check ran inside WSL for both CPUs. A removal check showed that deleting native cancellation from the Dart transport leaves native_transport_test passing (F107). Not run: Bloat itself and the integration tests (they launch the app, which re-registers Bloat's real identity, F070), the NSIS setup and uninstaller, anything that needs a Matrix homeserver (the fixtures need macOS or Linux), and macOS, Linux, iOS or Windows ARM64 hardware.",
       "Windows app and integration run after the merge, on slop/windows-only-fixes at 8c0fd6df91e8ec582344401e7140c83e74feafd3 with both Windows native libraries rebuilt for it (2026-11-26, Windows 11 x86_64). The project's Matrix fixture (disposable homeserver, trusted clients for alice and bob, fault proxy) was run inside WSL from a Linux checkout of the same commit with a scratch host script reproducing desktopTests() in tool/local_matrix_probe.dart; its loopback ports were reached from Windows, and its secrets went to the test through a private credentials.fifo file. Integration tests on the Windows desktop (through a subst drive letter, F144): bridge_smoke_test passed (6); performance_test passed in profile mode with a temporary Windows driver (the macOS driver uses /bin/ps, sysctl and sw_vers), recording startup to room list 82 ms, room switch p50 102 ms and p95 144 ms, and typing and send-burst build p50 27 ms and raster p50 13 ms; local_matrix_test failed on the immediate store check (F175) and with a temporary Windows wait passed entirely in 1 min 58 s. The remaining integration tests are iOS, Linux or macOS-only, or need the OAuth or notification fixtures. The packaged release candidate (from the reproducible packaging run) was then driven through screenshots, Win32 input and UI Automation: sign-in to the fixture, recovery-key restore, decryption of backlog, sending, a real toast while minimised and its activation into the right room, attachment saves (F007, F153, F154 end to end), a real clipboard image round trip (F023), the Ctrl+K switcher, encrypted search with jump to result, sign-out and exit within 238 ms. Archive search after sign-out failed (F174). The NSIS setup and uninstaller were run silently (F071 note). Found: F174, F175, F176 (unread count), F177 (icon), F178 (image dimensions); notes added to F007, F023, F070, F071, F137, F142, F148, F153 and F154. Not run: the OAuth browser sign-in and notification acceptance fixtures, IME input, multiple accounts in the app, and macOS, Linux, iOS or Windows ARM64 hardware. Left on this machine: the disposable account's archived store and its archived key in Bloat's local data.",
-      "Windows-only fixes after the merge, on slop/windows-only-fixes (2026-11-26, Windows 11 x86_64). Fixed: F151, F153, F154, F155, F156, F157, F158, F162, F163, F165, F166, F173, F174, F175; partly fixed and still open: F144, F164; left open by design or for a product decision: F069, F070, F136. Every cross-platform finding from the post-merge review (F146-F150, F152, F159-F161, F167-F172, F176, F178) has a skip note, F177 was corrected to cover macOS and Linux and skipped, and F179 (a load-sensitive thread receipt test) was added. Checks: the full Windows validator (preflight to app-tests; the WSL rebuild matched dnix.lock for x86_64-pc-windows-msvc, analyze clean, 10/10 native fixtures, 1,569 app tests passed and F179 failed once under load, then 3 of 3 alone) and its remaining stages run by hand (all passed, wire-interop included); removal checks for every native and installer fix; local_matrix_test on the Windows desktop against the fixture hosted in WSL (passed unmodified); a Release build through a subst drive letter and two byte-identical packaging runs; the real setup (unelevated, silent) and uninstaller; and the installed app against the fixture: archive search (F174), Save names (F153) and the download mark in a deep folder (F154). Not run: the elevated setup refusal (needs UAC approval), Group Policy or WDAC execution policies, Windows ARM64. Shared side effect: the F173 fix changes tool/sdk_patches.dart, whose hash the native license inventory records, so the inventory and the MPL source archive bundled with every platform's app were regenerated (one hash line). dnix.lock is unaffected."
+      "Windows-only fixes after the merge, on slop/windows-only-fixes (2026-11-26, Windows 11 x86_64). Fixed: F151, F153, F154, F155, F156, F157, F158, F162, F163, F165, F166, F173, F174, F175; partly fixed and still open: F144, F164; left open by design or for a product decision: F069, F070, F136. Every cross-platform finding from the post-merge review (F146-F150, F152, F159-F161, F167-F172, F176, F178) has a skip note, F177 was corrected to cover macOS and Linux and skipped, and F179 (a load-sensitive thread receipt test) was added. Checks: the full Windows validator (preflight to app-tests; the WSL rebuild matched dnix.lock for x86_64-pc-windows-msvc, analyze clean, 10/10 native fixtures, 1,569 app tests passed and F179 failed once under load, then 3 of 3 alone) and its remaining stages run by hand (all passed, wire-interop included); removal checks for every native and installer fix; local_matrix_test on the Windows desktop against the fixture hosted in WSL (passed unmodified); a Release build through a subst drive letter and two byte-identical packaging runs; the real setup (unelevated, silent) and uninstaller; and the installed app against the fixture: archive search (F174), Save names (F153) and the download mark in a deep folder (F154). Not run: the elevated setup refusal (needs UAC approval), Group Policy or WDAC execution policies, Windows ARM64. Shared side effect: the F173 fix changes tool/sdk_patches.dart, whose hash the native license inventory records, so the inventory and the MPL source archive bundled with every platform's app were regenerated (one hash line). dnix.lock is unaffected.",
+      "Second Windows-only fix pass, on slop/windows-only-fixes (2026-11-27, Windows 11 x86_64), after the owner asked why Windows findings were still open without being fixed or closed. Fixed: F069 (fafccd0, 3ccafe0), F070 (35a871e), F136 (26a8354), F144 (03c1477, built by a delegated agent and verified here); Windows halves fixed, still open for Linux: F072 (c1592bf), F073 (7dbd53d); closed as wontfix with the reason: F164 (needs a code-signing identity). F180 added for the shared Dart part of F136. No Windows-only finding is left open. Checks: removal checks for every fix; the full Windows validator passed end to end from the 70-character worktree (preflight to candidate: 11 native fixtures, WSL rebuild matching dnix.lock, analyze, 1,570 app tests, desktop, tool, installer, Matrix package, wire-interop and Glass tests, release build through Z:, package and candidate); local_matrix_test passed as a development build against the fixture hosted in WSL, touching only the development data folder and no registration; the validator's candidate was installed with setup, launched (vault migration of notification state), shadowed by an unpacked copy (registration kept), uninstalled (registration removed, unpacked copy then registered itself) and unregistered. Not run: a real file dialog during a live transfer, a toast after the move to the new store (no Matrix fixture was attached to the installed app), a real build through build_windows_release.sh, Windows ARM64. Shared side effects: none; every change is in Windows-only code, the Windows tools and the Windows guide. Development builds (debug and profile) on Windows no longer have toasts or browser sign-in."
     ],
     "not_covered": [
       "Execution of Bloat, its installer and the desktop services on native Windows or Linux.",
@@ -99,7 +100,7 @@
       }
     }
   },
-  "next_id": "F180",
+  "next_id": "F181",
   "findings": [
     {
       "id": "F001",
@@ -4240,15 +4241,15 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; latency not measured. Publication is atomic and an unchanged value skips the write. A native test counts on at least two publications per post.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
-        "date": "2026-11-26",
-        "verdict": "not-rechecked",
-        "method": "Host handoff",
-        "note": "This issue should not be handled on a macOS host. Profile toast delivery with a disposable Windows account. Measure vault writes and platform-thread stalls with repeated toast requests. The separate Windows pass at 3f09a54 also leaves this open."
+        "commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+        "date": "2026-11-27",
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "notification_state_test (loading, coalescing while a write is held, retry without losing values, Flush reporting failure, write at shutdown) passed 25 of 25 runs, as did windows_runner_native_test; the runner fixture posts with a credential vault that fails every write and finds the markers in the notification store; the activation fixture moves vault values into the new store and reloads them after a restart. Removal checks, each failing a fixture: writing toast state to the vault again, skipping the move, making Save wait for the write. 3ccafe0 lists the new fixture in the validator, which then passed with 11 fixtures. In the installed release candidate, the first launch created %LOCALAPPDATA%\\dev.slopbot.Bloat\\notifications and wrote its store (502 bytes) immediately, with no toast posted: the earlier runs' markers moved out of the real DPAPI vault."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly done in d2d48f3d00e67aed8b75f06b5b83768718228d82: a toast that reaches submission commits its seen marker and its delivery metadata in one ProtectedStore::PutAll transaction instead of two, so the protected store is rewritten once per shown toast; the runner fixture checks the single publication and that the marker is recorded after every outcome. Remaining: that one write, and the one for a post that is not submitted, still run synchronously on the platform thread in the DPAPI store that also holds credentials, and a storage failure is still reported to the user as a notification settings problem (that text is chosen in shared Dart code). Moving notification state to its own file or off the platform thread is a design change.",
+      "status": "fixed",
+      "fixed_in": "fafccd0505074369a293b825cf28c6cdf2e8077f",
+      "resolution": "Seen markers and delivery records no longer live in the credential vault. NotificationState keeps them in a DPAPI-protected store of its own under the private notifications directory and writes them on a worker thread: newer values replace queued ones, and a failed write stays queued and is retried with the next change, Flush and at exit. An older version's values move out of the vault on first launch (and stay there if the copy cannot be written). The toast path only queues values, so no DPAPI work or flushed write happens on the platform thread, and a storage failure no longer fails the toast or reaches the user. Trade-off, documented in the code and docs/windows-support.md: a toast can appear before its marker is on disk, so a process killed in that moment can announce that event once more after a restart.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -4271,7 +4272,7 @@
           "note": "Still open: PutAll halves the writes, but each is still a synchronous DPAPI write with a flush on the platform thread."
         }
       ],
-      "updated": "2026-11-26",
+      "updated": "2026-11-27",
       "separate_windows_review": {
         "commit": "3f09a541a1295948573682774df9ad2a996f4974",
         "reported_status": "open",
@@ -4315,16 +4316,16 @@
       "evidence": "read",
       "evidence_note": "Three reviewers across both passes. Secondary launches forward and exit first. Whether 'latest copy wins' is intended is a design question.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
-        "date": "2026-11-26",
-        "verdict": "not-rechecked",
-        "method": "Host handoff",
-        "note": "This issue should not be handled on a macOS host. Launch two disposable installed/copied Windows builds and inspect their per-user registration and AppUserModelID. Use a throwaway Windows account. The separate Windows pass at 3f09a54 also leaves this open."
+        "commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+        "date": "2026-11-27",
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "The runner fixture checks all three policies against real HKCU keys and a Start menu shortcut, including taking over once the other copy is deleted; removal checks (keep mode ignored, development mode ignored, a missing copy still kept) each fail it, and its cleanup leaves nothing after a failed or passing run. For real: a debug build ran and the integration test passed as one, both writing only %LOCALAPPDATA%\\dev.slopbot.Bloat.Development and registering nothing; setup registered the installed copy; an unpacked copy of the same candidate, launched while the installed copy was registered, left the URL handler, COM server and shortcut pointing at the installed copy; after uninstalling, the unpacked copy registered itself, and its --unregister cleared everything."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Not changed in the Windows-only fix pass: both halves need a product decision. (1) Registration: letting any primary start take over the protocol, COM and shortcut registration is what makes an extracted copy usable without the installer; keeping an existing registration that points at another existing executable would stop development builds from retargeting it, but would also leave the Start menu on an old copy after a manual upgrade. (2) Identity: debug, dev-entrypoint and integration-test binaries use the production data directory and vault because the runner has one hard-coded identity. StartupHost already has an isolated constructor that the native fixtures use; selecting it for non-release binaries also needs another protocol scheme for browser sign-in, which the shared Dart code names.",
-      "updated": "2026-11-26",
+      "status": "fixed",
+      "fixed_in": "35a871e50a540a55a2297d376b43651b344c5a23",
+      "resolution": "WindowsShell takes a registration policy. The explicit --register command (setup, install.ps1) writes as before. A release build's primary launch keeps each item (URL handler, activator COM class, Start menu shortcut) that points at another existing copy and writes it only when it is missing or that executable is gone; activations reaching the other copy are handed to the running instance. Debug and profile builds (BLOAT_DEVELOPMENT_BUILD, set by the runner CMake for non-Release configurations) use %LOCALAPPDATA%\\dev.slopbot.Bloat.Development, their own vault, activation pipe and identity, read no roaming legacy accounts and write no registration; --register refuses to run in them. Consequence, documented: development builds have no toasts and no browser sign-in (the callback scheme is fixed in shared Dart code); use a release build to test those.",
+      "updated": "2026-11-27",
       "separate_windows_review": {
         "commit": "3f09a541a1295948573682774df9ad2a996f4974",
         "reported_status": "open",
@@ -4464,15 +4465,15 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. The one-at-a-time ordering is documented for Linux; tests pin it on both platforms.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
-        "date": "2026-11-26",
-        "verdict": "not-rechecked",
-        "method": "Host handoff",
-        "note": "This issue should not be handled on a macOS host. On both Windows and Linux, start an attachment transfer, leave a native chooser open and observe byte progress until cancellation or selection. Cover queue recovery and completion after closing the chooser."
+        "commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+        "date": "2026-11-27",
+        "verdict": "partly-fixed",
+        "method": "Windows host",
+        "note": "windows_services_native_test holds the dialog lane open and checks that a source read and an export update finish meanwhile; with source reads moved back into the dialog lane it fails ('a file operation did not complete'). The full validator passed. Not exercised with a real open file dialog during a live transfer."
       },
       "status": "open",
       "fixed_in": null,
-      "resolution": "This issue should not be handled on a macOS host. On both Windows and Linux, start an attachment transfer, leave a native chooser open and observe byte progress until cancellation or selection. Cover queue recovery and completion after closing the chooser.",
+      "resolution": "Windows half fixed in c1592bf91276642824a4d8ed431f142e14098bb2: dialogs, drops and pastes run in one lane and source reads, export writes and cleanup in another, each in order, so an open dialog no longer pauses a transfer; the native fixture holds the dialog lane open and checks that a read and an export update finish meanwhile. Remaining: the Linux implementation (packages/desktop_services/linux/linux_files.cpp) still queues transfers behind an open dialog.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -4485,7 +4486,7 @@
           "note": "Still open: one active file worker (windows_files.cpp:638-643) and Pick/Save block in Show."
         }
       ],
-      "updated": "2026-11-26",
+      "updated": "2026-11-27",
       "review_branch_status": "open",
       "review_branch_where": [
         "packages/desktop_services/windows/windows_files.cpp:589",
@@ -4524,15 +4525,15 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; needs a homeserver that allows such names.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
-        "date": "2026-11-26",
-        "verdict": "fixed",
-        "method": "Regression exercised",
-        "note": "The shared sender passed an over-budget title to the test desktop adapter on the baseline. It now retains a complete UTF-8 prefix of at most 8192 bytes. The fixture covers four-byte emoji at the exact boundary and an ASCII title longer than 2048 characters. Windows and Linux still need to confirm native delivery."
+        "commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+        "date": "2026-11-27",
+        "verdict": "partly-fixed",
+        "method": "Windows host",
+        "note": "desktop_codec_test checks ClipUtf8 at every cut position across a four-byte character, and windows_runner_native_test posts a title over the budget with an account suffix and a 9,000-byte body, which are delivered shortened, while a 1 MiB + 1 byte title is still refused. Removal checks: the old 8192-byte refusal fails the runner fixture, and cutting without the character-boundary step fails the codec test."
       },
       "status": "open",
       "fixed_in": null,
-      "resolution": "Partly fixed in 4b9cf6bb2a8a325786224efe2e9c849b5327bae6: The shared sender passed an over-budget title to the test desktop adapter on the baseline. It now retains a complete UTF-8 prefix of at most 8192 bytes. The fixture covers four-byte emoji at the exact boundary and an ASCII title longer than 2048 characters. Windows and Linux still need to confirm native delivery. Remaining: With more than one account and previews on, the router appends \" — <user id>\" to the title after the coordinator capped it at 8192 bytes (notification_router.dart:551-552), and the Windows plugin then rejects it as invalid input (desktop_services_windows.cpp:275), so every such notification fails again.",
+      "resolution": "Windows half fixed in 7dbd53d7f44e9332ca578e715316f600849fcccf: the Windows plugin shortens a toast title or body over 8192 UTF-8 bytes at a character boundary with an ellipsis instead of rejecting it, which also covers the router's account suffix added after the coordinator's cap; input over 1 MiB is still refused. Remaining: the Linux adapter (desktop_services_plugin.cc) still rejects an over-budget title.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -4545,7 +4546,7 @@
           "note": "Re-opened: the review branch's fix is incomplete. With more than one account and previews on, the router appends \" — <user id>\" to the title after the coordinator capped it at 8192 bytes (notification_router.dart:551-552), and the Windows plugin then rejects it as invalid input (desktop_services_windows.cpp:275), so every such notification fails again."
         }
       ],
-      "updated": "2026-11-26",
+      "updated": "2026-11-27",
       "review_branch_status": "open",
       "review_branch_where": [
         "packages/desktop_services/windows/desktop_services_windows.cpp:283",
@@ -8320,15 +8321,15 @@
       "evidence": "read",
       "evidence_note": "One reviewer, by reading; found during the third pass. Not run. Interacts with F007: a fix that writes Zone.Identifier must exempt that stream here.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
-        "date": "2026-11-26",
-        "verdict": "not-rechecked",
-        "method": "Host handoff",
-        "note": "This issue should not be handled on a macOS host. Use a disposable NTFS destination with a named stream. Check the UI failure and the main and named-stream contents after an overwrite attempt. The separate Windows pass at 3f09a54 also leaves this open."
+        "commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+        "date": "2026-11-27",
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "windows_services_native_test replaces a file carrying a ':fixture' stream and its download mark: the data is replaced, the stream kept and the mark rewritten; with the stream locked the save fails with the new message and the destination is unchanged. Removal checks: skipping the stream copy, and ignoring a failed copy, each fail it."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly done in 194a8707e05bb47f547e841a135808c61f616812: a destination whose only extra stream is its own Zone.Identifier download mark can now be replaced, which covers files saved by browsers, mail clients and Bloat itself; the native fixture saves over a marked file. Remaining: a destination with any other stream (some sync tools add one) is still refused, by design, to avoid destroying that stream, and the save UIs still replace the plugin's explanation with a generic text. That text is chosen in shared Dart code that macOS and Linux also run, so it was not changed in the Windows-only fix pass.",
+      "status": "fixed",
+      "fixed_in": "26a83547d45cde4269d6e393dcb10411edd02af7",
+      "resolution": "Saving over a file with named streams other than its own download mark no longer fails: the export records those streams and copies them onto the replacement before publishing it, so the file is replaced and the other program's data survives; a stream that cannot be read fails the save and leaves the destination unchanged. The download-mark case was fixed earlier in 194a8707e05bb47f547e841a135808c61f616812. The remaining part of the original entry, that the save UIs replace the plugin's explanation with a generic text, is shared Dart code on every desktop platform and is tracked as F180.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -8349,9 +8350,14 @@
           "date": "2026-11-26",
           "by": "Windows review after the merge (slop/windows-only-fixes)",
           "note": "Still open: any stream other than Zone.Identifier is refused (windows_files.cpp:973-976), and the UI still shows generic text."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Second Windows-only fix pass (slop/windows-only-fixes)",
+          "note": "The shared Dart part (generic save error text) moved to F180."
         }
       ],
-      "updated": "2026-11-26",
+      "updated": "2026-11-27",
       "separate_windows_review": {
         "commit": "3f09a541a1295948573682774df9ad2a996f4974",
         "reported_status": "open",
@@ -8835,15 +8841,15 @@
       "evidence": "reproduced",
       "evidence_note": "tool/validate_windows.dart at 6810e391d3fcfbd88310c7759637a0be211f93c8 on this host: fifteen stages passed and release-build failed with MSB3491 for a 268-character path. The same build then passed through a subst drive letter after the generated build state was removed; a directory junction did not help, because the build tools resolve it to the long path.",
       "verification": {
-        "commit": "547e7717a16c8804c0671b2f3b60a8d021664055",
-        "date": "2026-11-26",
-        "verdict": "partly-fixed",
+        "commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+        "date": "2026-11-27",
+        "verdict": "fixed",
         "method": "Windows host",
-        "note": "test_windows_validation covers the refusal (limit 10). The release build passed through a subst drive letter; the 70-character worktree itself is still refused by MSBuild without it."
+        "note": "The full validator ran from this 70-character worktree and passed end to end for the first time on this host: the release build went through Z: (report release_build_drive Z:), the mapping was gone afterwards, and the package and candidate stages used the bundle from the real path. test_windows_validation passed (21), including build, failed-build, unmap-failure, no-free-letter and short-checkout cases with removal checks. build_windows_release.sh was checked with bash -n and with a fake flutter; not run for a real build."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly done in 852b6cd2d84618f83f2d91c2def8db380bb1ba77: the validator's release-build stage checks the checkout path first and fails at once with \"The Release build needs a checkout path of 60 characters or fewer; ... Use a shorter checkout, such as C:\\src\\bloat, or a subst drive letter.\" instead of MSB3491 naming a plugin file; test_windows_validation covers it. Remaining: the check runs when that stage starts, after the earlier stages (so a long checkout still runs every other stage), and the build itself still needs a short path or LongPathsEnabled.",
+      "status": "fixed",
+      "fixed_in": "03c1477de09997f0a3fccf4974d2a0bced3fb032",
+      "resolution": "The validator's release-build stage and build_windows_release.sh build a checkout longer than 60 characters through a temporary subst drive letter (Z down to D, only a letter Windows does not report), always remove that mapping, and remove build state that records the drive-letter path before and after, keeping the Release bundle, which is packaged from the checkout's own path because WSL cannot see a subst drive. With no free letter the build fails naming the limit and the workarounds. The earlier commit 852b6cd2d84618f83f2d91c2def8db380bb1ba77 added the up-front length check this replaces.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -8856,7 +8862,7 @@
           "note": "Still open: tool/validate_windows.dart has no checkout-length check. Its release-build stage was not reached in this run (the app suite failed first); the release build again passed through a subst drive letter."
         }
       ],
-      "updated": "2026-11-26"
+      "updated": "2026-11-27"
     },
     {
       "id": "F145",
@@ -9589,16 +9595,16 @@
       "evidence": "read",
       "evidence_note": "Policy precedence is documented PowerShell behaviour; not run.",
       "verification": {
-        "commit": "547e7717a16c8804c0671b2f3b60a8d021664055",
-        "date": "2026-11-26",
-        "verdict": "partly-fixed",
+        "commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+        "date": "2026-11-27",
+        "verdict": "wontfix",
         "method": "Windows host",
-        "note": "The real setup ran and installed with the new script. The policy-override failure path was not exercised: it needs a Group Policy or WDAC/AppLocker configuration."
+        "note": "No code change in this pass; the decision and reason are recorded."
       },
-      "status": "open",
+      "status": "wontfix",
       "fixed_in": null,
-      "resolution": "Partly done in 2a923317cc32e21c17c319933ef76b33d8d3abf6: setup's failure message now says the details above give the reason before it mentions closing Bloat, and docs/windows-support.md explains that -ExecutionPolicy Bypass sets only the process scope, that a Group Policy execution policy (such as AllSigned) or WDAC/AppLocker constrained language overrides it and makes installation fail with PowerShell's reason in the details, and how to run the ZIP's unsigned, download-marked install.ps1 (powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1, unelevated). Remaining: the scripts are still unsigned, so such machines need them signed or allowed by their administrator; signing needs a code-signing identity, which is a release decision.",
-      "updated": "2026-11-26"
+      "resolution": "The part that could be fixed is done in 2a923317cc32e21c17c319933ef76b33d8d3abf6: setup's failure text points at the details first, and docs/windows-support.md explains that -ExecutionPolicy Bypass sets only the process scope, what overrides it (a Group Policy execution policy such as AllSigned, WDAC or AppLocker constrained language) and how to run the ZIP's install.ps1. Not done, by decision: signing the installer scripts needs a code-signing identity, which Bloat does not have; machines that enforce signed scripts need them signed or allowed by their administrator. Reopen when the project has a signing certificate.",
+      "updated": "2026-11-27"
     },
     {
       "id": "F165",
@@ -10162,6 +10168,48 @@
         }
       ],
       "updated": "2026-11-26"
+    },
+    {
+      "id": "F180",
+      "title": "Save failures show a generic \"Try again\" instead of the platform's reason",
+      "severity": "P3",
+      "kind": "ux",
+      "area": "app/media",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "windows_only": false,
+      "platform_note": "Split from F136. The desktop plugins return an explanatory message on every platform; the save UIs in shared Dart code drop it.",
+      "where": [
+        "apps/bloat/lib/features/media/attachment_view.dart:297",
+        "apps/bloat/lib/features/media/attachment_view.dart:436",
+        "apps/bloat/lib/features/search/history_export_dialog.dart:143"
+      ],
+      "claim": "When a save fails, the plugin reports why (for example \"This destination has additional file streams that could not be kept, so it was not replaced. Choose another filename.\" or \"The file could not be marked as downloaded from the Internet, so it was not saved. Choose another folder.\"), but the attachment and history-export save UIs show their own generic text, so the user is told to try again when only another name or folder can help.",
+      "scenario": "On Windows, saving into a folder where the download mark cannot be written shows \"Could not save the attachment. Try again.\" and every retry fails the same way.",
+      "evidence": "code-reading",
+      "evidence_note": "Read the three call sites: they show only a ChatFailure's message, while a plugin failure arrives as a DesktopException (packages/desktop_services/lib/src/models.dart) whose message is dropped; the image save catches every error without looking at it. The Windows runs recorded under F136 saw the generic text.",
+      "status": "open",
+      "fixed_in": null,
+      "resolution": null,
+      "notes": [
+        {
+          "date": "2026-11-27",
+          "by": "Second Windows-only fix pass (slop/windows-only-fixes)",
+          "note": "Skipped: not Windows-only. The text is chosen in shared Dart code that macOS and Linux also run."
+        }
+      ],
+      "where_commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+      "verification": {
+        "commit": "3ccafe04ea72ce83972f178c80ed8e957fb0e5ed",
+        "date": "2026-11-27",
+        "verdict": "confirmed",
+        "method": "code reading",
+        "note": "Read on the Windows branch after the second Windows-only fix pass."
+      },
+      "updated": "2026-11-27"
     }
   ]
 }
