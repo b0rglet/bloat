@@ -160,6 +160,50 @@ void main() {
     },
   );
   test(
+    'Windows archives open below the runner\'s extended-length account root',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'bloat-archive-windows-',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final accounts = '${root.path}\\accounts';
+      await Directory('$accounts\\${bob.storeId}').create(recursive: true);
+      await registry.vaultForAccount(bob.storeId).preserveStoreKey(bob);
+      // The runner returns PrivateDirectory("accounts"), which always carries
+      // the \\?\ prefix. Under it Windows does not treat '/' as a separator.
+      const desktop = MethodChannel('dev.slopbot.bloat/desktop');
+      messenger.setMockMethodCallHandler(
+        desktop,
+        (call) async => call.method == 'accountDirectories'
+            ? <String>['\\\\?\\$accounts']
+            : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(desktop, null));
+      final opened = <String>[];
+      final found = await loadHistoryArchives(
+        registry: registry,
+        open:
+            ({
+              required dataPath,
+              required storeSecret,
+              required userId,
+              required deviceId,
+            }) async {
+              opened.add(dataPath);
+              throw StateError('Opening is recorded only.');
+            },
+      );
+      final reader = found.entries.single;
+      addTearDown(reader.dispose);
+      await expectLater(
+        reader.searchCachedMessages('history'),
+        emitsError(anything),
+      );
+      expect(opened, ['\\\\?\\$accounts\\${bob.storeId}']);
+    },
+    skip: !Platform.isWindows,
+  );
+  test(
     'archive catalog imports old sign-outs and excludes active devices',
     () async {
       await registry.register(alice);
