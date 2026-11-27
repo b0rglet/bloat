@@ -97,7 +97,7 @@ BrandingText "Bloat ${BLOAT_VERSION} (${BLOAT_ARCH})"
     ; NSIS runs this from a temporary copy. Also release the installation
     ; directory as the working directory so the transaction can rename it.
     SetOutPath "$TEMP"
-    !insertmacro BloatRunScript "$INSTDIR\uninstall.ps1" "Bloat could not be removed. Close Bloat if it is running, then retry. Saved accounts and encrypted local data are kept."
+    !insertmacro BloatRunScript "$INSTDIR\uninstall.ps1" "Bloat could not be removed. The details above give the reason. If Bloat is running, close it and retry. Saved accounts and encrypted local data are kept."
   SectionEnd
 
   !define BLOAT_DESCRIPTION "Bloat Uninstaller"
@@ -121,6 +121,21 @@ BrandingText "Bloat ${BLOAT_VERSION} (${BLOAT_ARCH})"
     ${IfNot} ${AtLeastWin10}
       MessageBox MB_OK|MB_ICONSTOP "Bloat requires Windows 10 or later." /SD IDOK
       Abort
+    ${EndIf}
+    ; Setup installs for the signed-in user. A full elevated token (Run as
+    ; administrator, or an administrator's credentials) would install into
+    ; that token's profile and start Bloat with administrator rights.
+    System::Call 'kernel32::GetCurrentProcess() p .r0'
+    System::Call 'advapi32::OpenProcessToken(p r0, i 0x8, *p .r1) i .r2'
+    ${If} $2 != 0
+      ; TokenElevationType (18); TokenElevationTypeFull is 2.
+      System::Call 'advapi32::GetTokenInformation(p r1, i 18, *i .r3, i 4, *i .r4) i .r2'
+      System::Call 'kernel32::CloseHandle(p r1)'
+      ${If} $2 != 0
+      ${AndIf} $3 == 2
+        MessageBox MB_OK|MB_ICONSTOP "Run this setup without administrator rights. Bloat is installed for the signed-in Windows user, and an elevated setup would install it for the administrator account instead." /SD IDOK
+        Abort
+      ${EndIf}
     ${EndIf}
     !if "${BLOAT_ARCH}" == "arm64"
       ${IfNot} ${IsNativeARM64}
@@ -146,7 +161,7 @@ BrandingText "Bloat ${BLOAT_VERSION} (${BLOAT_ARCH})"
     ; Leave the extracted tree, and do not hold $PLUGINSDIR as the working
     ; directory either: NSIS could not remove that directory on exit.
     SetOutPath "$TEMP"
-    !insertmacro BloatRunScript "$PLUGINSDIR\candidate\Bloat\install.ps1" "Bloat could not be installed. Close Bloat if it is running, then retry. Any previous installation and saved accounts were kept."
+    !insertmacro BloatRunScript "$PLUGINSDIR\candidate\Bloat\install.ps1" "Bloat could not be installed. The details above give the reason. If Bloat is running, close it and retry. Any previous installation and saved accounts were kept."
   SectionEnd
 
   Function BloatLaunch

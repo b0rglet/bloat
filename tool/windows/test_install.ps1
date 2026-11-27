@@ -122,6 +122,38 @@ try {
         $unversioned = Get-BloatUninstallValues $nsis '' $null
         Assert (-not $unversioned.Contains('DisplayVersion') -and -not $unversioned.Contains('Publisher')) 'Empty metadata was written.'
     }
+    Test 'installation refuses SYSTEM and elevated tokens under UAC' {
+        Assert ($null -eq (Get-BloatTokenRefusal $false $false $true)) 'An ordinary user was refused.'
+        Assert ((Get-BloatTokenRefusal $false $true $true) -like '*without administrator rights*') 'An elevated token was accepted.'
+        Assert ($null -eq (Get-BloatTokenRefusal $false $true $false)) 'An administrator without UAC was refused.'
+        Assert ((Get-BloatTokenRefusal $true $true $true) -like '*SYSTEM account*') 'The SYSTEM account was accepted.'
+        Assert ((Get-BloatTokenRefusal $true $false $false) -like '*SYSTEM account*') 'The SYSTEM account was accepted without UAC.'
+        if ($env:OS -eq 'Windows_NT') { Assert-BloatUserToken }
+    }
+    if ($env:OS -eq 'Windows_NT') {
+        Test 'a partly written Installed apps entry is completed by the next registration' {
+            $saved = $script:BloatUninstallKey
+            $parent = 'HKCU:\Software\BloatInstallerTest-' + [Guid]::NewGuid().ToString('N')
+            $script:BloatUninstallKey = Join-Path $parent 'dev.slopbot.Bloat'
+            try {
+                $nsis = Candidate (Join-Path $root ([Guid]::NewGuid().ToString('N'))) 'nsis' -Uninstaller
+                $exe = Join-Path $nsis 'bloat.exe'
+                $values = Get-BloatUninstallValues (Read-BloatInstallation $nsis) '1.0.0+1' 'dev.slopbot'
+                Assert (@($values.Keys)[0] -eq 'InstallLocation') 'The installation is not the first value written.'
+                # An interrupted registration: the key and its first value only.
+                $null = New-Item -Path $script:BloatUninstallKey -Force
+                $null = New-ItemProperty -LiteralPath $script:BloatUninstallKey -Name InstallLocation -Value ([IO.Path]::GetFullPath($nsis)) -PropertyType String
+                Update-BloatUninstallEntry $exe '--register'
+                $entry = Get-ItemProperty -LiteralPath $script:BloatUninstallKey
+                Assert ($entry.DisplayName -eq 'Bloat' -and $entry.UninstallString -eq ('"' + (Join-Path ([IO.Path]::GetFullPath($nsis)) 'uninstall.exe') + '"')) 'The partly written entry was not completed.'
+                Update-BloatUninstallEntry $exe '--unregister'
+                Assert (-not (Test-Path -LiteralPath $script:BloatUninstallKey)) 'Unregistration left the entry.'
+            } finally {
+                $script:BloatUninstallKey = $saved
+                Remove-Item -LiteralPath $parent -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
     Test 'Installed apps entry ownership follows the installation directory' {
         $location = Join-Path ([IO.Path]::GetTempPath()) 'Programs/Bloat'
         Assert ((Get-BloatUninstallOwner $null $location) -eq 'absent') 'Missing entry was claimed.'

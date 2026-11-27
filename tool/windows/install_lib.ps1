@@ -212,16 +212,42 @@ $BloatUninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\
 
 # Installed apps values for a verified installation. Only installations that
 # ship the NSIS uninstaller get an entry; it never points at a script.
+# Installation is per user. An elevated token (Run as administrator, or an
+# administrator's credentials) or the SYSTEM account would install into that
+# account's profile and start Bloat with its rights. With UAC off every
+# administrator token is elevated, so elevation is refused only under UAC.
+function Get-BloatTokenRefusal {
+    param([bool]$IsSystem, [bool]$IsElevated, [bool]$UacEnabled)
+    if ($IsSystem) {
+        return 'Bloat cannot be installed by the SYSTEM account. Run the installer as the Windows user who will use Bloat.'
+    }
+    if ($IsElevated -and $UacEnabled) {
+        return 'Run the installer without administrator rights. Bloat is installed for the signed-in Windows user, and an elevated installer would install it for the administrator account instead.'
+    }
+    $null
+}
+
+function Assert-BloatUserToken {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $elevated = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $lua = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction SilentlyContinue).EnableLUA
+    $refusal = Get-BloatTokenRefusal $identity.IsSystem $elevated ($lua -ne 0)
+    if ($refusal) { throw $refusal }
+}
+
 function Get-BloatUninstallValues {
     param([object]$Installation, [string]$Version, [string]$Publisher)
     if (-not $Installation.Files.ContainsKey('uninstall.exe')) { return $null }
     $size = 0L
     foreach ($file in $Installation.Files.Values) { $size += [long]$file.size }
     $uninstaller = '"' + (Join-Path $Installation.Root 'uninstall.exe') + '"'
+    # Values are written in this order. InstallLocation comes first, so that a
+    # key left by an interrupted registration still names its installation and
+    # is recognized and rewritten by the next one instead of blocking it.
     $values = [ordered]@{
+        InstallLocation = $Installation.Root
         DisplayName = 'Bloat'
         DisplayIcon = (Join-Path $Installation.Root 'bloat.exe')
-        InstallLocation = $Installation.Root
         UninstallString = $uninstaller
         QuietUninstallString = $uninstaller + ' /S'
         NoModify = 1

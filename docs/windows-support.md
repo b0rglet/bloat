@@ -366,15 +366,28 @@ release.
 
 Install a candidate with either format. Close Bloat first.
 
-- **Setup:** run `bloat-windows-<arch>-setup.exe`. It needs no administrator
-  rights and refuses the wrong CPU or a Windows release older than 10. It
-  extracts the candidate to its private temporary directory and runs that
-  candidate's `install.ps1` with the native Windows PowerShell 5.1 and a
-  process-only execution policy. It never copies application files itself.
-  Failure shows PowerShell's output and offers a retry; `/S` runs silently and
-  exits non-zero on failure.
-- **ZIP:** extract it, review it, and run its `install.ps1` with PowerShell from
-  that separately extracted candidate.
+- **Setup:** run `bloat-windows-<arch>-setup.exe` as the user who will use
+  Bloat. It needs no administrator rights and refuses to run elevated (Run as
+  administrator, or an administrator's credentials), because it would then
+  install Bloat for that administrator instead. It also refuses the wrong CPU or
+  a Windows release older than 10. It extracts the candidate to its private
+  temporary directory and runs that candidate's `install.ps1` with the native
+  Windows PowerShell 5.1 and a process-only execution policy. It never copies
+  application files itself. Failure shows PowerShell's output in the details
+  and offers a retry; `/S` runs silently and exits non-zero on failure.
+- **ZIP:** extract it, review it, and run its `install.ps1` from that separately
+  extracted candidate, without elevation:
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1`. The
+  extracted scripts carry the ZIP's download mark and are not signed, so the
+  default policies refuse them otherwise. `install.ps1` refuses an elevated
+  token under UAC and the SYSTEM account.
+
+`-ExecutionPolicy Bypass` sets only the process scope. A Group Policy execution
+policy (MachinePolicy or UserPolicy, such as AllSigned) overrides it, and
+WDAC or AppLocker script enforcement runs the scripts in constrained language,
+where they cannot work; either way installation fails and the details show
+PowerShell's reason. Such machines need the scripts signed or allowed by their
+administrator.
 
 Either path installs or upgrades `%LOCALAPPDATA%\Programs\Bloat` without
 uninstalling first. The native `--prepare-install` command creates/checks the
