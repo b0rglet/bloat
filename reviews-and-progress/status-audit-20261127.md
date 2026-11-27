@@ -11,6 +11,32 @@ Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27
 | Withdrawn | 3 |
 | Accepted | 1 |
 
+## Windows-host review of this pass (4ab7e58)
+
+Every entry this pass marked fixed was checked against the code on 2026-11-27, and the Windows-side checks were run on Windows 11 x86_64. The [tracker](findings.json) now records 154 fixed, 26 open, 3 withdrawn and 1 accepted. Of the 52 entries this pass newly marked fixed, 40 hold and 12 are reopened as only partly fixed; F112 is reopened as well, and F181 to F184 are new. Each reopened entry's resolution ends with "Remaining (Windows-host review)".
+
+### For the Apple team: not fixed on macOS or iOS
+
+Apple-specific:
+
+- **F068** [macOS, iOS]: the private browser session is opt-in and off by default, so the default sign-in can still reuse the previous browser user; the macOS opt-in has no test.
+- **F076** [macOS]: seen markers are pruned only when some account starts notifications; with no account left they stay in preferences.
+- **F064** [iOS]: still open (server-side pusher withdrawal needs valid credentials).
+- **F101** [macOS, Linux]: still open; the remaining part is the Linux xdotool handling.
+
+Not verified, needs an Apple host:
+
+- **F006** [macOS]: text now wins over every `image/*` file, so a Finder-copied image file may paste its file name instead of attaching.
+- **F066** [iOS]: real APNs delivery and removal on a physical iPhone.
+
+Shared entries that are still open on every platform: F024 (interop coverage, including the new sticker records), F036 (damaged segment files), F114 (header omits operations 219–221), F130 and F146 (markup budget), F149 (fixed on macOS and Linux, broken on Windows), F152, F171, F172, F180 (image viewer Save), and the new F182 to F184 (sticker preview download, sticker tile decoding, moderators removing stickers). The Windows host is fixing the shared ones next; this section will be updated with the outcome.
+
+### Windows results
+
+- **F181 (new, P1, Windows):** search cannot open on any Windows profile that has a `local-message-search-v3`/`v4` or damaged index. `retire_index` renames the directory while holding the writer lock inside it, NTFS refuses, and the error stops the index from opening. Two Rust tests fail on Windows and the packaged app showed it for every archived account.
+- The validator passed at 39a1cce with the x86_64 hash this pass then committed (1,618 app tests, 11 native fixtures, every package, installer and interop suite, release build, packaging). The aarch64 Windows hash was rebuilt independently and matched.
+- F019, F028 (receipt projection) and F150's SQLite tests pass on Windows; the packaged icon (F177) is correct in the built executable.
+
 ## Verification on the Apple host
 
 The host ran macOS 27.2.1 on Apple Silicon, Flutter 3.50.1, Rust 1.99.1 and Xcode 27.2 (27B52). The source revision is `8abda4d89d5212b3d12f344c00b96aed1cb83f44`.
