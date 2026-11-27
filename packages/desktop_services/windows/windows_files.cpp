@@ -572,13 +572,19 @@ class DropTarget final : public IDropTarget {
 struct WindowsFiles::Impl {
   using Operation = std::function<FileResult(Worker&)>;
   using Reply = std::pair<Completion, FileResult>;
+  // Each lane runs one operation at a time, in order. Dialogs, drops and
+  // pastes use the interactive lane; chunk reads, export writes and cleanup
+  // use the transfer lane, so a dialog left open does not stall a transfer.
+  struct Lane {
+    std::shared_ptr<Worker> worker;
+    Completion completion;
+    FileOperationQueue<Operation, Completion> pending;
+  };
   HWND parent, view;
   Drop drop;
   std::optional<DropContext> context;
-  std::shared_ptr<Worker> worker;
+  Lane interactive, transfers;
   std::shared_ptr<SaveRegistry> saves = std::make_shared<SaveRegistry>();
-  Completion completion;
-  FileOperationQueue<Operation, Completion> pending;
   winrt::com_ptr<DropTarget> target;
   bool registered = false, disposed = false, suspended = false;
   void CompleteDrop(FileResult result, const DropContext& captured) {
@@ -628,38 +634,41 @@ struct WindowsFiles::Impl {
     };
     try {
       if (Start([cleanup](Worker&) { cleanup(); return FileResult{}; },
-                nullptr, true)) return;
+                nullptr, true, true)) return;
     } catch (...) {
       // If a worker cannot start, release the orphaned grants here rather
       // than retaining a hidden plaintext export until engine teardown.
     }
     cleanup();
   }
-  bool Start(Operation operation, Completion done, bool cleanup = false) {
-    if (!pending.Allows(cleanup)) return false;
-    if (worker)
-      return pending.Push(std::move(operation), std::move(done), cleanup);
-    return Launch(std::move(operation), std::move(done), cleanup);
+  bool Start(Operation operation, Completion done, bool cleanup = false,
+             bool transfer = false) {
+    auto& lane = transfer ? transfers : interactive;
+    if (!lane.pending.Allows(cleanup)) return false;
+    if (lane.worker)
+      return lane.pending.Push(std::move(operation), std::move(done), cleanup);
+    return Launch(lane, std::move(operation), std::move(done), cleanup);
   }
-  void RunQueued(std::vector<Reply>& failures) {
-    while (!worker) {
-      auto next = pending.Next();
+  void RunQueued(Lane& lane, std::vector<Reply>& failures) {
+    while (!lane.worker) {
+      auto next = lane.pending.Next();
       if (!next) return;
       auto reply = next->completion;
       try {
-        Launch(std::move(next->operation), std::move(next->completion), next->cleanup);
+        Launch(lane, std::move(next->operation), std::move(next->completion),
+               next->cleanup);
       } catch (...) {
         failures.emplace_back(std::move(reply), FileResult{{}, false,
             "The file operation could not start."});
       }
     }
   }
-  bool Launch(Operation operation, Completion done, bool cleanup) {
+  bool Launch(Lane& lane, Operation operation, Completion done, bool cleanup) {
     auto state = std::make_shared<Worker>();
     state->cleanup = cleanup;
     state->notify = parent;
-    worker = state;
-    completion = std::move(done);
+    lane.worker = state;
+    lane.completion = std::move(done);
     try {
       std::thread([state, operation = std::move(operation)] {
         const auto initialized = OleInitialize(nullptr);
@@ -701,8 +710,8 @@ struct WindowsFiles::Impl {
         if (state->notify) PostMessageW(state->notify, WM_NULL, 0, 0);
       }).detach();
     } catch (...) {
-      worker.reset();
-      completion = nullptr;
+      lane.worker.reset();
+      lane.completion = nullptr;
       throw;
     }
     return true;
@@ -773,7 +782,7 @@ WindowsFiles::WindowsFiles(void* parent, void* view, Drop drop)
   impl_->target.attach(new DropTarget());
   impl_->target->enabled = [this] {
     return !impl_->disposed && !impl_->suspended &&
-           impl_->context.has_value() && !impl_->worker;
+           impl_->context.has_value() && !impl_->interactive.worker;
   };
   impl_->target->accept = [this](IDataObject* object) {
     return AcceptDrop(object);
@@ -1240,7 +1249,7 @@ bool WindowsFiles::ReadSource(std::string id, std::uint64_t offset,
     NativeFile chunk;
     chunk.bytes = found->second->Read(offset, length);
     return FileResult{{std::move(chunk)}, false, {}};
-  }, std::move(done), close);
+  }, std::move(done), close, true);
 }
 bool WindowsFiles::UpdateSave(std::string operation, std::string id,
                               StoreBytes bytes, Completion done) {
@@ -1272,7 +1281,7 @@ bool WindowsFiles::UpdateSave(std::string operation, std::string id,
       saves->writers.erase(id);
       throw;
     }
-  }, std::move(done), operation == "files.cancelSave");
+  }, std::move(done), operation == "files.cancelSave", true);
 }
 bool WindowsFiles::Save(std::string name, StoreBytes bytes, Completion done) {
   if (bytes.empty() || bytes.size() > kMaxBytes)
@@ -1310,39 +1319,52 @@ void WindowsFiles::SetDropContext(std::optional<DropContext> context) {
 }
 void WindowsFiles::SetSuspended(bool suspended) {
   impl_->suspended = suspended;
-  auto cancelled = impl_->pending.Suspend(suspended);
-  if (suspended && impl_->worker && !impl_->worker->cleanup) {
-    impl_->worker->alive = false;
-    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
-    if (impl_->worker->cancel)
-      PostMessageW(impl_->worker->cancel, kCancel, 0, 0);
-    cancelled.push_back(std::move(impl_->completion));
+  std::vector<Completion> cancelled;
+  for (auto* lane : {&impl_->interactive, &impl_->transfers}) {
+    for (auto& completion : lane->pending.Suspend(suspended))
+      cancelled.push_back(std::move(completion));
+    if (suspended && lane->worker && !lane->worker->cleanup) {
+      lane->worker->alive = false;
+      std::lock_guard<std::mutex> lock(lane->worker->mutex);
+      if (lane->worker->cancel)
+        PostMessageW(lane->worker->cancel, kCancel, 0, 0);
+      cancelled.push_back(std::move(lane->completion));
+    }
   }
   // All owner access precedes callbacks: a callback can dispose this object.
   for (auto& completion : cancelled)
     if (completion) completion(FileResult{{}, true, {}});
 }
 void WindowsFiles::Poll() {
-  if (!impl_->worker || impl_->disposed) return;
-  std::optional<FileResult> result;
-  {
-    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
-    result = std::move(impl_->worker->result);
-  }
-  if (!result) return;
-  impl_->worker.reset();
-  auto completion = std::move(impl_->completion);
+  if (impl_->disposed) return;
   std::vector<Impl::Reply> replies;
-  if (completion) {
-    try { impl_->RegisterFiles(*result); }
-    catch (...) { result->error = "Could not open the selected file source."; }
-    replies.emplace_back(std::move(completion), std::move(*result));
-  } else {
-    impl_->Discard(std::move(*result));
+  for (auto* lane : {&impl_->interactive, &impl_->transfers}) {
+    if (!lane->worker) continue;
+    std::optional<FileResult> result;
+    {
+      std::lock_guard<std::mutex> lock(lane->worker->mutex);
+      result = std::move(lane->worker->result);
+    }
+    if (!result) continue;
+    lane->worker.reset();
+    auto completion = std::move(lane->completion);
+    if (completion) {
+      try { impl_->RegisterFiles(*result); }
+      catch (...) { result->error = "Could not open the selected file source."; }
+      replies.emplace_back(std::move(completion), std::move(*result));
+    } else {
+      impl_->Discard(std::move(*result));
+    }
+    impl_->RunQueued(*lane, replies);
   }
-  impl_->RunQueued(replies);
-  // Launch the next worker before callbacks, which may destroy this owner.
+  // Launch the next workers before callbacks, which may destroy this owner.
   for (auto& [reply, value] : replies) if (reply) reply(std::move(value));
+}
+bool WindowsFiles::StartInteractive(std::function<FileResult()> operation,
+                                    Completion completion) {
+  return impl_->Start(
+      [operation = std::move(operation)](Worker&) { return operation(); },
+      std::move(completion));
 }
 void WindowsFiles::Dispose() {
   if (!impl_ || impl_->disposed) return;
@@ -1357,15 +1379,19 @@ void WindowsFiles::Dispose() {
     impl_->target = nullptr;
   }
   impl_->suspended = true;
-  auto cancelled = impl_->pending.Close();
-  if (impl_->worker) {
-    impl_->worker->alive = false;
-    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
-    impl_->worker->notify = nullptr;
-    if (impl_->worker->cancel)
-      PostMessageW(impl_->worker->cancel, kCancel, 0, 0);
+  std::vector<Completion> cancelled;
+  for (auto* lane : {&impl_->interactive, &impl_->transfers}) {
+    for (auto& completion : lane->pending.Close())
+      cancelled.push_back(std::move(completion));
+    if (lane->worker) {
+      lane->worker->alive = false;
+      std::lock_guard<std::mutex> lock(lane->worker->mutex);
+      lane->worker->notify = nullptr;
+      if (lane->worker->cancel)
+        PostMessageW(lane->worker->cancel, kCancel, 0, 0);
+    }
+    cancelled.push_back(std::move(lane->completion));
   }
-  cancelled.push_back(std::move(impl_->completion));
   impl_->drop = nullptr;
   impl_->context.reset();
   // Active workers hold their own registry reference. It is released after

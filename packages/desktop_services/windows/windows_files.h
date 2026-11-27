@@ -63,6 +63,10 @@ class WindowsFiles {
 
  private:
   friend struct WindowsFilesTestAccess;
+  // Runs an operation in the lane that dialogs, drops and pastes use, so a
+  // fixture can hold that lane the way an open dialog does.
+  bool StartInteractive(std::function<FileResult()> operation,
+                        Completion completion);
   struct SaveOperations {
     std::function<bool(void*, const StoreBytes&)> write;
     std::function<bool(void*)> flush;

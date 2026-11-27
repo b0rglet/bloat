@@ -25,6 +25,10 @@ struct WindowsFilesTestAccess {
   static bool Drop(WindowsFiles& files, IDataObject* object) {
     return files.AcceptDrop(object);
   }
+  static bool Hold(WindowsFiles& files, std::function<FileResult()> operation,
+                   WindowsFiles::Completion completion) {
+    return files.StartInteractive(std::move(operation), std::move(completion));
+  }
   static FileResult Save(
       const std::filesystem::path& path, const StoreBytes& bytes,
       const std::atomic_bool& alive,
@@ -1150,6 +1154,45 @@ void SynchronousDrops(HWND window) {
   Require(WindowsFilesTestAccess::Drop(files, producer.get()),
           "a file list drop was not accepted");
   const auto id = wait().files.at(0).id;
+  {
+    // A file dialog left open holds the interactive lane; reads and export
+    // writes in flight keep going meanwhile (F072).
+    const HANDLE release = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    Require(release != nullptr, "dialog fixture event failed");
+    std::optional<FileResult> dialog;
+    Require(WindowsFilesTestAccess::Hold(
+                files,
+                [release] {
+                  WaitForSingleObject(release, 30000);
+                  return FileResult{{}, true, {}};
+                },
+                [&](FileResult result) { dialog = std::move(result); }),
+            "the dialog stand-in did not start");
+    Require(files.ReadSource(id, 1, 2, false, done),
+            "a source read did not start");
+    const auto piece = wait();
+    Require(piece.error.empty() && piece.files.size() == 1 &&
+                piece.files[0].bytes == StoreBytes({'P', 'D'}) && !dialog,
+            "a source read waited for an open dialog");
+    Require(files.UpdateSave("files.cancelSave", "unknown", {}, done),
+            "an export cancellation did not start");
+    Require(wait().error.empty() && !dialog,
+            "an export update waited for an open dialog");
+    SetEvent(release);
+    const auto deadline = GetTickCount64() + 5000;
+    while (!dialog && GetTickCount64() < deadline) {
+      MSG message{};
+      while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+      }
+      files.Poll();
+      MsgWaitForMultipleObjectsEx(0, nullptr, 5, QS_ALLINPUT,
+                                  MWMO_INPUTAVAILABLE);
+    }
+    CloseHandle(release);
+    Require(dialog && dialog->cancelled, "the dialog stand-in did not finish");
+  }
   Require(files.ReadSource(id, 1, 2, false, done), "a source read did not start");
   const auto piece = wait();
   Require(piece.error.empty() && piece.files.size() == 1 &&
