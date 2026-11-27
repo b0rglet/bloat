@@ -45,6 +45,8 @@ mod room_notifications_tests;
 #[cfg(test)]
 mod shutdown_tests;
 #[cfg(test)]
+mod sticker_thumbnail_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod timeline_cache_measurement;
