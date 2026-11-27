@@ -144,8 +144,35 @@ void main() {
       );
     },
   );
+  test('sticker catalogs preserve packs, order, URIs and notices', () {
+    final writer = WireWriter()
+      ..u32(1)
+      ..string('["user","im.ponies.user_emotes"]')
+      ..string('Cats 🐈')
+      ..u32(2)
+      ..string('wave')
+      ..string('Waving cat')
+      ..string('mxc://example.org/wave')
+      ..string('sleep')
+      ..string('sleep')
+      ..string('mxc://example.org/sleep')
+      ..u32(1)
+      ..string('Element\'s sticker widget could not be read.');
+    final reader = WireReader(writer.finish());
+    final catalog = readStickerCatalog(reader);
+    reader.finish();
+    expect(catalog.notices, ['Element\'s sticker widget could not be read.']);
+    final pack = catalog.packs.single;
+    expect(pack.id, '["user","im.ponies.user_emotes"]');
+    expect(pack.name, 'Cats 🐈');
+    expect(pack.stickers.map((s) => s.shortcode), ['wave', 'sleep']);
+    expect(pack.stickers.first.body, 'Waving cat');
+    expect(pack.stickers.last.url, 'mxc://example.org/sleep');
+    expect(MessageKind.values.last, MessageKind.sticker);
+    expect(MessageKind.sticker.index, 5);
+  });
   test('Native ABI rejects mismatched libraries, VM APIs and reply frames', () {
-    expect(nativeAbiVersion, 34);
+    expect(nativeAbiVersion, 36);
     validateNativeAbi(libraryVersion: nativeAbiVersion, dartApiMajor: 2);
     for (final version in [0, nativeAbiVersion - 1, nativeAbiVersion + 1]) {
       expect(
@@ -214,7 +241,7 @@ void main() {
       expect(change.room!.notificationMode, mode);
       expect(change.room!.favourite, isTrue);
       expect(change.room!.latestActivityMs, 1234567);
-      expect(change.room!.spaceAvatar, 'mxc://test/avatar');
+      expect(change.room!.avatar, 'mxc://test/avatar');
       expect(change.room!.unreadThreads, [
         (root: r'$thread', unread: 8, notifications: 4, mentions: 1),
       ]);

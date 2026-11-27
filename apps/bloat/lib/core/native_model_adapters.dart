@@ -216,7 +216,7 @@ ChatRoom toChatRoom(matrix.RoomSummary value) => ChatRoom(
   markedUnread: value.markedUnread,
   latestEventId: value.latestEventId,
   latestActivityMs: value.latestActivityMs,
-  spaceAvatar: value.spaceAvatar,
+  avatar: value.avatar,
   readEventId: value.readEventId,
   fullyReadEventId: value.fullyReadEventId,
   isSpace: value.isSpace,
@@ -450,6 +450,7 @@ MessageKind _messageKind(matrix.MessageKind value) => switch (value) {
   matrix.MessageKind.missingKeys => MessageKind.missingKeys,
   matrix.MessageKind.redacted => MessageKind.redacted,
   matrix.MessageKind.unsupported => MessageKind.unsupported,
+  matrix.MessageKind.sticker => MessageKind.sticker,
 };
 
 SendStatus? _sendStatus(matrix.MessageStatus? value) => switch (value) {

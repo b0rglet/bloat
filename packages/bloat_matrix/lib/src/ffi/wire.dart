@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import '../models.dart';
 
-const nativeAbiVersion = 34;
+const nativeAbiVersion = 36;
 
 void validateNativeAbi({
   required int libraryVersion,
@@ -188,7 +188,7 @@ RoomSummary readRoomSummary(WireReader r) => RoomSummary(
   notificationMode: r.optional(() => RoomNotificationMode.values[r.u32()]),
   favourite: r.boolean(),
   latestActivityMs: r.optional(r.u64),
-  spaceAvatar: r.optional(r.string),
+  avatar: r.optional(r.string),
   unreadThreads: r.list(
     () => (
       root: r.string(),
@@ -210,6 +210,17 @@ SessionRecord readSessionRecord(WireReader r) => SessionRecord(
   userId: r.string(),
   deviceId: r.string(),
   sessionJson: r.string(),
+);
+StickerPack readStickerPack(WireReader r) => StickerPack(
+  id: r.string(),
+  name: r.string(),
+  stickers: r.list(
+    () => StickerItem(shortcode: r.string(), body: r.string(), url: r.string()),
+  ),
+);
+StickerCatalog readStickerCatalog(WireReader r) => StickerCatalog(
+  packs: r.list(() => readStickerPack(r)),
+  notices: r.list(r.string),
 );
 Poll readPoll(WireReader r) => Poll(
   question: r.string(),

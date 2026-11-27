@@ -118,7 +118,9 @@ impl ChatSession {
             (timeline, root)
         } else {
             let (timeline, item) = self.message_target(&room_id, &row_id).await?;
-            if !item.can_be_replied_to() || item.content().as_message().is_none() {
+            if !item.can_be_replied_to()
+                || (item.content().as_message().is_none() && !item.content().is_sticker())
+            {
                 return Err(CoreError::invalid("This message cannot be replied to."));
             }
             let event_id = item
@@ -205,7 +207,9 @@ impl ChatSession {
         }
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
-        if item.event_id().is_none() || item.content().as_message().is_none() {
+        if item.event_id().is_none()
+            || (item.content().as_message().is_none() && !item.content().is_sticker())
+        {
             return Err(CoreError::invalid("This message cannot be reacted to yet."));
         }
         timeline
@@ -219,7 +223,9 @@ impl ChatSession {
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
         if item.event_id().is_none()
-            || (item.content().as_message().is_none() && !item.content().is_poll())
+            || (item.content().as_message().is_none()
+                && !item.content().is_poll()
+                && !item.content().is_sticker())
         {
             return Err(CoreError::invalid(
                 "Only sent messages can be removed here.",

@@ -151,6 +151,13 @@ pub(super) fn message_body(content: &TimelineItemContent) -> Option<(String, Mes
             ),
             MsgLikeKind::Redacted => ("Message removed".to_owned(), MessageKind::Redacted),
             MsgLikeKind::Poll(poll) => (poll.results().question, MessageKind::Poll),
+            MsgLikeKind::Sticker(sticker) => {
+                let body = sticker.content().body.trim();
+                (
+                    if body.is_empty() { "Sticker" } else { body }.to_owned(),
+                    MessageKind::Sticker,
+                )
+            }
             _ => (
                 "This message type is not supported yet".to_owned(),
                 MessageKind::Unsupported,
@@ -381,12 +388,16 @@ pub(super) fn map_window_for_user<'a>(
                     .is_some_and(|message| message.is_edited()),
                 reply,
                 reactions,
-                can_reply: event.content().as_message().is_some() && event.can_be_replied_to(),
+                can_reply: (event.content().as_message().is_some() || event.content().is_sticker())
+                    && event.can_be_replied_to(),
                 can_edit: editable && event.is_editable(),
-                can_redact: (event.content().as_message().is_some() || event.content().is_poll())
+                can_redact: (event.content().as_message().is_some()
+                    || event.content().is_poll()
+                    || event.content().is_sticker())
                     && event.is_own()
                     && event.is_remote_event(),
-                can_react: event.content().as_message().is_some() && event.event_id().is_some(),
+                can_react: (event.content().as_message().is_some() || event.content().is_sticker())
+                    && event.event_id().is_some(),
                 attachment: super::media::attachment(
                     event.content(),
                     event.send_state(),

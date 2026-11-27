@@ -12,7 +12,7 @@ import 'room_features_backend.dart';
 mixin NativeRoomFeatures
     implements
         RoomHighlightsBackend,
-        SpaceAvatarBackend,
+        RoomAvatarBackend,
         MemberDirectoryBackend,
         RoomAdministrationBackend,
         RoomDiscoveryBackend,
@@ -35,8 +35,8 @@ mixin NativeRoomFeatures
   );
 
   @override
-  Future<Uint8List?> spaceThumbnail(String room, String avatar) =>
-      coreCall(() => roomFeatureSession.spaceThumbnail(room, avatar));
+  Future<Uint8List?> roomThumbnail(String room, String avatar) =>
+      coreCall(() => roomFeatureSession.roomThumbnail(room, avatar));
 
   @override
   Future<RoomHighlightPage> roomHighlights(

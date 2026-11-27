@@ -17,6 +17,8 @@ import '../../core/models.dart';
 import '../../platform/desktop_services.dart';
 import 'image_viewer.dart';
 
+const _maxPreviewBytes = 16 * 1024 * 1024;
+
 /// Preview bytes belong only to a mounted, visible row. The SDK owns disk cache.
 class AttachmentView extends StatefulWidget {
   const AttachmentView({
@@ -28,6 +30,7 @@ class AttachmentView extends StatefulWidget {
     this.desktop = const DesktopServices(),
     this.autoPreview = true,
     this.quoted = false,
+    this.sticker = false,
     this.loadThumbnail,
     this.onForward,
   }) : attribution = null,
@@ -52,6 +55,7 @@ class AttachmentView extends StatefulWidget {
     this.desktop = const DesktopServices(),
     this.autoPreview = true,
   }) : quoted = false,
+       sticker = false,
        onForward = null,
        loadThumbnail = null;
   final Attachment attachment;
@@ -59,7 +63,9 @@ class AttachmentView extends StatefulWidget {
   final Future<Uint8List> Function()? load;
   final Stream<Uint8List> Function()? stream;
   final DesktopServices desktop;
-  final bool autoPreview, quoted;
+
+  /// [sticker] shows only the image, at sticker size, without file details.
+  final bool autoPreview, quoted, sticker;
   final Future<Uint8List?> Function()? loadThumbnail;
   final String? attribution, timestampLabel, warning;
   final VoidCallback? onShowMessage;
@@ -140,7 +146,7 @@ class _AttachmentViewState extends State<AttachmentView> {
     }
     _pendingPreview = false;
     if (widget.loadThumbnail != null ||
-        widget.attachment.size <= 16 * 1024 * 1024) {
+        widget.attachment.size <= _maxPreviewBytes) {
       _download(preview: true);
     }
   }
@@ -165,11 +171,11 @@ class _AttachmentViewState extends State<AttachmentView> {
     }
   }
 
-  Future<void> _download({bool preview = false, bool playback = false}) async {
+  Future<bool> _download({bool preview = false, bool playback = false}) async {
     if (_busy ||
         widget.load == null ||
         !preview && !playback && !widget.desktop.filesAvailable) {
-      return;
+      return false;
     }
     final generation = _previewGeneration,
         contentGeneration = _contentGeneration;
@@ -193,22 +199,24 @@ class _AttachmentViewState extends State<AttachmentView> {
           attachment.name,
           viewId: viewId,
         );
-        if (destination == null) return;
+        if (destination == null) return false;
         var committed = false;
         StreamIterator<Uint8List>? iterator;
         try {
-          if (!mounted || contentGeneration != _contentGeneration) return;
+          if (!mounted || contentGeneration != _contentGeneration) return false;
           _saveDestination = destination;
           saving = false;
           iterator = StreamIterator(stream());
           _saveIterator = iterator;
           while (await iterator.moveNext()) {
-            if (!mounted || contentGeneration != _contentGeneration) return;
+            if (!mounted || contentGeneration != _contentGeneration) {
+              return false;
+            }
             saving = true;
             await destination.write(iterator.current);
             saving = false;
           }
-          if (!mounted || contentGeneration != _contentGeneration) return;
+          if (!mounted || contentGeneration != _contentGeneration) return false;
           saving = true;
           await destination.commit();
           committed = true;
@@ -226,7 +234,7 @@ class _AttachmentViewState extends State<AttachmentView> {
             await destination.cancel().catchError((Object _) {});
           }
         }
-        return;
+        return committed;
       }
       Uint8List? thumbnail;
       final thumbnailLoader = widget.loadThumbnail;
@@ -240,17 +248,19 @@ class _AttachmentViewState extends State<AttachmentView> {
         if (!mounted ||
             contentGeneration != _contentGeneration ||
             generation != _previewGeneration) {
-          return;
+          return false;
         }
-        if (thumbnail == null && attachment.size > 16 * 1024 * 1024) return;
+        if (thumbnail == null && attachment.size > _maxPreviewBytes) {
+          return false;
+        }
       }
       final bytes = thumbnail ?? await load();
       if (!mounted ||
           contentGeneration != _contentGeneration ||
           preview && generation != _previewGeneration) {
-        return;
+        return false;
       }
-      if (bytes.length > 16 * 1024 * 1024) throw const FormatException();
+      if (bytes.length > _maxPreviewBytes) throw const FormatException();
       if (preview) {
         await _validateImage(bytes);
         if (mounted &&
@@ -266,10 +276,12 @@ class _AttachmentViewState extends State<AttachmentView> {
               policy: ResizeImagePolicy.fit,
             );
           });
+          return true;
         }
       } else if (playback) {
         if (DesktopMediaPlayer.supports(attachment.mime)) {
           setState(() => _playback = bytes);
+          return true;
         }
       } else if (mounted) {
         saving = true;
@@ -281,6 +293,7 @@ class _AttachmentViewState extends State<AttachmentView> {
         if (mounted && contentGeneration == _contentGeneration && saved) {
           setState(() => _saved = 'Attachment saved.');
         }
+        return saved;
       }
     } catch (error) {
       if (mounted &&
@@ -311,10 +324,11 @@ class _AttachmentViewState extends State<AttachmentView> {
         _startPendingPreview();
       }
     }
+    return false;
   }
 
   static Future<void> _validateImage(Uint8List bytes) async {
-    if (bytes.length > 16 * 1024 * 1024) throw const FormatException();
+    if (bytes.length > _maxPreviewBytes) throw const FormatException();
     // Inspect encoded dimensions before scheduling a full image decode.
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     ui.ImageDescriptor? descriptor;
@@ -340,10 +354,17 @@ class _AttachmentViewState extends State<AttachmentView> {
     return bytes;
   }
 
+  bool get _largeStickerPreview =>
+      widget.sticker &&
+      _preview != null &&
+      !_previewIsOriginal &&
+      widget.attachment.size > _maxPreviewBytes;
+
   Future<void> _viewImage() async {
     if (widget.load == null || _viewerOpen) return;
     final generation = _contentGeneration;
     final name = widget.attachment.name, desktop = widget.desktop;
+    final largeSticker = _largeStickerPreview;
     final viewId = defaultTargetPlatform == TargetPlatform.macOS
         ? View.of(context).viewId
         : null;
@@ -353,18 +374,21 @@ class _AttachmentViewState extends State<AttachmentView> {
       _error = null;
     });
     try {
-      final bytes = await _originalImage();
+      final bytes = largeSticker ? _preview! : await _originalImage();
       if (!mounted || generation != _contentGeneration) return;
       setState(() => _loadingOriginal = false);
+      Future<bool> Function()? save;
+      if (desktop.filesAvailable) {
+        if (!largeSticker) {
+          save = () => desktop.saveImage(name, bytes, viewId: viewId);
+        } else if (widget.stream != null) {
+          save = () async =>
+              mounted && generation == _contentGeneration && await _download();
+        }
+      }
       await showBloatDialog<void>(
         context: context,
-        builder: (_) => ImageViewer(
-          bytes: bytes,
-          name: name,
-          onSave: desktop.filesAvailable
-              ? () => desktop.saveImage(name, bytes, viewId: viewId)
-              : null,
-        ),
+        builder: (_) => ImageViewer(bytes: bytes, name: name, onSave: save),
       );
     } catch (error) {
       if (mounted && generation == _contentGeneration) {
@@ -390,8 +414,12 @@ class _AttachmentViewState extends State<AttachmentView> {
       context: context,
       position: position,
       items: [
-        const BloatMenuItem(value: 'copy', child: Text('Copy image')),
-        const BloatMenuItem(value: 'save', child: Text('Save image…')),
+        BloatMenuItem(
+          value: 'copy',
+          child: Text(_largeStickerPreview ? 'Copy preview' : 'Copy image'),
+        ),
+        if (!_largeStickerPreview || widget.stream != null)
+          const BloatMenuItem(value: 'save', child: Text('Save image…')),
         if (forward != null) ...[
           const BloatMenuDivider(),
           const BloatMenuItem(value: 'forward', child: Text('Forward…')),
@@ -399,6 +427,10 @@ class _AttachmentViewState extends State<AttachmentView> {
       ],
     );
     if (!mounted || !identical(preview, _preview) || choice == null) return;
+    if (choice == 'save' && _largeStickerPreview) {
+      await _download();
+      return;
+    }
     if (choice == 'forward') {
       await forward!();
       return;
@@ -409,7 +441,7 @@ class _AttachmentViewState extends State<AttachmentView> {
       _saved = _error = null;
     });
     try {
-      final bytes = await _originalImage();
+      final bytes = _largeStickerPreview ? preview : await _originalImage();
       if (!mounted || generation != _contentGeneration) return;
       String? notice;
       if (choice == 'copy') {
@@ -442,6 +474,56 @@ class _AttachmentViewState extends State<AttachmentView> {
         _startPendingPreview();
       }
     }
+  }
+
+  static const _stickerSize = 128.0;
+
+  Widget _buildSticker(BuildContext context) {
+    final colors = BloatTheme.of(context).colors;
+    final image = _image;
+    final Widget child;
+    if (image != null) {
+      child = _previewButton(
+        Image(
+          image: image,
+          width: _stickerSize,
+          height: _stickerSize,
+          fit: BoxFit.contain,
+          alignment: Alignment.centerLeft,
+          gaplessPlayback: true,
+          semanticLabel: 'Sticker: ${widget.attachment.name}',
+          errorBuilder: (_, _, _) => Icon(
+            CupertinoIcons.photo,
+            color: colors.secondaryText,
+            semanticLabel: 'Sticker unavailable',
+          ),
+        ),
+      );
+    } else if (_error case final error?) {
+      child = GlassTooltip(
+        message: '$error Click to retry.',
+        child: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minimumSize: Size.zero,
+          onPressed: _busy ? null : () => _download(preview: true),
+          child: Icon(
+            CupertinoIcons.exclamationmark_circle,
+            color: colors.error,
+            semanticLabel: 'Sticker failed to load. Retry',
+          ),
+        ),
+      );
+    } else {
+      child = const Center(child: BloatActivityIndicator());
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: SizedBox(
+        width: _stickerSize,
+        height: _stickerSize,
+        child: Align(alignment: Alignment.centerLeft, child: child),
+      ),
+    );
   }
 
   Widget _previewButton(Widget child) => BloatContextMenuRegion(
@@ -617,6 +699,14 @@ class _AttachmentViewState extends State<AttachmentView> {
       );
     }
     if (widget.attribution != null) return _buildSidebar(context);
+    // Use the file controls when the sticker has no displayable preview.
+    if (widget.sticker &&
+        (_image != null ||
+            widget.autoPreview &&
+                (_loadingPreview ||
+                    _error != null && file.size <= _maxPreviewBytes))) {
+      return _buildSticker(context);
+    }
     // Scrolling a row back into view can start another preview load. Reserve
     // its final height immediately so neighbouring messages stay in place.
     final inlineImage =
@@ -672,7 +762,11 @@ class _AttachmentViewState extends State<AttachmentView> {
                     : '${(file.size / 1024).toStringAsFixed(1)} KiB',
                 style: BloatTheme.of(context).text.small,
               ),
-              if (file.image && !inlineImage)
+              if (file.image &&
+                  !inlineImage &&
+                  (!widget.sticker ||
+                      file.size <= _maxPreviewBytes ||
+                      widget.loadThumbnail != null))
                 BloatTextButton(
                   onPressed: _busy || widget.load == null
                       ? null
@@ -910,10 +1004,20 @@ Widget? attachmentViewFor(
 }) {
   final attachment = message.attachment;
   if (attachment == null) return null;
+  final largeSticker =
+      message.kind == MessageKind.sticker && attachment.size > _maxPreviewBytes;
   return AttachmentView(
     attachment: attachment,
     status: message.status,
     autoPreview: autoPreview,
+    sticker: message.kind == MessageKind.sticker,
+    loadThumbnail: largeSticker && backend is ImageThumbnailBackend
+        ? () => backend.replyImageThumbnail(
+            roomId,
+            message.id,
+            attachment.contentRevision,
+          )
+        : null,
     onForward: onForward,
     load: backend is MediaBackend
         ? () => downloadMessageAttachment(backend, roomId, message)

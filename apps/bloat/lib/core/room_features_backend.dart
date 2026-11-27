@@ -86,6 +86,6 @@ abstract interface class RoomHighlightsBackend {
   });
 }
 
-abstract interface class SpaceAvatarBackend {
-  Future<Uint8List?> spaceThumbnail(String room, String avatar);
+abstract interface class RoomAvatarBackend {
+  Future<Uint8List?> roomThumbnail(String room, String avatar);
 }

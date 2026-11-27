@@ -33,6 +33,7 @@ import 'read_state.dart';
 import 'message_actions_backend.dart';
 import 'reaction_details_backend.dart';
 import 'poll_backend.dart';
+import 'sticker_backend.dart';
 import 'native_account_profile.dart';
 import 'native_room_features.dart';
 import 'native_history.dart';
@@ -60,6 +61,7 @@ class NativeBackend
         MessageActionsBackend,
         LatestEditBackend,
         PollBackend,
+        StickerBackend,
         MediaBackend,
         MediaTransferBackend,
         RevisionedMediaBackend,
@@ -832,6 +834,51 @@ class NativeBackend
   @override
   Future<void> endPoll(String roomId, String messageId) =>
       coreCall(() => _session.endPoll(roomId: roomId, messageId: messageId));
+
+  @override
+  Future<StickerCatalogChoice> stickerPacks(String roomId) =>
+      coreCall(() async {
+        final catalog = await _session.stickerPacks(roomId);
+        return (
+          packs: [
+            for (final pack in catalog.packs)
+              StickerPackChoice(
+                id: pack.id,
+                name: pack.name,
+                stickers: [
+                  for (final sticker in pack.stickers)
+                    StickerChoice(
+                      shortcode: sticker.shortcode,
+                      body: sticker.body,
+                      url: sticker.url,
+                    ),
+                ],
+              ),
+          ],
+          notices: catalog.notices,
+        );
+      });
+
+  @override
+  Future<Uint8List?> stickerThumbnail(String roomId, String url) =>
+      coreCall(() => _session.stickerThumbnail(roomId, url));
+
+  @override
+  Future<void> sendSticker(
+    String roomId,
+    String packId,
+    String shortcode, {
+    required String expectedUrl,
+    String? threadRootId,
+  }) => coreCall(
+    () => _session.sendSticker(
+      roomId: roomId,
+      packId: packId,
+      shortcode: shortcode,
+      expectedUrl: expectedUrl,
+      threadRootId: threadRootId,
+    ),
+  );
 
   @override
   Future<void> sendText(String roomId, String body) =>
