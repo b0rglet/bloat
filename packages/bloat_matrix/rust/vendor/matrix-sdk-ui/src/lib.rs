@@ -75,30 +75,209 @@ fn bound_message_html(message: &mut ruma::events::room::message::MessageType) {
         *formatted = None;
     }
 }
-// Line breaks are void elements and adjacent list items auto-close. They
-// still count toward the absolute node budget. Keep structural markup within
-// the lower limit before passing the text to the general HTML parser.
+
+// Modified by Bloat: formatted bodies reach the HTML parser only within this
+// budget. The parser re-creates every open formatting element (b, a, code, ...)
+// in each block that follows it, and the sanitizer and renderers recurse over
+// the tree, so the work depends on the structure of the markup, not on its
+// length.
+//
+// The rule: at most 64,000 bytes, and either
+//  * at most 128 '<' characters of any kind, or
+//  * at most 2,048 '<' characters in strictly nested markup with at most 64
+//    open elements, of which at most 8 are formatting elements.
+//
+// Strictly nested markup has no comments, doctypes or processing instructions;
+// every end tag closes the most recently opened element that is still open;
+// and it has no element that switches the tokenizer or the insertion mode
+// (raw text, RCDATA, plaintext, SVG and MathML, template, select). Tags are
+// found exactly as the HTML tokenizer finds them, including quoted attribute
+// values that contain '<' or '>'. The parser then never holds more open
+// elements than the scanner (apart from table sections it implies), and its
+// list of active formatting elements never exceeds the scanner's count. Each
+// re-creation therefore adds at most 8 nodes, once per tag at most.
+//
+// The same rule is implemented in Dart in
+// apps/bloat/lib/features/timeline/markup_budget.dart (withinMarkupBudget).
+// Keep both exactly equivalent: the same limits, the same tokenization (ASCII
+// letters start a tag name, tag names compare ASCII case-insensitively) and the
+// same void, formatting and refused element lists.
+const MAX_MARKUP_BYTES: usize = 64_000;
+const ANY_MARKUP: usize = 128;
+const NESTED_MARKUP: usize = 2048;
+const MAX_DEPTH: usize = 64;
+const MAX_FORMATTING: usize = 8;
+
+/// Elements the parser inserts without keeping them open.
+const VOID_ELEMENTS: &[&str] = &[
+    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input",
+    "keygen", "link", "meta", "param", "source", "track", "wbr",
+];
+
+/// The HTML parser's formatting elements, which it re-creates in later blocks.
+const FORMATTING_ELEMENTS: &[&str] = &[
+    "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
+];
+
+/// Elements whose content the scanner does not model.
+const REFUSED_ELEMENTS: &[&str] = &[
+    "iframe",
+    "math",
+    "noembed",
+    "noframes",
+    "noscript",
+    "optgroup",
+    "option",
+    "plaintext",
+    "script",
+    "select",
+    "style",
+    "svg",
+    "template",
+    "textarea",
+    "title",
+    "xmp",
+];
+
 fn markup_within_budget(html: &str) -> bool {
-    if html.len() > 64_000 {
+    if html.len() > MAX_MARKUP_BYTES {
         return false;
     }
-    let mut structural = 0;
-    for (i, (offset, _)) in html.match_indices('<').enumerate() {
-        if i >= 2048 {
-            return false;
+    let markup = html.bytes().filter(|&byte| byte == b'<').count();
+    markup <= ANY_MARKUP || (markup <= NESTED_MARKUP && strictly_nested(html.as_bytes()))
+}
+
+fn is_one_of(name: &[u8], names: &[&str]) -> bool {
+    names
+        .iter()
+        .any(|candidate| name.eq_ignore_ascii_case(candidate.as_bytes()))
+}
+
+fn is_space(byte: u8) -> bool {
+    matches!(byte, b'\t' | b'\n' | b'\x0C' | b'\r' | b' ')
+}
+
+fn strictly_nested(html: &[u8]) -> bool {
+    let mut open: Vec<&[u8]> = Vec::new();
+    let mut formatting = 0;
+    let mut cursor = 0;
+    while let Some(offset) = html[cursor..].iter().position(|&byte| byte == b'<') {
+        let less_than = cursor + offset;
+        let mut i = less_than + 1;
+        let closing = html.get(i) == Some(&b'/');
+        if closing {
+            i += 1;
         }
-        let tag = &html[offset..];
-        if !["<br>", "<br/>", "<br />", "<li>", "</li>"]
-            .iter()
-            .any(|token| tag.starts_with(token))
-        {
-            structural += 1;
-            if structural > 128 {
+        let next = html.get(i).copied();
+        if !next.is_some_and(|byte| byte.is_ascii_alphabetic()) {
+            // Comments, doctypes, bogus comments and `</>` are not modelled.
+            // Any other '<' is text.
+            if closing || matches!(next, Some(b'!' | b'?')) {
                 return false;
             }
+            cursor = less_than + 1;
+            continue;
         }
+        let start = i;
+        while i < html.len() && !is_space(html[i]) && html[i] != b'/' && html[i] != b'>' {
+            i += 1;
+        }
+        let name = &html[start..i];
+        // The parser drops a tag that the input ends inside.
+        let Some(end) = tag_end(html, i) else {
+            return true;
+        };
+        if closing {
+            if !open
+                .last()
+                .is_some_and(|top| top.eq_ignore_ascii_case(name))
+            {
+                return false;
+            }
+            open.pop();
+            if is_one_of(name, FORMATTING_ELEMENTS) {
+                formatting -= 1;
+            }
+        } else if is_one_of(name, REFUSED_ELEMENTS) {
+            return false;
+        } else if !is_one_of(name, VOID_ELEMENTS) {
+            open.push(name);
+            if open.len() > MAX_DEPTH {
+                return false;
+            }
+            if is_one_of(name, FORMATTING_ELEMENTS) {
+                formatting += 1;
+                if formatting > MAX_FORMATTING {
+                    return false;
+                }
+            }
+        }
+        cursor = end;
     }
     true
+}
+
+/// The index after the '>' that ends a tag whose name ends at `i`, or `None`
+/// when the input ends first. The self-closing and after-quoted-value states
+/// behave like the before-attribute-name state for finding the end.
+fn tag_end(html: &[u8], mut i: usize) -> Option<usize> {
+    enum State {
+        BeforeAttribute,
+        AttributeName,
+        AfterAttributeName,
+        BeforeValue,
+        DoubleQuoted,
+        SingleQuoted,
+        Unquoted,
+    }
+    let mut state = State::BeforeAttribute;
+    while i < html.len() {
+        let byte = html[i];
+        i += 1;
+        state = match state {
+            State::BeforeAttribute => match byte {
+                b'>' => return Some(i),
+                b'/' => State::BeforeAttribute,
+                byte if is_space(byte) => State::BeforeAttribute,
+                _ => State::AttributeName,
+            },
+            State::AttributeName => match byte {
+                b'>' => return Some(i),
+                b'/' => State::BeforeAttribute,
+                b'=' => State::BeforeValue,
+                byte if is_space(byte) => State::AfterAttributeName,
+                _ => State::AttributeName,
+            },
+            State::AfterAttributeName => match byte {
+                b'>' => return Some(i),
+                b'/' => State::BeforeAttribute,
+                b'=' => State::BeforeValue,
+                byte if is_space(byte) => State::AfterAttributeName,
+                _ => State::AttributeName,
+            },
+            State::BeforeValue => match byte {
+                b'>' => return Some(i),
+                b'"' => State::DoubleQuoted,
+                b'\'' => State::SingleQuoted,
+                byte if is_space(byte) => State::BeforeValue,
+                _ => State::Unquoted,
+            },
+            State::DoubleQuoted => match byte {
+                b'"' => State::BeforeAttribute,
+                _ => State::DoubleQuoted,
+            },
+            State::SingleQuoted => match byte {
+                b'\'' => State::BeforeAttribute,
+                _ => State::SingleQuoted,
+            },
+            State::Unquoted => match byte {
+                b'>' => return Some(i),
+                byte if is_space(byte) => State::BeforeAttribute,
+                _ => State::Unquoted,
+            },
+        };
+    }
+    None
 }
 
 pub mod unable_to_decrypt_hook;
@@ -116,25 +295,184 @@ uniffi::setup_scaffolding!();
 
 #[cfg(test)]
 mod bloat_markup_tests {
-    use ruma::events::room::message::{MessageType, TextMessageEventContent};
+    use std::time::{Duration, Instant};
+
+    use ruma::{
+        events::room::message::{MessageType, TextMessageEventContent},
+        html::{Html, RemoveReplyFallback},
+    };
+
+    use super::markup_within_budget;
+
+    // The same inputs and expectations are asserted for the Dart
+    // implementation in apps/bloat/test/markup_budget_test.dart.
+    fn linked_list(items: usize) -> String {
+        let items: String = (0..items)
+            .map(|i| format!("<li><a href=\"https://example.org/{i}\">item {i}</a></li>"))
+            .collect();
+        format!("<ul>{items}</ul>")
+    }
+
+    fn paragraphs(count: usize) -> String {
+        (0..count)
+            .map(|i| format!("<p>paragraph {i} with <strong>bold</strong> text</p>"))
+            .collect()
+    }
+
+    fn table(rows: usize, columns: usize) -> String {
+        let head: String = (0..columns).map(|c| format!("<th>head {c}</th>")).collect();
+        let body: String = (0..rows)
+            .map(|r| {
+                let cells: String = (0..columns)
+                    .map(|c| format!("<td><code>r{r} c{c}</code></td>"))
+                    .collect();
+                format!("<tr>{cells}</tr>")
+            })
+            .collect();
+        format!("<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+    }
+
+    fn open_formatting(count: usize) -> String {
+        (0..count).map(|i| format!("<b a{i}>")).collect()
+    }
+
+    /// F130: every list item closes the previous one, including the
+    /// formatting elements opened in it, and re-creates all of them. The
+    /// previous budget accepted this.
+    fn recreated_in_list_items() -> String {
+        format!("<li>{}{}", open_formatting(128), "<li>x".repeat(1900))
+    }
+
+    /// Formatting elements stay in the parser's list after the paragraph that
+    /// contained them closes, so every following block re-creates all of
+    /// them. This is the most expensive input the budget accepts.
+    fn worst_accepted() -> String {
+        let prefix = format!("<p>{}", open_formatting(8));
+        let blocks = (2048 - prefix.matches('<').count()) / 2;
+        format!("{prefix}{}", "<div>x</div>".repeat(blocks))
+    }
+
+    fn node_count(html: &Html) -> usize {
+        let mut pending: Vec<_> = html.children().collect();
+        let mut count = 0;
+        while let Some(node) = pending.pop() {
+            count += 1;
+            pending.extend(node.children());
+        }
+        count
+    }
+
+    /// The formatted body a timeline item keeps, as `Message::from_event`
+    /// produces it.
+    fn timeline_html(markup: String) -> Option<String> {
+        let mut message = MessageType::Text(TextMessageEventContent::html("plain", markup));
+        super::bound_message_html(&mut message);
+        message.sanitize(super::DEFAULT_SANITIZER_MODE, RemoveReplyFallback::No);
+        let MessageType::Text(text) = message else {
+            unreachable!()
+        };
+        text.formatted.map(|formatted| formatted.body)
+    }
+
+    #[test]
+    fn ordinary_rich_messages_keep_their_formatting() {
+        for markup in [
+            linked_list(65),
+            paragraphs(65),
+            table(30, 5),
+            format!("{}<span data-mx-spoiler>text</span>", "<br />".repeat(130)),
+            format!("<ul>{}</ul>", "<li>line</li>".repeat(200)),
+            format!("<p>{}</p>", "1 < 2 and 3 > 2 ".repeat(200)),
+            format!("{}x{}<br>", "<div>".repeat(64), "</div>".repeat(64)),
+            format!(
+                "{}{}{}",
+                open_formatting(8),
+                "<p>x</p>".repeat(100),
+                "</b>".repeat(8)
+            ),
+            "<b title=\"</b>\">x</b>".repeat(100),
+            "<A HREF=https://example.org/>x</a>".repeat(100),
+            // Small markup is accepted even when it is not strictly nested.
+            "<p>a<p>b<!-- c --><li>d<script>e</script>".to_owned(),
+        ] {
+            assert!(markup_within_budget(&markup), "{markup}");
+        }
+
+        let list = timeline_html(linked_list(65)).unwrap();
+        assert_eq!(list.matches("<a href=").count(), 65);
+        let paragraphs = timeline_html(paragraphs(65)).unwrap();
+        assert_eq!(paragraphs.matches("<strong>bold</strong>").count(), 65);
+        let table = timeline_html(table(30, 5)).unwrap();
+        assert_eq!(table.matches("<td><code>").count(), 150);
+        assert!(table.contains("<th>head 4</th>"));
+    }
+
+    #[test]
+    fn deep_nesting_and_formatting_recreation_stay_out_of_the_parser() {
+        for markup in [
+            // F129: nesting.
+            format!("{}x{}", "<div>".repeat(65), "</div>".repeat(65)),
+            "<i>".repeat(20_000),
+            // F130: open formatting elements re-created in every list item or
+            // paragraph.
+            recreated_in_list_items(),
+            (0..1000).map(|i| format!("<b a{i}><p>")).collect(),
+            format!("{}{}", open_formatting(9), "<p>x</p>".repeat(100)),
+            // End tags that the parser ignores or never sees.
+            "<div><!--</div>-->".repeat(100),
+            "<span><div></span>".repeat(50),
+            "<b title=\"</b>\">x".repeat(100),
+            "<b title=</b>x".repeat(100),
+            format!("{}<textarea><b></b></textarea>", "<p>x</p>".repeat(64)),
+            format!("{}<p>a</>b</p>", "<p>x</p>".repeat(64)),
+            format!("<p>{}</p>", "x".repeat(64_000)),
+        ] {
+            assert!(
+                !markup_within_budget(&markup),
+                "{}",
+                &markup[..markup.len().min(80)]
+            );
+            assert_eq!(timeline_html(markup), None);
+        }
+    }
+
+    #[test]
+    fn bytes_are_counted_in_utf8_as_in_dart() {
+        assert!(markup_within_budget(&"é".repeat(32_000)));
+        assert!(!markup_within_budget(&"é".repeat(32_001)));
+        assert!(markup_within_budget(&"😀".repeat(16_000)));
+        assert!(!markup_within_budget(&"😀".repeat(16_001)));
+    }
+
+    #[test]
+    fn the_most_expensive_accepted_markup_parses_quickly() {
+        let markup = worst_accepted();
+        assert!(markup_within_budget(&markup));
+        assert!(!markup_within_budget(&format!("<i a>{markup}")));
+        let started = Instant::now();
+        let html = Html::parse(&markup);
+        let elapsed = started.elapsed();
+        // Each tag re-creates at most eight formatting elements.
+        let nodes = node_count(&html);
+        assert!(nodes <= 2048 * (8 + 2), "{nodes} nodes");
+        assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
+    }
 
     #[test]
     fn over_budget_markup_keeps_plain_text_only_when_spoilers_are_absent() {
-        assert!(super::markup_within_budget(&format!(
-            "<ul>{}</ul>",
-            "<li>line</li>".repeat(200)
-        )));
-        assert!(super::markup_within_budget(&format!(
-            "{}<span data-mx-spoiler>text</span>",
-            "<br />".repeat(130)
-        )));
-        let tags = "<b></b>".repeat(129);
+        let nested = "<i>".repeat(129);
+        let recreated = recreated_in_list_items();
         for (markup, expected) in [
             (
-                format!("{tags}<span DATA-MX-SPOILER>surprise</span>"),
+                format!("{nested}<span DATA-MX-SPOILER>surprise</span>"),
                 "[Spoiler]",
             ),
-            (tags.clone(), "surprise"),
+            (
+                format!("<span data-mx-spoiler>surprise</span>{recreated}"),
+                "[Spoiler]",
+            ),
+            (nested, "surprise"),
+            (recreated, "surprise"),
         ] {
             let mut message = MessageType::Text(TextMessageEventContent::html("surprise", markup));
             super::bound_message_html(&mut message);

@@ -65,7 +65,12 @@ void main() {
   testWidgets(
     'the plain fallback conceals a spoiler when formatting exceeds the parse budget',
     (tester) async {
-      for (final suffix in ['<br>' * 129, ' ' * 65000]) {
+      for (final suffix in [
+        '<i>' * 129,
+        '<li>${[for (var i = 0; i < 128; i++) '<b a$i>'].join()}${'<li>x' * 1900}',
+        '<br>' * 2049,
+        ' ' * 65000,
+      ]) {
         await showMessage(
           tester,
           body: 'birthday',
@@ -94,6 +99,60 @@ void main() {
       await tester.tap(find.text('[Spoiler — reveal]'));
       await tester.pump();
       expect(paragraph(tester).text.toPlainText(), contains('surprise'));
+    },
+  );
+  testWidgets(
+    'long linked lists, many paragraphs and bot tables keep their formatting',
+    (tester) async {
+      await showMessage(
+        tester,
+        html:
+            '<ul>${[for (var i = 0; i < 65; i++) '<li><a href="https://example.org/$i">item $i</a></li>'].join()}</ul>',
+      );
+      var text = paragraph(tester).text.toPlainText();
+      expect(text, isNot(contains('plain fallback')));
+      expect('• '.allMatches(text), hasLength(65));
+      expect(text, contains('• item 64'));
+      // The renderer links at most 32 targets per message.
+      expect(
+        spans(paragraph(tester).text).where((s) => s.recognizer != null),
+        hasLength(32),
+      );
+
+      await showMessage(
+        tester,
+        html: [
+          for (var i = 0; i < 65; i++)
+            '<p>paragraph $i with <strong>bold</strong> text</p>',
+        ].join(),
+      );
+      text = paragraph(tester).text.toPlainText();
+      expect(text, contains('paragraph 64 with bold text'));
+      expect(
+        spans(paragraph(tester).text).where(
+          (s) => s.text == 'bold' && s.style?.fontWeight == FontWeight.w600,
+        ),
+        hasLength(65),
+      );
+
+      await showMessage(
+        tester,
+        html:
+            '<table><thead><tr>${[for (var c = 0; c < 5; c++) '<th>head $c</th>'].join()}</tr></thead><tbody>'
+            '${[
+              for (var r = 0; r < 30; r++) '<tr>${[for (var c = 0; c < 5; c++) '<td><code>r$r c$c</code></td>'].join()}</tr>',
+            ].join()}'
+            '</tbody></table>',
+      );
+      text = paragraph(tester).text.toPlainText();
+      expect(text, contains('head 4'));
+      expect(text, contains('r29 c4'));
+      expect(text, isNot(contains('Additional formatting omitted')));
+      expect(
+        spans(paragraph(tester).text)
+            .where((s) => s.style?.fontFamily == 'monospace' && s.text != null),
+        hasLength(150),
+      );
     },
   );
 

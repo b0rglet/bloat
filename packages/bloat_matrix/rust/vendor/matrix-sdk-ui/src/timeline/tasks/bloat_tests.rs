@@ -379,3 +379,117 @@ async fn test_bloat_cache_resubscription_retries_transient_errors() {
     assert_eq!(attempts.get(), 3);
     assert_eq!(value, "fresh snapshot");
 }
+
+async fn root_poll_closed(controller: &TimelineController, root: &EventId) -> Option<bool> {
+    controller.items().await.iter().find_map(|item| {
+        let event = item.as_event()?;
+        if event.event_id() != Some(root) {
+            return None;
+        }
+        Some(event.content().as_poll()?.results().end_time.is_some())
+    })
+}
+
+// F016: a poll that is a thread root must close in an open thread timeline.
+// That timeline receives live events only through the thread cache, and the
+// poll end relates to the root, which has no thread relation of its own.
+#[async_test]
+async fn test_bloat_thread_root_poll_end_reaches_thread_timeline() {
+    use matrix_sdk_base::linked_chunk::{ChunkIdentifier, LinkedChunkId, Position, Update};
+
+    let server = MatrixMockServer::new().await;
+    let client = server
+        .client_builder()
+        .on_builder(|builder| {
+            builder.with_threading_support(matrix_sdk_base::ThreadingSupport::Enabled {
+                with_subscriptions: true,
+            })
+        })
+        .build()
+        .await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!thread-poll:bloat.test"))
+        .await;
+    client.event_cache().subscribe().unwrap();
+    let factory = EventFactory::new()
+        .room(room.room_id())
+        .sender(user_id!("@creator:bloat.test"));
+    let root = EventId::parse("$poll-root").unwrap();
+    let poll = factory
+        .poll_start("Up or down?", "Up or down?", vec!["Up", "Down"])
+        .event_id(&root)
+        .into_event();
+    let reply = factory
+        .text_msg("reply")
+        .event_id(&EventId::parse("$poll-reply").unwrap())
+        .in_thread(&root, &root)
+        .into_event();
+    // The thread was loaded to its start, so the root belongs to the thread
+    // timeline as well as to the room.
+    client
+        .event_cache_store()
+        .lock()
+        .await
+        .unwrap()
+        .as_clean()
+        .unwrap()
+        .handle_linked_chunk_updates(
+            LinkedChunkId::Thread(room.room_id(), &root),
+            vec![
+                Update::NewItemsChunk {
+                    previous: None,
+                    new: ChunkIdentifier::new(0),
+                    next: None,
+                },
+                Update::PushItems {
+                    at: Position::new(ChunkIdentifier::new(0), 0),
+                    items: vec![poll.clone(), reply],
+                },
+            ],
+        )
+        .await
+        .unwrap();
+    append(&client, &room, poll).await;
+    let (cache, _owner) = client
+        .event_cache()
+        .thread(room.room_id(), &root)
+        .await
+        .unwrap();
+    let controller = TimelineController::new(
+        room.clone(),
+        &TimelineFocus::Thread {
+            root_event_id: root.clone(),
+        },
+        client.event_cache(),
+        None,
+        None,
+        false,
+        TimelineSettings::default(),
+    )
+    .await
+    .unwrap();
+    let (_, subscriber) = controller.init_with_thread_root(&cache).await.unwrap();
+    assert_eq!(root_poll_closed(&controller, &root).await, Some(false));
+    let task = tokio::spawn(thread_updates_task(subscriber, cache, controller.clone()));
+    append(
+        &client,
+        &room,
+        factory
+            .poll_end("closed", &root)
+            .event_id(&EventId::parse("$poll-end").unwrap())
+            .into_event(),
+    )
+    .await;
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        while root_poll_closed(&controller, &root).await != Some(true) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    task.abort();
+    let _ = task.await;
+    assert!(
+        closed.is_ok(),
+        "the poll end never reached the open thread timeline"
+    );
+}
