@@ -328,6 +328,74 @@ void NotificationFailures() {
   }
   registration.Remove();
 }
+// A scope Bloat drops (a signed-out or removed account) takes its seen markers
+// out of the protected store; other scopes keep theirs.
+void RetiredScopeMarkers() {
+  Registration registration;
+  constexpr auto key = "desktop_services.notifications.seen.v1";
+  MemoryBackend backend;
+  ProtectedStore store(backend);
+  NotificationGate gate;
+  StartupRouter router(gate, true);
+  NotificationShell shell(registration.identity);
+  WindowState state;
+  ProbeWindow window(state);
+  Check(window.Create(L"Scope fixture", {0, 0}, {100, 100}), "create failed");
+  Messenger messenger;
+  WindowsDesktopServices services(&messenger, window.GetHandle(),
+                                  window.GetHandle(), store, gate, router,
+                                  shell);
+  using M = flutter::EncodableMap;
+  using L = flutter::EncodableList;
+  auto bind = [&](L scopes) {
+    messenger.Call(kMethods, "notifications.scopes", true,
+                   M{{V("scopes"), V(std::move(scopes))}});
+  };
+  auto post = [&](const char* owner, const char* marker) {
+    messenger.Call(
+        kMethods, "notifications.post", true,
+        M{{V("identifier"), V(std::string("card-") + owner)},
+          {V("scope"), V(owner)},
+          {V("target"), V("room")},
+          {V("visibilityTarget"), V("room")},
+          {V("marker"), V(marker)},
+          {V("title"), V("Example")},
+          {V("body"), V("Synthetic")},
+          {V("sound"), V(false)},
+          {V("configuration"),
+           V(static_cast<std::int64_t>(gate.configuration()))}});
+  };
+  auto seen = [&] {
+    return DecodeFields(store.Get(key).value(),
+                        NotificationGate::kSeenLimit * 2);
+  };
+  auto has = [](const std::vector<std::string>& fields, const char* value) {
+    return std::find(fields.begin(), fields.end(), value) != fields.end();
+  };
+  bind(L{V("account-a"), V("account-b")});
+  messenger.Call(kMethods, "notifications.configure", true,
+                 M{{V("enabled"), V(true)},
+                   {V("sound"), V(false)},
+                   {V("badge"), V(false)},
+                   {V("clearDelivered"), V(false)}});
+  post("account-a", "event-a");
+  post("account-b", "event-b");
+  Check(has(seen(), "event-a") && has(seen(), "event-b"),
+        "both scopes' markers were not recorded");
+  bind(L{V("account-b")});
+  Check(!has(seen(), "account-a") && !has(seen(), "event-a") &&
+            has(seen(), "event-b"),
+        "a dropped scope's markers stayed in the protected store");
+  post("account-b", "event-b2");
+  Check(!has(seen(), "event-a") && has(seen(), "event-b2"),
+        "a later toast wrote a dropped scope's markers back");
+  // Dropping the last scope through the single-scope call retires it too.
+  messenger.Call(kMethods, "notifications.scope", true,
+                 M{{V("scope"), flutter::EncodableValue()}});
+  Check(!has(seen(), "event-b") && !has(seen(), "event-b2"),
+        "clearing the single scope kept its markers");
+  registration.Remove();
+}
 void Channels() {
   Registration registration;
   for (const bool explicit_dispose : {true, false}) {
@@ -753,6 +821,7 @@ int main() {
     WindowLifecycle();
     Channels();
     NotificationFailures();
+    RetiredScopeMarkers();
     Handlers();
     ForeignShortcut();
   } catch (const std::exception& error) {

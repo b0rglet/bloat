@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <dwmapi.h>
+#include <set>
 #include <flutter/encodable_value.h>
 #include <flutter/event_channel.h>
 #include <flutter/event_stream_handler_functions.h>
@@ -96,6 +97,10 @@ struct WindowsDesktopServices::Impl {
   bool disposed = false, focused = false, sound = false, badge = false;
   std::optional<std::string> scope;
   std::map<std::string, NotificationPost> delivered;
+  // Scopes Bloat bound, and those it has since dropped (a signed-out or
+  // removed account). A dropped scope's seen markers are left out of the
+  // protected store; markers of scopes not yet bound since launch are kept.
+  std::set<std::string> bound, retired;
   Impl(flutter::BinaryMessenger* messenger, void* parent, ProtectedStore& s,
        NotificationGate& g, StartupRouter& r, WindowsShell& sh)
       : window(static_cast<HWND>(parent)),
@@ -116,6 +121,7 @@ struct WindowsDesktopServices::Impl {
   std::string SeenFields() const {
     std::vector<std::string> fields;
     for (const auto& entry : gate.seen()) {
+      if (retired.count(entry.first)) continue;
       fields.push_back(entry.first);
       fields.push_back(entry.second);
     }
@@ -238,15 +244,23 @@ struct WindowsDesktopServices::Impl {
         result->Success(V(static_cast<std::int64_t>(configuration)));
         return;
       } else if (method == "notifications.scope" || method == "notifications.scopes") {
+        std::set<std::string> next;
         if (method == "notifications.scope") {
           const auto& value = Field(a, "scope");
           scope = value.IsNull() ? std::nullopt : std::optional<std::string>(Text(a, "scope"));
           router.BindScope(scope);
+          if (scope) next.insert(*scope);
         } else {
           const auto values = Strings(a, "scopes", 4096);
           scope = values.size() == 1 ? std::optional<std::string>(values.front()) : std::nullopt;
-          router.BindScopes(std::set<std::string>(values.begin(), values.end()));
+          next = std::set<std::string>(values.begin(), values.end());
+          router.BindScopes(next);
         }
+        bool dropped = false;
+        for (const auto& owner : bound)
+          if (!next.count(owner)) dropped |= retired.insert(owner).second;
+        for (const auto& owner : next) retired.erase(owner);
+        bound = std::move(next);
         for (auto i = delivered.begin(); i != delivered.end();) {
           if (!gate.HasScope(i->second.scope)) {
             shell.Remove(i->first);
@@ -254,7 +268,12 @@ struct WindowsDesktopServices::Impl {
           } else
             ++i;
         }
-        PersistDelivered();
+        // A dropped scope's seen markers leave the protected store with its
+        // delivered toasts, in one transaction.
+        if (dropped)
+          PersistSeenAndDelivered();
+        else
+          PersistDelivered();
         if (method == "notifications.scope") shell.Badge(0);
         Emit(M{{V("type"), V("actionsAvailable")}, {V("newAction"), V(false)}});
       } else if (method == "notifications.configureScope") {
