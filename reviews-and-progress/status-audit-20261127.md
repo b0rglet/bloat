@@ -1,11 +1,11 @@
 # Project review follow-up on the Apple platforms
 
-Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The [machine-readable tracker](findings.json) retains all 180 original IDs.
+Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The completed nine-target native lock is in `021ebb04c2460887a24eddc26776b80fee9b8f95`. The [machine-readable tracker](findings.json) retains all 180 original IDs.
 
 | Disposition | Findings |
 | --- | ---: |
-| Fixed | 166 |
-| Partial | 5 |
+| Fixed | 167 |
+| Partial | 4 |
 | Open | 5 |
 | Unconfirmed | 0 |
 | Withdrawn | 3 |
@@ -21,6 +21,7 @@ The host ran macOS 27.2.1 on Apple Silicon, Flutter 3.50.1, Rust 1.99.1 and Xcod
 - The main Rust suite passed 215 tests. Its default run excluded four opt-in cases, including the large release benchmark and fixture-only process entry points. A separate two-device encrypted Matrix round trip passed. The standalone patched Ruma suite passed 265 tests. All seven SDK patches reconstructed the vendored sources from pinned archives.
 - The normal desktop check reached all four shared test packages and the native host fixtures. A macOS process-exit check took 690 ms during concurrent compiles, above its 250 ms limit. The same check subsequently passed with the original limit. The first Flutter run also exposed a clipboard failure and a stale test fixture for thread capacity; the corrected 55 targeted tests and all 1,616 app tests passed.
 - The complete repository check passed across the original run and the resumed macOS-through-tooling stages, including the Glass showcase, native storage, Clippy, Rust tests, SDK patch reconstruction, license inventory and developer tooling.
+- All 731 native source and verifier inputs matched the independent checkout by hash and executable flag. The normal Dart native-asset hook rebuilt the Apple Silicon library with the final combined lock, then passed all five transport tests, including ABI rejection, stream cancellation and isolate teardown.
 
 ### Reproducing the focused checks
 
@@ -37,22 +38,20 @@ The [native FFI guide](../docs/native-ffi.md) describes the pinned build and ind
 | Target | Independently verified SHA-256 |
 | --- | --- |
 | `aarch64-apple-darwin` | `2ebf8a599dfc2f93d20d7dbd3318f3aedca9325499a77b48c3311461a527dbf1` |
-| `x86_64-apple-darwin` | Pending |
+| `x86_64-apple-darwin` | `8726fe79d74bcfb058d2fd305012b82a6efee67e6926cbe9a3df92516ff4ad29` |
 | `aarch64-apple-ios` | `42aa917b8d5ccaa392d6812507934c71b1ed03dbde8749a24dc37211046ef47c` |
 | `aarch64-apple-ios-sim` | `fd0734316f09848253a8c7d7542ff7f39e331f896022fa8dc0cabab8943c3898` |
 | `x86_64-apple-ios` | `62b877384d27548cab69fb25f1d1c43d6c6d43e799c34ec80923cd6e2a363440` |
-| `x86_64-unknown-linux-gnu` | Pending |
-| `aarch64-unknown-linux-gnu` | Pending |
-| `x86_64-pc-windows-msvc` | Pending |
-| `aarch64-pc-windows-msvc` | Pending |
+| `x86_64-unknown-linux-gnu` | `1b667c7033c9afbe7b6f73dac71ba317790e6866e58be59c3949873c291cbc60` |
+| `aarch64-unknown-linux-gnu` | `83c0c069cfa790ea1e3a186740890edf4bf6b568af03ab6e0dcd4e98533e94eb` |
+| `x86_64-pc-windows-msvc` | `49e9caf9511981b70ee21c71af1b353276d06247bf785aa539766329a5eaaaa8` |
+| `aarch64-pc-windows-msvc` | `82deb829f94d5e7411b2dae2d1b36fd14b4d9a4ba7f1c14e64c7a07908df5c63` |
 
 ### Windows and Linux handoff
 
 - **Windows and Linux** should exercise the shared fixes on real hosts, particularly F019 (close and reopen an encrypted index with a live search cursor), F028/F169/F176 (cross-device reads, thread polls and restored unread badges), and F150/F170 (search across versions and durable attachment queueing). Windows should also check the packaged icon in Explorer. The [Windows guide](../docs/windows-support.md) and [Linux guide](../docs/linux-support.md) describe the native acceptance paths.
 - **Linux** still owns F072, F073, F077, F078, F079, F096, F100 and F101. The rows below describe the outstanding platform behavior and give the original source locations.
 - **iOS F064** has one remaining server-side limitation. Local removal can queue pusher withdrawal while offline, but the homeserver needs valid credentials to process it. Bloat retries when the same account and homeserver authenticate again.
-
-For any target marked pending, the previous reference can reject a correct new build. To begin native validation now, use a local checkout of this review branch. From `packages/bloat_matrix`, run `dart tool/update_native_lock.dart TARGET`, followed by `dart tool/verify_native.dart TARGET`, replacing `TARGET` with the target triple above. Compare the independently verified digest with the follow-up lock when it arrives. Leave verification enabled for the app build.
 
 ## Previously unconfirmed findings at the review baseline
 
@@ -215,7 +214,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F125 | tantivy directory sync is a no-op on Windows | Fixed | The search patch notes now document that Windows directory sync is a no-op in the pinned Tantivy version. The resolution corrects the durability claim; it adds no native directory flush. [BLOAT-PATCH.md:25](../packages/bloat_matrix/rust/vendor/matrix-sdk-search/BLOAT-PATCH.md#L25) |
 | F126 | verify_native may not recompile on Apple targets | Withdrawn | The Apple build path creates fresh source and Cargo target directories. Independent invocations compile in different temporary directories. [native_build.dart:253](../packages/bloat_matrix/tool/native_build.dart#L253) |
 | F127 | Rows written by an earlier build that the SDK cannot read back still break loads and indexing | Fixed | The SDK store envelope retains the raw event representation. Search catch-up handles a retained row individually so incompatible historical rows no longer stop the whole batch. [search.rs:427](../packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs#L427) |
-| F128 | Native lock entries are stale for seven targets after the F002 fix | Partial | Independent source builds matched the checked-in SHA-256 for 4 of nine targets. References for the remaining targets in dnix.lock still belong to the previous native build. Their independent rebuilds are outstanding; use the target-specific handoff below. [dnix.lock](../packages/bloat_matrix/dnix.lock#L2) |
+| F128 | Native lock entries are stale for seven targets after the F002 fix | Fixed | Independent source builds matched the checked-in SHA-256 for 9 of nine targets. All nine entries in dnix.lock now describe the reviewed source. [dnix.lock](../packages/bloat_matrix/dnix.lock#L2) |
 | F129 | A crafted formatted body overflows the stack in the SDK's HTML sanitizer and kills the app | Fixed | Timeline messages, replacements and notifications all apply the markup budget before their sanitizer calls. In pinned ruma-events 0.35.2 the sanitizer operates only on text, notice and emote, the exact three variants the guard covers. The original unbounded-input path is absent. [lib.rs](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs#L44) |
 | F130 | A crafted formatted body makes the SDK's HTML sanitizer run for tens of seconds | Fixed | The same three call sites discard formatting that exceeds either the byte or markup limit before parsing. Inputs of the scale in the original report cannot reach that parser on these paths. This establishes the fix for the reported mechanism, without making a frame-time guarantee. [lib.rs](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs#L44) |
 | F131 | Formatted-body HTML is parsed on the UI thread with no budget on the parse | Fixed | The Dart renderer gates parsing on a bounded formatted body and markup count. Over-budget formatting uses a fallback; F146 covers its presentation consequence. [message_text.dart:430](../apps/bloat/lib/features/timeline/message_text.dart#L430) |

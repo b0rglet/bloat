@@ -95,11 +95,12 @@
       "host": "Apple Silicon macOS with an iPhone 17e simulator. See the dated status audit for the platform and notification limits.",
       "notes": "status-audit-20261127.md",
       "counts": {
-        "fixed": 166,
+        "fixed": 167,
         "invalid": 3,
-        "open": 10,
+        "open": 9,
         "wontfix": 1
-      }
+      },
+      "native_lock_commit": "021ebb04c2460887a24eddc26776b80fee9b8f95"
     },
     "previous_verification": {
       "date": "2026-11-26",
@@ -7949,15 +7950,15 @@
       "evidence": "read",
       "evidence_note": "Follows from the documented rule that shared Rust input changes require every target to be rebuilt and verified. Third pass: read native_build.dart, wsl_build.dart, update_native_lock.dart and the build hook, and compared the working-tree lock with HEAD: only the two Windows hashes changed, and both differ from their previous values.",
       "verification": {
-        "commit": "8abda4d89d5212b3d12f344c00b96aed1cb83f44",
+        "commit": "021ebb04c2460887a24eddc26776b80fee9b8f95",
         "date": "2026-11-27",
-        "verdict": "corrected",
+        "verdict": "fixed",
         "method": "Targeted regression and full-suite verification",
-        "note": "Independent source builds matched the checked-in SHA-256 for 4 of nine targets. References for the remaining targets in dnix.lock still belong to the previous native build. Their independent rebuilds are outstanding; use the target-specific handoff below."
+        "note": "Independent source builds matched the checked-in SHA-256 for 9 of nine targets. All nine entries in dnix.lock now describe the reviewed source."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Independent source builds matched the checked-in SHA-256 for 4 of nine targets. References for the remaining targets in dnix.lock still belong to the previous native build. Their independent rebuilds are outstanding; use the target-specific handoff below.",
+      "status": "fixed",
+      "fixed_in": "021ebb04c2460887a24eddc26776b80fee9b8f95",
+      "resolution": "Independent source builds matched the checked-in SHA-256 for 9 of nine targets. All nine entries in dnix.lock now describe the reviewed source.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -7988,6 +7989,11 @@
           "date": "2026-11-27",
           "by": "Apple review follow-up",
           "note": "Previous verification at d470185d96737b35bdf250f0369efe807c8337a8: The original review lock changed two Windows entries after the SDK patch and left seven entries untouched. Rebuilt all nine target libraries from the combined source and updated release a2e67f22a359. Independent source builds and SHA-256 comparison against the final lock passed for every target. The Windows and Linux artifacts were cross-built on Apple Silicon. Application runtime checks on those desktops remain with their host reviewers."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Apple review follow-up",
+          "note": "The early handoff at 39a1cce recorded four independently verified Apple target hashes. Independent rebuilds of the remaining five subsequently matched their references."
         }
       ],
       "updated": "2026-11-27",
@@ -8005,7 +8011,7 @@
         "packages/bloat_matrix/tool/wsl_build.dart:32",
         "packages/bloat_matrix/tool/native_build.dart:346"
       ],
-      "where_commit": "8abda4d89d5212b3d12f344c00b96aed1cb83f44",
+      "where_commit": "021ebb04c2460887a24eddc26776b80fee9b8f95",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
