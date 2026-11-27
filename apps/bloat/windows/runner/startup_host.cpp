@@ -89,9 +89,17 @@ std::optional<desktop_services::HandoffStatus> StartupHost::Start(
   store_ = std::make_unique<ProtectedStore>(*owner_);
   if (identity_)
     owner_->MigrateLegacy(LegacyRoot() + L"\\flutter_secure_storage.dat");
+  // Notification markers and delivery records live in their own protected
+  // store, written off the platform thread, not in the credential vault.
+  const auto state_directory = owner_->PrivateDirectory(L"notifications");
+  notification_state_ = std::make_unique<NotificationState>([state_directory] {
+    auto backend = std::make_unique<WindowsStoreBackend>(state_directory);
+    backend->ClaimPrimaryInstance();
+    return backend;
+  });
+  MoveNotificationState();
   std::vector<NotificationGate::SeenMarker> seen;
-  if (const auto saved =
-          store_->Get("desktop_services.notifications.seen.v1")) {
+  if (const auto saved = notification_state_->seen()) {
     const auto fields = DecodeFields(*saved, NotificationGate::kSeenLimit * 2);
     if (fields.size() % 2) throw StoreFailure(StoreError::kCorrupt);
     for (std::size_t i = 0; i < fields.size(); i += 2)
@@ -107,6 +115,22 @@ std::optional<desktop_services::HandoffStatus> StartupHost::Start(
   if (Receive(activation) != ActivationResult::kAccepted)
     return HandoffStatus::kUnavailable;
   return std::nullopt;
+}
+// Notification state used to live in the credential vault, which every toast
+// then rewrote. Copy it to its own store once, then remove it from the vault.
+// If the copy cannot be written, the vault keeps it and the next launch tries
+// again; the copy is never replaced by older vault values.
+void StartupHost::MoveNotificationState() {
+  using desktop_services::NotificationState;
+  const auto seen = store_->Get(NotificationState::kSeen);
+  const auto delivered = store_->Get(NotificationState::kDelivered);
+  if (!seen && !delivered) return;
+  if (!notification_state_->seen() && !notification_state_->delivered()) {
+    notification_state_->Save(seen, delivered);
+    if (!notification_state_->Flush()) return;
+  }
+  store_->Erase(NotificationState::kSeen);
+  store_->Erase(NotificationState::kDelivered);
 }
 desktop_services::ActivationResult StartupHost::Receive(
     const desktop_services::Activation& value) {

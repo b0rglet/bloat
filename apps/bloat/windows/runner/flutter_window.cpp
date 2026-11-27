@@ -31,7 +31,8 @@ bool FlutterWindow::OnCreate() {
     desktop_ = std::make_unique<desktop_services::WindowsDesktopServices>(
         flutter_controller_->engine()->messenger(), GetHandle(),
         flutter_controller_->view()->GetNativeWindow(), startup_->store(),
-        startup_->notifications(), startup_->router(), startup_->shell());
+        startup_->notification_state(), startup_->notifications(),
+        startup_->router(), startup_->shell());
     startup_->on_poll = [this] { desktop_->Poll(); };
     startup_->on_actions = [this](bool new_action) { desktop_->ActionsAvailable(new_action); };
     startup_->on_quit = [this] { desktop_->BeginQuit(); };

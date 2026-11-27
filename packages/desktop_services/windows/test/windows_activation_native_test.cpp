@@ -5,6 +5,7 @@
 #include <objbase.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include "../desktop_codec.h"
 #include "../windows_activation.h"
 #include "../windows_store.h"
 #include "../../../../apps/bloat/windows/runner/startup_host.h"
@@ -296,6 +297,45 @@ int wmain(int argc, wchar_t** argv) {
       Check(wakeups == 1 && resumed.size() == 1 && resumed[0].marker == "synthetic",
             "cancelled quit did not wake the app's preserved notification queue");
       host.on_actions = nullptr;
+    }
+    {
+      // Notification markers and delivery records that an earlier version
+      // kept in the credential vault move to their own store once, leave the
+      // vault, and are loaded from the new store after a restart.
+      const auto notes_root = std::filesystem::path(root.wstring() + L"-notes");
+      constexpr auto seen_key = "desktop_services.notifications.seen.v1";
+      constexpr auto delivered_key =
+          "desktop_services.notifications.delivered.v1";
+      const auto seen = EncodeFields({"account", "event-1"});
+      const auto delivered =
+          EncodeFields({"card", "account", "room", "event-1"});
+      const auto later = EncodeFields({"account", "event-2"});
+      {
+        WindowsStoreBackend owner(notes_root.wstring());
+        owner.ClaimPrimaryInstance();
+        ProtectedStore(owner).PutAll({{seen_key, seen}, {delivered_key, delivered}});
+      }
+      {
+        bloat::StartupHost host(notes_root.wstring(), name + L"-notes");
+        Check(!host.Start(Show()), "notification state host failed to become primary");
+        Check(host.notification_state().seen() == seen &&
+                  host.notification_state().delivered() == delivered,
+              "notification state was not moved out of the vault");
+        Check(!host.store().Get(seen_key) && !host.store().Get(delivered_key),
+              "the credential vault kept notification state");
+        Check(host.notifications().seen().size() == 1,
+              "moved seen markers did not reach the notification gate");
+        host.notification_state().Save(later, std::nullopt);
+      }
+      {
+        bloat::StartupHost host(notes_root.wstring(), name + L"-notes");
+        Check(!host.Start(Show()), "notification state host failed to restart");
+        Check(host.notification_state().seen() == later &&
+                  host.notification_state().delivered() == delivered &&
+                  !host.store().Get(seen_key),
+              "notification state did not survive a restart in its own store");
+      }
+      std::filesystem::remove_all(notes_root);
     }
     {
       // Where an account's SDK store lives: an existing store in the legacy

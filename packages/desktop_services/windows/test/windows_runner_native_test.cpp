@@ -170,6 +170,27 @@ class EmptyBackend final : public ProtectedStoreBackend {
   StoreBytes Unprotect(const StoreBytes&) override { throw 1; }
   void Publish(const StoreBytes&) override { throw 1; }
 };
+// Lets a NotificationState, which owns its backend on its worker thread, write
+// to a fixture backend that the test inspects after NotificationState::Flush.
+class SharedBackend final : public ProtectedStoreBackend {
+ public:
+  explicit SharedBackend(ProtectedStoreBackend& target) : target_(target) {}
+  std::unique_ptr<StoreLease> Acquire() override { return target_.Acquire(); }
+  std::optional<StoreBytes> Read() override { return target_.Read(); }
+  StoreBytes Protect(const StoreBytes& bytes) override {
+    return target_.Protect(bytes);
+  }
+  StoreBytes Unprotect(const StoreBytes& bytes) override {
+    return target_.Unprotect(bytes);
+  }
+  void Publish(const StoreBytes& bytes) override { target_.Publish(bytes); }
+
+ private:
+  ProtectedStoreBackend& target_;
+};
+NotificationState::Backend SharedWith(ProtectedStoreBackend& backend) {
+  return [&backend] { return std::make_unique<SharedBackend>(backend); };
+}
 struct Registration {
   WindowsIdentity identity;
   bool removed = false;
@@ -205,6 +226,10 @@ class MemoryBackend final : public ProtectedStoreBackend {
  public:
   std::optional<StoreBytes> committed;
   int publications = 0, fail_at = 0;
+  // Fails every publication until cleared. NotificationState writes from its
+  // worker thread; the fixture changes this only around Save and Flush, which
+  // order it with that thread.
+  bool fail_all = false;
   std::unique_ptr<StoreLease> Acquire() override {
     return std::make_unique<StoreLease>();
   }
@@ -212,7 +237,8 @@ class MemoryBackend final : public ProtectedStoreBackend {
   StoreBytes Protect(const StoreBytes& bytes) override { return bytes; }
   StoreBytes Unprotect(const StoreBytes& bytes) override { return bytes; }
   void Publish(const StoreBytes& bytes) override {
-    if (++publications == fail_at) throw StoreFailure(StoreError::kUnavailable);
+    if (fail_all || ++publications == fail_at)
+      throw StoreFailure(StoreError::kUnavailable);
     committed = bytes;
   }
 };
@@ -252,6 +278,7 @@ void NotificationFailures() {
     MemoryBackend backend;
     ProtectedStore store(backend);
     store.Put(key, EncodeFields(old_fields));
+    NotificationState records(SharedWith(backend));
     NotificationGate gate;
     StartupRouter router(gate, true);
     NotificationShell shell(registration.identity);
@@ -262,8 +289,8 @@ void NotificationFailures() {
           "create failed");
     Messenger messenger;
     WindowsDesktopServices services(&messenger, window.GetHandle(),
-                                    window.GetHandle(), store, gate, router,
-                                    shell);
+                                    window.GetHandle(), store, records, gate,
+                                    router, shell);
     using M = flutter::EncodableMap;
     using L = flutter::EncodableList;
     messenger.Call(kMethods, "notifications.scope", true,
@@ -276,11 +303,14 @@ void NotificationFailures() {
     shell.fail_prepare = fault == "prepare";
     shell.fail_show = fault == "show";
     shell.fail_remove = fault == "remove";
-    // A submitted toast commits its seen marker and its delivery metadata in
-    // one publication; fail that one.
-    if (fault == "persist") backend.fail_at = backend.publications + 1;
+    Check(records.Flush(), "earlier notification state was not written");
+    // A submitted toast queues its seen marker and its delivery metadata for
+    // one publication off the platform thread; fail it. The toast is shown
+    // regardless and the write is tried again.
+    backend.fail_all = fault == "persist";
     const auto publications = backend.publications;
-    messenger.Call(kMethods, "notifications.post", fault == "success",
+    messenger.Call(kMethods, "notifications.post",
+                   fault == "success" || fault == "persist",
                    M{{V("identifier"), V("card")},
                      {V("scope"), V("scope")},
                      {V("target"), V("room")},
@@ -291,9 +321,21 @@ void NotificationFailures() {
                      {V("sound"), V(false)},
                      {V("configuration"),
                       V(static_cast<std::int64_t>(gate.configuration()))}});
+    const bool written = records.Flush();
+    if (fault == "persist") {
+      Check(!written && shell.visible.at("card").marker == "new",
+            "a failed state write stopped the toast or was not reported");
+      Check(DecodeFields(store.Get(key).value(), 4) == old_fields,
+            "a failed state write changed the store");
+      backend.fail_all = false;
+      Check(records.Flush(), "a failed state write was not tried again");
+    } else {
+      Check(written, "notification state was not written");
+    }
     const auto persisted = DecodeFields(store.Get(key).value(), 4);
-    // The marker is durable after every outcome, so a restart cannot announce
-    // the event again; a toast that reached submission cost one publication.
+    // The marker is recorded after every outcome, so a restart cannot
+    // announce the event again; a toast that reached submission cost one
+    // publication.
     const auto seen = DecodeFields(
         store.Get("desktop_services.notifications.seen.v1").value(),
         NotificationGate::kSeenLimit * 2);
@@ -310,7 +352,7 @@ void NotificationFailures() {
           kMethods, "notifications.markViewed", true,
           M{{V("target"), V("room")}, {V("markers"), V(L{V("old")})}});
       Check(shell.visible.empty(), "previous marker no longer clears its card");
-    } else if (fault == "success") {
+    } else if (fault == "success" || fault == "persist") {
       Check(
           shell.visible.at("card").marker == "new" && persisted.back() == "new",
           "replacement was not recorded");
@@ -325,7 +367,7 @@ void NotificationFailures() {
       Check(shell.visible.empty(), "new read did not remove replacement");
     } else {
       Check(shell.visible.empty(), "failed replacement stranded an older card");
-      Check(persisted.back() == (fault == "persist" ? "old" : "new"),
+      Check(persisted.back() == "new",
             "delivery metadata did not follow its storage transaction");
     }
   }
@@ -338,6 +380,7 @@ void RetiredScopeMarkers() {
   constexpr auto key = "desktop_services.notifications.seen.v1";
   MemoryBackend backend;
   ProtectedStore store(backend);
+  NotificationState records(SharedWith(backend));
   NotificationGate gate;
   StartupRouter router(gate, true);
   NotificationShell shell(registration.identity);
@@ -346,8 +389,8 @@ void RetiredScopeMarkers() {
   Check(window.Create(L"Scope fixture", {0, 0}, {100, 100}), "create failed");
   Messenger messenger;
   WindowsDesktopServices services(&messenger, window.GetHandle(),
-                                  window.GetHandle(), store, gate, router,
-                                  shell);
+                                  window.GetHandle(), store, records, gate,
+                                  router, shell);
   using M = flutter::EncodableMap;
   using L = flutter::EncodableList;
   auto bind = [&](L scopes) {
@@ -369,6 +412,7 @@ void RetiredScopeMarkers() {
            V(static_cast<std::int64_t>(gate.configuration()))}});
   };
   auto seen = [&] {
+    Check(records.Flush(), "notification state was not written");
     return DecodeFields(store.Get(key).value(),
                         NotificationGate::kSeenLimit * 2);
   };
@@ -401,10 +445,14 @@ void RetiredScopeMarkers() {
 }
 // A title or body over the toast budget, such as a long room name with the
 // router's " - <user id>" suffix, is shortened and delivered, not refused.
+// Toasts also never write the credential vault: here it fails every write,
+// and the markers land in the notification store.
 void LongNotificationText() {
   Registration registration;
+  EmptyBackend vault;
+  ProtectedStore store(vault);
   MemoryBackend backend;
-  ProtectedStore store(backend);
+  NotificationState records(SharedWith(backend));
   NotificationGate gate;
   StartupRouter router(gate, true);
   NotificationShell shell(registration.identity);
@@ -414,8 +462,8 @@ void LongNotificationText() {
         "create failed");
   Messenger messenger;
   WindowsDesktopServices services(&messenger, window.GetHandle(),
-                                  window.GetHandle(), store, gate, router,
-                                  shell);
+                                  window.GetHandle(), store, records, gate,
+                                  router, shell);
   using M = flutter::EncodableMap;
   messenger.Call(kMethods, "notifications.scope", true,
                  M{{V("scope"), V("scope")}});
@@ -439,6 +487,14 @@ void LongNotificationText() {
                    {V("configuration"),
                     V(static_cast<std::int64_t>(gate.configuration()))}});
   Check(shell.visible.count("card") == 1, "a long title was not delivered");
+  Check(records.Flush(), "notification state was not written");
+  {
+    ProtectedStore notes(backend);
+    const auto seen = notes.Get("desktop_services.notifications.seen.v1");
+    Check(seen && seen->find("event") != std::string::npos &&
+              notes.Get("desktop_services.notifications.delivered.v1"),
+          "a toast's state did not reach the notification store");
+  }
   Check(shell.last_title.size() <= 8192 && shell.last_body.size() <= 8192,
         "long notification text was not shortened");
   Check(shell.last_title.compare(0, 8180, title, 0, 8180) == 0 &&
@@ -464,6 +520,7 @@ void Channels() {
   for (const bool explicit_dispose : {true, false}) {
     EmptyBackend backend;
     ProtectedStore store(backend);
+    NotificationState records(SharedWith(backend));
     NotificationGate gate;
     StartupRouter router(gate, true);
     WindowsShell shell(registration.identity, nullptr);
@@ -474,8 +531,8 @@ void Channels() {
     Messenger messenger;
     {
       WindowsDesktopServices services(&messenger, window.GetHandle(),
-                                      window.GetHandle(), store, gate, router,
-                                      shell);
+                                      window.GetHandle(), store, records, gate,
+                                      router, shell);
       messenger.Call(kMethods, "notifications.settings");
       messenger.Call(kEvents, "listen");
       Check(messenger.events > 0 && messenger.ended == 0, "listen failed");
@@ -498,6 +555,8 @@ void Channels() {
     }
     Check(messenger.ended == 1 && messenger.handlers.empty(),
           "adapter teardown left a stream or callback registered");
+    // The empty backend fails any write, so this also checks none was queued.
+    Check(records.Flush(), "the channel fixture wrote notification state");
   }
   registration.Remove();
 }
@@ -575,6 +634,7 @@ void Handlers() {
   Registration registration;
   MemoryBackend backend;
   ProtectedStore store(backend);
+  NotificationState records(SharedWith(backend));
   NotificationGate gate;
   StartupRouter router(gate, true);
   NotificationShell shell(registration.identity);
@@ -583,8 +643,8 @@ void Handlers() {
   Check(window.Create(L"Handler fixture", {0, 0}, {100, 100}), "create failed");
   Messenger messenger;
   WindowsDesktopServices services(&messenger, window.GetHandle(),
-                                  window.GetHandle(), store, gate, router,
-                                  shell);
+                                  window.GetHandle(), store, records, gate,
+                                  router, shell);
   router.EngineReady();
   auto call = [&](const char* method, const M& arguments = {}) {
     return messenger.Invoke(method, arguments);

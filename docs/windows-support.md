@@ -111,17 +111,24 @@ long paths, disk-full conditions and SQLite/WAL behavior need native validation.
 Notification posts use the existing bounded `NotificationGate`. App preferences
 and Matrix policy decide whether to post; the adapter checks the current scope,
 configuration, focused view and read markers before the OS call. Seen markers
-and replacement metadata are DPAPI-protected. They contain opaque IDs, not
-preview text. Toast launch arguments contain only opaque routing data. Title and
-body are escaped for XML; silent delivery is explicit. A successful method reply
+and replacement metadata are DPAPI-protected in a store of their own under the
+private `notifications` directory, not in the credential vault, and are written
+by a worker thread so that a toast never waits for that write; values from an
+older version's vault move there on first launch. A failed write is retried with
+the next change and at exit. If Bloat is killed between a toast and its write,
+that event can be announced once more after a restart. They contain opaque IDs,
+not preview text. Toast launch arguments contain only opaque routing data. Title
+and body are escaped for XML, and either one over 8192 UTF-8 bytes is shortened
+at a character boundary with an ellipsis; silent delivery is explicit. A
+successful method reply
 means the OS API accepted the toast, not that a banner or sound was observed.
 Delivered cards use stable tags; removing an older read marker preserves a newer
 replacement. Completed and failed delivery attempts release their pending queue
 slots without clearing seen markers or a newer replacement. Replacement metadata
 is committed after toast preparation, with the previous card removed before
 assigning the new marker. Preparation/removal failures retain the previous
-record; a later storage/submission failure cannot strand an older card under a
-new marker. The final scope, read and privacy check runs after WinRT toast
+record; a later submission failure cannot strand an older card under a new
+marker. The final scope, read and privacy check runs after WinRT toast
 preparation, immediately before submission. Taskbar overlays retain the current
 count until the shell reports
 that its button exists, and are reapplied after Explorer recreates it.

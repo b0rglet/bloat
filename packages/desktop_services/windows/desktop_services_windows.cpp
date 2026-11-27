@@ -87,12 +87,11 @@ bool CopyImage(HWND window, const M& args) {
   if (!written) GlobalFree(storage);
   return written;
 }
-constexpr auto kSeen = "desktop_services.notifications.seen.v1";
-constexpr auto kDelivered = "desktop_services.notifications.delivered.v1";
 }  // namespace
 struct WindowsDesktopServices::Impl {
   HWND window;
   ProtectedStore& store;
+  NotificationState& state;
   NotificationGate& gate;
   StartupRouter& router;
   WindowsShell& shell;
@@ -109,9 +108,11 @@ struct WindowsDesktopServices::Impl {
   // protected store; markers of scopes not yet bound since launch are kept.
   std::set<std::string> bound, retired;
   Impl(flutter::BinaryMessenger* messenger, void* parent, ProtectedStore& s,
-       NotificationGate& g, StartupRouter& r, WindowsShell& sh)
+       NotificationState& n, NotificationGate& g, StartupRouter& r,
+       WindowsShell& sh)
       : window(static_cast<HWND>(parent)),
         store(s),
+        state(n),
         gate(g),
         router(r),
         shell(sh),
@@ -142,14 +143,11 @@ struct WindowsDesktopServices::Impl {
     }
     return EncodeFields(fields);
   }
-  void PersistSeen() { store.Put(kSeen, SeenFields()); }
-  void PersistDelivered() { store.Put(kDelivered, DeliveredFields()); }
-  // A submitted toast records its seen marker and its delivery metadata in
-  // one store transaction. Each transaction reloads, re-protects and flushes
-  // the whole protected store on the platform thread.
-  void PersistSeenAndDelivered() {
-    store.PutAll({{kSeen, SeenFields()}, {kDelivered, DeliveredFields()}});
-  }
+  // Notification state is written by NotificationState's worker thread, in a
+  // store of its own; these calls only queue the newest values.
+  void PersistSeen() { state.Save(SeenFields(), std::nullopt); }
+  void PersistDelivered() { state.Save(std::nullopt, DeliveredFields()); }
+  void PersistSeenAndDelivered() { state.Save(SeenFields(), DeliveredFields()); }
   void Clear() {
     shell.Clear();
     delivered.clear();
@@ -311,10 +309,11 @@ struct WindowsDesktopServices::Impl {
             if (ticket) gate.Finish(*ticket);
           }
         } attempt{gate, ticket};
-        // The marker must be durable before a toast can appear, so that a
-        // restart does not announce the same event again. A toast that is
-        // submitted commits it together with its delivery metadata; every
-        // other outcome commits it alone.
+        // The marker is recorded before a toast can appear, so that a restart
+        // does not announce the same event again. A toast that is submitted
+        // queues it together with its delivery metadata; every other outcome
+        // queues it alone. NotificationState writes it off this thread, so a
+        // process killed in that moment can announce the event once more.
         bool seen_saved = false;
         bool posted = false;
         try {
@@ -559,11 +558,11 @@ struct WindowsDesktopServices::Impl {
 };
 WindowsDesktopServices::WindowsDesktopServices(
     flutter::BinaryMessenger* messenger, void* parent, void* view,
-    ProtectedStore& store, NotificationGate& gate, StartupRouter& router,
-    WindowsShell& shell)
-    : impl_(std::make_unique<Impl>(messenger, parent, store, gate, router,
-                                   shell)) {
-  if (const auto saved = store.Get(kDelivered)) {
+    ProtectedStore& store, NotificationState& state, NotificationGate& gate,
+    StartupRouter& router, WindowsShell& shell)
+    : impl_(std::make_unique<Impl>(messenger, parent, store, state, gate,
+                                   router, shell)) {
+  if (const auto saved = state.delivered()) {
     const auto fields =
         DecodeFields(*saved, NotificationGate::kPendingLimit * 4);
     if (fields.size() % 4) throw StoreFailure(StoreError::kCorrupt);

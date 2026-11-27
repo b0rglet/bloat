@@ -4,7 +4,7 @@ project(desktop_services_windows_startup LANGUAGES CXX)
 add_library(desktop_services_windows_startup STATIC
   ../common/notification_gate.cpp protected_store.cpp windows_store.cpp
   startup_router.cpp windows_activation.cpp desktop_codec.cpp windows_shell.cpp
-  windows_files.cpp windows_data_transfer.cpp)
+  windows_files.cpp windows_data_transfer.cpp notification_state.cpp)
 target_compile_features(desktop_services_windows_startup PUBLIC cxx_std_20)
 target_compile_options(desktop_services_windows_startup PRIVATE /W4 /WX /EHsc)
 target_compile_definitions(desktop_services_windows_startup PUBLIC NOMINMAX)

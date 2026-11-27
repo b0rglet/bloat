@@ -2,6 +2,7 @@
 #define BLOAT_WINDOWS_STARTUP_HOST_H_
 #include <stdexcept>
 #include <vector>
+#include "notification_state.h"
 #include "windows_activation.h"
 #include "windows_shell.h"
 #include "windows_store.h"
@@ -40,6 +41,9 @@ class StartupHost {
   void* WaitEvent() const;
   std::uint32_t WaitMilliseconds() const;
   desktop_services::ProtectedStore& store() { return *store_; }
+  desktop_services::NotificationState& notification_state() {
+    return *notification_state_;
+  }
   desktop_services::NotificationGate& notifications() {
     return *notifications_;
   }
@@ -56,11 +60,14 @@ class StartupHost {
   desktop_services::ActivationResult Receive(
       const desktop_services::Activation& activation);
   std::wstring LegacyRoot() const;
+  void MoveNotificationState();
   std::wstring directory_, namespace_, legacy_;
   // Reverse destruction keeps the lease until router and pipe teardown finish.
   std::unique_ptr<desktop_services::WindowsStoreBackend> owner_;
   std::unique_ptr<desktop_services::StoreLease> application_files_;
   std::unique_ptr<desktop_services::ProtectedStore> store_;
+  // Writes its last queued values when destroyed, before the lease goes.
+  std::unique_ptr<desktop_services::NotificationState> notification_state_;
   std::unique_ptr<desktop_services::NotificationGate> notifications_;
   std::unique_ptr<desktop_services::StartupRouter> router_;
   std::unique_ptr<desktop_services::WindowsActivationServer> pipe_;
