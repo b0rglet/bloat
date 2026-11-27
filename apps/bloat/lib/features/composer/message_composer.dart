@@ -266,9 +266,27 @@ class _MessageComposerState extends State<MessageComposer> {
 
   ExpressionTab _expressionTab = ExpressionTab.emoji;
 
+  Completer<void>? _pickerLifetime;
+
+  void _dismissExpressions() {
+    final picker = _pickerLifetime;
+    if (picker != null && !picker.isCompleted) picker.complete();
+  }
+
   Future<void> _openExpressions() async {
+    if (_pickerLifetime != null) return;
     final owner = widget.controller;
     final draftKey = _draftKey;
+    final room = widget.room.id;
+    final thread = widget.threadRootId;
+    final lifetime = _pickerLifetime = Completer<void>();
+    bool current() =>
+        mounted &&
+        !lifetime.isCompleted &&
+        widget.active &&
+        widget.controller == owner &&
+        _draftKey == draftKey &&
+        owner.isCurrentComposer(room, thread);
     // Stickers are separate events: they cannot be edits, and replying with
     // one is not supported yet. Emoji are text and work in every mode.
     final String? stickersUnavailable = !owner.canUseStickers
@@ -280,39 +298,45 @@ class _MessageComposerState extends State<MessageComposer> {
         : _composition != null
         ? 'Stickers cannot be sent as replies yet. Cancel the reply to send one.'
         : null;
-    await showExpressionPicker(
-      context,
-      owner,
-      widget.room.id,
-      threadRootId: widget.threadRootId,
-      initialTab: _expressionTab,
-      stickersUnavailable: stickersUnavailable,
-      onTabChanged: (tab) => _expressionTab = tab,
-      onEmoji: (glyph) {
-        if (!mounted || draftKey != _draftKey || widget.controller != owner) {
-          return false;
-        }
-        _insertText(glyph);
-        return true;
-      },
-    );
-    if (mounted && widget.active && widget.controller == owner) {
+    try {
+      await showExpressionPicker(
+        context,
+        owner,
+        room,
+        threadRootId: thread,
+        initialTab: _expressionTab,
+        stickersUnavailable: stickersUnavailable,
+        isCurrent: current,
+        dismissed: lifetime.future,
+        onTabChanged: (tab) => _expressionTab = tab,
+        onEmoji: _insertText,
+      );
+    } finally {
+      _dismissExpressions();
+      _pickerLifetime = null;
+    }
+    if (mounted &&
+        widget.active &&
+        widget.controller == owner &&
+        ModalRoute.of(context)?.isCurrent == true) {
       _focus.requestFocus();
     }
   }
 
   /// Replace the selection, or append when the field never had one.
-  void _insertText(String text) {
+  bool _insertText(String text) {
     final value = _text.value;
     final range = value.selection.isValid
         ? value.selection
         : TextSelection.collapsed(offset: value.text.length);
-    _text.value = value
+    final next = value
         .replaced(range, text)
         .copyWith(
           selection: TextSelection.collapsed(offset: range.start + text.length),
           composing: TextRange.empty,
         );
+    _text.value = next;
+    return _text.text == next.text;
   }
 
   Future<void> _pick({bool paste = false}) async {
@@ -546,6 +570,13 @@ class _MessageComposerState extends State<MessageComposer> {
   @override
   void didUpdateWidget(MessageComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.active ||
+        oldWidget.controller != widget.controller ||
+        oldWidget.room.id != widget.room.id ||
+        oldWidget.draftKey != widget.draftKey ||
+        oldWidget.threadRootId != widget.threadRootId) {
+      _dismissExpressions();
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.typingPreferences.removeListener(
         _typingPreferenceChanged,
@@ -605,6 +636,7 @@ class _MessageComposerState extends State<MessageComposer> {
     final focus =
         next?.kind != _composition?.kind ||
         next?.target.id != _composition?.target.id;
+    if (focus) _dismissExpressions();
     _composition = next;
     _syncFromController();
     setState(() {});
@@ -714,6 +746,7 @@ class _MessageComposerState extends State<MessageComposer> {
 
   @override
   void dispose() {
+    _dismissExpressions();
     for (final file in _attachments.where(
       (file) => !identical(file, _transferringAttachment),
     )) {

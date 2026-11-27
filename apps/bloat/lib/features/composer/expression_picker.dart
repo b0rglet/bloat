@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:glass/glass.dart';
 
 import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
+import '../../core/models.dart';
 import '../../core/picker_recents.dart';
 import '../../core/sticker_backend.dart';
 import '../timeline/reaction_picker.dart' show ReactionEmoji;
@@ -26,6 +28,8 @@ Future<void> showExpressionPicker(
   String? stickersUnavailable,
   ValueChanged<ExpressionTab>? onTabChanged,
   required bool Function(String glyph) onEmoji,
+  required bool Function() isCurrent,
+  required Future<void> dismissed,
 }) async {
   controller.recordComposerInteraction();
   await showBloatDialog<void>(
@@ -38,6 +42,8 @@ Future<void> showExpressionPicker(
       stickersUnavailable: stickersUnavailable,
       onTabChanged: onTabChanged,
       onEmoji: onEmoji,
+      isCurrent: isCurrent,
+      dismissed: dismissed,
     ),
   );
 }
@@ -48,6 +54,8 @@ class ExpressionPicker extends StatefulWidget {
     required this.controller,
     required this.roomId,
     required this.onEmoji,
+    required this.isCurrent,
+    required this.dismissed,
     this.threadRootId,
     this.initialTab = ExpressionTab.emoji,
     this.stickersUnavailable,
@@ -60,6 +68,8 @@ class ExpressionPicker extends StatefulWidget {
   final String? stickersUnavailable;
   final ValueChanged<ExpressionTab>? onTabChanged;
   final bool Function(String glyph) onEmoji;
+  final bool Function() isCurrent;
+  final Future<void> dismissed;
 
   @override
   State<ExpressionPicker> createState() => _ExpressionPickerState();
@@ -77,98 +87,215 @@ class _ExpressionPickerState extends State<ExpressionPicker> {
   late final _previews = StickerPreviews(widget.controller, widget.roomId);
   bool _busy = false;
 
+  String? _error;
+  late bool _visitedStickers = _tab == ExpressionTab.stickers;
+  late bool _visitedEmoji = _tab == ExpressionTab.emoji;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.dismissed.then((_) {
+      if (mounted) _close();
+    });
+  }
+
   @override
   void dispose() {
     _previews.close();
     super.dispose();
   }
 
+  void _close() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    final navigator = Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
+
+  bool _canChoose() {
+    if (!mounted || _busy || ModalRoute.of(context)?.isCurrent != true) {
+      return false;
+    }
+    if (widget.isCurrent()) return true;
+    _close();
+    return false;
+  }
+
   void _chooseEmoji(ReactionEmoji emoji, {required bool keepOpen}) {
+    if (!_canChoose()) return;
     if (!widget.onEmoji(emoji.glyph)) {
-      Navigator.pop(context);
+      setState(
+        () => _error = 'The draft is full. Shorten it before inserting emoji.',
+      );
       return;
     }
     widget.controller.useEmoji(emoji.glyph);
-    if (!keepOpen) Navigator.pop(context);
+    if (!keepOpen) {
+      _close();
+    } else if (_error != null) {
+      setState(() => _error = null);
+    }
   }
 
-  Widget _body(BloatThemeData theme) => switch (_tab) {
-    ExpressionTab.emoji => EmojiBrowser(
-      key: const ValueKey('emoji-browser'),
-      recent: _recents.emoji,
-      onChoose: _chooseEmoji,
-    ),
-    ExpressionTab.stickers => switch (widget.stickersUnavailable) {
-      final String reason => Center(
-        key: const ValueKey('stickers-unavailable'),
-        child: Text(
-          reason,
-          textAlign: TextAlign.center,
-          style: theme.text.small,
-        ),
-      ),
-      null => StickerBrowser(
-        key: const ValueKey('sticker-browser'),
-        controller: widget.controller,
-        roomId: widget.roomId,
+  Future<void> _send(StickerPackChoice pack, StickerChoice sticker) async {
+    if (!_canChoose() || widget.stickersUnavailable != null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.sendSticker(
+        widget.roomId,
+        pack,
+        sticker,
         threadRootId: widget.threadRootId,
-        // Fetched on the first visit and kept while switching tabs.
-        catalog: _catalog ??= widget.controller.stickerPacks(widget.roomId),
-        previews: _previews,
-        recent: _recents.stickers,
-        onBusy: (busy) => setState(() => _busy = busy),
-      ),
-    },
-  };
+      );
+      if (mounted) _close();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = error is ChatFailure
+              ? error.message
+              : 'Could not send the sticker. Try again.';
+        });
+      }
+    }
+  }
+
+  void _switchTab(ExpressionTab tab) {
+    if (!_canChoose() || tab == _tab) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _tab = tab;
+      if (tab == ExpressionTab.emoji) _visitedEmoji = true;
+      if (tab == ExpressionTab.stickers) _visitedStickers = true;
+      _error = null;
+    });
+    widget.onTabChanged?.call(tab);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context);
+    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+    final close = BloatTextButton(
+      onPressed: _busy
+          ? null
+          : () {
+              if (!_busy) _close();
+            },
+      child: Text(_busy ? 'Sending…' : 'Close'),
+    );
+    final tabs = GlassSegmentedControl<ExpressionTab>(
+      key: const ValueKey('expression-tabs'),
+      semanticLabel: 'Show emoji or stickers',
+      segments: const {
+        ExpressionTab.emoji: Text('Emoji'),
+        ExpressionTab.stickers: Text('Stickers'),
+      },
+      selected: _tab,
+      onChanged: _busy ? null : _switchTab,
+    );
+    final content = SizedBox(
+      width: 460,
+      height: _stickers ? 444 : 400,
+      child: Semantics(
+        namesRoute: true,
+        explicitChildNodes: true,
+        label: _stickers ? 'Emoji and stickers' : 'Emoji',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (mobile)
+              Row(
+                children: [
+                  Expanded(
+                    child: _stickers
+                        ? Center(child: tabs)
+                        : const Text('Emoji'),
+                  ),
+                  close,
+                ],
+              )
+            else if (_stickers)
+              Center(child: tabs),
+            if (_stickers || mobile) SizedBox(height: mobile ? 4 : 12),
+            if (_error case final message?)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  style: theme.text.small.copyWith(color: theme.colors.error),
+                ),
+              ),
+            Expanded(
+              child: IndexedStack(
+                sizing: StackFit.expand,
+                index: _tab.index,
+                children: [
+                  if (_visitedEmoji)
+                    ExcludeFocus(
+                      excluding: _tab != ExpressionTab.emoji,
+                      child: EmojiBrowser(
+                        key: const ValueKey('emoji-browser'),
+                        recent: _recents.emoji,
+                        onChoose: _chooseEmoji,
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  if (!_visitedStickers)
+                    const SizedBox.shrink()
+                  else if (widget.stickersUnavailable case final String reason)
+                    Center(
+                      key: const ValueKey('stickers-unavailable'),
+                      child: Text(
+                        reason,
+                        textAlign: TextAlign.center,
+                        style: theme.text.small,
+                      ),
+                    )
+                  else
+                    ExcludeFocus(
+                      excluding: _tab != ExpressionTab.stickers,
+                      child: StickerBrowser(
+                        key: const ValueKey('sticker-browser'),
+                        catalog: _catalog ??= widget.controller.stickerPacks(
+                          widget.roomId,
+                        ),
+                        previews: _previews,
+                        recent: _recents.stickers,
+                        busy: _busy,
+                        onChoose: _send,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return PopScope(
       canPop: !_busy,
-      child: BloatDialog(
-        content: SizedBox(
-          width: 460,
-          height: _stickers ? 444 : 400,
-          child: Semantics(
-            namesRoute: true,
-            explicitChildNodes: true,
-            label: _stickers ? 'Emoji and stickers' : 'Emoji',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_stickers) ...[
-                  Center(
-                    child: GlassSegmentedControl<ExpressionTab>(
-                      key: const ValueKey('expression-tabs'),
-                      semanticLabel: 'Show emoji or stickers',
-                      segments: const {
-                        ExpressionTab.emoji: Text('Emoji'),
-                        ExpressionTab.stickers: Text('Stickers'),
-                      },
-                      selected: _tab,
-                      onChanged: _busy
-                          ? null
-                          : (tab) {
-                              setState(() => _tab = tab);
-                              widget.onTabChanged?.call(tab);
-                            },
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                Expanded(child: _body(theme)),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          BloatTextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context),
-            child: Text(_busy ? 'Sending…' : 'Close'),
-          ),
-        ],
-      ),
+      child: mobile
+          ? Padding(
+              padding: const EdgeInsets.all(6),
+              child: GlassSurface(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                child: content,
+              ),
+            )
+          : BloatDialog(content: content, actions: [close]),
     );
   }
 }

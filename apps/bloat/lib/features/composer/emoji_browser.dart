@@ -3,7 +3,8 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 
 import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
-import '../timeline/reaction_picker.dart' show ReactionEmoji, loadShownEmoji;
+import '../timeline/reaction_picker.dart'
+    show ReactionEmoji, loadShownEmoji, searchEmoji;
 
 const recentEmojiGroup = 'Recently used';
 
@@ -28,17 +29,16 @@ typedef EmojiChoice = void Function(
 });
 
 class _EmojiCatalog {
-  _EmojiCatalog(List<ReactionEmoji> all)
+  _EmojiCatalog(List<ReactionEmoji> all, List<String> saved)
     : entries = [
         for (final emoji in all)
           if (emojiGroups.containsKey(emoji.group)) emoji,
       ] {
-    for (final emoji in entries) {
-      byGlyph[emoji.glyph] = emoji;
-    }
+    final byGlyph = {for (final emoji in entries) emoji.glyph: emoji};
+    recent = [for (final glyph in saved) ?byGlyph[glyph]];
   }
   final List<ReactionEmoji> entries;
-  final byGlyph = <String, ReactionEmoji>{};
+  late final List<ReactionEmoji> recent;
 }
 
 /// Searches and browses emoji by group. Choosing one calls [onChoose]; with
@@ -80,6 +80,7 @@ class _EmojiBrowserState extends State<EmojiBrowser> {
       bundle,
       checkFont: defaultTargetPlatform == TargetPlatform.iOS,
     ),
+    widget.recent,
   );
 
   @override
@@ -94,69 +95,60 @@ class _EmojiBrowserState extends State<EmojiBrowser> {
     setState(change);
   }
 
-  List<ReactionEmoji> _results(_EmojiCatalog catalog) {
-    final query = _search.text.trim();
+  String _activeGroup(_EmojiCatalog? catalog) =>
+      _group == recentEmojiGroup && catalog?.recent.isNotEmpty != true
+      ? 'Smileys & Emotion'
+      : _group;
+
+  bool _asksForTone(String text) => RegExp(
+    r'\b(skin|tones?)\b',
+    caseSensitive: false,
+  ).hasMatch(text.replaceAll('_', ' '));
+
+  List<ReactionEmoji> _results(_EmojiCatalog catalog, String query) {
     if (query.isEmpty) {
-      if (_group == recentEmojiGroup) {
-        return [
-          for (final glyph in widget.recent)
-            catalog.byGlyph[glyph] ??
-                (
-                  glyph: glyph,
-                  name: glyph,
-                  group: recentEmojiGroup,
-                  search: '',
-                  variant: false,
-                ),
-        ];
-      }
+      final group = _activeGroup(catalog);
+      if (group == recentEmojiGroup) return catalog.recent;
       return [
         for (final emoji in catalog.entries)
-          if (emoji.group == _group && (_showVariants || !emoji.variant)) emoji,
+          if (emoji.group == group && (_showVariants || !emoji.variant)) emoji,
       ];
     }
-    final lower = query.toLowerCase();
-    final tokens = lower
-        .replaceAll(RegExp('[:_]'), ' ')
-        .trim()
-        .split(RegExp(r'\s+'));
-    // Skin tones would repeat most people and hands five more times.
-    final tones =
-        _showVariants || lower.contains('skin') || lower.contains('tone');
-    return [
-      for (final emoji in catalog.entries)
-        if (emoji.glyph == query ||
-            (tokens.first.isNotEmpty &&
-                (tones || !emoji.variant) &&
-                tokens.every(emoji.search.contains)))
-          emoji,
-    ];
+    return searchEmoji(
+      catalog.entries,
+      query,
+      variants: _showVariants || _asksForTone(query),
+    );
   }
 
-  Widget _groupBar(BloatThemeData theme) => SingleChildScrollView(
+  Widget _groupBar(
+    BloatThemeData theme,
+    String selected, {
+    required bool hasRecent,
+  }) => SingleChildScrollView(
     scrollDirection: Axis.horizontal,
     child: Row(
       children: [
         for (final MapEntry(key: group, value: icon) in emojiGroups.entries)
-          if (group != recentEmojiGroup || widget.recent.isNotEmpty)
+          if (group != recentEmojiGroup || hasRecent)
             GlassTooltip(
               message: group,
               excludeFromSemantics: true,
               child: Semantics(
                 button: true,
-                selected: group == _group,
+                selected: group == selected,
                 label: group,
                 child: CupertinoButton(
                   key: ValueKey('emoji-group-$group'),
                   padding: const EdgeInsets.all(6),
                   minimumSize: const Size(32, 30),
                   borderRadius: BorderRadius.circular(6),
-                  color: group == _group ? theme.colors.mutedSurface : null,
+                  color: group == selected ? theme.colors.mutedSurface : null,
                   onPressed: () => _update(() => _group = group),
                   child: Icon(
                     icon,
                     size: 17,
-                    color: group == _group
+                    color: group == selected
                         ? theme.colors.text
                         : theme.colors.secondaryText,
                   ),
@@ -192,97 +184,129 @@ class _EmojiBrowserState extends State<EmojiBrowser> {
   @override
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context);
-    return FutureBuilder<_EmojiCatalog>(
-      future: _catalog,
-      builder: (context, snapshot) {
-        final catalog = snapshot.data;
-        final searching = _search.text.trim().isNotEmpty;
-        final results = catalog == null
-            ? const <ReactionEmoji>[]
-            : _results(catalog);
-        final tones = searching || _group == 'People & Body';
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BloatTextField(
-              key: const ValueKey('emoji-search'),
-              controller: _search,
-              autofocus: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              label: 'Search emoji',
-              showLabel: false,
-              placeholder: 'Search emoji',
-              leading: const Icon(CupertinoIcons.search, size: 16),
-              trailing: searching
-                  ? BloatIconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(CupertinoIcons.xmark_circle, size: 16),
-                      onPressed: () => _update(_search.clear),
-                    )
-                  : null,
-              onChanged: (_) => _update(() {}),
-              onSubmitted: (_) {
-                if (results.isNotEmpty) {
-                  widget.onChoose(results.first, keepOpen: false);
-                }
-              },
-            ),
-            const SizedBox(height: 6),
-            if (!searching) _groupBar(theme),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
+    return LayoutBuilder(
+      builder: (context, bounds) => FutureBuilder<_EmojiCatalog>(
+        future: _catalog,
+        builder: (context, snapshot) {
+          final catalog = snapshot.data;
+          final query = _search.text.trim();
+          final searching = query.isNotEmpty;
+          final compact = bounds.maxHeight < 220;
+          final hasRecent = catalog?.recent.isNotEmpty == true;
+          final group = _activeGroup(catalog);
+          final results = catalog == null
+              ? const <ReactionEmoji>[]
+              : _results(catalog, query);
+          final tones = searching
+              ? !_asksForTone(query)
+              : group == 'People & Body';
+          final field = BloatTextField(
+            key: const ValueKey('emoji-search'),
+            controller: _search,
+            autofocus: defaultTargetPlatform != TargetPlatform.iOS,
+            autocorrect: false,
+            enableSuggestions: false,
+            label: 'Search emoji',
+            showLabel: false,
+            placeholder: 'Search emoji',
+            leading: const Icon(CupertinoIcons.search, size: 16),
+            trailing: searching
+                ? BloatIconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(CupertinoIcons.xmark_circle, size: 16),
+                    onPressed: () => _update(_search.clear),
+                  )
+                : null,
+            onChanged: (_) => _update(() {}),
+            onSubmitted: (text) {
+              if (catalog == null) return;
+              final first = _results(catalog, text.trim()).firstOrNull;
+              if (first != null) widget.onChoose(first, keepOpen: false);
+            },
+          );
+          final toggle = BloatTextButton(
+            key: const ValueKey('emoji-skin-tones'),
+            onPressed: () => _update(() => _showVariants = !_showVariants),
+            child: Text(_showVariants ? 'Hide skin tones' : 'Show skin tones'),
+          );
+          final label = Text(
+            searching
+                ? '${results.length} ${results.length == 1 ? 'match' : 'matches'}'
+                : group,
+            style: theme.text.small,
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      searching
-                          ? '${results.length} '
-                                '${results.length == 1 ? 'match' : 'matches'}'
-                          : _group,
-                      style: theme.text.small,
-                    ),
-                  ),
-                  if (tones)
-                    BloatTextButton(
-                      key: const ValueKey('emoji-skin-tones'),
-                      onPressed: () =>
-                          _update(() => _showVariants = !_showVariants),
-                      child: Text(
-                        _showVariants ? 'Hide skin tones' : 'Show skin tones',
+                  Expanded(child: field),
+                  if (compact && !searching)
+                    BloatMenuButton<String>(
+                      tooltip: 'Emoji category',
+                      itemBuilder: (_) => [
+                        for (final name in emojiGroups.keys)
+                          if (name != recentEmojiGroup || hasRecent)
+                            BloatMenuItem(value: name, child: Text(name)),
+                      ],
+                      onSelected: (name) => _update(() => _group = name),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            emojiGroups[group],
+                            semanticLabel: group,
+                            size: 18,
+                          ),
+                          const Icon(CupertinoIcons.chevron_down, size: 12),
+                        ],
                       ),
                     ),
+                  if (compact && tones) toggle,
                 ],
               ),
-            ),
-            Expanded(
-              child: snapshot.hasError
-                  ? Center(
-                      child: BloatTextButton(
-                        onPressed: () =>
-                            setState(() => _catalog = _load(_bundle!)),
-                        child: const Text('Retry loading emoji'),
+              const SizedBox(height: 4),
+              if (!compact) ...[
+                if (!searching) _groupBar(theme, group, hasRecent: hasRecent),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(child: label),
+                      if (tones) toggle,
+                    ],
+                  ),
+                ),
+              ],
+              Expanded(
+                child: snapshot.hasError
+                    ? Center(
+                        child: BloatTextButton(
+                          onPressed: () =>
+                              setState(() => _catalog = _load(_bundle!)),
+                          child: const Text('Retry loading emoji'),
+                        ),
+                      )
+                    : catalog == null
+                    ? const Center(child: BloatActivityIndicator())
+                    : results.isEmpty
+                    ? const Center(child: Text('No matching emoji'))
+                    : GridView.builder(
+                        key: const ValueKey('emoji-grid'),
+                        controller: _scroll,
+                        itemCount: results.length,
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 43,
+                              mainAxisExtent: 40,
+                            ),
+                        itemBuilder: (context, index) => _tile(results[index]),
                       ),
-                    )
-                  : catalog == null
-                  ? const Center(child: BloatActivityIndicator())
-                  : results.isEmpty
-                  ? const Center(child: Text('No matching emoji'))
-                  : GridView.builder(
-                      key: const ValueKey('emoji-grid'),
-                      controller: _scroll,
-                      itemCount: results.length,
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                            maxCrossAxisExtent: 43,
-                            mainAxisExtent: 40,
-                          ),
-                      itemBuilder: (context, index) => _tile(results[index]),
-                    ),
-            ),
-          ],
-        );
-      },
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

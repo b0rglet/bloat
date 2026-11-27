@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-/// A sticker the user sent, identified by its opaque pack id and shortcode.
-typedef RecentSticker = ({String pack, String shortcode});
+/// A sticker the user sent. New entries also retain the media URI so replacing
+/// a named sticker in a pack cannot put the replacement into recent history.
+typedef RecentSticker = ({String pack, String shortcode, String? url});
 
 /// Emoji and stickers recently chosen in the composer, most recent first.
 ///
@@ -30,7 +31,9 @@ class PickerRecents {
       sticker.pack.isNotEmpty &&
       sticker.pack.length <= maxPackIdLength &&
       sticker.shortcode.isNotEmpty &&
-      sticker.shortcode.length <= maxShortcodeLength;
+      sticker.shortcode.length <= maxShortcodeLength &&
+      (sticker.url == null ||
+          (sticker.url!.isNotEmpty && sticker.url!.length <= 4096));
 
   PickerRecents useEmoji(String glyph) {
     if (!_glyphFits(glyph)) return this;
@@ -49,7 +52,12 @@ class PickerRecents {
     return PickerRecents(
       emoji: emoji,
       stickers: List.unmodifiable(
-        [sticker, ...stickers.where((s) => s != sticker)].take(maxStickers),
+        [
+          sticker,
+          ...stickers.where(
+            (s) => s.pack != sticker.pack || s.shortcode != sticker.shortcode,
+          ),
+        ].take(maxStickers),
       ),
     );
   }
@@ -58,7 +66,11 @@ class PickerRecents {
     'emoji': emoji,
     'stickers': [
       for (final sticker in stickers)
-        {'pack': sticker.pack, 'shortcode': sticker.shortcode},
+        {
+          'pack': sticker.pack,
+          'shortcode': sticker.shortcode,
+          'url': ?sticker.url,
+        },
     ],
   };
 
@@ -74,6 +86,7 @@ class PickerRecents {
       }
     }
     final stickers = <RecentSticker>[];
+    final seen = <(String, String)>{};
     if (value['stickers'] case final List<Object?> saved) {
       for (final entry in saved) {
         if (stickers.length == maxStickers) break;
@@ -81,8 +94,14 @@ class PickerRecents {
           'pack': final String pack,
           'shortcode': final String shortcode,
         }) {
-          final sticker = (pack: pack, shortcode: shortcode);
-          if (_stickerFits(sticker) && !stickers.contains(sticker)) {
+          final url = entry['url'];
+          if (url != null && url is! String) continue;
+          final sticker = (
+            pack: pack,
+            shortcode: shortcode,
+            url: url as String?,
+          );
+          if (_stickerFits(sticker) && seen.add((pack, shortcode))) {
             stickers.add(sticker);
           }
         }

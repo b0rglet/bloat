@@ -357,11 +357,14 @@ packs (`im.ponies.*` or `m.image_pack*` image packs from synced state). For a
 published by maunium/stickerpicker. That fetch is HTTPS-only, sends no Matrix
 credentials, follows only same-origin redirects and pack files, is bounded in
 size and count, and is cached for ten minutes. Each pack has an opaque ID, a
-name and stickers with a key, description and plain `mxc://` URI. Operation
-219 returns an optional bounded preview for a URI that a current pack offers
-in that room. Operation 220 takes a room, pack ID, sticker key and optional
-thread root, resolves the sticker again from the same sources, and queues an
-`m.sticker` event.
+name and stickers with a key, description and plain `mxc://` URI. Widget
+sticker keys derive from the media URI and label and survive pack reordering.
+Operation 218 also indexes the preview URIs for that room. Operation 219 checks
+this index before fetching a thumbnail. Each timeline view retains up to two
+room indexes for ten minutes and shares a refresh across concurrent lookups.
+Reopening the picker refreshes the index. Operation 220 resolves the sticker
+again from its room, pack ID and key before queuing an `m.sticker` event.
+On a side timeline the send requires the active thread root.
 
 ABI 33 adds operation 217 on an owner session. It takes the pusher app ID,
 push key, opaque local account scope and optional HTTPS gateway URL and returns

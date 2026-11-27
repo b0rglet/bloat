@@ -58,14 +58,15 @@ Future<List<ReactionEmoji>> loadReactionEmoji(AssetBundle bundle) =>
         final match = row.firstMatch(line);
         if (match == null) continue;
         final glyph = match[1]!, name = match[2]!;
+        final base = String.fromCharCodes(
+          glyph.runes.where((rune) => rune < 0x1f3fb || rune > 0x1f3ff),
+        );
         entries.add((
           glyph: glyph,
           name: name,
           group: group,
-          search: '${name.toLowerCase()} ${_aliases[glyph] ?? ''}',
-          variant:
-              group != 'Component' &&
-              glyph.runes.any((r) => r >= 0x1f3fb && r <= 0x1f3ff),
+          search: '${name.toLowerCase()} ${_aliases[base] ?? ''}',
+          variant: group != 'Component' && base != glyph,
         ));
       }
       return entries;
@@ -99,6 +100,35 @@ Future<List<ReactionEmoji>> loadShownEmoji(
   if (!checkFont) return entries;
   final missing = _missingBases ??= await _missingGlyphs(entries);
   return entries.where((e) => !missing.contains(e.glyph.runes.first)).toList();
+}
+
+/// Matches words and colon-delimited aliases against the same catalog in
+/// the composer and reaction picker. Pasted emoji always match themselves.
+List<ReactionEmoji> searchEmoji(
+  List<ReactionEmoji> entries,
+  String query, {
+  required bool variants,
+}) {
+  final separators = RegExp(r'[:_\s]+');
+  final normalized = query.toLowerCase().replaceAll(separators, ' ').trim();
+  final words = normalized.split(' ');
+  final matches = <ReactionEmoji>[];
+  for (final emoji in entries) {
+    if (emoji.glyph == query) return [emoji];
+    if (normalized.isEmpty ||
+        (!variants && emoji.variant) ||
+        !words.every(emoji.search.contains)) {
+      continue;
+    }
+    // "medium skin tone" also matches "medium-light skin tone".
+    // Put the exact name first for keyboard submission.
+    if (emoji.name.toLowerCase().replaceAll(separators, ' ') == normalized) {
+      matches.insert(0, emoji);
+    } else {
+      matches.add(emoji);
+    }
+  }
+  return matches;
 }
 
 class ReactionPicker extends StatefulWidget {
@@ -148,28 +178,31 @@ class _ReactionPickerState extends State<ReactionPicker> {
     builder: (context, snapshot) {
       final entries = snapshot.data ?? const <ReactionEmoji>[];
       final query = _search.text.trim();
-      final tokens = query
-          .toLowerCase()
-          .replaceAll(RegExp('[:_]'), ' ')
-          .trim()
-          .split(RegExp(r'\s+'));
+      Iterable<ReactionEmoji> matches(String text) => text.isEmpty
+          ? entries.where(
+              (emoji) =>
+                  emoji.group == _group && (_showVariants || !emoji.variant),
+            )
+          : searchEmoji(entries, text, variants: true);
+      bool canUseText(String text) =>
+          text.isNotEmpty &&
+          text.characters.length <= 16 &&
+          utf8.encode(text).length <= 128 &&
+          !text.contains(RegExp(r'[\x00-\x1f\x7f-\x9f]'));
       final searching = query.isNotEmpty;
-      final results = entries
-          .where((emoji) {
-            if (!searching) {
-              return emoji.group == _group && (_showVariants || !emoji.variant);
-            }
-            return emoji.glyph == query ||
-                (tokens.first.isNotEmpty &&
-                    tokens.every(emoji.search.contains));
-          })
-          .toList(growable: false);
-      final custom =
-          searching &&
-          query.characters.length <= 16 &&
-          utf8.encode(query).length <= 128 &&
-          !query.contains(RegExp(r'[\x00-\x1f\x7f-\x9f]'));
+      final results = matches(query).toList(growable: false);
+      final custom = canUseText(query);
       void choose(String glyph) => Navigator.pop(context, glyph);
+      void submit(String value) {
+        final text = value.trim();
+        final first = matches(text).firstOrNull;
+        if (first != null) {
+          choose(first.glyph);
+        } else if (!widget.sheet && canUseText(text)) {
+          choose(text);
+        }
+      }
+
       final customButton = BloatTextButton(
         onPressed: () => choose(query),
         child: const Text('Use as text reaction'),
@@ -184,9 +217,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
                 controller: _search,
                 placeholder: 'Search emoji',
                 onChanged: (_) => _update(() {}),
-                onSubmitted: (_) {
-                  if (results.isNotEmpty) choose(results.first.glyph);
-                },
+                onSubmitted: submit,
               ),
             )
           else
@@ -207,13 +238,7 @@ class _ReactionPickerState extends State<ReactionPicker> {
                     )
                   : null,
               onChanged: (_) => _update(() {}),
-              onSubmitted: (_) {
-                if (results.isNotEmpty) {
-                  choose(results.first.glyph);
-                } else if (custom) {
-                  choose(query);
-                }
-              },
+              onSubmitted: submit,
             ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),

@@ -3,9 +3,12 @@
 //! Packs are parsed as JSON rather than through Ruma's typed structs because
 //! deployed clients still write the unstable `im.ponies.*` events, which carry
 //! per-image `usage` that the stable types omit. Dart only ever sees opaque pack
-//! IDs and plain `mxc://` URIs; sends and thumbnails resolve the sticker again
-//! from synced state, so a caller cannot choose arbitrary media or metadata.
-use std::collections::HashSet;
+//! IDs and plain `mxc://` URIs. Thumbnails use the room catalog's preview
+//! index. Sends resolve the chosen sticker again from its pack.
+use std::{
+    collections::{HashSet, VecDeque},
+    time::{Duration, Instant},
+};
 
 use matrix_sdk::{
     Room,
@@ -21,6 +24,7 @@ use matrix_sdk::{
     },
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::{
     session::ChatSession,
@@ -54,6 +58,48 @@ struct ParsedPack {
     id: String,
     name: String,
     stickers: Vec<ParsedSticker>,
+}
+
+/// Media offered by recently opened pickers on this timeline view. The cache
+/// contains only validated MXC identifiers, never thumbnail bytes or send data.
+#[derive(Default)]
+pub(super) struct StickerPreviewIndex {
+    rooms: VecDeque<(String, Instant, HashSet<String>)>,
+}
+
+impl StickerPreviewIndex {
+    fn replace(&mut self, room: &str, packs: &[ParsedPack]) {
+        self.rooms.retain(|(id, _, _)| id != room);
+        self.rooms.truncate(1);
+        let urls = packs
+            .iter()
+            .flat_map(|p| &p.stickers)
+            .map(|s| s.item.url.clone())
+            .collect();
+        self.rooms
+            .push_front((room.to_owned(), Instant::now(), urls));
+    }
+
+    fn contains(&self, room: &str, url: &str) -> Option<bool> {
+        let (_, _, urls) = self
+            .rooms
+            .iter()
+            .find(|(id, loaded, _)| id == room && loaded.elapsed() < Duration::from_secs(600))?;
+        Some(urls.contains(url))
+    }
+
+    async fn offers(
+        &mut self,
+        room: &str,
+        url: &str,
+        load: impl Future<Output = (Vec<ParsedPack>, Vec<String>)>,
+    ) -> bool {
+        if let Some(offered) = self.contains(room, url) {
+            return offered;
+        }
+        self.replace(room, &load.await.0);
+        self.contains(room, url) == Some(true)
+    }
 }
 
 impl ParsedPack {
@@ -150,15 +196,27 @@ fn parse_image(shortcode: &str, image: &Value) -> Option<ParsedSticker> {
     })
 }
 
-/// Convert a sticker-widget pack. Widget stickers have no shortcodes, so each
-/// gets a stable key from its position, kept unique within the pack.
+/// Widget packs have no shortcodes. Bind the selection to the media and
+/// label so a pack refresh cannot redirect a queued choice to a different sticker.
 fn convert_widget_pack(widget: &str, pack: &WidgetPack) -> Option<ParsedPack> {
     let mut stickers = Vec::new();
-    for (index, sticker) in pack.stickers.iter().enumerate() {
+    let mut seen = HashSet::new();
+    for image in &pack.stickers {
         if stickers.len() >= MAX_STICKERS_PER_PACK {
             break;
         }
-        stickers.extend(parse_image(&format!("#{index}"), sticker));
+        let Some(mut sticker) = parse_image("Sticker", image) else {
+            continue;
+        };
+        let key = Sha256::new()
+            .chain_update(sticker.url.as_str())
+            .chain_update([0])
+            .chain_update(&sticker.item.body)
+            .finalize();
+        if seen.insert(key) {
+            sticker.item.shortcode = format!("{key:x}");
+            stickers.push(sticker);
+        }
     }
     let name = bounded(pack.title.trim(), MAX_NAME);
     (!stickers.is_empty()).then(|| ParsedPack {
@@ -315,26 +373,14 @@ impl ChatSession {
     pub async fn sticker_packs(&self, room_id: String) -> Result<StickerCatalog, CoreError> {
         self.ensure_open()?;
         let room = self.room(&room_id)?;
+        let mut previews = self.sticker_previews.lock().await;
         let (packs, notices) = self.collect_packs(&room).await;
+        previews.replace(&room_id, &packs);
+        drop(previews);
         Ok(StickerCatalog {
             packs: packs.iter().map(ParsedPack::public).collect(),
             notices,
         })
-    }
-
-    async fn find_sticker(
-        &self,
-        room: &Room,
-        pack: Option<&str>,
-        matches: impl Fn(&ParsedSticker) -> bool,
-    ) -> Option<ParsedSticker> {
-        self.collect_packs(room)
-            .await
-            .0
-            .into_iter()
-            .filter(|p| pack.is_none_or(|id| p.id == id))
-            .flat_map(|p| p.stickers)
-            .find(matches)
     }
 
     /// A small preview of a sticker offered in this room. Only URIs from the
@@ -346,14 +392,19 @@ impl ChatSession {
     ) -> Result<Option<Vec<u8>>, CoreError> {
         self.ensure_open()?;
         let room = self.room(&room_id)?;
-        let Some(sticker) = self
-            .find_sticker(&room, None, |s| s.url.as_str() == url)
+        // A standalone request can populate a cold index. Concurrent tiles share
+        // that refresh, and hold no catalog lock while downloading their media.
+        let offered = self
+            .sticker_previews
+            .lock()
             .await
-        else {
+            .offers(&room_id, &url, self.collect_packs(&room))
+            .await;
+        if !offered {
             return Ok(None);
-        };
+        }
         let media = self.client.media();
-        let source = MediaSource::Plain(sticker.url);
+        let source = MediaSource::Plain(OwnedMxcUri::from(url));
         let thumbnail = MediaRequestParameters {
             source: source.clone(),
             format: MediaFormat::Thumbnail(MediaThumbnailSettings::new(
@@ -393,10 +444,23 @@ impl ChatSession {
         thread_root: Option<String>,
     ) -> Result<(), CoreError> {
         self.ensure_open()?;
+        if self.view_only && thread_root.is_none() {
+            return Err(CoreError::invalid(
+                "Choose an open thread to send a sticker from this view.",
+            ));
+        }
         let room = self.room(&room_id)?;
         let sticker = self
-            .find_sticker(&room, Some(&pack_id), |s| s.item.shortcode == shortcode)
+            .collect_packs(&room)
             .await
+            .0
+            .into_iter()
+            .find(|p| p.id == pack_id)
+            .and_then(|p| {
+                p.stickers
+                    .into_iter()
+                    .find(|s| s.item.shortcode == shortcode)
+            })
             .ok_or_else(|| {
                 CoreError::invalid(
                     "This sticker is no longer available. Reopen the sticker picker.",
@@ -517,13 +581,87 @@ mod tests {
             parsed.id,
             pack_id(&["widget", "https://h.example/web/", "tg_cats"])
         );
-        let items: Vec<_> = parsed
-            .stickers
-            .iter()
-            .map(|s| (s.item.shortcode.as_str(), s.item.body.as_str()))
-            .collect();
-        assert_eq!(items, [("#0", "first"), ("#2", "#2")]);
+        assert_eq!(parsed.stickers.len(), 2);
+        assert_eq!(parsed.stickers[0].item.body, "first");
+        assert_eq!(parsed.stickers[1].item.body, "Sticker");
+        let mut reordered = pack;
+        reordered.stickers.reverse();
+        reordered.stickers.push(reordered.stickers[0].clone());
+        let refreshed = convert_widget_pack("https://h.example/web/", &reordered).unwrap();
+        assert_eq!(refreshed.stickers.len(), 2);
+        assert_eq!(
+            parsed.stickers[0].item.shortcode,
+            refreshed.stickers[1].item.shortcode
+        );
+        assert_ne!(
+            parsed.stickers[0].item.shortcode,
+            refreshed.stickers[0].item.shortcode
+        );
         assert!(parsed.stickers[0].info.is_some());
+    }
+
+    #[test]
+    fn preview_index_is_scoped_bounded_and_replaced_on_catalog_refresh() {
+        let mut index = StickerPreviewIndex::default();
+        let packs = [parse_pack(
+            "p".into(),
+            "Pack",
+            &json!({
+                "images": {"cat": {"url":"mxc://example.org/cat"}}
+            }),
+        )
+        .unwrap()];
+        let url = "mxc://example.org/cat";
+        index.replace("a", &packs);
+        index.replace("b", &[]);
+        assert_eq!(index.contains("a", url), Some(true));
+        assert_eq!(
+            index.contains("a", "mxc://example.org/unlisted"),
+            Some(false)
+        );
+        assert_eq!(index.contains("b", url), Some(false));
+        index.replace("a", &[]);
+        assert_eq!(index.contains("a", url), Some(false));
+        index.replace("c", &packs);
+        assert_eq!(index.contains("b", url), None);
+    }
+
+    #[tokio::test]
+    async fn a_sheet_of_thumbnail_requests_collects_the_catalog_once() {
+        let index = tokio::sync::Mutex::new(StickerPreviewIndex::default());
+        let loads = std::sync::atomic::AtomicUsize::new(0);
+        let requests = (0..100).map(|i| {
+            let index = &index;
+            let loads = &loads;
+            async move {
+                let url = format!("mxc://example.org/{i}");
+                let offered = index
+                    .lock()
+                    .await
+                    .offers("room", &url, async {
+                        loads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        tokio::task::yield_now().await;
+                        let images: serde_json::Map<_, _> = (0..90)
+                            .map(|j| {
+                                (
+                                    j.to_string(),
+                                    json!({"url": format!("mxc://example.org/{j}")}),
+                                )
+                            })
+                            .collect();
+                        (
+                            vec![
+                                parse_pack("p".into(), "Pack", &json!({"images":images})).unwrap(),
+                            ],
+                            vec![],
+                        )
+                    })
+                    .await;
+                assert_eq!(offered, i < 90);
+            }
+        });
+        futures_util::future::join_all(requests).await;
+        assert_eq!(loads.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
     #[test]

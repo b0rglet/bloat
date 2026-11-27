@@ -2,47 +2,80 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+
 import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/picker_recents.dart';
 import '../../core/sticker_backend.dart';
 
-/// Sticker previews for one open picker. The SDK owns the disk cache; this
-/// keeps decoded bytes only while the picker is open and bounds concurrency.
+/// Shares in-flight thumbnails and retains a bounded amount of encoded image
+/// data while the picker is open. The SDK owns the disk cache.
 class StickerPreviews {
   StickerPreviews(this.controller, this.roomId);
-  static const _concurrent = 4;
+  static const _maxConcurrent = 4;
+  static const _maxBytes = 8 * 1024 * 1024;
+  static const _maxEntries = 256;
   final ChatController controller;
   final String roomId;
-  final _previews = <String, Future<Uint8List?>>{};
+  final _pending = <String, Future<Uint8List?>>{};
+  final _cached = <String, ({int bytes, Future<Uint8List?> value})>{};
   final _waiting = Queue<Completer<void>>();
   int _running = 0;
+  int _bytes = 0;
   bool _closed = false;
 
-  Future<Uint8List?> preview(String url) =>
-      _previews.putIfAbsent(url, () async {
-        if (_running >= _concurrent) {
-          final slot = Completer<void>();
-          _waiting.add(slot);
-          await slot.future;
+  Future<Uint8List?> preview(String url) {
+    final cached = _cached.remove(url);
+    if (cached != null) {
+      _cached[url] = cached;
+      return cached.value;
+    }
+    return _pending.putIfAbsent(
+      url,
+      () => _load(url).whenComplete(() {
+        _pending.remove(url);
+      }),
+    );
+  }
+
+  Future<Uint8List?> _load(String url) async {
+    if (_closed) return null;
+    if (_running == _maxConcurrent) {
+      final slot = Completer<void>();
+      _waiting.add(slot);
+      await slot.future;
+      if (_closed) return null;
+    } else {
+      _running++;
+    }
+    try {
+      final bytes = await controller.stickerThumbnail(roomId, url);
+      if (!_closed) {
+        final size = bytes?.lengthInBytes ?? 0;
+        _cached[url] = (bytes: size, value: Future.value(bytes));
+        _bytes += size;
+        while (_bytes > _maxBytes || _cached.length > _maxEntries) {
+          _bytes -= _cached.remove(_cached.keys.first)!.bytes;
         }
-        _running++;
-        try {
-          if (_closed) return null;
-          return await controller.stickerThumbnail(roomId, url);
-        } catch (_) {
-          // Let a later rebuild retry this preview.
-          _previews.remove(url);
-          return null;
-        } finally {
-          _running--;
-          if (_waiting.isNotEmpty) _waiting.removeFirst().complete();
-        }
-      });
+      }
+      return bytes;
+    } catch (_) {
+      return null; // A later request can retry a failed preview.
+    } finally {
+      if (_waiting.isEmpty) {
+        _running--;
+      } else {
+        _waiting.removeFirst().complete();
+      }
+    }
+  }
 
   void close() {
     _closed = true;
+    _cached.clear();
+    _bytes = 0;
     while (_waiting.isNotEmpty) {
       _waiting.removeFirst().complete();
     }
@@ -55,28 +88,23 @@ typedef _StickerGroup = ({
   List<(StickerPackChoice, StickerChoice)> stickers,
 });
 
-/// Browses the room's sticker packs. A chosen sticker is queued through the
-/// SDK send queue, in [threadRootId]'s thread when set, and the picker closes.
+/// Browses the room catalog supplied by the picker.
 class StickerBrowser extends StatefulWidget {
   const StickerBrowser({
     super.key,
-    required this.controller,
-    required this.roomId,
     required this.catalog,
     required this.previews,
     required this.recent,
-    required this.onBusy,
-    this.threadRootId,
+    required this.onChoose,
+    required this.busy,
   });
-  final ChatController controller;
-  final String roomId;
-  final String? threadRootId;
   final Future<StickerCatalogChoice> catalog;
   final StickerPreviews previews;
 
   /// Recently sent stickers as they were when the picker opened.
   final List<RecentSticker> recent;
-  final ValueChanged<bool> onBusy;
+  final bool busy;
+  final void Function(StickerPackChoice, StickerChoice) onChoose;
 
   @override
   State<StickerBrowser> createState() => _StickerBrowserState();
@@ -85,14 +113,10 @@ class StickerBrowser extends StatefulWidget {
 class _StickerBrowserState extends State<StickerBrowser> {
   final _search = TextEditingController();
   String? _selected;
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _search.addListener(() => setState(() {}));
-  }
+  // The catalog and recents are snapshots for the lifetime of this browser.
+  late final _loaded = widget.catalog.then(
+    (catalog) => (groups: _groups(catalog.packs), notices: catalog.notices),
+  );
 
   @override
   void dispose() {
@@ -100,44 +124,9 @@ class _StickerBrowserState extends State<StickerBrowser> {
     super.dispose();
   }
 
-  void _setBusy(bool value) {
-    setState(() => _busy = value);
-    widget.onBusy(value);
-  }
-
-  Future<void> _send(StickerPackChoice pack, StickerChoice sticker) async {
-    if (_busy) return;
-    _error = null;
-    _setBusy(true);
-    try {
-      await widget.controller.sendSticker(
-        widget.roomId,
-        pack,
-        sticker,
-        threadRootId: widget.threadRootId,
-      );
-      widget.controller.useSticker(pack, sticker);
-      if (mounted) Navigator.pop(context);
-    } catch (error) {
-      if (!mounted) return;
-      _error = error is ChatFailure
-          ? error.message
-          : 'Could not send the sticker. Try again.';
-      _setBusy(false);
-    }
-  }
-
   /// Recently used first, when any of them are still offered, then each pack.
   List<_StickerGroup> _groups(List<StickerPackChoice> packs) {
-    final offered = {
-      for (final pack in packs)
-        for (final sticker in pack.stickers)
-          (pack: pack.id, shortcode: sticker.shortcode): (pack, sticker),
-    };
-    final recent = [for (final key in widget.recent) ?offered[key]];
-    return [
-      if (recent.isNotEmpty)
-        (key: 'recent', name: 'Recently used', stickers: recent),
+    final groups = [
       for (final pack in packs)
         (
           key: 'pack:${pack.id}',
@@ -145,20 +134,21 @@ class _StickerBrowserState extends State<StickerBrowser> {
           stickers: [for (final sticker in pack.stickers) (pack, sticker)],
         ),
     ];
-  }
-
-  List<(StickerPackChoice, StickerChoice)> _visible(
-    List<StickerPackChoice> packs,
-    _StickerGroup group,
-  ) {
-    final query = _search.text.trim().toLowerCase();
-    if (query.isEmpty) return group.stickers;
+    if (widget.recent.isEmpty) return groups;
+    final offered = {
+      for (final group in groups)
+        for (final entry in group.stickers)
+          (entry.$1.id, entry.$2.shortcode): entry,
+    };
+    final recent = [
+      for (final key in widget.recent)
+        if (offered[(key.pack, key.shortcode)] case final entry?)
+          if (key.url == null || key.url == entry.$2.url) entry,
+    ];
     return [
-      for (final pack in packs)
-        for (final sticker in pack.stickers)
-          if (sticker.body.toLowerCase().contains(query) ||
-              sticker.shortcode.toLowerCase().contains(query))
-            (pack, sticker),
+      if (recent.isNotEmpty)
+        (key: 'recent', name: 'Recently used', stickers: recent),
+      ...groups,
     ];
   }
 
@@ -224,12 +214,13 @@ class _StickerBrowserState extends State<StickerBrowser> {
     ),
   );
 
-  Widget _grid(String group, List<(StickerPackChoice, StickerChoice)> items) {
+  Widget _tiles(List<(StickerPackChoice, StickerChoice)> items) {
     if (items.isEmpty) {
-      return const Center(child: Text('No stickers match your search.'));
+      return const SliverToBoxAdapter(
+        child: Center(child: Text('No stickers match your search.')),
+      );
     }
-    return GridView.builder(
-      key: ValueKey(('sticker-grid', group, _search.text)),
+    return SliverGrid.builder(
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 84,
         mainAxisSpacing: 6,
@@ -242,7 +233,7 @@ class _StickerBrowserState extends State<StickerBrowser> {
           key: ValueKey((pack.id, sticker.shortcode)),
           sticker: sticker,
           preview: widget.previews.preview(sticker.url),
-          onPressed: _busy ? null : () => _send(pack, sticker),
+          onPressed: widget.busy ? null : () => widget.onChoose(pack, sticker),
         );
       },
     );
@@ -251,8 +242,8 @@ class _StickerBrowserState extends State<StickerBrowser> {
   @override
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context);
-    return FutureBuilder<StickerCatalogChoice>(
-      future: widget.catalog,
+    return FutureBuilder(
+      future: _loaded,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           final error = snapshot.error;
@@ -269,7 +260,7 @@ class _StickerBrowserState extends State<StickerBrowser> {
         if (catalog == null) {
           return const Center(child: BloatActivityIndicator());
         }
-        final packs = catalog.packs;
+        final groups = catalog.groups;
         final notices = [
           for (final notice in catalog.notices)
             Padding(
@@ -288,9 +279,9 @@ class _StickerBrowserState extends State<StickerBrowser> {
               ),
             ),
         ];
-        if (packs.isEmpty) {
-          return Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+        if (groups.isEmpty) {
+          return ListView(
+            shrinkWrap: true,
             children: [
               ...notices,
               Text(
@@ -303,19 +294,19 @@ class _StickerBrowserState extends State<StickerBrowser> {
             ],
           );
         }
-        final groups = _groups(packs);
+        final query = _search.text.trim().toLowerCase();
         final current =
             groups.where((group) => group.key == _selected).firstOrNull ??
             groups.first;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ...notices,
             BloatTextField(
               key: const ValueKey('sticker-search'),
               controller: _search,
-              autofocus: true,
-              enabled: !_busy,
+              autofocus: defaultTargetPlatform != TargetPlatform.iOS,
+              enabled: !widget.busy,
+              onChanged: (_) => setState(() {}),
               label: 'Search stickers',
               showLabel: false,
               placeholder: 'Search stickers',
@@ -326,18 +317,30 @@ class _StickerBrowserState extends State<StickerBrowser> {
               _groupChips(groups, current, theme),
               const SizedBox(height: 8),
             ],
-            Expanded(child: _grid(current.key, _visible(packs, current))),
-            if (_error case final error?)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    style: TextStyle(color: theme.colors.error),
+            Expanded(
+              child: CustomScrollView(
+                key: ValueKey(('sticker-grid', current.key, query)),
+                slivers: [
+                  if (notices.isNotEmpty) SliverList.list(children: notices),
+                  _tiles(
+                    query.isEmpty
+                        ? current.stickers
+                        : [
+                            for (final group in groups)
+                              if (group.key != 'recent')
+                                for (final entry in group.stickers)
+                                  if (entry.$2.body.toLowerCase().contains(
+                                        query,
+                                      ) ||
+                                      entry.$2.shortcode.toLowerCase().contains(
+                                        query,
+                                      ))
+                                    entry,
+                          ],
                   ),
-                ),
+                ],
               ),
+            ),
           ],
         );
       },
