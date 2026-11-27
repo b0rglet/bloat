@@ -6,7 +6,7 @@
 //! IDs and plain `mxc://` URIs. Thumbnails use the room catalog's preview
 //! index. Sends resolve the chosen sticker again from its pack.
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     time::{Duration, Instant},
 };
 
@@ -60,32 +60,64 @@ struct ParsedPack {
     stickers: Vec<ParsedSticker>,
 }
 
+/// A media URI offered by a room's current packs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Offer {
+    /// The byte size the pack entries declare, known only when every entry
+    /// offering this URI states one. Differing declarations keep the largest.
+    declared_size: Option<u64>,
+}
+
+impl Offer {
+    /// The SDK cannot bound a download, so a whole-file preview is fetched
+    /// only when the pack declares that the file fits the preview limit.
+    fn whole_file_fits(self) -> bool {
+        self.declared_size
+            .is_some_and(|size| size > 0 && size <= MAX_THUMBNAIL_BYTES as u64)
+    }
+}
+
 /// Media offered by recently opened pickers on this timeline view. The cache
-/// contains only validated MXC identifiers, never thumbnail bytes or send data.
+/// contains only validated MXC identifiers and their declared sizes, never
+/// thumbnail bytes or send data.
 #[derive(Default)]
 pub(super) struct StickerPreviewIndex {
-    rooms: VecDeque<(String, Instant, HashSet<String>)>,
+    rooms: VecDeque<(String, Instant, HashMap<String, Offer>)>,
 }
 
 impl StickerPreviewIndex {
     fn replace(&mut self, room: &str, packs: &[ParsedPack]) {
         self.rooms.retain(|(id, _, _)| id != room);
         self.rooms.truncate(1);
-        let urls = packs
-            .iter()
-            .flat_map(|p| &p.stickers)
-            .map(|s| s.item.url.clone())
-            .collect();
+        let mut offers = HashMap::new();
+        for sticker in packs.iter().flat_map(|p| &p.stickers) {
+            let declared_size = sticker
+                .info
+                .as_ref()
+                .and_then(|info| info.size)
+                .map(u64::from);
+            offers
+                .entry(sticker.item.url.clone())
+                .and_modify(|offer: &mut Offer| {
+                    offer.declared_size = offer
+                        .declared_size
+                        .zip(declared_size)
+                        .map(|(known, other)| known.max(other));
+                })
+                .or_insert(Offer { declared_size });
+        }
         self.rooms
-            .push_front((room.to_owned(), Instant::now(), urls));
+            .push_front((room.to_owned(), Instant::now(), offers));
     }
 
-    fn contains(&self, room: &str, url: &str) -> Option<bool> {
-        let (_, _, urls) = self
+    /// `None` when this room has no recent catalog; otherwise its offer for
+    /// `url`, if any.
+    fn lookup(&self, room: &str, url: &str) -> Option<Option<Offer>> {
+        let (_, _, offers) = self
             .rooms
             .iter()
             .find(|(id, loaded, _)| id == room && loaded.elapsed() < Duration::from_secs(600))?;
-        Some(urls.contains(url))
+        Some(offers.get(url).copied())
     }
 
     async fn offers(
@@ -93,12 +125,12 @@ impl StickerPreviewIndex {
         room: &str,
         url: &str,
         load: impl Future<Output = (Vec<ParsedPack>, Vec<String>)>,
-    ) -> bool {
-        if let Some(offered) = self.contains(room, url) {
-            return offered;
+    ) -> Option<Offer> {
+        if let Some(offer) = self.lookup(room, url) {
+            return offer;
         }
         self.replace(room, &load.await.0);
-        self.contains(room, url) == Some(true)
+        self.lookup(room, url).flatten()
     }
 }
 
@@ -394,15 +426,15 @@ impl ChatSession {
         let room = self.room(&room_id)?;
         // A standalone request can populate a cold index. Concurrent tiles share
         // that refresh, and hold no catalog lock while downloading their media.
-        let offered = self
+        let Some(offer) = self
             .sticker_previews
             .lock()
             .await
             .offers(&room_id, &url, self.collect_packs(&room))
-            .await;
-        if !offered {
+            .await
+        else {
             return Ok(None);
-        }
+        };
         let media = self.client.media();
         let source = MediaSource::Plain(OwnedMxcUri::from(url));
         let thumbnail = MediaRequestParameters {
@@ -414,7 +446,10 @@ impl ChatSession {
         };
         let bytes = match media.get_media_content(&thumbnail, true).await {
             Ok(bytes) => bytes,
-            // Some servers cannot thumbnail animated or vector images.
+            // Some servers cannot thumbnail animated or vector images. The
+            // original is read whole before its size is known, so only a file
+            // its pack declares small enough is fetched instead.
+            Err(_) if !offer.whole_file_fits() => return Ok(None),
             Err(_) => media
                 .get_media_content(
                     &MediaRequestParameters {
@@ -613,18 +648,71 @@ mod tests {
         )
         .unwrap()];
         let url = "mxc://example.org/cat";
+        let offered = |index: &StickerPreviewIndex, room, url| {
+            index.lookup(room, url).map(|offer| offer.is_some())
+        };
         index.replace("a", &packs);
         index.replace("b", &[]);
-        assert_eq!(index.contains("a", url), Some(true));
+        assert_eq!(offered(&index, "a", url), Some(true));
         assert_eq!(
-            index.contains("a", "mxc://example.org/unlisted"),
+            offered(&index, "a", "mxc://example.org/unlisted"),
             Some(false)
         );
-        assert_eq!(index.contains("b", url), Some(false));
+        assert_eq!(offered(&index, "b", url), Some(false));
         index.replace("a", &[]);
-        assert_eq!(index.contains("a", url), Some(false));
+        assert_eq!(offered(&index, "a", url), Some(false));
         index.replace("c", &packs);
-        assert_eq!(index.contains("b", url), None);
+        assert_eq!(offered(&index, "b", url), None);
+    }
+
+    #[test]
+    fn whole_file_previews_need_every_entry_to_declare_a_small_size() {
+        let pack = |id: &str, images: Value| {
+            parse_pack(id.into(), "Pack", &json!({ "images": images })).unwrap()
+        };
+        let packs = [
+            pack(
+                "a",
+                json!({
+                    "small": {"url": "mxc://e/small", "info": {"size": 4096}},
+                    "limit": {"url": "mxc://e/limit", "info": {"size": MAX_THUMBNAIL_BYTES}},
+                    "large": {"url": "mxc://e/large", "info": {"size": MAX_THUMBNAIL_BYTES + 1}},
+                    "empty": {"url": "mxc://e/empty", "info": {"size": 0}},
+                    "unsized": {"url": "mxc://e/unsized", "info": {"mimetype": "image/png"}},
+                    "bare": {"url": "mxc://e/bare"},
+                    "mixed": {"url": "mxc://e/mixed", "info": {"size": 4096}},
+                    "disputed": {"url": "mxc://e/disputed", "info": {"size": 4096}},
+                }),
+            ),
+            pack(
+                "b",
+                json!({
+                    "mixed": {"url": "mxc://e/mixed"},
+                    "disputed": {"url": "mxc://e/disputed", "info": {"size": 50_000_000}},
+                    "again": {"url": "mxc://e/small", "info": {"size": 2048}},
+                }),
+            ),
+        ];
+        let mut index = StickerPreviewIndex::default();
+        index.replace("room", &packs);
+        let fits = |name: &str| {
+            index
+                .lookup("room", &format!("mxc://e/{name}"))
+                .flatten()
+                .map(Offer::whole_file_fits)
+        };
+        assert_eq!(fits("small"), Some(true));
+        assert_eq!(fits("limit"), Some(true));
+        for name in ["large", "empty", "unsized", "bare", "mixed", "disputed"] {
+            assert_eq!(fits(name), Some(false), "{name}");
+        }
+        assert_eq!(fits("unlisted"), None);
+        assert_eq!(
+            index.lookup("room", "mxc://e/small").flatten(),
+            Some(Offer {
+                declared_size: Some(4096)
+            })
+        );
     }
 
     #[tokio::test]
@@ -658,7 +746,7 @@ mod tests {
                         )
                     })
                     .await;
-                assert_eq!(offered, i < 90);
+                assert_eq!(offered.is_some(), i < 90);
             }
         });
         futures_util::future::join_all(requests).await;
