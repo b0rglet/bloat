@@ -295,12 +295,32 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     const vault = SessionVault(namespace: 'vault-test');
     values[accountKey] = account.encode();
-    final legacyCalls = <MethodCall>[];
+    // The legacy provider works here and serves the same records. A vault
+    // that fell back to it would read the account and delete it.
+    final legacy = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
-      legacyCalls.add(call);
+      legacy.add(call.method);
+      final args = call.arguments as Map;
+      final key = args['key'] as String?;
+      switch (call.method) {
+        case 'read':
+          return values[key];
+        case 'write':
+          values[key!] = args['value'] as String;
+        case 'delete':
+          values.remove(key);
+        case 'containsKey':
+          return values.containsKey(key);
+        case 'readAll':
+          return Map<String, String>.of(values);
+        case 'deleteAll':
+          values.clear();
+      }
       return null;
     });
-    messenger.setMockMethodCallHandler(windows, (_) async {
+    final native = <String>[];
+    messenger.setMockMethodCallHandler(windows, (call) async {
+      native.add(call.method);
       throw PlatformException(
         code: 'failed',
         message: 'synthetic native error',
@@ -308,7 +328,9 @@ void main() {
     });
     await expectLater(vault.read(), throwsA(isA<ChatFailure>()));
     await expectLater(vault.delete(), throwsA(isA<ChatFailure>()));
-    expect(values[accountKey], account.encode());
-    expect(legacyCalls, isEmpty);
+    expect(native, isNotEmpty);
+    expect(native, isNot(contains('storage.write')));
+    expect(legacy, isEmpty);
+    expect(values, {accountKey: account.encode()});
   });
 }

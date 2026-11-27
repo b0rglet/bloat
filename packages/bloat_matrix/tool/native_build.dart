@@ -243,21 +243,13 @@ Future<File> buildSource(
   await trackedNativeInputs(root);
   final File artifact;
   if (Platform.isWindows) {
-    await output.create(recursive: true);
-    final attempt = await output.createTemp('wsl-');
-    final snapshot = Directory('${attempt.path}/source');
-    try {
-      await writeNativeSourceSnapshot(root, snapshot);
-      artifact = await buildWithWsl(
-        source: snapshot,
-        target: target,
-        destination: File('${attempt.path}/${libraryName(target)}'),
-        rebuild: rebuild,
-        distribution: wslDistributionName,
-      );
-    } finally {
-      if (await snapshot.exists()) await snapshot.delete(recursive: true);
-    }
+    artifact = await buildSnapshotWithWsl(
+      root,
+      target,
+      output,
+      rebuild: rebuild,
+      wslDistributionName: wslDistributionName,
+    );
   } else if (target.contains('apple')) {
     final destination = Directory('${output.path}/apple');
     await nix([
@@ -276,11 +268,84 @@ Future<File> buildSource(
     artifact = File('$store/lib/${libraryName(target)}');
   }
   if (!artifact.existsSync()) {
+    await releaseSourceBuild(artifact);
     throw const NativeBuildFailure(
       'dnix did not produce the requested native library.',
     );
   }
   return artifact;
+}
+
+typedef WslBuilder = Future<File> Function({
+  required Directory source,
+  required String target,
+  required File destination,
+  required bool rebuild,
+  Object? distribution,
+});
+
+// Windows attempt directories that still hold a built library, by library path.
+final _wslAttempts = <String, Directory>{};
+
+/// The Windows half of [buildSource]: WSL builds a snapshot of the tracked
+/// sources in a private directory under [output]. A failed build removes that
+/// directory. A successful one keeps only the library there until the caller
+/// has read it and calls [releaseSourceBuild]; each copy is about 90 MB.
+Future<File> buildSnapshotWithWsl(
+  Directory root,
+  String target,
+  Directory output, {
+  bool rebuild = false,
+  Object? wslDistributionName,
+  WslBuilder build = buildWithWsl,
+}) async {
+  await output.create(recursive: true);
+  final attempt = await output.createTemp('wsl-');
+  final snapshot = Directory('${attempt.path}/source');
+  var kept = false;
+  try {
+    await writeNativeSourceSnapshot(root, snapshot);
+    final artifact = await build(
+      source: snapshot,
+      target: target,
+      destination: File('${attempt.path}/${libraryName(target)}'),
+      rebuild: rebuild,
+      distribution: wslDistributionName,
+    );
+    if (await snapshot.exists()) await snapshot.delete(recursive: true);
+    _wslAttempts[artifact.absolute.path] = attempt;
+    kept = true;
+    return artifact;
+  } finally {
+    if (!kept) await _discardAttempt(attempt);
+  }
+}
+
+/// Removes the private directory of a Windows source build once its library
+/// has been read. Other hosts return a Nix store path or the reusable Apple
+/// build directory, which this leaves alone.
+Future<void> releaseSourceBuild(File artifact) async {
+  final attempt = _wslAttempts.remove(artifact.absolute.path);
+  if (attempt != null) await _discardAttempt(attempt);
+}
+
+// Cleanup must not replace a build failure or fail a verified build. A scanner
+// can hold a new DLL briefly, so retry before leaving the directory behind.
+Future<void> _discardAttempt(Directory attempt) async {
+  for (var remaining = 5; ; remaining--) {
+    try {
+      if (await attempt.exists()) await attempt.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      if (remaining == 0) {
+        stderr.writeln(
+          'Could not remove the native build directory ${attempt.path}.',
+        );
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
 }
 
 Future<File> buildVerified(
@@ -343,7 +408,11 @@ Future<File> buildVerified(
         rebuild: rebuild,
         wslDistributionName: wslDistributionName,
       );
-      bytes = await built.readAsBytes();
+      try {
+        bytes = await built.readAsBytes();
+      } finally {
+        await releaseSourceBuild(built);
+      }
       if (sha256.convert(bytes).toString() != expected) {
         throw NativeBuildFailure(
           'Native reproducibility check failed for $key. Rebuild independently and update dnix.lock deliberately.',

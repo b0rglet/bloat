@@ -146,6 +146,29 @@ void ProtectedStore::Put(const std::string& key, const std::string& value) {
 }
 void ProtectedStore::Erase(const std::string& key) { ValidateKey(key); Change(key, nullptr); }
 
+void ProtectedStore::PutAll(const std::map<std::string, std::string>& values) {
+  for (const auto& value : values) {
+    ValidateKey(value.first);
+    if (value.second.size() > kMaxValue) throw StoreFailure(StoreError::kLimit);
+  }
+  const auto lease = backend_.Acquire();
+  if (!lease) throw StoreFailure(StoreError::kNotOwner);
+  Records records;
+  Load(backend_, records);  // Fail before writing if existing data is unreadable.
+  bool changed = false;
+  for (const auto& value : values) {
+    const auto found = records.entries.find(value.first);
+    if (found != records.entries.end()) {
+      if (found->second == value.second) continue;
+      Wipe(found->second.data(), found->second.size());
+      records.entries.erase(found);
+    }
+    records.entries.emplace(value);
+    changed = true;
+  }
+  if (changed) Save(backend_, records);
+}
+
 void ProtectedStore::Import(const std::map<std::string, std::string>& values,
                             const std::string& receipt_key, const std::string& receipt) {
   ValidateKey(receipt_key);

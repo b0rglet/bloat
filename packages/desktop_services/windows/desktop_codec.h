@@ -12,5 +12,9 @@ std::vector<std::string> DecodeFields(const std::string& bytes,
 std::string ActivationArgument(const Activation& value);
 std::optional<Activation> ParseActivationArgument(const std::string& value);
 std::string XmlText(const std::string& value);
+// Returns valid UTF-8 `value` unchanged when it fits in `maximum` bytes;
+// otherwise its longest prefix that ends on a character boundary and leaves
+// room for a trailing ellipsis (U+2026), followed by that ellipsis.
+std::string ClipUtf8(const std::string& value, std::size_t maximum);
 }  // namespace desktop_services
 #endif

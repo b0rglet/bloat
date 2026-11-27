@@ -2,8 +2,11 @@
 #include <windows.h>
 
 #include "desktop_services_windows.h"
+#include "windows_file_selection.h"
 #include <algorithm>
+#include <cstring>
 #include <dwmapi.h>
+#include <set>
 #include <flutter/encodable_value.h>
 #include <flutter/event_channel.h>
 #include <flutter/event_stream_handler_functions.h>
@@ -28,6 +31,13 @@ std::string Text(const M& map, const char* key, std::size_t maximum = 4096,
     throw StoreFailure(StoreError::kInvalid);
   Wide(*value);
   return *value;
+}
+// Toast titles and bodies carry user text such as room and display names. Text
+// over the toast budget is shortened at a character boundary instead of being
+// refused, so one long name cannot stop every notification from that room or
+// sender. A far larger value is still invalid input.
+std::string NotificationText(const M& map, const char* key) {
+  return ClipUtf8(Text(map, key, 1024 * 1024, true), 8192);
 }
 bool Bool(const M& map, const char* key) {
   return std::get<bool>(Field(map, key));
@@ -61,31 +71,13 @@ V FileValues(const std::vector<NativeFile>& files) {
 // CF_DIBV5 carries a top-down BGRA bitmap with explicit alpha and sRGB masks.
 bool CopyImage(HWND window, const M& args) {
   const auto width = Number(args, "width"), height = Number(args, "height");
-  const auto& rgba = std::get<StoreBytes>(Field(args, "rgba"));
-  if (width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
-      width * height > 16777216 || rgba.size() != static_cast<size_t>(width * height * 4))
-    throw StoreFailure(StoreError::kInvalid);
-  const auto storage = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(BITMAPV5HEADER) + rgba.size());
+  const auto bitmap = WindowsClipboardBitmap(
+      width, height, std::get<StoreBytes>(Field(args, "rgba")));
+  const auto storage = GlobalAlloc(GMEM_MOVEABLE, bitmap.size());
   if (!storage) return false;
-  auto* header = static_cast<BITMAPV5HEADER*>(GlobalLock(storage));
-  if (!header) { GlobalFree(storage); return false; }
-  header->bV5Size = sizeof(BITMAPV5HEADER);
-  header->bV5Width = static_cast<LONG>(width);
-  header->bV5Height = -static_cast<LONG>(height);
-  header->bV5Planes = 1;
-  header->bV5BitCount = 32;
-  header->bV5Compression = BI_BITFIELDS;
-  header->bV5SizeImage = static_cast<DWORD>(rgba.size());
-  header->bV5RedMask = 0x00ff0000;
-  header->bV5GreenMask = 0x0000ff00;
-  header->bV5BlueMask = 0x000000ff;
-  header->bV5AlphaMask = 0xff000000;
-  header->bV5CSType = LCS_sRGB;
-  auto* dest = reinterpret_cast<unsigned char*>(header + 1);
-  for (size_t i = 0; i < rgba.size(); i += 4) {
-    dest[i] = rgba[i + 2]; dest[i + 1] = rgba[i + 1];
-    dest[i + 2] = rgba[i]; dest[i + 3] = rgba[i + 3];
-  }
+  auto* bytes = GlobalLock(storage);
+  if (!bytes) { GlobalFree(storage); return false; }
+  std::memcpy(bytes, bitmap.data(), bitmap.size());
   GlobalUnlock(storage);
   bool written = false;
   if (OpenClipboard(window)) {
@@ -95,12 +87,11 @@ bool CopyImage(HWND window, const M& args) {
   if (!written) GlobalFree(storage);
   return written;
 }
-constexpr auto kSeen = "desktop_services.notifications.seen.v1";
-constexpr auto kDelivered = "desktop_services.notifications.delivered.v1";
 }  // namespace
 struct WindowsDesktopServices::Impl {
   HWND window;
   ProtectedStore& store;
+  NotificationState& state;
   NotificationGate& gate;
   StartupRouter& router;
   WindowsShell& shell;
@@ -112,10 +103,16 @@ struct WindowsDesktopServices::Impl {
   bool disposed = false, focused = false, sound = false, badge = false;
   std::optional<std::string> scope;
   std::map<std::string, NotificationPost> delivered;
+  // Scopes Bloat bound, and those it has since dropped (a signed-out or
+  // removed account). A dropped scope's seen markers are left out of the
+  // protected store; markers of scopes not yet bound since launch are kept.
+  std::set<std::string> bound, retired;
   Impl(flutter::BinaryMessenger* messenger, void* parent, ProtectedStore& s,
-       NotificationGate& g, StartupRouter& r, WindowsShell& sh)
+       NotificationState& n, NotificationGate& g, StartupRouter& r,
+       WindowsShell& sh)
       : window(static_cast<HWND>(parent)),
         store(s),
+        state(n),
         gate(g),
         router(r),
         shell(sh),
@@ -129,22 +126,28 @@ struct WindowsDesktopServices::Impl {
   void Emit(M event) {
     if (sink && !disposed) sink->Success(V(event));
   }
-  void PersistSeen() {
+  std::string SeenFields() const {
     std::vector<std::string> fields;
     for (const auto& entry : gate.seen()) {
+      if (retired.count(entry.first)) continue;
       fields.push_back(entry.first);
       fields.push_back(entry.second);
     }
-    store.Put(kSeen, EncodeFields(fields));
+    return EncodeFields(fields);
   }
-  void PersistDelivered() {
+  std::string DeliveredFields() const {
     std::vector<std::string> fields;
     for (const auto& entry : delivered) {
       const auto& p = entry.second;
       fields.insert(fields.end(), {p.identifier, p.scope, p.target, p.marker});
     }
-    store.Put(kDelivered, EncodeFields(fields));
+    return EncodeFields(fields);
   }
+  // Notification state is written by NotificationState's worker thread, in a
+  // store of its own; these calls only queue the newest values.
+  void PersistSeen() { state.Save(SeenFields(), std::nullopt); }
+  void PersistDelivered() { state.Save(std::nullopt, DeliveredFields()); }
+  void PersistSeenAndDelivered() { state.Save(SeenFields(), DeliveredFields()); }
   void Clear() {
     shell.Clear();
     delivered.clear();
@@ -246,15 +249,23 @@ struct WindowsDesktopServices::Impl {
         result->Success(V(static_cast<std::int64_t>(configuration)));
         return;
       } else if (method == "notifications.scope" || method == "notifications.scopes") {
+        std::set<std::string> next;
         if (method == "notifications.scope") {
           const auto& value = Field(a, "scope");
           scope = value.IsNull() ? std::nullopt : std::optional<std::string>(Text(a, "scope"));
           router.BindScope(scope);
+          if (scope) next.insert(*scope);
         } else {
           const auto values = Strings(a, "scopes", 4096);
           scope = values.size() == 1 ? std::optional<std::string>(values.front()) : std::nullopt;
-          router.BindScopes(std::set<std::string>(values.begin(), values.end()));
+          next = std::set<std::string>(values.begin(), values.end());
+          router.BindScopes(next);
         }
+        bool dropped = false;
+        for (const auto& owner : bound)
+          if (!next.count(owner)) dropped |= retired.insert(owner).second;
+        for (const auto& owner : next) retired.erase(owner);
+        bound = std::move(next);
         for (auto i = delivered.begin(); i != delivered.end();) {
           if (!gate.HasScope(i->second.scope)) {
             shell.Remove(i->first);
@@ -262,7 +273,12 @@ struct WindowsDesktopServices::Impl {
           } else
             ++i;
         }
-        PersistDelivered();
+        // A dropped scope's seen markers leave the protected store with its
+        // delivered toasts, in one transaction.
+        if (dropped)
+          PersistSeenAndDelivered();
+        else
+          PersistDelivered();
         if (method == "notifications.scope") shell.Badge(0);
         Emit(M{{V("type"), V("actionsAvailable")}, {V("newAction"), V(false)}});
       } else if (method == "notifications.configureScope") {
@@ -280,8 +296,8 @@ struct WindowsDesktopServices::Impl {
         NotificationPost post{Text(a, "identifier"), Text(a, "scope"),
                               Text(a, "target"), Text(a, "marker"),
                               Text(a, "visibilityTarget")};
-        auto title = Text(a, "title", 8192, true),
-             body = Text(a, "body", 8192, true);
+        auto title = NotificationText(a, "title"),
+             body = NotificationText(a, "body");
         const auto configuration = Number(a, "configuration");
         if (configuration < 0) throw StoreFailure(StoreError::kInvalid);
         const auto ticket = gate.Begin(
@@ -293,12 +309,17 @@ struct WindowsDesktopServices::Impl {
             if (ticket) gate.Finish(*ticket);
           }
         } attempt{gate, ticket};
-        PersistSeen();
+        // The marker is recorded before a toast can appear, so that a restart
+        // does not announce the same event again. A toast that is submitted
+        // queues it together with its delivery metadata; every other outcome
+        // queues it alone. NotificationState writes it off this thread, so a
+        // process killed in that moment can announce the event once more.
+        bool seen_saved = false;
         bool posted = false;
-        if (ticket && shell.NotificationsAllowed().value_or(true) &&
-            gate.Current(*ticket, Focused())) {
-          posted =
-              shell.Post(post, title, body, sound && gate.AllowsSound(post.scope) && Bool(a, "sound"), [&] {
+        try {
+          if (ticket && shell.NotificationsAllowed().value_or(true) &&
+              gate.Current(*ticket, Focused())) {
+            posted = shell.Post(post, title, body, sound && gate.AllowsSound(post.scope) && Bool(a, "sound"), [&] {
                 // Prepare XML/WinRT objects before changing delivery metadata.
                 // Remove a previous card before assigning this attempt's
                 // marker: if Show fails, an older card must not survive under a
@@ -317,10 +338,18 @@ struct WindowsDesktopServices::Impl {
                   delivered.erase(*remove);
                 }
                 delivered[post.identifier] = post;
-                PersistDelivered();
+                PersistSeenAndDelivered();
+                seen_saved = true;
                 return gate.Current(*ticket, Focused());
               });
+          }
+        } catch (...) {
+          // The attempt is over, but the event has still been seen. Report
+          // the original failure, not one from recording the marker.
+          if (!seen_saved) try { PersistSeen(); } catch (...) {}
+          throw;
         }
+        if (!seen_saved) PersistSeen();
         result->Success(V(posted));
         return;
       } else if (method == "notifications.markViewed") {
@@ -529,11 +558,11 @@ struct WindowsDesktopServices::Impl {
 };
 WindowsDesktopServices::WindowsDesktopServices(
     flutter::BinaryMessenger* messenger, void* parent, void* view,
-    ProtectedStore& store, NotificationGate& gate, StartupRouter& router,
-    WindowsShell& shell)
-    : impl_(std::make_unique<Impl>(messenger, parent, store, gate, router,
-                                   shell)) {
-  if (const auto saved = store.Get(kDelivered)) {
+    ProtectedStore& store, NotificationState& state, NotificationGate& gate,
+    StartupRouter& router, WindowsShell& shell)
+    : impl_(std::make_unique<Impl>(messenger, parent, store, state, gate,
+                                   router, shell)) {
+  if (const auto saved = state.delivered()) {
     const auto fields =
         DecodeFields(*saved, NotificationGate::kPendingLimit * 4);
     if (fields.size() % 4) throw StoreFailure(StoreError::kCorrupt);

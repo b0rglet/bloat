@@ -13,12 +13,32 @@ std::string Utf8(const std::wstring& text);
 std::wstring KnownFolder(bool roaming);
 void OpenBrowser(const std::string& url);
 void UnregisterWindowsApplication(const WindowsIdentity& identity);
+// Whether the application's Start Menu shortcut path is taken by something
+// that is not its own shortcut. Registration leaves it alone and therefore
+// cannot provide notifications until the user renames or removes it.
+bool ForeignWindowsShortcut(const WindowsIdentity& identity);
+
+// What a WindowsShell does with the per-user registration (URL handler, toast
+// activator COM class and Start menu shortcut).
+enum class WindowsRegistration {
+  // Point every item at this executable: the explicit registration command.
+  kWrite,
+  // Leave an item that already points at another existing copy of the
+  // application; write it only when it is missing or its executable is gone.
+  // A primary launch, so that running another copy does not take over the
+  // installed one's registration.
+  kKeepOtherCopies,
+  // Write nothing. Without registration there are no toasts and no browser
+  // callbacks; for development builds that must not touch the installation.
+  kNone,
+};
 
 // App identity is supplied by the host, never inferred from an account.
 class WindowsShell {
  public:
   WindowsShell(WindowsIdentity identity,
-               std::function<ActivationResult(const Activation&)> receive);
+               std::function<ActivationResult(const Activation&)> receive,
+               WindowsRegistration registration = WindowsRegistration::kWrite);
   virtual ~WindowsShell();
   WindowsShell(const WindowsShell&) = delete;
   WindowsShell& operator=(const WindowsShell&) = delete;

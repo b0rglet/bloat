@@ -90,6 +90,81 @@ final _unmap = _kernel
       Int32 Function(Pointer<Int32>),
       int Function(Pointer<Int32>)
     >('UnmapViewOfFile');
+final _systemDirectory = _kernel
+    .lookupFunction<
+      Uint32 Function(Pointer<Utf16>, Uint32),
+      int Function(Pointer<Utf16>, int)
+    >('GetSystemDirectoryW');
+
+final _batchFile = RegExp(r'\.(bat|cmd)$', caseSensitive: false);
+// Outside quotes cmd.exe ends the script name at any of these, and runs or
+// expands what follows. `%` and `!` are expanded inside quotes as well.
+final _scriptSyntax = RegExp(r'[&|<>^%!(),;=]');
+// In an argument `,`, `;` and `=` only separate words, which `%*` preserves.
+final _argumentSyntax = RegExp(r'[&|<>^%!()]');
+final _unquotable = RegExp('["\r\n\u0000]');
+
+bool _needsCommandLine(String executable, List<String> arguments) {
+  if (!_batchFile.hasMatch(executable)) return false;
+  if ([executable, ...arguments].any(_unquotable.hasMatch)) {
+    throw ProcessException(
+      executable,
+      arguments,
+      'cmd.exe has no escape for a quote or a line break, so a batch file '
+      'cannot be given one.',
+    );
+  }
+  return _scriptSyntax.hasMatch(executable) ||
+      arguments.any(_argumentSyntax.hasMatch);
+}
+
+/// Windows starts a batch file as `cmd.exe /c <command line>`, and Dart quotes
+/// only arguments that contain whitespace. cmd would then act on `&`, `|`,
+/// `<`, `>`, `^`, `%`, `!` or parentheses in the script path or an argument:
+/// a Flutter SDK under `C:\a&b` ran `b\bin\flutter.bat` from the working
+/// directory instead.
+///
+/// Returns null when Dart's own quoting is enough. Otherwise returns a command
+/// line that names cmd.exe in the system directory, or [commandPrompt], and
+/// quotes the script and every such argument. Each `%` is followed by an empty
+/// expansion, so cmd cannot pair it with a later one into a variable; Rust's
+/// standard library uses the same guard. Throws [ProcessException] for a quote
+/// or a line break, which cmd cannot be given safely.
+String? windowsBatchCommandLine(
+  String executable,
+  List<String> arguments, {
+  String? commandPrompt,
+}) {
+  if (!_needsCommandLine(executable, arguments)) return null;
+  commandPrompt ??= _commandPrompt();
+  String literal(String value) => value.replaceAll('%', '%%cd:~,%');
+  String argument(String value) {
+    if (value.isNotEmpty &&
+        !value.contains(' ') &&
+        !value.contains('\t') &&
+        !_argumentSyntax.hasMatch(value)) {
+      return value;
+    }
+    // The program behind the script reads `\"` as an escaped quote.
+    final trailing = RegExp(r'\\*$').stringMatch(value)!;
+    return '"${literal(value)}$trailing"';
+  }
+
+  // Extensions make the empty expansion work and delayed expansion would
+  // expand `!`; /s removes exactly the outer pair of quotes.
+  return '"$commandPrompt" /e:ON /v:OFF /s /c '
+      '""${literal(executable)}"${arguments.map((value) => ' ${argument(value)}').join()}"';
+}
+
+String _commandPrompt() => using((arena) {
+  const capacity = 32768;
+  final buffer = arena<Uint16>(capacity).cast<Utf16>();
+  final length = _systemDirectory(buffer, capacity);
+  if (length == 0 || length >= capacity) {
+    throw OSError('GetSystemDirectoryW', _error());
+  }
+  return '${buffer.toDartString(length: length)}\\cmd.exe';
+});
 
 final class _StartupStatus {
   _StartupStatus._(this._handle, this.word);
@@ -307,6 +382,9 @@ final class WindowsJobProcess implements Process {
     required ProcessStartMode mode,
     Duration? startupTimeout,
   }) async {
+    // Refuse a batch command cmd.exe cannot be given before any process starts;
+    // the bootstrap could only report that its child did not start.
+    _needsCommandLine(command.first, command.sublist(1));
     final watch = Stopwatch()..start();
     final package = await Isolate.resolvePackageUri(
       Uri.parse('package:bloat_workspace/'),
@@ -407,9 +485,13 @@ Future<void> main(List<String> args) async {
         _close(job);
       }
     });
+    final arguments = args.sublist(2);
+    final line = windowsBatchCommandLine(args[1], arguments);
+    // Dart passes an executable that already contains a quote to CreateProcess
+    // unchanged, which is the only way to hand it a finished command line.
     final child = await Process.start(
-      args[1],
-      args.sublist(2),
+      line ?? args[1],
+      line == null ? arguments : const [],
       mode: ProcessStartMode.inheritStdio,
     );
     status.word.value = child.pid;

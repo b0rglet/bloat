@@ -23,9 +23,13 @@ Future<void> main(List<String> args) async {
       target,
       Directory('${root.path}/.dart_tool/dnix-lock'),
     );
-    files['$target/${libraryName(target)}'] = sha256
-        .convert(await built.readAsBytes())
-        .toString();
+    try {
+      files['$target/${libraryName(target)}'] = sha256
+          .convert(await built.readAsBytes())
+          .toString();
+    } finally {
+      await releaseSourceBuild(built);
+    }
   }
   final release = releaseId(files);
   final lock = {

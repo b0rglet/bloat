@@ -21,10 +21,12 @@ function Write-Manifest {
     [IO.File]::WriteAllText((Join-Path $Directory 'bloat-install.json'), ($Manifest | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
 }
 function Candidate {
-    param([string]$Directory, [string]$Version)
+    param([string]$Directory, [string]$Version, [switch]$Uninstaller)
     $null = [IO.Directory]::CreateDirectory((Join-Path $Directory 'data/flutter_assets'))
     $files = [ordered]@{}
-    foreach ($name in @('bloat.exe', 'bloat_core.dll', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/font with spaces.ttf', 'install.ps1', 'uninstall.ps1', 'install_lib.ps1')) {
+    $names = @('bloat.exe', 'bloat_core.dll', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat', 'data/flutter_assets/font with spaces.ttf', 'install.ps1', 'uninstall.ps1', 'install_lib.ps1')
+    if ($Uninstaller) { $names += 'uninstall.exe' }
+    foreach ($name in $names) {
         $path = Join-Path $Directory $name
         [IO.File]::WriteAllText($path, $Version, (New-Object Text.UTF8Encoding($false)))
         $files[$name] = @{ size = (Get-Item -LiteralPath $path).Length; sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
@@ -91,6 +93,75 @@ try {
         Assert (-not (Test-Path -LiteralPath $f.Destination)) 'Uninstall left application files.'
         Clean $f
     }
+    Test 'NSIS candidate installs and removes its uninstaller as an owned file' {
+        $f = Fixture
+        $nsis = Candidate (Join-Path $root ([Guid]::NewGuid().ToString('N'))) 'nsis' -Uninstaller
+        Install $f $f.Old
+        Install $f $nsis
+        Assert (Test-Path -LiteralPath (Join-Path $f.Destination 'uninstall.exe')) 'Uninstaller was not installed.'
+        Install $f $f.New
+        Assert (-not (Test-Path -LiteralPath (Join-Path $f.Destination 'uninstall.exe'))) 'Upgrade kept the previous uninstaller.'
+        Install $f $nsis
+        Invoke-BloatUninstall $f.Destination $f.Destination $f.Lock $f.Run
+        Assert (-not (Test-Path -LiteralPath $f.Destination)) 'Uninstall left application files.'
+        Assert (@($f.Commands | Where-Object { $_ -eq 'nsis:--unregister' }).Count -eq 1) 'Uninstaller installation was not unregistered.'
+        Clean $f
+    }
+    Test 'Installed apps entry only points at the NSIS uninstaller' {
+        $f = Fixture
+        Assert ($null -eq (Get-BloatUninstallValues (Read-BloatInstallation $f.Old) '1.0.0+1' 'Publisher')) 'Script-only installation got an entry.'
+        $nsis = Read-BloatInstallation (Candidate (Join-Path $root ([Guid]::NewGuid().ToString('N'))) 'nsis' -Uninstaller)
+        $values = Get-BloatUninstallValues $nsis '1.2.3+4' 'dev.slopbot'
+        $uninstaller = '"' + (Join-Path $nsis.Root 'uninstall.exe') + '"'
+        Assert ($values.UninstallString -eq $uninstaller) 'Wrong uninstall command.'
+        Assert ($values.QuietUninstallString -eq ($uninstaller + ' /S')) 'Wrong quiet uninstall command.'
+        Assert ($values.InstallLocation -eq $nsis.Root) 'Wrong installation location.'
+        Assert ($values.DisplayIcon -eq (Join-Path $nsis.Root 'bloat.exe')) 'Wrong icon.'
+        Assert ($values.DisplayVersion -eq '1.2.3+4' -and $values.Publisher -eq 'dev.slopbot') 'Wrong version metadata.'
+        Assert ($values.NoModify -is [int] -and $values.NoRepair -is [int] -and $values.EstimatedSize -ge 1) 'Wrong DWORD values.'
+        $unversioned = Get-BloatUninstallValues $nsis '' $null
+        Assert (-not $unversioned.Contains('DisplayVersion') -and -not $unversioned.Contains('Publisher')) 'Empty metadata was written.'
+    }
+    Test 'installation refuses SYSTEM and elevated tokens under UAC' {
+        Assert ($null -eq (Get-BloatTokenRefusal $false $false $true)) 'An ordinary user was refused.'
+        Assert ((Get-BloatTokenRefusal $false $true $true) -like '*without administrator rights*') 'An elevated token was accepted.'
+        Assert ($null -eq (Get-BloatTokenRefusal $false $true $false)) 'An administrator without UAC was refused.'
+        Assert ((Get-BloatTokenRefusal $true $true $true) -like '*SYSTEM account*') 'The SYSTEM account was accepted.'
+        Assert ((Get-BloatTokenRefusal $true $false $false) -like '*SYSTEM account*') 'The SYSTEM account was accepted without UAC.'
+        if ($env:OS -eq 'Windows_NT') { Assert-BloatUserToken }
+    }
+    if ($env:OS -eq 'Windows_NT') {
+        Test 'a partly written Installed apps entry is completed by the next registration' {
+            $saved = $script:BloatUninstallKey
+            $parent = 'HKCU:\Software\BloatInstallerTest-' + [Guid]::NewGuid().ToString('N')
+            $script:BloatUninstallKey = Join-Path $parent 'dev.slopbot.Bloat'
+            try {
+                $nsis = Candidate (Join-Path $root ([Guid]::NewGuid().ToString('N'))) 'nsis' -Uninstaller
+                $exe = Join-Path $nsis 'bloat.exe'
+                $values = Get-BloatUninstallValues (Read-BloatInstallation $nsis) '1.0.0+1' 'dev.slopbot'
+                Assert (@($values.Keys)[0] -eq 'InstallLocation') 'The installation is not the first value written.'
+                # An interrupted registration: the key and its first value only.
+                $null = New-Item -Path $script:BloatUninstallKey -Force
+                $null = New-ItemProperty -LiteralPath $script:BloatUninstallKey -Name InstallLocation -Value ([IO.Path]::GetFullPath($nsis)) -PropertyType String
+                Update-BloatUninstallEntry $exe '--register'
+                $entry = Get-ItemProperty -LiteralPath $script:BloatUninstallKey
+                Assert ($entry.DisplayName -eq 'Bloat' -and $entry.UninstallString -eq ('"' + (Join-Path ([IO.Path]::GetFullPath($nsis)) 'uninstall.exe') + '"')) 'The partly written entry was not completed.'
+                Update-BloatUninstallEntry $exe '--unregister'
+                Assert (-not (Test-Path -LiteralPath $script:BloatUninstallKey)) 'Unregistration left the entry.'
+            } finally {
+                $script:BloatUninstallKey = $saved
+                Remove-Item -LiteralPath $parent -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    Test 'Installed apps entry ownership follows the installation directory' {
+        $location = Join-Path ([IO.Path]::GetTempPath()) 'Programs/Bloat'
+        Assert ((Get-BloatUninstallOwner $null $location) -eq 'absent') 'Missing entry was claimed.'
+        Assert ((Get-BloatUninstallOwner ([pscustomobject]@{ InstallLocation = $location.ToUpperInvariant() + '\' }) $location) -eq 'owned') 'Own entry was not recognized.'
+        Assert ((Get-BloatUninstallOwner ([pscustomobject]@{ InstallLocation = $location + '.previous' }) $location) -eq 'foreign') 'Another directory was claimed.'
+        Assert ((Get-BloatUninstallOwner ([pscustomobject]@{ DisplayName = 'Bloat' }) $location) -eq 'foreign') 'Entry without location was claimed.'
+        Assert ((Get-BloatUninstallOwner ([pscustomobject]@{ InstallLocation = 7 }) $location) -eq 'foreign') 'Non-string location was claimed.'
+    }
     Test 'failed upgrade restores files and registration' {
         $f = Fixture; Install $f $f.Old; $f.FailRegister = 'new'
         Fails { Install $f $f.New } 'Synthetic'
@@ -104,6 +175,25 @@ try {
         Assert (-not (Test-Path -LiteralPath $f.Destination)) 'Failed install was left active.'
         Assert ($f.Commands.Contains('new:--unregister')) 'Partial registration was not removed.'
         Clean $f
+    }
+    Test 'a shortcut conflict is named and leaves nothing to recover' {
+        # bloat.exe refuses to register over another program's "Bloat" shortcut and
+        # still unregisters cleanly, so a fresh install rolls back completely.
+        Assert ((Get-BloatNativeFailure 3) -match 'Start menu' -and (Get-BloatNativeFailure 3) -notmatch 'Close Bloat') 'A shortcut conflict was not named.'
+        Assert ((Get-BloatNativeFailure 1) -match 'Close Bloat') 'An ordinary registration failure lost its advice.'
+        $f = Fixture
+        $run = $f.Run
+        $conflict = {
+            param($executable, $action)
+            & $run $executable $action
+            if ($action -eq '--register') { throw (Get-BloatNativeFailure 3) }
+        }.GetNewClosure()
+        Fails { Invoke-BloatInstall $f.New $f.Destination $f.Lock $conflict } 'Start menu'
+        Assert (-not (Test-Path -LiteralPath $f.Destination)) 'A conflicting install was left active.'
+        Assert ($f.Commands[$f.Commands.Count - 1] -eq 'new:--unregister') 'The conflicting registration was not rolled back.'
+        Clean $f
+        Install $f $f.New
+        Assert ((Version $f) -eq 'new') 'Install after resolving the conflict failed.'; Clean $f
     }
     Test 'failed uninstall retains usable old installation' {
         $f = Fixture; Install $f $f.Old; $f.FailUnregister = $true

@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Bloat installation requires Windows.' }
 . (Join-Path $PSScriptRoot 'install_lib.ps1')
+Assert-BloatUserToken
 $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
 $programs = Join-Path $local 'Programs'
 $null = [IO.Directory]::CreateDirectory($programs)

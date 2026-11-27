@@ -104,7 +104,9 @@ and placed in an architecture-specific cache. Remote builders and flake lock
 updates are disabled. `wsl_distribution` is an optional package hook setting;
 otherwise WSL's default distribution is used.
 
-Windows runtime validation is still outstanding on both architectures. See the
+On Windows x64 the automated validator, including the independent WSL rebuild
+against `dnix.lock`, has passed; interactive acceptance on x64 and all native
+acceptance on ARM64 are still outstanding. See the
 [Windows build and acceptance guide](windows-support.md#source-only-build-and-local-checks)
 for commands, host requirements and current build evidence. WSL is a build
 dependency only; shipping Bloat must not require it.

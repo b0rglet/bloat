@@ -8,9 +8,14 @@ import 'package:test/test.dart';
 
 import 'lib/native_license_sources.dart';
 import 'lib/fixture_entrypoints.dart';
+import 'lib/nsis.dart';
 import 'package_windows.dart';
 
-Uint8List image({int machine = 0x8664, String? dependency}) {
+Uint8List image({
+  int machine = 0x8664,
+  String? dependency,
+  List<int>? version,
+}) {
   final bytes = Uint8List(2048), data = ByteData(2048);
   void word(int at, int value) => data.setUint16(at, value, Endian.little);
   void dword(int at, int value) => data.setUint32(at, value, Endian.little);
@@ -30,9 +35,103 @@ Uint8List image({int machine = 0x8664, String? dependency}) {
     dword(276, 40);
     dword(524, 4152);
   }
+  if (version != null) {
+    // RT_VERSION -> name 1 -> language 0x409 -> VS_VERSIONINFO.
+    const file = 1200, rva = 4096 + file - 512;
+    dword(280, rva);
+    dword(284, 180);
+    void directory(int at, int id, int target) {
+      word(file + at + 14, 1);
+      dword(file + at + 16, id);
+      dword(file + at + 20, target);
+    }
+
+    directory(0, 16, 0x80000000 | 24);
+    directory(24, 1, 0x80000000 | 48);
+    directory(48, 0x409, 72);
+    dword(file + 72, rva + 88);
+    dword(file + 76, 92);
+    word(file + 88, 92);
+    word(file + 90, 52);
+    for (final (index, unit) in 'VS_VERSION_INFO'.codeUnits.indexed) {
+      word(file + 94 + index * 2, unit);
+    }
+    dword(file + 128, 0xfeef04bd);
+    dword(file + 144, version[0] << 16 | version[1]);
+    dword(file + 148, version[2] << 16 | version[3]);
+  }
   bytes.setAll(0, data.buffer.asUint8List());
   if (dependency != null) bytes.setAll(568, dependency.codeUnits);
   return bytes;
+}
+
+/// A 32-bit x86 PE header, which is what NSIS emits, with a distinct tag.
+Uint8List nsisImage(String tag) {
+  final bytes = Uint8List(512), data = ByteData.sublistView(bytes);
+  data.setUint16(0, 0x5a4d, Endian.little);
+  data.setUint32(0x3c, 0x80, Endian.little);
+  data.setUint32(0x80, 0x4550, Endian.little);
+  data.setUint16(0x84, 0x014c, Endian.little);
+  bytes.setAll(0x100, utf8.encode(tag));
+  return bytes;
+}
+
+/// Simulates only the makensis process. Staged inputs and payload.nsh are the
+/// real files the packager wrote; extraction is decoded from payload.nsh.
+class FakeNsisCompiler implements WindowsInstallerCompiler {
+  final stages = <Map<String, String>>[];
+  final extracted = <String, Uint8List>{};
+  String? fail;
+  String version = 'v3.12';
+
+  @override
+  Future<Map<String, Object>> compile(
+    Directory stage,
+    Map<String, String> defines,
+  ) async {
+    stages.add(defines);
+    expect(File('${stage.path}/bloat.nsi').existsSync(), isTrue);
+    expect(File('${stage.path}/app_icon.ico').existsSync(), isTrue);
+    final script = await File('${stage.path}/payload.nsh').readAsString();
+    if (defines['BLOAT_STAGE'] == fail) {
+      throw const NsisFailure('Synthetic NSIS failure.');
+    }
+    if (defines['BLOAT_STAGE'] == 'uninstaller') {
+      expect(script, isEmpty);
+      await File('${stage.path}/uninstall.exe')
+          .writeAsBytes(nsisImage('uninstaller'));
+    } else {
+      const prefix = r'$PLUGINSDIR\candidate\Bloat\';
+      final file = RegExp(r'^File "/oname=([^"]+)" "payload/(\d+)"$');
+      for (final line in script.split('\n')) {
+        final match = file.firstMatch(line);
+        if (match == null) continue;
+        expect(match.group(1), startsWith(prefix));
+        final name = match
+            .group(1)!
+            .substring(prefix.length)
+            .replaceAll(r'\', '/')
+            .replaceAll(r'$$', r'$');
+        extracted[name] = await File('${stage.path}/payload/${match.group(2)}')
+            .readAsBytes();
+      }
+      await File('${stage.path}/installer-stage.exe')
+          .writeAsBytes(nsisImage('setup'));
+    }
+    return {'version': version, 'nixpkgs': 'synthetic'};
+  }
+}
+
+class _ChangingCompiler extends FakeNsisCompiler {
+  @override
+  Future<Map<String, Object>> compile(
+    Directory stage,
+    Map<String, String> defines,
+  ) async {
+    final identity = await super.compile(stage, defines);
+    version = 'v3.13';
+    return identity;
+  }
 }
 
 Uint8List aot({int machine = 62}) {
@@ -55,6 +154,188 @@ Uint8List aot({int machine = 62}) {
 }
 
 void main() {
+  group('NSIS packaging inputs', () {
+    test('app versions map to Windows four-part versions', () {
+      expect(windowsFileVersion('0.1.0+1'), '0.1.0.1');
+      expect(windowsFileVersion('12.0.65535'), '12.0.65535.0');
+      for (final invalid in ['1.0', '1.0.0-beta+1', '1.0.0+65536', 'v1.0.0']) {
+        expect(
+          () => windowsFileVersion(invalid),
+          throwsA(isA<WindowsPackageFailure>()),
+          reason: invalid,
+        );
+      }
+    });
+    test('version resources are read from bounded PE resources', () {
+      expect(windowsImageVersion(image(version: [1, 2, 3, 4])), '1.2.3.4');
+      expect(
+        windowsImageVersion(image(machine: 0xaa64, version: [0, 1, 0, 1])),
+        '0.1.0.1',
+      );
+      final damaged = image(version: [1, 2, 3, 4])..[1200 + 128] ^= 1;
+      for (final bytes in [image(), damaged, Uint8List(64)]) {
+        expect(
+          () => windowsImageVersion(bytes),
+          throwsA(isA<WindowsPackageFailure>()),
+        );
+      }
+    });
+    test('payload commands escape names and extract beneath the candidate', () {
+      expect(
+        nsisPayload([
+          'bloat.exe',
+          r'data/flutter_assets/$HOME é.txt',
+          'data/icudtl.dat',
+        ]),
+        '; Generated by tool/package_windows.dart from audited candidate bytes.\n'
+        r'SetOutPath "$PLUGINSDIR\candidate\Bloat"'
+        '\n'
+        r'File "/oname=$PLUGINSDIR\candidate\Bloat\bloat.exe" "payload/0"'
+        '\n'
+        r'SetOutPath "$PLUGINSDIR\candidate\Bloat\data\flutter_assets"'
+        '\n'
+        r'File "/oname=$PLUGINSDIR\candidate\Bloat\data\flutter_assets\$$HOME é.txt" "payload/1"'
+        '\n'
+        r'SetOutPath "$PLUGINSDIR\candidate\Bloat\data"'
+        '\n'
+        r'File "/oname=$PLUGINSDIR\candidate\Bloat\data\icudtl.dat" "payload/2"'
+        '\n',
+      );
+      for (final name in ['../escape', 'data/"quoted"', r'data\name']) {
+        expect(
+          () => nsisPayload([name]),
+          throwsA(isA<WindowsPackageFailure>()),
+        );
+      }
+    });
+    test('nixpkgs is pinned through the dnix lock, including follows', () {
+      final lock = jsonDecode(
+        File('packages/bloat_matrix/flake.lock').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(
+        pinnedNixpkgs(lock),
+        matches(
+          RegExp(
+            r'^github:NixOS/nixpkgs/[0-9a-f]{40}\?narHash=sha256-[^&]+%3D$',
+          ),
+        ),
+      );
+      const locked = {
+        'type': 'github',
+        'owner': 'NixOS',
+        'repo': 'nixpkgs',
+        'rev': '0123456789abcdef0123456789abcdef01234567',
+        'narHash': 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+=',
+      };
+      Map<String, dynamic> fixture(Object nixpkgs, Map<String, Object> node) =>
+          {
+            'root': 'root',
+            'nodes': {
+              'root': {
+                'inputs': {'dnix': 'dnix', 'nixpkgs': 'pkgs'},
+              },
+              'dnix': {
+                'inputs': {'nixpkgs': nixpkgs},
+              },
+              'pkgs': {'locked': node},
+            },
+          };
+      expect(
+        pinnedNixpkgs(fixture(['nixpkgs'], locked)),
+        'github:NixOS/nixpkgs/${locked['rev']}?narHash=sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%2B%3D',
+      );
+      for (final broken in [
+        fixture('missing', locked),
+        fixture('pkgs', {...locked, 'owner': 'someone'}),
+        fixture('pkgs', {...locked, 'rev': 'main'}),
+        fixture('pkgs', {...locked, 'narHash': 'sha256-short'}),
+        <String, dynamic>{},
+      ]) {
+        expect(() => pinnedNixpkgs(broken), throwsA(isA<NsisFailure>()));
+      }
+    });
+    test('the pinned compiler passes paths and settings as arguments', () async {
+      final calls = <List<String>>[];
+      var output =
+          'bloat-nsis v3.12 /nix/store/7xpb3ds289x7lld4p8qsxl33x8rj3a6j-nsis-3.12\n';
+      var exit = 0;
+      PinnedNsisCompiler compiler({
+        required bool windows,
+        String? distribution,
+      }) => PinnedNsisCompiler(
+        nixpkgs: 'github:NixOS/nixpkgs/rev?narHash=x',
+        wslDistribution: distribution,
+        windows: windows,
+        run: (executable, arguments) async {
+          calls.add([executable, ...arguments]);
+          return (exitCode: exit, stdout: output);
+        },
+      );
+      final stage = Directory(r'C:\Temp\bloat nsis $stage');
+      final defines = {'BLOAT_STAGE': 'installer', 'BLOAT_VERSION': '0.1.0+1'};
+      final identity = await compiler(
+        windows: true,
+        distribution: 'Fixture Linux',
+      ).compile(stage, defines);
+      expect(identity, {
+        'version': 'v3.12',
+        'store_path': '/nix/store/7xpb3ds289x7lld4p8qsxl33x8rj3a6j-nsis-3.12',
+        'nixpkgs': 'github:NixOS/nixpkgs/rev?narHash=x',
+      });
+      expect(calls.single.sublist(0, 9), [
+        'wsl.exe',
+        '--distribution',
+        'Fixture Linux',
+        '--cd',
+        '/',
+        '--exec',
+        '/bin/sh',
+        '-c',
+        nsisScript,
+      ]);
+      expect(calls.single.sublist(9), [
+        'bloat-nsis',
+        'wsl',
+        'github:NixOS/nixpkgs/rev?narHash=x',
+        stage.absolute.path,
+        '-DBLOAT_STAGE=installer',
+        '-DBLOAT_VERSION=0.1.0+1',
+      ]);
+      calls.clear();
+      await compiler(windows: false).compile(stage, defines);
+      expect(calls.single.sublist(0, 5), [
+        '/bin/sh',
+        '-c',
+        nsisScript,
+        'bloat-nsis',
+        'native',
+      ]);
+      for (final invalid in [
+        {'BLOAT_VERSION': '1.0" -XOutFile evil'},
+        {'OUTFILE': 'x'},
+      ]) {
+        await expectLater(
+          compiler(windows: false).compile(stage, invalid),
+          throwsA(isA<NsisFailure>()),
+        );
+      }
+      exit = 1;
+      await expectLater(
+        compiler(windows: false).compile(stage, defines),
+        throwsA(isA<NsisFailure>()),
+      );
+      exit = 0;
+      output = 'no identity\n';
+      await expectLater(
+        compiler(windows: false).compile(stage, defines),
+        throwsA(isA<NsisFailure>()),
+      );
+      expect(
+        () => compiler(windows: true, distribution: ' '),
+        throwsA(isA<NsisFailure>()),
+      );
+    });
+  });
   test('fixture detection preserves complete raw binary marker boundaries', () {
     for (final marker in fixtureMarkers) {
       final bytes = utf8.encode(marker);
@@ -205,6 +486,29 @@ void main() {
           lock,
           repositoryRoot: repositoryRoot,
         );
+    late FakeNsisCompiler compiler;
+    Future<Map<String, Object>> package(
+      Directory output, {
+      String architecture = 'x86_64',
+      String version = '0.1.0+1',
+    }) => createWindowsPackage(
+      bundle: root,
+      architecture: architecture,
+      version: version,
+      lock: lock,
+      repositoryRoot: repositoryRoot,
+      installer: Directory('tool/windows'),
+      compiler: compiler,
+      output: output,
+    );
+    Future<Directory> outputParent() async {
+      final parent = await Directory.systemTemp.createTemp(
+        'bloat-package-output-',
+      );
+      addTearDown(() => parent.delete(recursive: true));
+      return parent;
+    }
+
     setUp(() async {
       root = await Directory.systemTemp.createTemp(
         'bloat-windows-package-test-',
@@ -235,8 +539,16 @@ void main() {
       ]) {
         final file = File('${root.path}/$name');
         await file.parent.create(recursive: true);
-        await file.writeAsBytes(image());
+        await file.writeAsBytes(
+          image(version: name == 'bloat.exe' ? [0, 1, 0, 1] : null),
+        );
       }
+      final icon = File(
+        '${repositoryRoot.path}/apps/bloat/windows/runner/resources/app_icon.ico',
+      );
+      await icon.parent.create(recursive: true);
+      await icon.writeAsBytes([0, 0, 1, 0]);
+      compiler = FakeNsisCompiler();
       await Directory('${root.path}/data').create();
       await File('${root.path}/data/app.so').writeAsBytes(aot());
       await File('${root.path}/data/icudtl.dat').writeAsBytes([1]);
@@ -321,14 +633,7 @@ void main() {
         addTearDown(() => parent.delete(recursive: true));
         final output = Directory('${parent.path}/candidate');
         await expectLater(
-          createWindowsPackage(
-            bundle: root,
-            architecture: 'x86_64',
-            lock: lock,
-            repositoryRoot: repositoryRoot,
-            installer: Directory('tool/windows'),
-            output: output,
-          ),
+          package(output),
           throwsA(
             isA<WindowsPackageFailure>().having(
               (error) => error.message,
@@ -339,11 +644,12 @@ void main() {
         );
         expect(await output.exists(), isFalse);
         expect(await parent.list().isEmpty, isTrue);
+        expect(compiler.stages, isEmpty);
       },
     );
     for (final arch in ['x86_64', 'arm64']) {
       test(
-        '$arch archive contains a complete verifiable installation receipt',
+        '$arch ZIP and NSIS setup share a complete verifiable receipt',
         () async {
           if (arch == 'arm64') {
             for (final name in [
@@ -351,8 +657,12 @@ void main() {
               'bloat_core.dll',
               'flutter_windows.dll',
             ]) {
-              await File('${root.path}/$name')
-                  .writeAsBytes(image(machine: 0xaa64));
+              await File('${root.path}/$name').writeAsBytes(
+                image(
+                  machine: 0xaa64,
+                  version: name == 'bloat.exe' ? [0, 1, 0, 1] : null,
+                ),
+              );
             }
             await File('${root.path}/data/app.so')
                 .writeAsBytes(aot(machine: 183));
@@ -362,20 +672,46 @@ void main() {
                   .toString(),
             };
           }
-          final parent = await Directory.systemTemp.createTemp(
-            'bloat-package-output-',
-          );
-          addTearDown(() => parent.delete(recursive: true));
-          final output = Directory('${parent.path}/candidate');
-          final report = await createWindowsPackage(
-            bundle: root,
-            architecture: arch,
-            lock: lock,
-            repositoryRoot: repositoryRoot,
-            installer: Directory('tool/windows'),
-            output: output,
-          );
+          // Asset names reach NSIS as strings, where `$` must be escaped.
+          await File('${root.path}/data/flutter_assets/price \$5.txt')
+              .writeAsString('escaped');
+          final output = Directory('${(await outputParent()).path}/candidate');
+          final report = await package(output, architecture: arch);
           expect(report['fixture_entrypoints_absent'], isTrue);
+          expect(report['version'], '0.1.0+1');
+          expect(compiler.stages, [
+            for (final stage in ['uninstaller', 'installer'])
+              {
+                'BLOAT_ARCH': arch,
+                'BLOAT_VERSION': '0.1.0+1',
+                'BLOAT_FILE_VERSION': '0.1.0.1',
+                'BLOAT_STAGE': stage,
+              },
+          ]);
+          final setup = await File(
+            '${output.path}/bloat-windows-$arch-setup.exe',
+          ).readAsBytes();
+          expect(setup, nsisImage('setup'));
+          final installer = report['installer'] as Map;
+          expect(installer['file'], 'bloat-windows-$arch-setup.exe');
+          expect(installer['sha256'], sha256.convert(setup).toString());
+          expect(installer['size'], setup.length);
+          expect(installer['nsis'], {
+            'version': 'v3.12',
+            'nixpkgs': 'synthetic',
+          });
+          expect(
+            installer['script_sha256'],
+            sha256
+                .convert(await File('tool/windows/bloat.nsi').readAsBytes())
+                .toString(),
+          );
+          expect(
+            jsonDecode(
+              await File('${output.path}/manifest.json').readAsString(),
+            ),
+            jsonDecode(jsonEncode(report)),
+          );
           final bytes = await File('${output.path}/bloat-windows-$arch.zip')
               .readAsBytes();
           expect(sha256.convert(bytes).toString(), report['archive_sha256']);
@@ -397,40 +733,157 @@ void main() {
           expect(files, report['files']);
           expect(
             files.keys,
-            containsAll(['install.ps1', 'uninstall.ps1', 'install_lib.ps1']),
+            containsAll([
+              'install.ps1',
+              'uninstall.ps1',
+              'install_lib.ps1',
+              'uninstall.exe',
+              r'data/flutter_assets/price $5.txt',
+            ]),
+          );
+          expect(
+            files['uninstall.exe']['sha256'],
+            sha256.convert(nsisImage('uninstaller')).toString(),
           );
           expect(zip.files.length, files.length + 1);
+          // The setup extracts exactly the ZIP's payload and receipt.
+          expect(compiler.extracted.keys.toSet(), {
+            ...files.keys,
+            'bloat-install.json',
+          });
+          expect(compiler.extracted['bloat-install.json'], receipt);
           for (final entry in files.entries) {
             final payload = zip.findFile('Bloat/${entry.key}')!.readBytes()!;
             expect(payload.length, entry.value['size']);
             expect(sha256.convert(payload).toString(), entry.value['sha256']);
+            expect(compiler.extracted[entry.key], payload);
           }
         },
       );
     }
-    test(
-      'packaging rejects installer path collisions before writing output',
-      () async {
-        final parent = await Directory.systemTemp.createTemp(
-          'bloat-package-collision-',
-        );
-        addTearDown(() => parent.delete(recursive: true));
-        final output = Directory('${parent.path}/candidate');
-        await File('${root.path}/INSTALL.ps1').writeAsString('foreign');
+    test('packaging the same bundle twice gives the same archive', () async {
+      final parent = await outputParent();
+      final first = await package(Directory('${parent.path}/first'));
+      // ZIP stores times in two-second steps; a later run must not show.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(await package(Directory('${parent.path}/second')), first);
+      final archives = [
+        for (final name in ['first', 'second'])
+          await File('${parent.path}/$name/bloat-windows-x86_64.zip')
+              .readAsBytes(),
+      ];
+      expect(
+        sha256.convert(archives[1]).toString(),
+        sha256.convert(archives[0]).toString(),
+      );
+      for (final entry in ZipDecoder().decodeBytes(archives[0]).files) {
+        expect(entry.lastModDateTime, DateTime.utc(1980), reason: entry.name);
+      }
+    });
+    test('NSIS failure leaves no candidate output', () async {
+      for (final stage in ['uninstaller', 'installer']) {
+        compiler = FakeNsisCompiler()..fail = stage;
+        final output = Directory('${(await outputParent()).path}/candidate');
         await expectLater(
-          createWindowsPackage(
-            bundle: root,
-            architecture: 'x86_64',
-            lock: lock,
-            repositoryRoot: repositoryRoot,
-            installer: Directory('tool/windows'),
-            output: output,
+          package(output),
+          throwsA(
+            isA<WindowsPackageFailure>().having(
+              (error) => error.message,
+              'message',
+              'Synthetic NSIS failure.',
+            ),
           ),
-          throwsA(isA<WindowsPackageFailure>()),
         );
         expect(output.existsSync(), isFalse);
-      },
-    );
+      }
+    });
+    test('an NSIS release other than the pinned one is rejected', () async {
+      compiler = FakeNsisCompiler()..version = 'v3.13';
+      final output = Directory('${(await outputParent()).path}/candidate');
+      await expectLater(
+        package(output),
+        throwsA(
+          isA<WindowsPackageFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('not the pinned $pinnedNsisVersion'),
+          ),
+        ),
+      );
+      expect(output.existsSync(), isFalse);
+    });
+    test('the receipt lists files in sorted order', () async {
+      final output = Directory('${(await outputParent()).path}/candidate');
+      await package(output);
+      final zip = ZipDecoder().decodeBytes(
+        File('${output.path}/bloat-windows-x86_64.zip').readAsBytesSync(),
+      );
+      final receipt = jsonDecode(
+        utf8.decode(
+          zip.files
+                  .singleWhere((f) => f.name == 'Bloat/bloat-install.json')
+                  .content
+              as List<int>,
+        ),
+      ) as Map;
+      final names = (receipt['files'] as Map).keys.cast<String>().toList();
+      expect(names, [...names]..sort());
+    });
+    test('a compiler change between NSIS stages is rejected', () async {
+      compiler = _ChangingCompiler();
+      final output = Directory('${(await outputParent()).path}/candidate');
+      await expectLater(package(output), throwsA(isA<WindowsPackageFailure>()));
+      expect(output.existsSync(), isFalse);
+    });
+    test('bloat.exe must carry the pubspec version', () async {
+      final output = Directory('${(await outputParent()).path}/candidate');
+      await expectLater(
+        package(output, version: '0.1.0+2'),
+        throwsA(
+          isA<WindowsPackageFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('bloat.exe has version 0.1.0.1'),
+          ),
+        ),
+      );
+      await File('${root.path}/bloat.exe').writeAsBytes(image());
+      await expectLater(
+        package(output),
+        throwsA(
+          isA<WindowsPackageFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('no valid version resource'),
+          ),
+        ),
+      );
+      expect(output.existsSync(), isFalse);
+      expect(compiler.stages, isEmpty);
+    });
+    for (final name in ['INSTALL.ps1', 'Uninstall.exe']) {
+      test(
+        'packaging rejects installer path collision $name before writing output',
+        () async {
+          final output = Directory('${(await outputParent()).path}/candidate');
+          await File('${root.path}/$name').writeAsBytes(
+            name.endsWith('.exe') ? image() : utf8.encode('foreign'),
+          );
+          await expectLater(
+            package(output),
+            throwsA(
+              isA<WindowsPackageFailure>().having(
+                (error) => error.message,
+                'message',
+                contains('reserved installer path'),
+              ),
+            ),
+          );
+          expect(output.existsSync(), isFalse);
+          expect(compiler.stages, isEmpty);
+        },
+      );
+    }
     test(
       'rejects a PE masquerading as AOT and an AOT for the other CPU',
       () async {

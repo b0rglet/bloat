@@ -1,7 +1,12 @@
 # Windows support
 
 Both **Windows 11 x86_64 and ARM64** are native targets. The implementation is
-merged into `master`. The x64 validator and toast activation runs are recorded in the [first Windows review](windows-review-20261121.md) and [follow-up](windows-review-20261122.md). Interactive x64 and native ARM64 acceptance remain outstanding.
+merged into `master`. On Windows x64 the automated validator, its ten native
+fixtures and a synthetic toast activation have passed; the
+[November 21](windows-review-20261121.md#follow-up-from-the-windows-host) and
+[November 22](windows-review-20261122.md#windows-tooling-verification-on-x86-64)
+review records hold the results. Interactive acceptance on x64 and all native
+acceptance on ARM64 remain outstanding.
 
 Windows services are selected normally by platform. There is no experimental
 build switch, sign-in refusal, or “not tested yet” capability flag. Missing
@@ -22,7 +27,7 @@ acceptance is recorded separately from implementation and compilation.
 | Preferences | Bloat's five notification settings persisted through its app channel, with the existing defaults |
 | Files | Native multi-file/save dialogs, file/image clipboard, WIC PNG normalization, OLE file/virtual-file drops, bounded payloads and captured destination revisions |
 | Window | Focus/visibility events, show/close, Windows 11 caption appearance, taskbar badge, checked-close coordination |
-| Distribution | Owned registration/removal commands, per-user installation scripts, local MSVC runtime bundling, architecture/hash/import checks and candidate ZIP manifests |
+| Distribution | Owned registration/removal commands, per-user installation scripts, pinned-NSIS setup and uninstaller, Installed apps entry, local MSVC runtime bundling, architecture/hash/import/version checks and candidate ZIP/setup manifests |
 
 The reusable code lives in `packages/desktop_services/windows`. Bloat explicitly
 constructs `WindowsDesktopServices` in its runner, sharing the primary store and
@@ -106,17 +111,24 @@ long paths, disk-full conditions and SQLite/WAL behavior need native validation.
 Notification posts use the existing bounded `NotificationGate`. App preferences
 and Matrix policy decide whether to post; the adapter checks the current scope,
 configuration, focused view and read markers before the OS call. Seen markers
-and replacement metadata are DPAPI-protected. They contain opaque IDs, not
-preview text. Toast launch arguments contain only opaque routing data. Title and
-body are escaped for XML; silent delivery is explicit. A successful method reply
+and replacement metadata are DPAPI-protected in a store of their own under the
+private `notifications` directory, not in the credential vault, and are written
+by a worker thread so that a toast never waits for that write; values from an
+older version's vault move there on first launch. A failed write is retried with
+the next change and at exit. If Bloat is killed between a toast and its write,
+that event can be announced once more after a restart. They contain opaque IDs,
+not preview text. Toast launch arguments contain only opaque routing data. Title
+and body are escaped for XML, and either one over 8192 UTF-8 bytes is shortened
+at a character boundary with an ellipsis; silent delivery is explicit. A
+successful method reply
 means the OS API accepted the toast, not that a banner or sound was observed.
 Delivered cards use stable tags; removing an older read marker preserves a newer
 replacement. Completed and failed delivery attempts release their pending queue
 slots without clearing seen markers or a newer replacement. Replacement metadata
 is committed after toast preparation, with the previous card removed before
 assigning the new marker. Preparation/removal failures retain the previous
-record; a later storage/submission failure cannot strand an older card under a
-new marker. The final scope, read and privacy check runs after WinRT toast
+record; a later submission failure cannot strand an older card under a new
+marker. The final scope, read and privacy check runs after WinRT toast
 preparation, immediately before submission. Taskbar overlays retain the current
 count until the shell reports
 that its button exists, and are reapplied after Explorer recreates it.
@@ -128,9 +140,23 @@ eligible toast. A denied setting suppresses submission.
 The per-user Start menu shortcut carries the AppUserModelID and toast activator.
 COM registration points to the quoted executable with `-Embedding`; protocol
 registration uses the app-supplied callback verb and a quoted `%1`. Registration
-checks ownership before changing existing entries or a shortcut. Registration
-failure does not disable messaging or credential storage; notification/browser
-capabilities and calls reflect the failed OS registration.
+checks ownership before changing existing entries or a shortcut. Setup and
+`install.ps1` register the installed copy with `bloat.exe --register`. A
+release build that is simply started leaves a registration that points at
+another existing copy alone, so running an unpacked copy does not take over the
+installed one; it registers itself only where nothing is registered or the
+registered executable no longer exists. Activations that reach the other copy
+are handed to the running instance. Registration failure does not disable
+messaging or credential storage; notification/browser capabilities and calls
+reflect the failed OS registration.
+
+Debug and profile builds (`flutter run`, integration tests and development
+entrypoints) use their own data directory
+(`%LOCALAPPDATA%\dev.slopbot.Bloat.Development`), vault and activation pipe,
+read no roaming legacy accounts, and write no registration, so they cannot
+reach the installed app's accounts or change its URL handler, toast activator
+or shortcut. Without registration they have no toasts and no browser sign-in;
+`--register` refuses to run in them. Use a release build to test those.
 
 File selection allows four files at a time. Ordinary files are held by opaque
 native handles and read in bounded chunks, without a fixed total attachment-size
@@ -155,7 +181,27 @@ or unmarshalling failure and cancellation while the engine is being disposed.
 Cancellation invalidates worker results and settles the Flutter reply without
 waiting for a slow provider. Workers hold their own native state and never call
 Flutter. Completions wake the normal message loop without an idle polling timer.
-Export writes a plaintext temporary sibling beside the selected destination and publishes it by rename. A handled failure cleans up the stage. A process kill can leave the temporary sibling behind. Cloud/network providers, image
+No attachment cache is created. Export stages the decrypted bytes in a
+`.bloat-export-*.tmp` file beside the destination selected by the user and
+publishes it by rename after the last write, so that destination is never left
+partial. Cancellation or a handled failure deletes the staging file. A process
+kill or power loss can leave that plaintext staging file in the selected folder,
+and nothing removes it later.
+
+A saved file is marked as downloaded from the Internet zone (a
+`Zone.Identifier` stream holding only `ZoneId=3`), as a browser download is, so
+SmartScreen, Protected View and macro blocking apply when it is opened. The
+mark is skipped on volumes without named streams and when the Windows policy
+"Do not preserve zone information in file attachments" is enabled; on a volume
+with named streams, a mark that cannot be written fails the save. Replacing an
+existing file keeps its permissions, creation time, supported attributes and any
+named streams other than its old download mark (another program's or a sync
+tool's data), which are copied onto the replacement; if one cannot be read, the
+save fails and the file is left unchanged. Replacing a file with special
+attributes is refused. Permissions and streams are not inspected on volumes
+that have neither. Where the volume cannot replace an open file by handle (FAT,
+exFAT and some network shares, including WSL's), the destination is released and
+replaced by name. Cloud/network providers, image
 color fidelity, drag feedback, dialog ownership and cancellation timing require
 Windows execution.
 
@@ -177,7 +223,13 @@ Current reference hashes for both Windows architectures and macOS ARM64 live in
 changes, rebuild and independently verify every locked target using the
 [native build workflow](native-ffi.md#source-only-dnix).
 
-Run the portable checks from the repository root. On macOS or Linux with Nix, also run `dart tool/cross_windows_native.dart`.
+Run from the repository root. Every command runs on Windows, macOS and Linux
+except the cross-check, which needs a macOS or Linux host with Nix: on Windows
+it exits with code 2 and points to `dart tool/test_windows_native.dart`, which
+builds and runs the native fixtures there with MSVC. On a Windows host, omit
+that line; `dart tool/validate_windows.dart`, described
+[below](#build-and-install-on-each-windows-architecture), is the complete
+Windows check.
 
 ```sh
 flutter analyze
@@ -187,6 +239,7 @@ cd ../../packages/desktop_services
 flutter test
 cd ../..
 dart tool/test_windows_native.dart
+dart tool/cross_windows_native.dart  # macOS/Linux with Nix only
 dart test tool/test_windows_package.dart tool/test_windows_validation.dart
 dart tool/test_windows_install.dart
 ```
@@ -198,7 +251,11 @@ see Microsoft's [macOS PowerShell installation instructions](https://learn.micro
 It tests real filesystem transactions with disposable payloads and injects only
 native registration commands. It does not access app accounts, registry keys or
 Start Menu shortcuts. The Windows invocation uses a process-only execution
-policy for this local test script. The x64 validator record includes Windows PowerShell 5.1 and NTFS. ARM64 still needs a native run.
+policy for this local test script. PowerShell 7 on a Mac is not equivalent
+evidence for Windows PowerShell 5.1 and NTFS behavior. On Windows x64 the
+validator has run these transactions with `powershell.exe`; see the
+[November 22 record](windows-review-20261122.md#windows-tooling-verification-on-x86-64).
+ARM64 still needs that native run.
 
 App shortcuts use Ctrl on Windows and Command on macOS, including settings,
 search, room switching, message links and attachment paste. Labels follow the
@@ -214,8 +271,15 @@ creation, failed setup, recreation, close and destruction, and the actual
 adapter's event-stream disposal. It uses a test messenger and Flutter's test
 engine boundary; no Flutter engine is executed. Synthetic delivery/storage
 failures exercise replacement metadata and read cleanup through the actual
-adapter. The OLE fixture also covers virtual-file decoding with synthetic COM
-producers, without changing the clipboard. The runner's shell identity uses a fresh
+adapter. The same fixture sends the adapter's storage, notification, window,
+sign-in and file handlers the values they accept and the bounds and types they
+must refuse, and checks the error code of each refusal. Calls that would show a
+dialog, a browser, the Settings app or the window, or touch the clipboard, are
+made only with arguments that are refused first; `files.pick`, `files.paste`,
+`window.show` and `notifications.openSettings` are not called. The OLE fixture
+also covers virtual-file, bitmap, PNG and file-list decoding with synthetic COM
+producers, and export replacement and download marks in a private directory,
+without reading or changing the clipboard. The runner's shell identity uses a fresh
 GUID, and its own protocol/COM registration and shortcut are removed afterward.
 Other fixtures use synthetic data and private directories; none access Bloat
 credentials. The native tests need CMake, C++20 and matching Flutter source
@@ -261,6 +325,27 @@ disabled in this app's Windows CMake configuration: JNI arrives transitively
 through Android's path provider, and Bloat's Windows implementation has no Java
 runtime dependency. Installing a JDK must not change the Windows bundle.
 
+Unless Windows long-path support is enabled, a repository root longer than
+about 60 characters makes the Release build fail with MSBuild error MSB3491,
+because a build file of that same plugin then exceeds 260 characters. A git
+worktree in a deep folder is the usual cause. `build_windows_release.sh` and
+`tool/validate_windows.dart` therefore build a checkout longer than 60
+characters through a temporary drive letter: they map the first letter Windows
+does not report, from `Z:` down to `D:`, to the checkout with `subst`, build
+from `<letter>:\apps\bloat`, and remove that mapping afterwards, also when the
+build fails. They never reuse or remove a mapping they did not make. Generated
+build state records the path a build ran from, so `apps/bloat/build`,
+`apps/bloat/windows/flutter/ephemeral`, `apps/bloat/.dart_tool/flutter_build`,
+`.dart_tool/flutter_build` and `.dart_tool/hooks_runner` are removed before and
+after that build, except the bundle in
+`apps/bloat/build/windows/<cpu>/runner/Release`; the next Flutter build or test
+recreates them. The bundle is packaged from the checkout's own path, because
+WSL, which compiles the NSIS setup, cannot see a subst drive. If every letter is
+in use, both stop and say so: free a drive letter or use a shorter checkout,
+such as `C:\src\bloat`. An interrupted run can leave its drive mapped; both
+print the letter, and `subst <letter>: /D` removes it. A directory
+junction does not help, because the build tools resolve it to the long path.
+
 The complete local validation command, run from the repository root with the
 native Flutter SDK's Dart, is:
 
@@ -302,15 +387,45 @@ Matrix DLLs, development artifacts, links and unresolved non-system DLL imports.
 Executables/DLLs are checked as PE32+; Flutter's `data/app.so` is checked as a
 bounded ELF64 AOT snapshot with the matching CPU, as used by Dart's Windows ELF
 loader. Treating the snapshot as a PE DLL would incorrectly reject valid builds.
-It creates a local ZIP plus file hashes/import metadata. The ZIP includes
-`bloat-install.json`, covering every payload file and all three installer scripts
-with sizes and SHA-256 hashes. Windows path/device-name and installer-path
-collisions are rejected. These integrity checks do not claim
-Authenticode verification, Windows execution or a signed release.
+`bloat.exe`'s version resource must match `apps/bloat/pubspec.yaml`.
 
-After reviewing/extracting a candidate on Windows, run its `install.ps1` with
-PowerShell. Close Bloat first and run installation from a separately extracted
-candidate. It installs or upgrades `%LOCALAPPDATA%\Programs\Bloat` without
+The packager compiles [`tool/windows/bloat.nsi`](../tool/windows/bloat.nsi)
+with NSIS from the nixpkgs revision pinned in `flake.lock`, through WSL2/Nix on
+Windows. It compiles the NSIS uninstaller first and records its exact bytes as
+`uninstall.exe`. It then writes `bloat-install.json`, covering every payload
+file, all three installer scripts and `uninstall.exe` with sizes and SHA-256
+hashes. The ZIP and the second NSIS stage, `bloat-windows-<arch>-setup.exe`,
+both carry that receipt and payload. NSIS warnings fail the build. Windows
+path/device-name and installer-path collisions are rejected. These integrity
+checks do not claim Authenticode verification, Windows execution or a signed
+release.
+
+Install a candidate with either format. Close Bloat first.
+
+- **Setup:** run `bloat-windows-<arch>-setup.exe` as the user who will use
+  Bloat. It needs no administrator rights and refuses to run elevated (Run as
+  administrator, or an administrator's credentials), because it would then
+  install Bloat for that administrator instead. It also refuses the wrong CPU or
+  a Windows release older than 10. It extracts the candidate to its private
+  temporary directory and runs that candidate's `install.ps1` with the native
+  Windows PowerShell 5.1 and a process-only execution policy. It never copies
+  application files itself. Failure shows PowerShell's output in the details
+  and offers a retry; `/S` runs silently and exits non-zero on failure.
+- **ZIP:** extract it, review it, and run its `install.ps1` from that separately
+  extracted candidate, without elevation:
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1`. The
+  extracted scripts carry the ZIP's download mark and are not signed, so the
+  default policies refuse them otherwise. `install.ps1` refuses an elevated
+  token under UAC and the SYSTEM account.
+
+`-ExecutionPolicy Bypass` sets only the process scope. A Group Policy execution
+policy (MachinePolicy or UserPolicy, such as AllSigned) overrides it, and
+WDAC or AppLocker script enforcement runs the scripts in constrained language,
+where they cannot work; either way installation fails and the details show
+PowerShell's reason. Such machines need the scripts signed or allowed by their
+administrator.
+
+Either path installs or upgrades `%LOCALAPPDATA%\Programs\Bloat` without
 uninstalling first. The native `--prepare-install` command creates/checks the
 private application lease without reading credentials. Running apps share this
 lease through teardown; installation holds it exclusively to prevent a new
@@ -319,13 +434,32 @@ primary-owner check.
 
 Installation validates the candidate and any existing installation, stages a
 verified copy, journals the replacement, retains the old directory, then calls
-`bloat.exe --register`. Registration failure restores the old files and
-registration. Successful replacement removes the owned previous version. The
-transaction journal is retained if restoring registration also fails, so the
-same recovery can be retried after resolving the OS error. The
-installed `uninstall.ps1` unregisters and removes the owned application files;
+`bloat.exe --register`. After native registration succeeds, it writes the
+per-user Installed apps entry
+(`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.slopbot.Bloat`)
+for installations that contain `uninstall.exe`. The entry's version and
+publisher come from `bloat.exe`, its size from the receipt, and its uninstall
+command runs that `uninstall.exe`. An entry whose `InstallLocation` names
+another directory is preserved and fails registration. Registration failure
+restores the old files, native registration and entry. Successful replacement
+removes the owned previous version. The transaction journal is retained if
+restoring registration also fails, so the same recovery can be retried after
+resolving the OS error. A shortcut, folder or other item that is not Bloat's
+own under Bloat's Start menu shortcut name is never replaced or deleted.
+`bloat.exe --register` then exits with code 3 and the installer names that
+shortcut as the cause; `--unregister` leaves the item alone and succeeds, so a
+failed fresh installation still rolls back completely and an existing
+installation can still be removed.
+
+Remove Bloat from **Settings → Apps → Installed apps**, by running the installed
+`uninstall.exe`, or by running the installed `uninstall.ps1`. The NSIS
+uninstaller runs from a temporary copy (NSIS leaves that small copy in
+`%TEMP%\~nsu*.tmp`, since a per-user process cannot delete its own image) and
+only invokes `uninstall.ps1`, which
+unregisters, removes the owned entry, and removes the owned application files;
 saved accounts and encrypted local data remain in their separate directory.
-Both scripts release their process working directory before renaming files.
+The scripts and uninstaller release their process working directory before
+renaming files.
 
 The adjacent `Bloat.pending`, `Bloat.previous` and `Bloat.transaction.json` paths
 belong to the active transaction. Rerunning the extracted candidate's install or
@@ -333,18 +467,34 @@ uninstall script recovers an interrupted transaction before proceeding. Partial
 staging copies and committed cleanup can be resumed. Modified/extra files in an
 existing installation, unexpected directories without a journal, and links are
 preserved with an error. Existing installations without a manifest are not
-silently adopted. Neither script forcibly terminates an app or deletes accounts.
+silently adopted. Neither the scripts nor the NSIS setup/uninstaller forcibly
+terminate an app or delete accounts; rerunning the setup also recovers.
 
-Filesystem transactions execute in the local PowerShell tests. Actual NTFS
-sharing, native registration, Windows PowerShell 5.1, certificate selection,
-Authenticode signing and clean-machine acceptance remain Windows release work.
+Filesystem transactions and the Installed apps entry's values and ownership
+rules execute in the local PowerShell tests, which never touch the registry.
+Packaging tests check the receipt, staged NSIS payload and compiler invocation;
+they simulate only the makensis process. Actual NTFS sharing, native
+registration, the registry entry, the NSIS setup and uninstaller at runtime,
+certificate selection, Authenticode signing and clean-machine acceptance remain
+Windows release work.
 
 ## Native acceptance still to run
 
 Run each item on **both native architectures**, recording Windows, Flutter,
-Visual Studio/SDK, CPU, application commit and artifact hashes:
+Visual Studio/SDK, CPU, application commit and artifact hashes.
 
-1. Repeat all ten native fixtures and the Windows-to-WSL handoff on ARM64.
+Part of this is already recorded for Windows x64, from the Windows branch
+before the desktop merge. All 18 stages of `tool/validate_windows.dart` passed,
+including the ten native fixtures, the independent WSL rebuild matching
+`dnix.lock`, the installer tests, the Release build and the package audit, and
+a synthetic toast passed real COM activation, history, routing and cleanup. See
+the [November 21](windows-review-20261121.md#follow-up-from-the-windows-host)
+and [November 22](windows-review-20261122.md#windows-tooling-verification-on-x86-64)
+records. That covers the fixture run and the WSL handoff in item 1 on x64. The
+interruption-recovery and clean-machine parts of item 1 and the interactive
+items 2 to 7 are not recorded for x64, and no item has a native ARM64 run:
+
+1. Execute all ten native fixtures and the actual Windows-to-WSL handoff.
    Confirm mandatory hash checks, interruption recovery and DLL loading on a
    clean machine with no developer tools or WSL installed for runtime use.
 2. Sign in, restore the same device, rotate tokens, restart, sign out, retain an
@@ -363,7 +513,9 @@ Visual Studio/SDK, CPU, application commit and artifact hashes:
    cancellation while a dialog or provider is active.
 7. Exercise keyboard navigation, Ctrl shortcuts, IME, accessibility, mixed DPI,
    multiple monitors, minimize/restore, theme changes, scrolling, session end
-   and clean-machine installation/upgrade/removal. Include failed registration,
+   and clean-machine installation/upgrade/removal through both the setup and
+   the ZIP, including silent setup, Installed apps removal and upgrades between
+   the two formats. Include failed registration, a foreign Installed apps entry,
    concurrent launch/installation, interrupted copy/replacement/cleanup, and
    rerunning recovery. Confirm app removal preserves data.
 

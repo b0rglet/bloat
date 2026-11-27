@@ -53,6 +53,9 @@ class ProtectedStore {
   explicit ProtectedStore(ProtectedStoreBackend& backend) : backend_(backend) {}
   std::optional<std::string> Get(const std::string& key);
   void Put(const std::string& key, const std::string& value);
+  // Commit several values in one transaction: all of them or none. Nothing is
+  // published when every value is already stored.
+  void PutAll(const std::map<std::string, std::string>& values);
   // Removing the last key commits an empty protected map instead of removing
   // the file. An old staging file is never a recovery copy of a deleted key.
   void Erase(const std::string& key);

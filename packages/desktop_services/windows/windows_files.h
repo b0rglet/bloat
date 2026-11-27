@@ -31,6 +31,14 @@ struct DropContext {
   std::string context;
   std::int64_t epoch;
 };
+// The name offered in a Save dialog for a file someone else named: characters
+// Windows forbids in file names become '_', trailing dots and spaces are
+// dropped and a reserved device name (CON, NUL, COM1, ...) gets a '_' prefix,
+// so that saving with the suggestion does not fail.
+std::wstring WindowsSaveName(std::wstring name);
+// False when policy turns off the Internet-zone mark on saved attachments
+// (SaveZoneInformation = 1, machine or user).
+bool WindowsDownloadMarksAllowed();
 // COM dialogs, clipboard and drops. Completion runs only when Poll is called
 // on the platform thread; workers never call Flutter and outlive disposal
 // safely.
@@ -55,9 +63,20 @@ class WindowsFiles {
 
  private:
   friend struct WindowsFilesTestAccess;
+  // Runs an operation in the lane that dialogs, drops and pastes use, so a
+  // fixture can hold that lane the way an open dialog does.
+  bool StartInteractive(std::function<FileResult()> operation,
+                        Completion completion);
   struct SaveOperations {
     std::function<bool(void*, const StoreBytes&)> write;
     std::function<bool(void*)> flush;
+    // Stands in for the by-handle rename that replaces an existing file.
+    std::function<bool(void*, const std::wstring&)> replace{};
+    // Overrides the system policy on marking saved files as downloaded.
+    std::optional<bool> mark{};
+    // Stands in for the volume's reported capabilities (FILE_NAMED_STREAMS,
+    // FILE_PERSISTENT_ACLS) of the file behind a handle.
+    std::function<std::optional<std::uint32_t>(void*)> volume{};
   };
   static FileResult SaveToPath(const std::wstring& path, const StoreBytes& bytes,
                                const std::atomic_bool& alive,

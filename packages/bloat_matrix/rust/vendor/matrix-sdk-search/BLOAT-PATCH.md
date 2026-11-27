@@ -22,7 +22,10 @@ index from the encrypted SDK event store under a new versioned directory.
 
 Encrypted key creation and rewrapping use a synced atomic sibling replacement.
 Index metadata publication explicitly finalizes authentication, propagates
-write failures and delegates directory sync to Tantivy. On Windows its directory-sync implementation is a no-op. Terminating segment writes
+write failures and syncs the containing directory. On Windows that sync does
+nothing: Tantivy 0.26.2 leaves `sync_directory` empty there, on the grounds
+that a directory entry needs no separate flush, so publication rests on the
+atomic write alone. Terminating segment writes
 also delegate the underlying durable file flush before SQLite acknowledges
 indexed changes. Tests cover IV, path, order, length and ciphertext tampering,
 bounded range reads of a large segment, and failed/interrupted key publication.

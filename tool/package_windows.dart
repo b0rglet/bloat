@@ -1,5 +1,7 @@
-// Audit and package an existing Windows Release bundle. Never downloads native
-// code, builds with an unverified lock, signs, installs, or uploads anything.
+// Audit and package an existing Windows Release bundle as a ZIP and an NSIS
+// setup. Never downloads native code, builds with an unverified lock, signs,
+// installs, executes or uploads anything. NSIS comes only from the pinned Nix
+// package (see lib/nsis.dart).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,9 +10,11 @@ import 'package:archive/archive.dart';
 import 'package:args/args.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 import 'lib/native_license_artifacts.dart';
 import 'lib/fixture_entrypoints.dart';
+import 'lib/nsis.dart';
 
 class WindowsPackageFailure implements Exception {
   const WindowsPackageFailure(this.message);
@@ -41,9 +45,35 @@ void validateWindowsBundlePath(String path) {
   }
 }
 
-/// Bounds-checked PE32+ loader metadata, usable on every build host.
-({int machine, List<String> imports}) inspectWindowsImage(Uint8List bytes) {
-  final data = ByteData.sublistView(bytes);
+/// Bounds-checked PE32+ headers, usable on every build host.
+class _PeImage {
+  _PeImage(this.bytes) : data = ByteData.sublistView(bytes) {
+    if (word(0) != 0x5a4d) _fail('Expected a Windows executable image.');
+    final pe = dword(0x3c);
+    if (pe < 0x40 || dword(pe) != 0x4550) {
+      _fail('Invalid Windows image signature.');
+    }
+    machine = word(pe + 4);
+    sections = word(pe + 6);
+    optional = pe + 24;
+    size = word(pe + 20);
+    if (size < 112 ||
+        word(optional) != 0x20b ||
+        sections < 1 ||
+        sections > 96) {
+      _fail('Expected a bounded PE32+ image.');
+    }
+    bounds(optional, size + sections * 40);
+    directoryCount = dword(optional + 108);
+    if (directoryCount > 16 || 112 + directoryCount * 8 > size) {
+      _fail('Invalid PE data directories.');
+    }
+  }
+
+  final Uint8List bytes;
+  final ByteData data;
+  late final int machine, sections, optional, size, directoryCount;
+
   void bounds(int at, int count) {
     if (at < 0 || count < 0 || at > bytes.length || count > bytes.length - at) {
       _fail('Truncated Windows image.');
@@ -60,21 +90,14 @@ void validateWindowsBundlePath(String path) {
     return data.getUint32(at, Endian.little);
   }
 
-  if (word(0) != 0x5a4d) _fail('Expected a Windows executable image.');
-  final pe = dword(0x3c);
-  if (pe < 0x40 || dword(pe) != 0x4550) {
-    _fail('Invalid Windows image signature.');
+  /// The RVA and length of data directory [index], or null when it is unused.
+  ({int rva, int length})? directory(int index) {
+    if (index >= directoryCount) return null;
+    final rva = dword(optional + 112 + index * 8);
+    final length = dword(optional + 116 + index * 8);
+    return rva == 0 && length == 0 ? null : (rva: rva, length: length);
   }
-  final machine = word(pe + 4), sections = word(pe + 6);
-  final optional = pe + 24, size = word(pe + 20);
-  if (size < 112 || word(optional) != 0x20b || sections < 1 || sections > 96) {
-    _fail('Expected a bounded PE32+ image.');
-  }
-  bounds(optional, size + sections * 40);
-  final directoryCount = dword(optional + 108);
-  if (directoryCount > 16 || 112 + directoryCount * 8 > size) {
-    _fail('Invalid PE data directories.');
-  }
+
   int offset(int rva, int count) {
     for (var index = 0; index < sections; index++) {
       final section = optional + size + index * 40;
@@ -91,11 +114,15 @@ void validateWindowsBundlePath(String path) {
     }
     _fail('Invalid PE import address.');
   }
+}
 
+/// Bounds-checked PE32+ loader metadata, usable on every build host.
+({int machine, List<String> imports}) inspectWindowsImage(Uint8List bytes) {
+  final image = _PeImage(bytes);
   String name(int rva) {
     final out = <int>[];
     for (var i = 0; i < 256; i++) {
-      final byte = bytes[offset(rva + i, 1)];
+      final byte = bytes[image.offset(rva + i, 1)];
       if (byte == 0) {
         final value = ascii.decode(out, allowInvalid: false).toLowerCase();
         if (!RegExp(r'^[a-z0-9_.-]+\.(dll|drv)$').hasMatch(value)) {
@@ -111,28 +138,91 @@ void validateWindowsBundlePath(String path) {
 
   final imports = <String>{};
   for (final (directory, stride, nameOffset) in [(1, 20, 12), (13, 32, 4)]) {
-    if (directory >= directoryCount) continue;
-    final rva = dword(optional + 112 + directory * 8);
-    final length = dword(optional + 116 + directory * 8);
-    if (rva == 0 && length == 0) continue;
+    final entry = image.directory(directory);
+    if (entry == null) continue;
+    final (:rva, :length) = entry;
     if (rva == 0 || length < stride || length > 1024 * 1024) {
       _fail('Invalid DLL import directory.');
     }
     var terminated = false;
     for (var index = 0; (index + 1) * stride <= length; index++) {
-      final at = offset(rva + index * stride, stride);
+      final at = image.offset(rva + index * stride, stride);
       if (bytes.sublist(at, at + stride).every((byte) => byte == 0)) {
         terminated = true;
         break;
       }
-      if (directory == 13 && dword(at) != 1) {
+      if (directory == 13 && image.dword(at) != 1) {
         _fail('Unsupported absolute delay-import address.');
       }
-      imports.add(name(dword(at + nameOffset)));
+      imports.add(name(image.dword(at + nameOffset)));
     }
     if (!terminated) _fail('Unterminated DLL import directory.');
   }
-  return (machine: machine, imports: imports.toList()..sort());
+  return (machine: image.machine, imports: imports.toList()..sort());
+}
+
+/// Numeric product version (a.b.c.d) from the image's VERSIONINFO resource.
+String windowsImageVersion(Uint8List bytes) {
+  const invalid = 'bloat.exe has no valid version resource.';
+  final image = _PeImage(bytes);
+  final resources = image.directory(2);
+  if (resources == null || resources.length < 16) _fail(invalid);
+  // Resource directories are type, name and language levels. Bloat's version
+  // resource has one name and one language; anything else is ambiguous.
+  int child(int directory, {int? id, required bool subdirectory}) {
+    final header = image.offset(resources.rva + directory, 16);
+    final count = image.word(header + 12) + image.word(header + 14);
+    if (count < 1 || count > 256) _fail(invalid);
+    final entries = image.offset(resources.rva + directory + 16, count * 8);
+    final matches = [
+      for (var i = 0; i < count; i++)
+        if (id == null || image.dword(entries + i * 8) == id)
+          image.dword(entries + i * 8 + 4),
+    ];
+    if (matches.length != 1 ||
+        (matches.single & 0x80000000 != 0) != subdirectory) {
+      _fail(invalid);
+    }
+    return matches.single & 0x7fffffff;
+  }
+
+  final names = child(0, id: 16, subdirectory: true); // RT_VERSION
+  final languages = child(names, subdirectory: true);
+  final data = image.offset(
+    resources.rva + child(languages, subdirectory: false),
+    16,
+  );
+  final length = image.dword(data + 4);
+  if (length < 92) _fail(invalid);
+  // VS_VERSIONINFO: three words, the UTF-16 key, then VS_FIXEDFILEINFO at
+  // the next 32-bit boundary.
+  final info = image.offset(image.dword(data), length);
+  const key = 'VS_VERSION_INFO\u0000';
+  for (var i = 0; i < key.length; i++) {
+    if (image.word(info + 6 + i * 2) != key.codeUnitAt(i)) _fail(invalid);
+  }
+  final fixed = info + 40;
+  if (image.word(info + 2) < 52 || image.dword(fixed) != 0xfeef04bd) {
+    _fail(invalid);
+  }
+  final high = image.dword(fixed + 16), low = image.dword(fixed + 20);
+  return [high >> 16, high & 0xffff, low >> 16, low & 0xffff].join('.');
+}
+
+/// Windows' four-part numeric form of a `major.minor.patch+build` app version.
+String windowsFileVersion(String version) {
+  final match = RegExp(r'^(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:\+(\d{1,5}))?$')
+      .firstMatch(version);
+  final parts = [
+    for (var group = 1; group <= 4; group++)
+      int.parse(match?.group(group) ?? '0'),
+  ];
+  if (match == null || parts.any((part) => part > 65535)) {
+    _fail(
+      'Windows packages need a numeric major.minor.patch+build app version.',
+    );
+  }
+  return parts.join('.');
 }
 
 const _systemDlls = {
@@ -357,14 +447,72 @@ Future<Map<String, Object>> auditWindowsBundle(
   };
 }
 
-/// Packages only audited bytes; the receipt covers the payload and installer.
+const _installerScripts = ['install.ps1', 'uninstall.ps1', 'install_lib.ps1'];
+
+/// The NSIS release that THIRD_PARTY_NOTICES.txt and docs/releases.md name.
+const pinnedNsisVersion = 'v3.12';
+const _uninstaller = 'uninstall.exe';
+const _receipt = 'bloat-install.json';
+
+String _nsisText(String value) => value.replaceAll(r'$', r'$$');
+
+/// NSIS commands that extract staged `payload/<index>` files to the audited
+/// relative [names] beneath the setup's private candidate directory. Staged
+/// files have neutral names because NSIS cannot escape `$` in source paths.
+String nsisPayload(List<String> names) {
+  final lines = [
+    '; Generated by tool/package_windows.dart from audited candidate bytes.',
+  ];
+  String? current;
+  for (final (index, name) in names.indexed) {
+    validateWindowsBundlePath(name);
+    final parts = name.split('/').map(_nsisText).toList();
+    final directory = [
+      r'$PLUGINSDIR\candidate\Bloat',
+      ...parts.take(parts.length - 1),
+    ].join(r'\');
+    if (directory != current) {
+      lines.add('SetOutPath "$directory"');
+      current = directory;
+    }
+    lines.add('File "/oname=$directory\\${parts.last}" "payload/$index"');
+  }
+  return '${lines.join('\n')}\n';
+}
+
+/// Reads an NSIS output, which is always a 32-bit x86 Windows executable.
+Future<Uint8List> _nsisImage(File file) async {
+  if (!await file.exists()) {
+    _fail('NSIS did not produce ${p.basename(file.path)}.');
+  }
+  final bytes = await file.readAsBytes();
+  final data = ByteData.sublistView(bytes);
+  final pe = bytes.length < 0x40 ? 0 : data.getUint32(0x3c, Endian.little);
+  if (bytes.length < 0x40 ||
+      data.getUint16(0, Endian.little) != 0x5a4d ||
+      pe < 0x40 ||
+      pe > bytes.length - 6 ||
+      data.getUint32(pe, Endian.little) != 0x4550 ||
+      data.getUint16(pe + 4, Endian.little) != 0x014c) {
+    _fail('NSIS produced an unexpected ${p.basename(file.path)}.');
+  }
+  return bytes;
+}
+
+/// Packages only audited bytes as a ZIP candidate and an NSIS setup. Both
+/// carry one receipt covering the payload, installer scripts and uninstaller,
+/// so either installs the same files through the same transaction.
 /// [lock] is supplied by the CLI from the checked-in dnix.lock without overrides.
+/// [version] is the app version from apps/bloat/pubspec.yaml; bloat.exe must
+/// carry the same numeric version.
 Future<Map<String, Object>> createWindowsPackage({
   required Directory bundle,
   required String architecture,
+  required String version,
   required Map<String, dynamic> lock,
   required Directory repositoryRoot,
   required Directory installer,
+  required WindowsInstallerCompiler compiler,
   required Directory output,
 }) async {
   if (await output.exists() ||
@@ -372,6 +520,7 @@ Future<Map<String, Object>> createWindowsPackage({
       p.equals(bundle.absolute.path, output.absolute.path)) {
     _fail('Choose a new output directory outside the bundle.');
   }
+  final fileVersion = windowsFileVersion(version);
   final report = await auditWindowsBundle(
     bundle,
     architecture,
@@ -379,48 +528,142 @@ Future<Map<String, Object>> createWindowsPackage({
     repositoryRoot: repositoryRoot,
   );
   final files = Map<String, Object>.from(report['files'] as Map);
-  const scripts = ['install.ps1', 'uninstall.ps1', 'install_lib.ps1'];
   for (final name in files.keys) {
-    if ({...scripts, 'bloat-install.json'}.contains(name.toLowerCase())) {
+    if ({
+      ..._installerScripts,
+      _uninstaller,
+      _receipt,
+    }.contains(name.toLowerCase())) {
       _fail('Release bundle contains a reserved installer path.');
     }
   }
-  final archive = Archive();
-  final entries = files.keys.toList()..sort();
-  for (final relative in entries) {
+  final payload = <String, Uint8List>{};
+  for (final relative in files.keys.toList()..sort()) {
     final bytes = await File(p.join(bundle.path, relative)).readAsBytes();
     if (sha256.convert(bytes).toString() !=
         (files[relative] as Map)['sha256']) {
       _fail('Bundle changed during packaging.');
     }
-    archive.addFile(ArchiveFile('Bloat/$relative', bytes.length, bytes));
+    payload[relative] = bytes;
   }
-  for (final script in scripts) {
-    final bytes = await File(p.join(installer.path, script)).readAsBytes();
-    archive.addFile(ArchiveFile('Bloat/$script', bytes.length, bytes));
-    files[script] = {
-      'size': bytes.length,
-      'sha256': sha256.convert(bytes).toString(),
-    };
+  final executableVersion = windowsImageVersion(payload['bloat.exe']!);
+  if (executableVersion != fileVersion) {
+    _fail(
+      'bloat.exe has version $executableVersion, but apps/bloat/pubspec.yaml '
+      'has $version. Rebuild the Release bundle.',
+    );
   }
-  final receipt = utf8.encode(
-    '${const JsonEncoder.withIndent('  ').convert({'installer': 'bloat-windows-v1', 'schema': 1, 'architecture': architecture, 'native_release': report['native_release'], 'files': files})}\n',
-  );
-  archive.addFile(
-    ArchiveFile('Bloat/bloat-install.json', receipt.length, receipt),
-  );
-  final zip = Uint8List.fromList(
-    ZipEncoder().encode(archive, modified: DateTime.utc(1980, 1, 1)),
-  );
+  for (final script in _installerScripts) {
+    payload[script] = await File(p.join(installer.path, script)).readAsBytes();
+  }
+  final script = await File(p.join(installer.path, 'bloat.nsi')).readAsBytes();
+  final icon = await File(
+    p.join(
+      repositoryRoot.path,
+      'apps/bloat/windows/runner/resources/app_icon.ico',
+    ),
+  ).readAsBytes();
+  final defines = {
+    'BLOAT_ARCH': architecture,
+    'BLOAT_VERSION': version,
+    'BLOAT_FILE_VERSION': fileVersion,
+  };
+  final stage = await Directory.systemTemp.createTemp('bloat-nsis-');
+  final Uint8List receipt, zip, setup;
+  final Map<String, Object> nsis;
+  try {
+    await File(p.join(stage.path, 'bloat.nsi')).writeAsBytes(script);
+    await File(p.join(stage.path, 'app_icon.ico')).writeAsBytes(icon);
+    await File(p.join(stage.path, 'payload.nsh')).writeAsString('');
+    // The uninstaller is compiled first so its exact bytes are an ordinary
+    // receipt entry. Its installer stage output is discarded.
+    nsis = await compiler.compile(stage, {
+      ...defines,
+      'BLOAT_STAGE': 'uninstaller',
+    });
+    // flake.lock pins NSIS only through its nixpkgs revision. A lock update
+    // must not silently change the stubs shipped in setup.exe and
+    // uninstall.exe, or leave THIRD_PARTY_NOTICES.txt naming another release.
+    if (nsis['version'] != pinnedNsisVersion) {
+      _fail(
+        'Nix provided NSIS ${nsis['version']}, not the pinned $pinnedNsisVersion. '
+        'Update pinnedNsisVersion, THIRD_PARTY_NOTICES.txt and docs/releases.md '
+        'together.',
+      );
+    }
+    payload[_uninstaller] = await _nsisImage(
+      File(p.join(stage.path, _uninstaller)),
+    );
+    for (final name in [..._installerScripts, _uninstaller]) {
+      files[name] = {
+        'size': payload[name]!.length,
+        'sha256': sha256.convert(payload[name]!).toString(),
+      };
+    }
+    receipt = utf8.encode(
+      // Files in sorted order, independent of how the volume lists them.
+      '${const JsonEncoder.withIndent('  ').convert({
+        'installer': 'bloat-windows-v1',
+        'schema': 1,
+        'architecture': architecture,
+        'native_release': report['native_release'],
+        'files': {for (final name in files.keys.toList()..sort()) name: files[name]},
+      })}\n',
+    );
+    payload[_receipt] = receipt;
+    final names = payload.keys.toList()..sort();
+    // Reproducible archives: fixed timestamps and sorted entries. Each entry
+    // otherwise records the time it was added.
+    final archive = Archive();
+    for (final name in names) {
+      final bytes = payload[name]!;
+      archive.addFile(
+        ArchiveFile('Bloat/$name', bytes.length, bytes)..lastModTime = 0,
+      );
+    }
+    // ZIP cannot store a date before 1980; the encoder writes this one for
+    // every entry in place of the local time.
+    zip = Uint8List.fromList(
+      ZipEncoder().encode(archive, modified: DateTime.utc(1980)),
+    );
+    final staged = await Directory(p.join(stage.path, 'payload')).create();
+    for (final (index, name) in names.indexed) {
+      await File(p.join(staged.path, '$index')).writeAsBytes(payload[name]!);
+    }
+    await File(p.join(stage.path, 'payload.nsh'))
+        .writeAsString(nsisPayload(names));
+    final identity = await compiler.compile(stage, {
+      ...defines,
+      'BLOAT_STAGE': 'installer',
+    });
+    if (jsonEncode(identity) != jsonEncode(nsis)) {
+      _fail('The NSIS compiler changed during packaging.');
+    }
+    setup = await _nsisImage(File(p.join(stage.path, 'installer-stage.exe')));
+  } on NsisFailure catch (error) {
+    _fail(error.message);
+  } finally {
+    await stage.delete(recursive: true);
+  }
+  final setupName = 'bloat-windows-$architecture-setup.exe';
   final result = {
     ...report,
+    'version': version,
     'files': files,
     'installation_manifest_sha256': sha256.convert(receipt).toString(),
     'archive_sha256': sha256.convert(zip).toString(),
+    'installer': {
+      'file': setupName,
+      'size': setup.length,
+      'sha256': sha256.convert(setup).toString(),
+      'script_sha256': sha256.convert(script).toString(),
+      'nsis': nsis,
+    },
   };
   await output.create(recursive: true);
   await File('${output.path}/bloat-windows-$architecture.zip')
       .writeAsBytes(zip, flush: true);
+  await File('${output.path}/$setupName').writeAsBytes(setup, flush: true);
   await File('${output.path}/manifest.json').writeAsString(
     '${const JsonEncoder.withIndent('  ').convert(result)}\n',
     flush: true,
@@ -432,7 +675,13 @@ Future<void> main(List<String> arguments) async {
   final parser = ArgParser()
     ..addOption('bundle', mandatory: true)
     ..addOption('arch', allowed: ['x86_64', 'arm64'], mandatory: true)
-    ..addOption('output', mandatory: true);
+    ..addOption('output', mandatory: true)
+    ..addOption(
+      'wsl-distribution',
+      help:
+          'WSL2 distribution with Nix for the NSIS build on Windows. Defaults '
+          'to the bloat_matrix wsl_distribution hook setting.',
+    );
   try {
     final args = parser.parse(arguments);
     final root = Directory.fromUri(Platform.script.resolve('../'));
@@ -441,23 +690,40 @@ Future<void> main(List<String> arguments) async {
     final lock = jsonDecode(
       await File('${root.path}/packages/bloat_matrix/dnix.lock').readAsString(),
     ) as Map<String, dynamic>;
+    final version = (loadYaml(
+      await File('${root.path}/apps/bloat/pubspec.yaml').readAsString(),
+    ) as Map)['version'];
+    if (version is! String) _fail('apps/bloat/pubspec.yaml has no version.');
+    final flakeLock = jsonDecode(
+      await File('${root.path}/packages/bloat_matrix/flake.lock')
+          .readAsString(),
+    ) as Map<String, dynamic>;
+    final compiler = PinnedNsisCompiler(
+      nixpkgs: pinnedNixpkgs(flakeLock),
+      wslDistribution:
+          args['wsl-distribution'] as String? ?? workspaceWslDistribution(root),
+    );
     await createWindowsPackage(
       bundle: bundle,
       architecture: args['arch'] as String,
+      version: version,
       lock: lock,
       repositoryRoot: root,
       installer: Directory('${root.path}/tool/windows'),
+      compiler: compiler,
       output: output,
     );
     stdout.writeln(
-      'Created local Windows ${args['arch']} candidate and audit manifest. Not signed, installed, executed or uploaded.',
+      'Created local Windows ${args['arch']} ZIP and NSIS setup candidates '
+      'with an audit manifest. Not signed, installed, executed or uploaded.',
     );
   } catch (error) {
-    stderr.writeln(
-      error is WindowsPackageFailure
-          ? error.message
-          : 'Windows packaging failed. Check arguments and file access.\n${parser.usage}',
-    );
+    stderr.writeln(switch (error) {
+      WindowsPackageFailure(:final message) ||
+      NsisFailure(:final message) => message,
+      _ =>
+        'Windows packaging failed. Check arguments and file access.\n${parser.usage}',
+    });
     exitCode = 1;
   }
 }

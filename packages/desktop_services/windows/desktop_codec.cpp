@@ -199,6 +199,18 @@ std::optional<Activation> ParseActivationArgument(const std::string& value) {
   }
   return DecodeActivation(bytes);
 }
+std::string ClipUtf8(const std::string& value, std::size_t maximum) {
+  if (value.size() <= maximum) return value;
+  static constexpr char kEllipsis[] = "\xe2\x80\xa6";
+  constexpr std::size_t kEllipsisBytes = sizeof(kEllipsis) - 1;
+  if (maximum < kEllipsisBytes) return {};
+  // value[end] is the first byte left out. Step back over continuation bytes
+  // so that no character is split.
+  std::size_t end = maximum - kEllipsisBytes;
+  while (end > 0 && (static_cast<unsigned char>(value[end]) & 0xc0) == 0x80)
+    --end;
+  return value.substr(0, end) + kEllipsis;
+}
 std::string XmlText(const std::string& value) {
   if (value.size() > 8192) throw StoreFailure(StoreError::kLimit);
   std::string out;

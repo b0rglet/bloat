@@ -1,5 +1,6 @@
 # Filesystem transactions shared by installation and disposable local tests.
-# Windows PowerShell 5.1 compatible. Only the native-command boundary is injected.
+# Windows PowerShell 5.1 compatible. Only the registration boundary is injected:
+# native bloat.exe commands plus the Installed apps entry that follows them.
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
@@ -190,15 +191,122 @@ function Copy-BloatCandidate {
     $null = Assert-BloatReceipt $Destination $Source.Hash
 }
 
+function Get-BloatNativeFailure {
+    param([int]$ExitCode)
+    # bloat.exe --register exits with 3 when the Start menu already holds something
+    # else under Bloat's shortcut name. It never replaces that, and closing Bloat
+    # does not help.
+    if ($ExitCode -eq 3) {
+        return 'Bloat could not register because the Start menu already has a different "Bloat" shortcut. Rename or remove that shortcut and retry; saved accounts are retained.'
+    }
+    'Bloat could not complete installation registration. Close Bloat and retry; saved accounts are retained.'
+}
+
 function Invoke-BloatNativeCommand {
     param([string]$Executable, [string]$Action)
     $process = Start-Process -FilePath $Executable -ArgumentList $Action -Wait -PassThru
-    if ($process.ExitCode -ne 0) { throw 'Bloat could not complete installation registration. Close Bloat and retry; saved accounts are retained.' }
+    if ($process.ExitCode -ne 0) { throw (Get-BloatNativeFailure $process.ExitCode) }
+}
+
+$BloatUninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.slopbot.Bloat'
+
+# Installed apps values for a verified installation. Only installations that
+# ship the NSIS uninstaller get an entry; it never points at a script.
+# Installation is per user. An elevated token (Run as administrator, or an
+# administrator's credentials) or the SYSTEM account would install into that
+# account's profile and start Bloat with its rights. With UAC off every
+# administrator token is elevated, so elevation is refused only under UAC.
+function Get-BloatTokenRefusal {
+    param([bool]$IsSystem, [bool]$IsElevated, [bool]$UacEnabled)
+    if ($IsSystem) {
+        return 'Bloat cannot be installed by the SYSTEM account. Run the installer as the Windows user who will use Bloat.'
+    }
+    if ($IsElevated -and $UacEnabled) {
+        return 'Run the installer without administrator rights. Bloat is installed for the signed-in Windows user, and an elevated installer would install it for the administrator account instead.'
+    }
+    $null
+}
+
+function Assert-BloatUserToken {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $elevated = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $lua = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction SilentlyContinue).EnableLUA
+    $refusal = Get-BloatTokenRefusal $identity.IsSystem $elevated ($lua -ne 0)
+    if ($refusal) { throw $refusal }
+}
+
+function Get-BloatUninstallValues {
+    param([object]$Installation, [string]$Version, [string]$Publisher)
+    if (-not $Installation.Files.ContainsKey('uninstall.exe')) { return $null }
+    $size = 0L
+    foreach ($file in $Installation.Files.Values) { $size += [long]$file.size }
+    $uninstaller = '"' + (Join-Path $Installation.Root 'uninstall.exe') + '"'
+    # Values are written in this order. InstallLocation comes first, so that a
+    # key left by an interrupted registration still names its installation and
+    # is recognized and rewritten by the next one instead of blocking it.
+    $values = [ordered]@{
+        InstallLocation = $Installation.Root
+        DisplayName = 'Bloat'
+        DisplayIcon = (Join-Path $Installation.Root 'bloat.exe')
+        UninstallString = $uninstaller
+        QuietUninstallString = $uninstaller + ' /S'
+        NoModify = 1
+        NoRepair = 1
+        EstimatedSize = [int][Math]::Min([Math]::Ceiling($size / 1024), [int]::MaxValue)
+    }
+    if ($Version) { $values.DisplayVersion = $Version }
+    if ($Publisher) { $values.Publisher = $Publisher }
+    $values
+}
+
+# 'absent', 'owned' (same installation directory) or 'foreign'.
+function Get-BloatUninstallOwner {
+    param([object]$Entry, [string]$Root)
+    if ($null -eq $Entry) { return 'absent' }
+    $location = $Entry.PSObject.Properties['InstallLocation']
+    if ($null -ne $location -and $location.Value -is [string] -and
+        $location.Value.TrimEnd('\', '/').Equals($Root.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)) { return 'owned' }
+    'foreign'
+}
+
+# Writes or removes the Installed apps entry after the matching native
+# registration command. A failure here fails that step, so the transaction
+# restores files, native registration and this entry together.
+function Update-BloatUninstallEntry {
+    param([string]$Executable, [string]$Action)
+    $root = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Executable))
+    $entry = $null
+    if (Test-Path -LiteralPath $BloatUninstallKey) { $entry = Get-ItemProperty -LiteralPath $BloatUninstallKey }
+    $owner = Get-BloatUninstallOwner $entry $root
+    $values = $null
+    if ($Action -eq '--register') {
+        if ($owner -eq 'foreign') { throw 'Another installation owns the Bloat Installed apps entry; it was preserved.' }
+        $version = (Get-Item -LiteralPath $Executable).VersionInfo
+        $values = Get-BloatUninstallValues (Read-BloatInstallation $root) $version.ProductVersion $version.CompanyName
+    }
+    if ($null -eq $values) {
+        # Unregistration, or an installation without the NSIS uninstaller.
+        if ($owner -eq 'owned') { Remove-Item -LiteralPath $BloatUninstallKey -Recurse }
+        return
+    }
+    if ($owner -eq 'owned') { Remove-Item -LiteralPath $BloatUninstallKey -Recurse }
+    # Creates missing parent keys. Only an absent or value-less key reaches here.
+    $null = New-Item -Path $BloatUninstallKey -Force
+    foreach ($value in $values.GetEnumerator()) {
+        $type = if ($value.Value -is [int]) { 'DWord' } else { 'String' }
+        $null = New-ItemProperty -LiteralPath $BloatUninstallKey -Name $value.Key -Value $value.Value -PropertyType $type
+    }
+}
+
+function Invoke-BloatRegistration {
+    param([string]$Executable, [string]$Action)
+    Invoke-BloatNativeCommand $Executable $Action
+    if ($Action -in @('--register', '--unregister')) { Update-BloatUninstallEntry $Executable $Action }
 }
 
 function Invoke-BloatInstall {
     param([string]$Source, [string]$Destination, [string]$LockPath,
-        [scriptblock]$Run = ${function:Invoke-BloatNativeCommand})
+        [scriptblock]$Run = ${function:Invoke-BloatRegistration})
     $candidate = Read-BloatInstallation $Source
     $slots = Get-BloatSlots $Destination
     foreach ($slot in @($slots.Current, $slots.Pending, $slots.Previous)) {
@@ -237,7 +345,7 @@ function Invoke-BloatInstall {
 
 function Invoke-BloatUninstall {
     param([string]$Source, [string]$Destination, [string]$LockPath,
-        [scriptblock]$Run = ${function:Invoke-BloatNativeCommand})
+        [scriptblock]$Run = ${function:Invoke-BloatRegistration})
     $candidate = Read-BloatInstallation $Source
     $slots = Get-BloatSlots $Destination
     & $Run (Join-Path $candidate.Root 'bloat.exe') '--prepare-install'

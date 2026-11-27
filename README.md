@@ -39,6 +39,19 @@ Run local headless checks with `bash tool/check.sh --headless`. See the
 [development guide](docs/development.md) for detailed setup, app behavior,
 integration tests, and the disposable Matrix server.
 
+## Build a Windows release
+
+On Windows, open Git Bash in this repository and run:
+
+```sh
+./build_windows_release.sh
+```
+
+The script checks for the required tools and lists anything missing. When the
+build finishes, it prints where to find the installer
+(`bloat-windows-<arch>-setup.exe`) and the ZIP. See
+[Building releases](docs/releases.md) for details.
+
 ## Documentation
 
 - [Documentation map](docs/README.md) — all guides and historical records.

@@ -254,6 +254,12 @@ Future<void> main(List<String> arguments) => toolMain(() async {
       exitCode: 2,
     );
   }
+  // Say so before the build looks for a host nix, which Windows does not have.
+  if (Platform.isWindows) {
+    throw const ToolFailure(
+      'The owned Matrix homeserver is built with Nix and needs macOS or Linux.',
+    );
+  }
   stdout.writeln(
     (await tuwunelBinaries(
       rebuild: arguments.contains('--rebuild'),

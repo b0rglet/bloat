@@ -1,6 +1,11 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winioctl.h>
+#include <objbase.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include "../desktop_codec.h"
 #include "../windows_activation.h"
 #include "../windows_store.h"
 #include "../../../../apps/bloat/windows/runner/startup_host.h"
@@ -32,6 +37,40 @@ int Status(HandoffStatus status) {
   return 99;
 }
 Activation Show() { return {ActivationKind::kShow, {}, {}, {}, {}}; }
+// Makes `link` a junction to `target`. Unlike a symbolic link this needs no
+// privilege, so it is the redirection an unprivileged process can plant.
+void Junction(const std::filesystem::path& link,
+              const std::filesystem::path& target) {
+  Check(CreateDirectoryW(link.c_str(), nullptr) != FALSE,
+        "junction fixture directory failed");
+  Handle directory(CreateFileW(
+      link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+  Check(directory.value != INVALID_HANDLE_VALUE, "junction fixture open failed");
+  const auto substitute = L"\\??\\" + target.wstring();
+  const auto bytes = static_cast<USHORT>(substitute.size() * sizeof(wchar_t));
+  // REPARSE_DATA_BUFFER for a mount point: tag, lengths, then the substitute
+  // and an empty print name, each null-terminated.
+  struct Header {
+    ULONG tag;
+    USHORT data_length, reserved;
+    USHORT substitute_offset, substitute_length, print_offset, print_length;
+  } header{IO_REPARSE_TAG_MOUNT_POINT,
+           static_cast<USHORT>(bytes + 12),
+           0,
+           0,
+           bytes,
+           static_cast<USHORT>(bytes + sizeof(wchar_t)),
+           0};
+  std::vector<unsigned char> buffer(sizeof(header) + bytes + 2 * sizeof(wchar_t));
+  memcpy(buffer.data(), &header, sizeof(header));
+  memcpy(buffer.data() + sizeof(header), substitute.c_str(), bytes);
+  DWORD returned = 0;
+  Check(DeviceIoControl(directory.value, FSCTL_SET_REPARSE_POINT, buffer.data(),
+                        static_cast<DWORD>(buffer.size()), nullptr, 0, &returned,
+                        nullptr) != FALSE,
+        "junction fixture could not be created");
+}
 std::wstring Quote(const std::wstring& value) {
   std::wstring result = L"\"";
   std::size_t slashes = 0;
@@ -157,7 +196,10 @@ int wmain(int argc, wchar_t** argv) {
   const auto name = L"desktop-services-activation-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
   const auto root = std::filesystem::path(temporary) / (name + L"-\u00e9-\u68c0\u9a8c");
   const auto crash_root = std::filesystem::path(root.wstring() + L"-crash");
-  Check(!std::filesystem::exists(root) && !std::filesystem::exists(crash_root), "fixture directory already exists");
+  const auto legacy_root = std::filesystem::path(root.wstring() + L"-legacy");
+  Check(!std::filesystem::exists(root) && !std::filesystem::exists(crash_root) &&
+            !std::filesystem::exists(legacy_root),
+        "fixture directory already exists");
   try {
     {
       WindowsStoreBackend owner(root.wstring());
@@ -257,6 +299,129 @@ int wmain(int argc, wchar_t** argv) {
       host.on_actions = nullptr;
     }
     {
+      // Notification markers and delivery records that an earlier version
+      // kept in the credential vault move to their own store once, leave the
+      // vault, and are loaded from the new store after a restart.
+      const auto notes_root = std::filesystem::path(root.wstring() + L"-notes");
+      constexpr auto seen_key = "desktop_services.notifications.seen.v1";
+      constexpr auto delivered_key =
+          "desktop_services.notifications.delivered.v1";
+      const auto seen = EncodeFields({"account", "event-1"});
+      const auto delivered =
+          EncodeFields({"card", "account", "room", "event-1"});
+      const auto later = EncodeFields({"account", "event-2"});
+      {
+        WindowsStoreBackend owner(notes_root.wstring());
+        owner.ClaimPrimaryInstance();
+        ProtectedStore(owner).PutAll({{seen_key, seen}, {delivered_key, delivered}});
+      }
+      {
+        bloat::StartupHost host(notes_root.wstring(), name + L"-notes");
+        Check(!host.Start(Show()), "notification state host failed to become primary");
+        Check(host.notification_state().seen() == seen &&
+                  host.notification_state().delivered() == delivered,
+              "notification state was not moved out of the vault");
+        Check(!host.store().Get(seen_key) && !host.store().Get(delivered_key),
+              "the credential vault kept notification state");
+        Check(host.notifications().seen().size() == 1,
+              "moved seen markers did not reach the notification gate");
+        host.notification_state().Save(later, std::nullopt);
+      }
+      {
+        bloat::StartupHost host(notes_root.wstring(), name + L"-notes");
+        Check(!host.Start(Show()), "notification state host failed to restart");
+        Check(host.notification_state().seen() == later &&
+                  host.notification_state().delivered() == delivered &&
+                  !host.store().Get(seen_key),
+              "notification state did not survive a restart in its own store");
+      }
+      std::filesystem::remove_all(notes_root);
+    }
+    {
+      // Where an account's SDK store lives: an existing store in the legacy
+      // roaming root stays where it is, a new account goes to the private
+      // local root, and anything ambiguous or redirected is refused.
+      const auto& legacy = legacy_root;
+      const auto old_accounts = legacy / L"accounts";
+      std::filesystem::create_directories(old_accounts);
+      bloat::StartupHost host(root.wstring(), name + L"-paths", legacy.wstring());
+      Check(!host.Start(Show()), "path fixture host failed to become primary");
+      const auto new_accounts = root / L"accounts";
+      // The store reports the final path of a directory it opened, which can
+      // spell the same directory differently from the fixture's own path.
+      auto same = [](const std::string& reported,
+                     const std::filesystem::path& expected) {
+        std::error_code error;
+        return std::filesystem::equivalent(std::filesystem::path(Wide(reported)),
+                                           expected, error) && !error;
+      };
+      const auto directories = host.AccountDirectories();
+      Check(directories.size() == 2 && same(directories[0], new_accounts) &&
+                directories[1] == Utf8(old_accounts.wstring()),
+            "account directories do not name the local and the legacy root");
+      auto refused = [&](const std::string& id, StoreError expected) {
+        try {
+          host.DataPath(id);
+        } catch (const StoreFailure& error) {
+          return error.code() == expected;
+        }
+        return false;
+      };
+      const std::string fresh(32, 'a'), kept(32, 'b'), file(32, 'd'),
+          link(32, 'e');
+      for (const auto& id :
+           {std::string(), std::string(31, 'a'), std::string(33, 'a'),
+            std::string(32, 'A'), std::string(32, 'g'),
+            std::string(30, 'a') + "..", std::string(31, 'a') + "\\"})
+        Check(refused(id, StoreError::kInvalid), "an invalid store id was accepted");
+      Check(std::filesystem::is_empty(old_accounts),
+            "a refused store id created a directory");
+
+      const auto created = host.DataPath(fresh);
+      Check(std::filesystem::is_directory(new_accounts / Wide(fresh)) &&
+                same(created, new_accounts / Wide(fresh)) &&
+                !std::filesystem::exists(old_accounts / Wide(fresh)),
+            "a new account was not placed in the private local root");
+      Check(host.DataPath(fresh) == created, "a store path changed on reuse");
+
+      std::filesystem::create_directory(old_accounts / Wide(kept));
+      Check(host.DataPath(kept) == Utf8((old_accounts / Wide(kept)).wstring()) &&
+                !std::filesystem::exists(new_accounts / Wide(kept)),
+            "an existing legacy store was not kept in place");
+
+      std::filesystem::create_directory(old_accounts / Wide(fresh));
+      Check(refused(fresh, StoreError::kCorrupt),
+            "a store present in both roots was not refused");
+      std::filesystem::remove(old_accounts / Wide(fresh));
+      Check(host.DataPath(fresh) == created, "the local store was not restored");
+
+      {
+        Handle regular(CreateFileW((old_accounts / Wide(file)).c_str(),
+                                   GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr));
+        Check(regular.value != INVALID_HANDLE_VALUE, "path fixture file failed");
+      }
+      Check(refused(file, StoreError::kUnavailable) &&
+                !std::filesystem::exists(new_accounts / Wide(file)),
+            "a file in place of a legacy store was not refused");
+
+      // A junction is a reparse point any user can create; a store path that
+      // is one could lead anywhere, in either root.
+      const auto elsewhere = legacy / L"elsewhere";
+      std::filesystem::create_directory(elsewhere);
+      Junction(old_accounts / Wide(link), elsewhere);
+      Check(refused(link, StoreError::kUnavailable) &&
+                !std::filesystem::exists(new_accounts / Wide(link)) &&
+                std::filesystem::is_empty(elsewhere),
+            "a redirected legacy store was followed");
+      RemoveDirectoryW((old_accounts / Wide(link)).c_str());
+      Junction(new_accounts / Wide(link), elsewhere);
+      Check(refused(link, StoreError::kUnavailable) &&
+                std::filesystem::is_empty(elsewhere),
+            "a redirected local store was followed");
+      RemoveDirectoryW((new_accounts / Wide(link)).c_str());
+    }
+    {
       // Real process death, not another backend object in this process.
       const auto event_name = L"Local\\" + name + L".ready";
       Handle ready(CreateEventW(nullptr, TRUE, FALSE, event_name.c_str()));
@@ -273,14 +438,89 @@ int wmain(int argc, wchar_t** argv) {
       WindowsStoreBackend recovered(crash_root.wstring());
       recovered.ClaimPrimaryInstance();
     }
+    {
+      // `bloat.exe --register` with another program's shortcut under the
+      // application's name: ChangeRegistration reports a conflict (main.cpp
+      // exits 3 for it) and leaves that shortcut alone. A throwaway identity
+      // stands in for Bloat's; its registration is removed afterwards.
+      Check(SUCCEEDED(OleInitialize(nullptr)), "COM unavailable");
+      struct Com {
+        ~Com() { OleUninitialize(); }
+      } com;
+      GUID guid{};
+      Check(SUCCEEDED(CoCreateGuid(&guid)), "fixture GUID failed");
+      wchar_t clsid[40]{};
+      Check(StringFromGUID2(guid, clsid, 40) != 0, "fixture GUID text failed");
+      std::wstring suffix(clsid + 1, 36);
+      for (auto& c : suffix)
+        if (c >= L'A' && c <= L'F') c += L'a' - L'A';
+      const WindowsIdentity identity{L"dev.slopbot.fixture." + suffix,
+                                     L"Bloat fixture " + suffix,
+                                     L"bloat-fixture-" + suffix, clsid,
+                                     L"--show", L"--callback"};
+      PWSTR programs = nullptr;
+      Check(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &programs)),
+            "Start Menu folder unavailable");
+      const auto shortcut =
+          std::wstring(programs) + L"\\" + identity.display_name + L".lnk";
+      CoTaskMemFree(programs);
+      struct Cleanup {
+        WindowsIdentity identity;
+        std::wstring shortcut;
+        ~Cleanup() {
+          DeleteFileW(shortcut.c_str());
+          try { UnregisterWindowsApplication(identity); } catch (...) {}
+        }
+      } cleanup{identity, shortcut};
+      auto exists = [&] {
+        return GetFileAttributesW(shortcut.c_str()) != INVALID_FILE_ATTRIBUTES;
+      };
+      {
+        IShellLinkW* link = nullptr;
+        IPersistFile* file = nullptr;
+        Check(SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr,
+                                         CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+                                         reinterpret_cast<void**>(&link))),
+              "shortcut fixture unavailable");
+        const bool saved =
+            SUCCEEDED(link->SetPath(executable)) &&
+            SUCCEEDED(link->QueryInterface(IID_IPersistFile,
+                                           reinterpret_cast<void**>(&file))) &&
+            SUCCEEDED(file->Save(shortcut.c_str(), TRUE));
+        if (file) file->Release();
+        link->Release();
+        Check(saved, "foreign shortcut fixture failed");
+      }
+      bloat::StartupHost host(root.wstring(), name + L"-registration", {},
+                              identity);
+      bool conflict = false;
+      try {
+        host.ChangeRegistration(false);
+      } catch (const bloat::RegistrationConflict&) {
+        conflict = true;
+      }
+      Check(conflict, "a foreign shortcut did not make registration a conflict");
+      Check(exists() && ForeignWindowsShortcut(identity),
+            "registration replaced another program's shortcut");
+      // With the name free the same command registers, and removal deletes
+      // exactly the shortcut it wrote.
+      Check(DeleteFileW(shortcut.c_str()) != FALSE, "foreign shortcut cleanup failed");
+      host.ChangeRegistration(false);
+      Check(exists() && !ForeignWindowsShortcut(identity),
+            "registration did not write the application's shortcut");
+      host.ChangeRegistration(true);
+      Check(!exists(), "removing registration left the application's shortcut");
+    }
     std::filesystem::remove_all(root);
     std::filesystem::remove_all(crash_root);
+    std::filesystem::remove_all(legacy_root);
   } catch (...) {
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);
     std::filesystem::remove_all(crash_root, ignored);
+    std::filesystem::remove_all(legacy_root, ignored);
     std::cerr << "Native activation fixture failed.\n";
     return 1;
   }
-  std::cout << "Windows activation: separate-process ownership, handoff, deadlines, rejection and crash recovery passed.\n";
+  std::cout << "Windows activation: separate-process ownership, handoff, deadlines, rejection, account store locations and crash recovery passed.\n";
 }

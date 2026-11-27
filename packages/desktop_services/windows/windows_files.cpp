@@ -261,12 +261,31 @@ NativeFile Png(StoreBytes source, bool dib) {
                         : header->biBitCount <= 8 ? 1u << header->biBitCount
                                                   : 0;
     if (colors > 256) throw FileFailure{"Invalid clipboard image."};
+    // Three colour masks follow a 40-byte header. Longer headers hold their
+    // own masks, but the CF_DIBV5 that Windows synthesizes from another bitmap
+    // format repeats them after the header without counting them. Recognise
+    // that copy by its content and by the room it needs before the pixels.
+    constexpr std::size_t kMasks = 3 * sizeof(DWORD);
+    std::size_t masks = 0;
+    if (header->biCompression == BI_BITFIELDS) {
+      if (header->biSize == sizeof(BITMAPINFOHEADER)) {
+        masks = kMasks;
+      } else if (header->biSize >= sizeof(BITMAPV4HEADER)) {
+        const auto rows = static_cast<std::uint64_t>(
+            header->biHeight < 0 ? -static_cast<std::int64_t>(header->biHeight)
+                                 : header->biHeight);
+        const auto stride =
+            (static_cast<std::uint64_t>(header->biWidth) * header->biBitCount +
+             31) / 32 * 4;
+        if (source.size() >= header->biSize + kMasks +
+                                 colors * sizeof(RGBQUAD) + stride * rows &&
+            !std::memcmp(source.data() + header->biSize,
+                         source.data() + sizeof(BITMAPINFOHEADER), kMasks))
+          masks = kMasks;
+      }
+    }
     const auto offset = sizeof(BITMAPFILEHEADER) + header->biSize +
-                        colors * sizeof(RGBQUAD) +
-                        (header->biSize == sizeof(BITMAPINFOHEADER) &&
-                                 header->biCompression == BI_BITFIELDS
-                             ? 12
-                             : 0);
+                        colors * sizeof(RGBQUAD) + masks;
     if (offset > source.size() + sizeof(BITMAPFILEHEADER))
       throw FileFailure{"Invalid clipboard image."};
     BITMAPFILEHEADER file{
@@ -427,6 +446,36 @@ std::vector<NativeFile> ReadWindowsFileSelection(
     return {Png(GlobalBytes(dib.value.hGlobal, std::nullopt, kMaxClipboardBytes), true)};
   return {};
 }
+StoreBytes WindowsClipboardBitmap(std::int64_t width, std::int64_t height,
+                                  const StoreBytes& rgba) {
+  if (width <= 0 || height <= 0 || width > 8192 || height > 8192 ||
+      width * height > 16777216 ||
+      rgba.size() != static_cast<std::size_t>(width * height * 4))
+    throw StoreFailure(StoreError::kInvalid);
+  BITMAPV5HEADER header{};
+  header.bV5Size = sizeof(header);
+  header.bV5Width = static_cast<LONG>(width);
+  header.bV5Height = -static_cast<LONG>(height);
+  header.bV5Planes = 1;
+  header.bV5BitCount = 32;
+  header.bV5Compression = BI_BITFIELDS;
+  header.bV5SizeImage = static_cast<DWORD>(rgba.size());
+  header.bV5RedMask = 0x00ff0000;
+  header.bV5GreenMask = 0x0000ff00;
+  header.bV5BlueMask = 0x000000ff;
+  header.bV5AlphaMask = 0xff000000;
+  header.bV5CSType = LCS_sRGB;
+  StoreBytes bitmap(sizeof(header) + rgba.size());
+  std::memcpy(bitmap.data(), &header, sizeof(header));
+  auto* pixels = bitmap.data() + sizeof(header);
+  for (std::size_t i = 0; i < rgba.size(); i += 4) {
+    pixels[i] = rgba[i + 2];
+    pixels[i + 1] = rgba[i + 1];
+    pixels[i + 2] = rgba[i];
+    pixels[i + 3] = rgba[i + 3];
+  }
+  return bitmap;
+}
 namespace {
 struct ExportWriter;
 struct SaveRegistry {
@@ -523,13 +572,19 @@ class DropTarget final : public IDropTarget {
 struct WindowsFiles::Impl {
   using Operation = std::function<FileResult(Worker&)>;
   using Reply = std::pair<Completion, FileResult>;
+  // Each lane runs one operation at a time, in order. Dialogs, drops and
+  // pastes use the interactive lane; chunk reads, export writes and cleanup
+  // use the transfer lane, so a dialog left open does not stall a transfer.
+  struct Lane {
+    std::shared_ptr<Worker> worker;
+    Completion completion;
+    FileOperationQueue<Operation, Completion> pending;
+  };
   HWND parent, view;
   Drop drop;
   std::optional<DropContext> context;
-  std::shared_ptr<Worker> worker;
+  Lane interactive, transfers;
   std::shared_ptr<SaveRegistry> saves = std::make_shared<SaveRegistry>();
-  Completion completion;
-  FileOperationQueue<Operation, Completion> pending;
   winrt::com_ptr<DropTarget> target;
   bool registered = false, disposed = false, suspended = false;
   void CompleteDrop(FileResult result, const DropContext& captured) {
@@ -579,38 +634,41 @@ struct WindowsFiles::Impl {
     };
     try {
       if (Start([cleanup](Worker&) { cleanup(); return FileResult{}; },
-                nullptr, true)) return;
+                nullptr, true, true)) return;
     } catch (...) {
       // If a worker cannot start, release the orphaned grants here rather
       // than retaining a hidden plaintext export until engine teardown.
     }
     cleanup();
   }
-  bool Start(Operation operation, Completion done, bool cleanup = false) {
-    if (!pending.Allows(cleanup)) return false;
-    if (worker)
-      return pending.Push(std::move(operation), std::move(done), cleanup);
-    return Launch(std::move(operation), std::move(done), cleanup);
+  bool Start(Operation operation, Completion done, bool cleanup = false,
+             bool transfer = false) {
+    auto& lane = transfer ? transfers : interactive;
+    if (!lane.pending.Allows(cleanup)) return false;
+    if (lane.worker)
+      return lane.pending.Push(std::move(operation), std::move(done), cleanup);
+    return Launch(lane, std::move(operation), std::move(done), cleanup);
   }
-  void RunQueued(std::vector<Reply>& failures) {
-    while (!worker) {
-      auto next = pending.Next();
+  void RunQueued(Lane& lane, std::vector<Reply>& failures) {
+    while (!lane.worker) {
+      auto next = lane.pending.Next();
       if (!next) return;
       auto reply = next->completion;
       try {
-        Launch(std::move(next->operation), std::move(next->completion), next->cleanup);
+        Launch(lane, std::move(next->operation), std::move(next->completion),
+               next->cleanup);
       } catch (...) {
         failures.emplace_back(std::move(reply), FileResult{{}, false,
             "The file operation could not start."});
       }
     }
   }
-  bool Launch(Operation operation, Completion done, bool cleanup) {
+  bool Launch(Lane& lane, Operation operation, Completion done, bool cleanup) {
     auto state = std::make_shared<Worker>();
     state->cleanup = cleanup;
     state->notify = parent;
-    worker = state;
-    completion = std::move(done);
+    lane.worker = state;
+    lane.completion = std::move(done);
     try {
       std::thread([state, operation = std::move(operation)] {
         const auto initialized = OleInitialize(nullptr);
@@ -652,8 +710,8 @@ struct WindowsFiles::Impl {
         if (state->notify) PostMessageW(state->notify, WM_NULL, 0, 0);
       }).detach();
     } catch (...) {
-      worker.reset();
-      completion = nullptr;
+      lane.worker.reset();
+      lane.completion = nullptr;
       throw;
     }
     return true;
@@ -724,7 +782,7 @@ WindowsFiles::WindowsFiles(void* parent, void* view, Drop drop)
   impl_->target.attach(new DropTarget());
   impl_->target->enabled = [this] {
     return !impl_->disposed && !impl_->suspended &&
-           impl_->context.has_value() && !impl_->worker;
+           impl_->context.has_value() && !impl_->interactive.worker;
   };
   impl_->target->accept = [this](IDataObject* object) {
     return AcceptDrop(object);
@@ -792,11 +850,144 @@ struct ExportWriter {
   Handle destination{INVALID_HANDLE_VALUE};
   ExportStage stage;
   std::wstring path, staging;
+  // Named streams of the file being replaced, other than its download mark,
+  // as ":name:$DATA". They are copied onto the replacement at commit.
+  std::vector<std::wstring> streams;
   FILE_BASIC_INFO metadata{};
   bool replacing = false;
   bool failed = false;
 };
-std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
+constexpr wchar_t kZoneStream[] = L":Zone.Identifier:$DATA";
+// The capabilities of the file's volume; empty when Windows cannot say.
+std::optional<DWORD> VolumeFlags(HANDLE file) {
+  DWORD flags = 0;
+  if (!GetVolumeInformationByHandleW(file, nullptr, 0, nullptr, nullptr, &flags,
+                                     nullptr, 0))
+    return std::nullopt;
+  return flags;
+}
+using VolumeProbe = std::function<std::optional<std::uint32_t>(void*)>;
+std::optional<DWORD> Volume(HANDLE file, const VolumeProbe& probe) {
+  if (!probe) return VolumeFlags(file);
+  const auto flags = probe(file);
+  if (!flags) return std::nullopt;
+  return static_cast<DWORD>(*flags);
+}
+// The same file in extended-length form, which MAX_PATH does not limit. With
+// long paths off (the Windows default), a staging path that fits within
+// MAX_PATH can leave no room for a stream's name after it.
+std::wstring ExtendedPath(const std::wstring& path) {
+  if (path.rfind(L"\\\\?\\", 0) == 0 || path.rfind(L"\\\\.\\", 0) == 0)
+    return path;
+  const DWORD size = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+  if (size == 0) return path;
+  std::wstring full(size, L'\0');
+  const DWORD written = GetFullPathNameW(path.c_str(), size, full.data(), nullptr);
+  if (written == 0 || written >= size) return path;
+  full.resize(written);
+  if (full.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + full.substr(2);
+  return L"\\\\?\\" + full;
+}
+// Administrators can turn download marks off for every program that saves
+// attachments ("Do not preserve zone information in file attachments").
+bool DownloadMarksAllowed() {
+  for (const auto root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
+    DWORD value = 0, size = sizeof(value);
+    if (RegGetValueW(root,
+                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies"
+                     L"\\Attachments",
+                     L"SaveZoneInformation", RRF_RT_REG_DWORD, nullptr, &value,
+                     &size) == ERROR_SUCCESS &&
+        value == 1)
+      return false;
+  }
+  return true;
+}
+// Everything Bloat saves was sent by someone else. Mark it as downloaded from
+// the Internet zone, as a browser does, so that SmartScreen, Protected View
+// and macro blocking apply when it is opened. The mark names no sender, room
+// or server. A filesystem without named streams cannot hold it; the save
+// proceeds there unmarked, as a browser's does. Such a filesystem can also
+// turn the stream's name into that of another file, so nothing is attempted
+// unless the volume reports named streams. A volume that reports them but
+// refuses the mark fails the save rather than publishing the file unmarked.
+void MarkDownloaded(HANDLE stage, const std::wstring& staging,
+                    const VolumeProbe& probe) {
+  const auto volume = Volume(stage, probe);
+  if (!volume || !(*volume & FILE_NAMED_STREAMS)) return;
+  static constexpr char kMark[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
+  // The staging handle holds delete access to the whole file, so every other
+  // open of it, including one of another stream, must share deletion.
+  const Handle stream{CreateFileW(
+      (ExtendedPath(staging) + L":Zone.Identifier").c_str(), GENERIC_WRITE,
+      FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+      FILE_ATTRIBUTE_NORMAL, nullptr)};
+  DWORD written = 0;
+  if (stream.value == INVALID_HANDLE_VALUE ||
+      !WriteFile(stream.value, kMark, sizeof(kMark) - 1, &written, nullptr) ||
+      written != sizeof(kMark) - 1)
+    throw FileFailure{
+        "The file could not be marked as downloaded from the Internet, so it "
+        "was not saved. Choose another folder."};
+}
+// Copies the replaced file's other named streams onto the staging file, so
+// that replacing it does not destroy another program's data. Any failure
+// fails the save and leaves the destination as it was.
+void KeepStreams(const ExportWriter& writer) {
+  for (const auto& name : writer.streams) {
+    // Both the destination and the staging handle hold delete access to their
+    // whole file, so these opens of another stream must share deletion.
+    const Handle source{CreateFileW(
+        (ExtendedPath(writer.path) + name).c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    const Handle target{CreateFileW(
+        (ExtendedPath(writer.staging) + name).c_str(), GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, nullptr)};
+    bool copied = source.value != INVALID_HANDLE_VALUE &&
+                  target.value != INVALID_HANDLE_VALUE;
+    std::vector<unsigned char> buffer(64 * 1024);
+    while (copied) {
+      DWORD read = 0, written = 0;
+      if (!ReadFile(source.value, buffer.data(),
+                    static_cast<DWORD>(buffer.size()), &read, nullptr)) {
+        copied = false;
+      } else if (read == 0) {
+        break;
+      } else if (!WriteFile(target.value, buffer.data(), read, &written,
+                            nullptr) ||
+                 written != read) {
+        copied = false;
+      }
+    }
+    if (!copied)
+      throw FileFailure{
+          "This destination has additional file streams that could not be "
+          "kept, so it was not replaced. Choose another filename."};
+  }
+}
+// Renames the staging file over the destination through the staging handle.
+bool RenameOver(HANDLE stage, const std::wstring& path, bool posix) {
+  FILE_RENAME_INFO rename{};
+  if (posix)
+    rename.Flags =
+        FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+  else
+    rename.ReplaceIfExists = TRUE;
+  rename.FileNameLength = static_cast<DWORD>(path.size() * sizeof(wchar_t));
+  std::vector<unsigned char> buffer(sizeof(rename) + rename.FileNameLength);
+  constexpr auto name_offset = offsetof(FILE_RENAME_INFO, FileName);
+  std::memcpy(buffer.data(), &rename, name_offset);
+  std::memcpy(buffer.data() + name_offset, path.c_str(),
+              rename.FileNameLength + sizeof(wchar_t));
+  return SetFileInformationByHandle(stage,
+                                    posix ? FileRenameInfoEx : FileRenameInfo,
+                                    buffer.data(),
+                                    static_cast<DWORD>(buffer.size())) != FALSE;
+}
+std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path,
+                                         const VolumeProbe& probe = {}) {
   auto writer = std::make_shared<ExportWriter>();
   writer->path = path;
     const auto slash = path.find_last_of(L"/\\");
@@ -835,25 +1026,40 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
         ~Streams() { if (value != INVALID_HANDLE_VALUE) FindClose(value); }
       } streams{INVALID_HANDLE_VALUE};
       WIN32_FIND_STREAM_DATA stream{};
-      streams.value = FindFirstStreamW(path.c_str(), FindStreamInfoStandard,
-                                       &stream, 0);
+      // A volume without named streams has none to lose and one without
+      // access control lists has none to copy. FAT, exFAT and shares such as
+      // WSL's fail those inspections outright, so ask the volume first; one
+      // that cannot answer is inspected as before.
+      const auto volume = Volume(destination.value, probe);
+      const bool has_streams = !volume || (*volume & FILE_NAMED_STREAMS);
+      const bool has_acls = !volume || (*volume & FILE_PERSISTENT_ACLS);
+      if (has_streams)
+        streams.value = FindFirstStreamW(path.c_str(), FindStreamInfoStandard,
+                                         &stream, 0);
+      else
+        SetLastError(ERROR_HANDLE_EOF);
       if (streams.value == INVALID_HANDLE_VALUE) {
         const auto error = GetLastError();
         if (error != ERROR_HANDLE_EOF && error != ERROR_INVALID_PARAMETER)
           throw FileFailure{"The destination's file streams could not be inspected."};
       } else {
         do {
-          if (std::wstring(stream.cStreamName) != L"::$DATA")
-            throw FileFailure{
-                "This destination has additional file streams. Choose another filename."};
+          // A download mark belongs to the file being replaced, and every
+          // browser download has one. The replacement gets its own mark at
+          // commit. Any other stream (a sync tool's or another program's
+          // metadata) is copied onto the replacement before it is published.
+          if (std::wstring(stream.cStreamName) != L"::$DATA" &&
+              _wcsicmp(stream.cStreamName, kZoneStream) != 0)
+            writer->streams.emplace_back(stream.cStreamName);
         } while (FindNextStreamW(streams.value, &stream));
         if (GetLastError() != ERROR_HANDLE_EOF)
           throw FileFailure{"The destination's file streams could not be inspected."};
       }
-      if (GetSecurityInfo(destination.value, SE_FILE_OBJECT,
-                          DACL_SECURITY_INFORMATION, nullptr, nullptr,
-                          nullptr, nullptr, &security.value) != ERROR_SUCCESS ||
-          !GetSecurityDescriptorControl(security.value, &expected_control, &revision))
+      if (has_acls &&
+          (GetSecurityInfo(destination.value, SE_FILE_OBJECT,
+                           DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                           nullptr, nullptr, &security.value) != ERROR_SUCCESS ||
+           !GetSecurityDescriptorControl(security.value, &expected_control, &revision)))
         throw FileFailure{"The destination's permissions could not be preserved."};
     }
 
@@ -882,7 +1088,7 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
     }
     if (stage.value == INVALID_HANDLE_VALUE)
       throw FileFailure{"A temporary file could not be created in the selected folder."};
-    if (replacing) {
+    if (replacing && security.value) {
       // Creation may merge inheritable parent ACEs into an unprotected DACL.
       // Refuse any changed permissions before writing plaintext; reproducing
       // arbitrary inheritance policies is outside an attachment export.
@@ -910,9 +1116,15 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path) {
   writer->replacing = replacing;
   return writer;
 }
-void CommitExport(ExportWriter& writer) {
+void CommitExport(
+    ExportWriter& writer,
+    const std::function<bool(void*, const std::wstring&)>& replace = {},
+    std::optional<bool> mark = std::nullopt, const VolumeProbe& probe = {}) {
   if (writer.failed)
     throw FileFailure{"The selected destination could not be fully saved."};
+  if (mark.value_or(DownloadMarksAllowed()))
+    MarkDownloaded(writer.stage.value, writer.staging, probe);
+  KeepStreams(writer);
   if (writer.replacing &&
       !SetFileInformationByHandle(writer.stage.value, FileBasicInfo,
                                   &writer.metadata, sizeof(writer.metadata)))
@@ -923,16 +1135,22 @@ void CommitExport(ExportWriter& writer) {
   if (writer.replacing) {
     // Replace by handle while the destination is still open. MoveFileExW
     // rejects an open destination even when it shares delete access.
-    FILE_RENAME_INFO rename{};
-    rename.Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
-    rename.FileNameLength = static_cast<DWORD>(writer.path.size() * sizeof(wchar_t));
-    std::vector<unsigned char> buffer(sizeof(rename) + rename.FileNameLength);
-    constexpr auto name_offset = offsetof(FILE_RENAME_INFO, FileName);
-    std::memcpy(buffer.data(), &rename, name_offset);
-    std::memcpy(buffer.data() + name_offset, writer.path.c_str(),
-                rename.FileNameLength + sizeof(wchar_t));
-    published = SetFileInformationByHandle(writer.stage.value, FileRenameInfoEx,
-                                           buffer.data(), static_cast<DWORD>(buffer.size())) != FALSE;
+    published = replace ? replace(writer.stage.value, writer.path)
+                        : RenameOver(writer.stage.value, writer.path, true);
+    if (!published) {
+      const auto error = GetLastError();
+      if (error == ERROR_INVALID_PARAMETER || error == ERROR_INVALID_FUNCTION ||
+          error == ERROR_NOT_SUPPORTED) {
+        // FAT, exFAT and some network filesystems cannot replace an open file
+        // this way. Release the destination and replace it by name instead.
+        // Only this handle's exclusion of other writers is given up, for the
+        // moment between the two calls; a destination that another program
+        // holds open, or that became read-only or a directory, still fails.
+        CloseHandle(writer.destination.value);
+        writer.destination.value = INVALID_HANDLE_VALUE;
+        published = RenameOver(writer.stage.value, writer.path, false);
+      }
+    }
   } else {
     published = MoveFileExW(writer.staging.c_str(), writer.path.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
   }
@@ -940,7 +1158,26 @@ void CommitExport(ExportWriter& writer) {
     throw FileFailure{"The completed file could not replace the selected destination."};
   writer.stage.published = true;
 }
+}  // namespace
+std::wstring WindowsSaveName(std::wstring name) {
+  for (auto& c : name) {
+    if (c < 0x20 || std::wcschr(L"<>:\"/\\|?*", c)) c = L'_';
+  }
+  while (!name.empty() && (name.back() == L'.' || name.back() == L' '))
+    name.pop_back();
+  if (name.empty()) return L"_";
+  auto stem = name.substr(0, name.find(L'.'));
+  while (!stem.empty() && stem.back() == L' ') stem.pop_back();
+  static constexpr const wchar_t* kReserved[] = {
+      L"CON",  L"PRN",  L"AUX",  L"NUL",  L"COM1", L"COM2", L"COM3", L"COM4",
+      L"COM5", L"COM6", L"COM7", L"COM8", L"COM9", L"LPT1", L"LPT2", L"LPT3",
+      L"LPT4", L"LPT5", L"LPT6", L"LPT7", L"LPT8", L"LPT9"};
+  for (const auto* reserved : kReserved) {
+    if (_wcsicmp(stem.c_str(), reserved) == 0) return L"_" + name;
+  }
+  return name;
 }
+bool WindowsDownloadMarksAllowed() { return DownloadMarksAllowed(); }
 FileResult WindowsFiles::SaveToPath(const std::wstring& path,
                                    const StoreBytes& bytes,
                                    const std::atomic_bool& alive,
@@ -949,7 +1186,7 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
     if (bytes.empty() || bytes.size() > kMaxBytes)
       throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
     if (!alive) return FileResult{{}, true, {}};
-    auto writer = OpenExport(path);
+    auto writer = OpenExport(path, operations.volume);
     DWORD written = 0;
     const bool wrote = operations.write
         ? operations.write(writer->stage.value, bytes)
@@ -958,7 +1195,8 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
     if (!wrote || (operations.flush && !operations.flush(writer->stage.value)))
       throw FileFailure{"The selected destination could not be fully saved."};
     if (!alive) return FileResult{{}, true, {}};
-    CommitExport(*writer);
+    CommitExport(*writer, operations.replace, operations.mark,
+                 operations.volume);
     return FileResult{};
   } catch (const FileFailure& error) {
     return FileResult{{}, false, error.message};
@@ -967,7 +1205,7 @@ FileResult WindowsFiles::SaveToPath(const std::wstring& path,
 bool WindowsFiles::BeginSave(std::string name, Completion done) {
   auto parent = impl_->parent;
   auto saves = impl_->saves;
-  auto suggested = Wide(Name(Wide(name)));
+  auto suggested = WindowsSaveName(Wide(Name(Wide(name))));
   return impl_->Start([parent, suggested, saves](Worker& state) {
     winrt::com_ptr<IFileSaveDialog> dialog;
     Check(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
@@ -1011,7 +1249,7 @@ bool WindowsFiles::ReadSource(std::string id, std::uint64_t offset,
     NativeFile chunk;
     chunk.bytes = found->second->Read(offset, length);
     return FileResult{{std::move(chunk)}, false, {}};
-  }, std::move(done), close);
+  }, std::move(done), close, true);
 }
 bool WindowsFiles::UpdateSave(std::string operation, std::string id,
                               StoreBytes bytes, Completion done) {
@@ -1043,13 +1281,13 @@ bool WindowsFiles::UpdateSave(std::string operation, std::string id,
       saves->writers.erase(id);
       throw;
     }
-  }, std::move(done), operation == "files.cancelSave");
+  }, std::move(done), operation == "files.cancelSave", true);
 }
 bool WindowsFiles::Save(std::string name, StoreBytes bytes, Completion done) {
   if (bytes.empty() || bytes.size() > kMaxBytes)
     throw FileFailure{"Files must contain between 1 byte and 16 MiB."};
   auto parent = impl_->parent;
-  auto suggested = Wide(Name(Wide(name)));
+  auto suggested = WindowsSaveName(Wide(Name(Wide(name))));
   return impl_->Start(
       [parent, suggested, bytes = std::move(bytes)](Worker& state) {
         winrt::com_ptr<IFileSaveDialog> dialog;
@@ -1081,39 +1319,52 @@ void WindowsFiles::SetDropContext(std::optional<DropContext> context) {
 }
 void WindowsFiles::SetSuspended(bool suspended) {
   impl_->suspended = suspended;
-  auto cancelled = impl_->pending.Suspend(suspended);
-  if (suspended && impl_->worker && !impl_->worker->cleanup) {
-    impl_->worker->alive = false;
-    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
-    if (impl_->worker->cancel)
-      PostMessageW(impl_->worker->cancel, kCancel, 0, 0);
-    cancelled.push_back(std::move(impl_->completion));
+  std::vector<Completion> cancelled;
+  for (auto* lane : {&impl_->interactive, &impl_->transfers}) {
+    for (auto& completion : lane->pending.Suspend(suspended))
+      cancelled.push_back(std::move(completion));
+    if (suspended && lane->worker && !lane->worker->cleanup) {
+      lane->worker->alive = false;
+      std::lock_guard<std::mutex> lock(lane->worker->mutex);
+      if (lane->worker->cancel)
+        PostMessageW(lane->worker->cancel, kCancel, 0, 0);
+      cancelled.push_back(std::move(lane->completion));
+    }
   }
   // All owner access precedes callbacks: a callback can dispose this object.
   for (auto& completion : cancelled)
     if (completion) completion(FileResult{{}, true, {}});
 }
 void WindowsFiles::Poll() {
-  if (!impl_->worker || impl_->disposed) return;
-  std::optional<FileResult> result;
-  {
-    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
-    result = std::move(impl_->worker->result);
-  }
-  if (!result) return;
-  impl_->worker.reset();
-  auto completion = std::move(impl_->completion);
+  if (impl_->disposed) return;
   std::vector<Impl::Reply> replies;
-  if (completion) {
-    try { impl_->RegisterFiles(*result); }
-    catch (...) { result->error = "Could not open the selected file source."; }
-    replies.emplace_back(std::move(completion), std::move(*result));
-  } else {
-    impl_->Discard(std::move(*result));
+  for (auto* lane : {&impl_->interactive, &impl_->transfers}) {
+    if (!lane->worker) continue;
+    std::optional<FileResult> result;
+    {
+      std::lock_guard<std::mutex> lock(lane->worker->mutex);
+      result = std::move(lane->worker->result);
+    }
+    if (!result) continue;
+    lane->worker.reset();
+    auto completion = std::move(lane->completion);
+    if (completion) {
+      try { impl_->RegisterFiles(*result); }
+      catch (...) { result->error = "Could not open the selected file source."; }
+      replies.emplace_back(std::move(completion), std::move(*result));
+    } else {
+      impl_->Discard(std::move(*result));
+    }
+    impl_->RunQueued(*lane, replies);
   }
-  impl_->RunQueued(replies);
-  // Launch the next worker before callbacks, which may destroy this owner.
+  // Launch the next workers before callbacks, which may destroy this owner.
   for (auto& [reply, value] : replies) if (reply) reply(std::move(value));
+}
+bool WindowsFiles::StartInteractive(std::function<FileResult()> operation,
+                                    Completion completion) {
+  return impl_->Start(
+      [operation = std::move(operation)](Worker&) { return operation(); },
+      std::move(completion));
 }
 void WindowsFiles::Dispose() {
   if (!impl_ || impl_->disposed) return;
@@ -1128,15 +1379,19 @@ void WindowsFiles::Dispose() {
     impl_->target = nullptr;
   }
   impl_->suspended = true;
-  auto cancelled = impl_->pending.Close();
-  if (impl_->worker) {
-    impl_->worker->alive = false;
-    std::lock_guard<std::mutex> lock(impl_->worker->mutex);
-    impl_->worker->notify = nullptr;
-    if (impl_->worker->cancel)
-      PostMessageW(impl_->worker->cancel, kCancel, 0, 0);
+  std::vector<Completion> cancelled;
+  for (auto* lane : {&impl_->interactive, &impl_->transfers}) {
+    for (auto& completion : lane->pending.Close())
+      cancelled.push_back(std::move(completion));
+    if (lane->worker) {
+      lane->worker->alive = false;
+      std::lock_guard<std::mutex> lock(lane->worker->mutex);
+      lane->worker->notify = nullptr;
+      if (lane->worker->cancel)
+        PostMessageW(lane->worker->cancel, kCancel, 0, 0);
+    }
+    cancelled.push_back(std::move(lane->completion));
   }
-  cancelled.push_back(std::move(impl_->completion));
   impl_->drop = nullptr;
   impl_->context.reset();
   // Active workers hold their own registry reference. It is released after

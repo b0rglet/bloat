@@ -112,6 +112,21 @@ Future<Directory> _sdkAliases(String sdk) async {
       }
     }
   }
+  // The project's sources name SDK headers in their documented case as well,
+  // and no SDK header need include the same one: windows_shell.cpp includes
+  // winrt/Windows.Foundation.Collections.h, which nothing in the SDK does.
+  for (final directory in [_sources, 'apps/bloat/windows/runner']) {
+    final sources = Directory('${_root.path}/$directory')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => RegExp(r'\.(h|hpp|c|cc|cpp)$').hasMatch(file.path));
+    for (final file in sources) {
+      final text = utf8.decode(await file.readAsBytes(), allowMalformed: true);
+      for (final match in includes.allMatches(text)) {
+        requested.add(p.posix.basename(match.group(1)!.replaceAll('\\', '/')));
+      }
+    }
+  }
   for (final architecture in ['x86_64', 'aarch64']) {
     for (final base in ['crt/lib', 'sdk/lib/um', 'sdk/lib/ucrt']) {
       final directory = '$base/$architecture';
@@ -181,7 +196,6 @@ Future<void> main() async {
   final fixtures = {
     'notification_gate_test': ['../common/notification_gate.cpp'],
     'protected_store_test': ['protected_store.cpp'],
-    'file_operation_queue_test': <String>[],
     'startup_router_test': [
       'startup_router.cpp',
       '../common/notification_gate.cpp',
@@ -196,6 +210,11 @@ Future<void> main() async {
       'protected_store.cpp',
       'startup_router.cpp',
       '../common/notification_gate.cpp',
+    ],
+    'file_operation_queue_test': <String>[],
+    'notification_state_test': [
+      'notification_state.cpp',
+      'protected_store.cpp',
     ],
     'windows_store_native_test': [
       'protected_store.cpp',
@@ -213,6 +232,7 @@ Future<void> main() async {
       '../common/notification_gate.cpp',
       'desktop_codec.cpp',
       'windows_shell.cpp',
+      'notification_state.cpp',
     ],
     'windows_services_native_test': [
       'windows_data_transfer.cpp',
@@ -233,6 +253,7 @@ Future<void> main() async {
       'protected_store.cpp',
       'startup_router.cpp',
       '../common/notification_gate.cpp',
+      'notification_state.cpp',
       '$flutterPlatform/common/client_wrapper/standard_codec.cc',
       '$flutterPlatform/common/client_wrapper/core_implementations.cc',
       '$flutterPlatform/common/client_wrapper/testing/stub_flutter_api.cc',

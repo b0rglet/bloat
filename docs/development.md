@@ -216,8 +216,9 @@ events with their neighbors, and paging through 300 distinct matches.
 One app notification router owns OS activation and the combined badge; native
 services receive opaque scopes and clear only the intended account. Only the
 visible conversation under the active account can suppress its notification or
-advance its read exposure. All accounts prepare local quit saves concurrently
-under the existing process deadline described below.
+advance its read exposure. All accounts prepare local quit saves concurrently;
+on macOS and Linux that happens under the existing process deadline described
+below, while Windows close is always checked and has no deadline.
 
 The real headless acceptance uses disposable loopback accounts and an explicitly
 injected memory credential store:
@@ -274,6 +275,12 @@ A save failure does not reopen the window or display a dialog during user quit.
 An explicit reopen cancels the deadline and resumes the existing cancellation
 or recovery path. Unknown/system termination retains checked saves and its
 retry/keep-open/discard dialog.
+
+The user-quit deadline exists on macOS and Linux only. Windows never reports a
+user-initiated quit and its runner arms no timer or forced exit, so closing
+Bloat there always takes the checked route: it waits for pending sends and a
+failed save opens the retry/keep-open/discard dialog. See the
+[Windows guide](windows-support.md).
 
 If reopening races a committed quit, the previous session must finish closing
 before another session is restored. Failed cleanup retains that owner and its
@@ -1184,13 +1191,15 @@ and Flutter fonts to avoid the test framework's block-shaped test font.
 
 ## Real encrypted Matrix probe
 
-Run these Matrix fixture commands on macOS or Linux. The desktop suite requires macOS.
-
 ```sh
 bash tool/test_matrix.sh
 bash tool/test_matrix.sh desktop
 bash tool/test_matrix.sh all
 ```
+
+These commands need a macOS or Linux host with Nix. They do not run on Windows:
+the homeserver build needs a host `nix`, and the owned fixtures require Unix
+sockets and private credential pipes.
 
 The helper prepares source-built Tuwunel through
 [`tool/setup_tuwunel.dart`](../tool/setup_tuwunel.dart), with verified source and a locked Cargo build.
@@ -1307,6 +1316,9 @@ bash tool/matrix_server.sh status
 bash tool/matrix_server.sh stop
 ```
 
+Like the probe above, this server needs a macOS or Linux host with Nix and
+does not run on Windows.
+
 The foreground `serve` command binds only `127.0.0.1:8008`, disables federation
 and reporting, and prepares Alice/Bob accounts plus an encrypted room and trusted
 local SDK clients. OS credential storage retains passwords, recovery keys, store
@@ -1368,7 +1380,9 @@ and verifies ownership, stream completion and pending-reply cancellation. Add
 that selection, and the runner creates its local lock directory on first use.
 `bash tool/test_matrix.sh smoke` runs the six read-only native/FFI checks without
 provisioning Matrix accounts. The full `desktop` suite also exercises encrypted
-chat and media. Widget tests continue to use injected adapters.
+chat and media. Both run on macOS and Linux only; the wrapper prepares the
+homeserver with a host `nix` first and targets the macOS or Linux application.
+Widget tests continue to use injected adapters.
 
 `bash tool/test_notification_lifecycle.sh` provisions an isolated, private app
 identity and tests actual OS Quit and notification-driven cold launch. Configuration

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bloat_matrix/bloat_matrix.dart' as matrix;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -10,9 +11,18 @@ import 'maintenance_backend.dart';
 import 'models.dart';
 import 'native_model_adapters.dart';
 
+typedef HistoryArchiveOpener =
+    Future<matrix.HistoryArchive> Function({
+      required String dataPath,
+      required String storeSecret,
+      required String userId,
+      required String deviceId,
+    });
+
 Future<ArchiveCatalog<ArchivedHistoryBackend>> loadHistoryArchives({
   AccountRegistry registry = const AccountRegistry(),
   String? storageRoot,
+  @visibleForTesting HistoryArchiveOpener open = matrix.HistoryArchive.open,
 }) async {
   final roots = storageRoot == null && Platform.isWindows
       ? (await const MethodChannel('dev.slopbot.bloat/desktop')
@@ -38,7 +48,9 @@ Future<ArchiveCatalog<ArchivedHistoryBackend>> loadHistoryArchives({
         NativeHistoryArchive(info, () async {
           final locations = <String>[];
           for (final root in roots.toSet()) {
-            final path = '$root/${info.storeId}';
+            // The Windows runner returns extended-length (\\?\) roots, under
+            // which '/' is an ordinary character for the native store.
+            final path = '$root${Platform.pathSeparator}${info.storeId}';
             if (await FileSystemEntity.type(path, followLinks: false) ==
                 FileSystemEntityType.directory) {
               locations.add(path);
@@ -58,7 +70,7 @@ Future<ArchiveCatalog<ArchivedHistoryBackend>> loadHistoryArchives({
             );
           }
           return coreCall(
-            () => matrix.HistoryArchive.open(
+            () => open(
               dataPath: locations.single,
               storeSecret: record.secret,
               userId: info.userId,

@@ -7,6 +7,7 @@ import 'package:test/test.dart';
 import 'lib/build_tools.dart';
 import 'lib/test_process_liveness.dart';
 import 'lib/tool_runtime.dart';
+import 'lib/windows_job.dart';
 
 // Delegate to the real file, retaining its real handle so a test can reproduce
 // an I/O failure after the build has begun without filling the system disk.
@@ -178,6 +179,140 @@ Future<void> main(List<String> args) async {
         }
       }
     }
+  }, skip: !Platform.isWindows);
+
+  test(
+    'Windows gives a batch file its own path and arguments unchanged',
+    () async {
+      final echo = File('${root.path}\\arguments.dart');
+      await echo.writeAsString(
+        "import 'dart:convert';"
+        'void main(List<String> a) => print(jsonEncode(a));',
+      );
+      const arguments = [
+        'plain',
+        'a&b',
+        'c d',
+        'p|q',
+        'lt<gt>',
+        'car^et',
+        '(paren)',
+        'k=v,w;z',
+        'tail\\',
+        'sp tail\\',
+        'bang!x',
+        '',
+        '%PATH%',
+        '100%',
+        'a%b%c',
+        '&&echo injected',
+        '--dart-define=A=B',
+      ];
+      // cmd.exe used to run `x\bin\tool.bat` from the working directory for a
+      // script under `sdk&x`.
+      final decoy = File('${root.path}\\x\\bin\\tool.bat');
+      await decoy.create(recursive: true);
+      await decoy.writeAsString('@echo off\r\necho decoy> "%~dp0ran"\r\n');
+      for (final name in [
+        'sdk&x',
+        'sdk(1)',
+        'a,b;c=d',
+        '100%TEMP%^!',
+        'with space & more',
+      ]) {
+        final script = File('${root.path}\\$name\\bin\\tool.bat');
+        await script.create(recursive: true);
+        await script.writeAsString(
+          '@echo off\r\n'
+          '"${Platform.resolvedExecutable}" "${echo.path}" %*\r\n'
+          'exit /b 7\r\n',
+        );
+        for (final passed in [arguments, const <String>[]]) {
+          final result = await captureResult([
+            script.path,
+            ...passed,
+          ], cwd: root).timeout(const Duration(seconds: 30));
+          expect(
+            (result.stdout as String).trim(),
+            jsonEncode(passed),
+            reason: '$name: ${result.stderr}',
+          );
+          expect(result.exitCode, 7, reason: name);
+        }
+      }
+      expect(File('${root.path}\\x\\bin\\ran').existsSync(), isFalse);
+    },
+    skip: !Platform.isWindows,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Windows refuses to give a batch file what cmd.exe cannot quote',
+    () async {
+      final script = File('${root.path}\\tool.bat');
+      await script.writeAsString('@echo off\r\necho started> "%~dp0ran"\r\n');
+      for (final argument in ['a"b', 'line\nbreak', 'return\rhere']) {
+        await expectLater(
+          captureResult([script.path, 'first', argument], cwd: root),
+          throwsA(
+            isA<ProcessException>().having(
+              (error) => error.message,
+              'message',
+              contains('cmd.exe has no escape'),
+            ),
+          ),
+        );
+      }
+      expect(File('${root.path}\\ran').existsSync(), isFalse);
+      // The same text reaches an executable unchanged, as before.
+      final echo = File('${root.path}\\arguments.dart');
+      await echo.writeAsString(
+        "import 'dart:convert';"
+        'void main(List<String> a) => print(jsonEncode(a));',
+      );
+      final result = await captureResult([
+        Platform.resolvedExecutable,
+        echo.path,
+        'a"b',
+        'a&b',
+      ], cwd: root);
+      expect((result.stdout as String).trim(), jsonEncode(['a"b', 'a&b']));
+    },
+    skip: !Platform.isWindows,
+  );
+
+  test('batch command lines quote only what cmd.exe would act on', () {
+    const prompt = r'C:\Windows\System32\cmd.exe';
+    String? line(String executable, List<String> arguments) =>
+        windowsBatchCommandLine(executable, arguments, commandPrompt: prompt);
+    expect(line(r'C:\sdk\bin\dart.exe', ['a&b', '%x%']), isNull);
+    expect(
+      line(r'C:\flutter sdk\bin\flutter.bat', ['--a=b', 'c d', 'e,f;g']),
+      isNull,
+      reason: 'Dart already quotes whitespace.',
+    );
+    expect(
+      line(r'C:\a&b\bin\flutter.BAT', ['build', 'c d', '', r'e f\', '--a=b']),
+      '"$prompt" /e:ON /v:OFF /s /c '
+      r'""C:\a&b\bin\flutter.BAT" build "c d" "" "e f\\" --a=b"',
+    );
+    expect(
+      line(r'C:\sdk\tool.cmd', ['100%', r'tail\', 'x^y']),
+      '"$prompt" /e:ON /v:OFF /s /c '
+      r'""C:\sdk\tool.cmd" "100%%cd:~,%" tail\ "x^y""',
+    );
+    expect(
+      line(r'C:\50%\tool.cmd', const []),
+      '"$prompt" /e:ON /v:OFF /s /c '
+      r'""C:\50%%cd:~,%\tool.cmd""',
+    );
+    for (final name in [r'C:\a,b\t.bat', r'C:\a;b\t.bat', r'C:\a=b\t.bat']) {
+      expect(line(name, const []), isNotNull, reason: name);
+    }
+    expect(
+      () => line(r'C:\sdk\tool.bat', ['a"b']),
+      throwsA(isA<ProcessException>()),
+    );
   }, skip: !Platform.isWindows);
 
   for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
