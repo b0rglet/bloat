@@ -222,11 +222,7 @@ impl ChatSession {
     pub async fn redact_message(&self, room_id: String, row_id: String) -> Result<(), CoreError> {
         let _guard = self.lock_room(&room_id).await?;
         let (timeline, item) = self.message_target(&room_id, &row_id).await?;
-        if item.event_id().is_none()
-            || (item.content().as_message().is_none()
-                && !item.content().is_poll()
-                && !item.content().is_sticker())
-        {
+        if item.event_id().is_none() || !super::presentation::removable_content(item.content()) {
             return Err(CoreError::invalid(
                 "Only sent messages can be removed here.",
             ));

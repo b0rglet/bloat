@@ -167,6 +167,23 @@ pub(super) fn message_body(content: &TimelineItemContent) -> Option<(String, Mes
     }
 }
 
+/// Content the removal action accepts, from its sender or from a moderator
+/// with redact power: every `m.room.message` type (text, notices, emotes,
+/// images, files, audio, video and locations), polls and stickers. Placeholders
+/// for undecryptable, unsupported or already removed events are not offered.
+pub(super) fn removable_content(content: &TimelineItemContent) -> bool {
+    content.as_message().is_some() || content.is_poll() || content.is_sticker()
+}
+
+/// [`removable_content`] for a projected row. [`message_body`] gives every
+/// `m.room.message` type the `Text` kind.
+pub(super) fn removable_kind(kind: &MessageKind) -> bool {
+    matches!(
+        kind,
+        MessageKind::Text | MessageKind::Poll | MessageKind::Sticker
+    )
+}
+
 pub(super) fn has_spoiler_markup(html: &str) -> bool {
     let marker = b"data-mx-spoiler";
     html.as_bytes()
@@ -391,9 +408,7 @@ pub(super) fn map_window_for_user<'a>(
                 can_reply: (event.content().as_message().is_some() || event.content().is_sticker())
                     && event.can_be_replied_to(),
                 can_edit: editable && event.is_editable(),
-                can_redact: (event.content().as_message().is_some()
-                    || event.content().is_poll()
-                    || event.content().is_sticker())
+                can_redact: removable_content(event.content())
                     && event.is_own()
                     && event.is_remote_event(),
                 can_react: (event.content().as_message().is_some() || event.content().is_sticker())
