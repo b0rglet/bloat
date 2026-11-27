@@ -212,6 +212,10 @@ Future<void> main() async {
       '../common/notification_gate.cpp',
     ],
     'file_operation_queue_test': <String>[],
+    'notification_state_test': [
+      'notification_state.cpp',
+      'protected_store.cpp',
+    ],
     'windows_store_native_test': [
       'protected_store.cpp',
       'windows_store.cpp',
@@ -228,6 +232,7 @@ Future<void> main() async {
       '../common/notification_gate.cpp',
       'desktop_codec.cpp',
       'windows_shell.cpp',
+      'notification_state.cpp',
     ],
     'windows_services_native_test': [
       'windows_data_transfer.cpp',
@@ -248,6 +253,7 @@ Future<void> main() async {
       'protected_store.cpp',
       'startup_router.cpp',
       '../common/notification_gate.cpp',
+      'notification_state.cpp',
       '$flutterPlatform/common/client_wrapper/standard_codec.cc',
       '$flutterPlatform/common/client_wrapper/core_implementations.cc',
       '$flutterPlatform/common/client_wrapper/testing/stub_flutter_api.cc',
