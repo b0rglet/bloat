@@ -2,15 +2,12 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:glass/glass.dart' show GlassSurface;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
-
-import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
+import '../../core/picker_recents.dart';
 import '../../core/sticker_backend.dart';
 
 /// Shares in-flight thumbnails and retains a bounded amount of encoded image
@@ -85,174 +82,140 @@ class StickerPreviews {
   }
 }
 
-/// Opens the sticker picker for [roomId]. A chosen sticker is queued through
-/// the SDK send queue, in [threadRootId]'s thread when set.
-Future<void> showStickerPicker(
-  BuildContext context,
-  ChatController controller,
-  String roomId, {
-  String? threadRootId,
-  required bool Function() isCurrent,
-  required Future<void> dismissed,
-}) async {
-  controller.recordComposerInteraction();
-  await showBloatDialog<void>(
-    context: context,
-    builder: (_) => StickerPicker(
-      controller: controller,
-      roomId: roomId,
-      threadRootId: threadRootId,
-      isCurrent: isCurrent,
-      dismissed: dismissed,
-    ),
-  );
-}
+typedef _StickerGroup = ({
+  String key,
+  String name,
+  List<(StickerPackChoice, StickerChoice)> stickers,
+});
 
-class StickerPicker extends StatefulWidget {
-  const StickerPicker({
+/// Browses the room catalog supplied by the picker.
+class StickerBrowser extends StatefulWidget {
+  const StickerBrowser({
     super.key,
-    required this.controller,
-    required this.roomId,
-    this.threadRootId,
-    required this.isCurrent,
-    required this.dismissed,
+    required this.catalog,
+    required this.previews,
+    required this.recent,
+    required this.onChoose,
+    required this.busy,
   });
-  final ChatController controller;
-  final String roomId;
-  final String? threadRootId;
-  final bool Function() isCurrent;
-  final Future<void> dismissed;
+  final Future<StickerCatalogChoice> catalog;
+  final StickerPreviews previews;
+
+  /// Recently sent stickers as they were when the picker opened.
+  final List<RecentSticker> recent;
+  final bool busy;
+  final void Function(StickerPackChoice, StickerChoice) onChoose;
+
   @override
-  State<StickerPicker> createState() => _StickerPickerState();
+  State<StickerBrowser> createState() => _StickerBrowserState();
 }
 
-class _StickerPickerState extends State<StickerPicker> {
-  late final _previews = StickerPreviews(widget.controller, widget.roomId);
+class _StickerBrowserState extends State<StickerBrowser> {
   final _search = TextEditingController();
-  late final Future<StickerCatalogChoice> _catalog = widget.controller
-      .stickerPacks(widget.roomId);
-  int _selected = 0;
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.dismissed.then((_) {
-      if (mounted) _close();
-    });
-  }
+  String? _selected;
+  // The catalog and recents are snapshots for the lifetime of this browser.
+  late final _loaded = widget.catalog.then(
+    (catalog) => (groups: _groups(catalog.packs), notices: catalog.notices),
+  );
 
   @override
   void dispose() {
     _search.dispose();
-    _previews.close();
     super.dispose();
   }
 
-  void _close() {
-    final route = ModalRoute.of(context);
-    if (route == null || !route.isActive) return;
-    final navigator = Navigator.of(context);
-    if (route.isCurrent) {
-      navigator.pop();
-    } else {
-      navigator.removeRoute(route);
-    }
-  }
-
-  Future<void> _send(StickerPackChoice pack, StickerChoice sticker) async {
-    if (!mounted || _busy || ModalRoute.of(context)?.isCurrent != true) return;
-    if (!widget.isCurrent()) {
-      _close();
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.controller.sendSticker(
-        widget.roomId,
-        pack,
-        sticker,
-        threadRootId: widget.threadRootId,
-      );
-      if (mounted) _close();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = error is ChatFailure
-            ? error.message
-            : 'Could not send the sticker. Try again.';
-      });
-    }
-  }
-
-  List<(StickerPackChoice, StickerChoice)> _visible(
-    List<StickerPackChoice> packs,
-  ) {
-    final query = _search.text.trim().toLowerCase();
-    if (query.isEmpty) {
-      final pack = packs[_selected.clamp(0, packs.length - 1)];
-      return [for (final sticker in pack.stickers) (pack, sticker)];
-    }
-    return [
+  /// Recently used first, when any of them are still offered, then each pack.
+  List<_StickerGroup> _groups(List<StickerPackChoice> packs) {
+    final groups = [
       for (final pack in packs)
-        for (final sticker in pack.stickers)
-          if (sticker.body.toLowerCase().contains(query) ||
-              sticker.shortcode.toLowerCase().contains(query))
-            (pack, sticker),
+        (
+          key: 'pack:${pack.id}',
+          name: pack.name,
+          stickers: [for (final sticker in pack.stickers) (pack, sticker)],
+        ),
+    ];
+    if (widget.recent.isEmpty) return groups;
+    final offered = {
+      for (final group in groups)
+        for (final entry in group.stickers)
+          (entry.$1.id, entry.$2.shortcode): entry,
+    };
+    final recent = [
+      for (final key in widget.recent)
+        if (offered[(key.pack, key.shortcode)] case final entry?)
+          if (key.url == null || key.url == entry.$2.url) entry,
+    ];
+    return [
+      if (recent.isNotEmpty)
+        (key: 'recent', name: 'Recently used', stickers: recent),
+      ...groups,
     ];
   }
 
-  Widget _packChips(List<StickerPackChoice> packs, BloatThemeData theme) =>
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final (index, pack) in packs.indexed)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: Semantics(
-                  selected: index == _selected,
-                  button: true,
-                  child: CupertinoButton(
-                    key: ValueKey('sticker-pack-$index'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    minimumSize: const Size(0, 28),
-                    borderRadius: BorderRadius.circular(6),
-                    color: index == _selected
-                        ? theme.colors.mutedSurface
-                        : null,
-                    onPressed: () => setState(() {
-                      _selected = index;
-                      _search.clear();
-                    }),
-                    child: Text(
-                      pack.name,
+  Widget _groupChips(
+    List<_StickerGroup> groups,
+    _StickerGroup current,
+    BloatThemeData theme,
+  ) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        for (final group in groups)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Semantics(
+              selected: group.key == current.key,
+              button: true,
+              child: CupertinoButton(
+                key: ValueKey('sticker-group-${group.key}'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                minimumSize: const Size(0, 28),
+                borderRadius: BorderRadius.circular(6),
+                color: group.key == current.key
+                    ? theme.colors.mutedSurface
+                    : null,
+                onPressed: () => setState(() {
+                  _selected = group.key;
+                  _search.clear();
+                }),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (group.key == 'recent') ...[
+                      Icon(
+                        CupertinoIcons.clock,
+                        size: 13,
+                        color: group.key == current.key
+                            ? theme.colors.text
+                            : theme.colors.secondaryText,
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    Text(
+                      group.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        color: index == _selected
+                        color: group.key == current.key
                             ? theme.colors.text
                             : theme.colors.secondaryText,
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-          ],
-        ),
-      );
+            ),
+          ),
+      ],
+    ),
+  );
 
-  Widget _grid(List<(StickerPackChoice, StickerChoice)> stickers) {
-    if (stickers.isEmpty) {
+  Widget _tiles(List<(StickerPackChoice, StickerChoice)> items) {
+    if (items.isEmpty) {
       return const SliverToBoxAdapter(
         child: Center(child: Text('No stickers match your search.')),
       );
@@ -263,14 +226,14 @@ class _StickerPickerState extends State<StickerPicker> {
         mainAxisSpacing: 6,
         crossAxisSpacing: 6,
       ),
-      itemCount: stickers.length,
+      itemCount: items.length,
       itemBuilder: (context, index) {
-        final (pack, sticker) = stickers[index];
+        final (pack, sticker) = items[index];
         return _StickerTile(
           key: ValueKey((pack.id, sticker.shortcode)),
           sticker: sticker,
-          preview: _previews.preview(sticker.url),
-          onPressed: _busy ? null : () => _send(pack, sticker),
+          preview: widget.previews.preview(sticker.url),
+          onPressed: widget.busy ? null : () => widget.onChoose(pack, sticker),
         );
       },
     );
@@ -279,17 +242,8 @@ class _StickerPickerState extends State<StickerPicker> {
   @override
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context);
-    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
-    final close = BloatTextButton(
-      onPressed: _busy
-          ? null
-          : () {
-              if (!_busy) _close();
-            },
-      child: Text(_busy ? 'Sending…' : 'Close'),
-    );
-    final catalogView = FutureBuilder<StickerCatalogChoice>(
-      future: _catalog,
+    return FutureBuilder(
+      future: _loaded,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           final error = snapshot.error;
@@ -306,7 +260,7 @@ class _StickerPickerState extends State<StickerPicker> {
         if (catalog == null) {
           return const Center(child: BloatActivityIndicator());
         }
-        final packs = catalog.packs;
+        final groups = catalog.groups;
         final notices = [
           for (final notice in catalog.notices)
             Padding(
@@ -325,7 +279,7 @@ class _StickerPickerState extends State<StickerPicker> {
               ),
             ),
         ];
-        if (packs.isEmpty) {
+        if (groups.isEmpty) {
           return ListView(
             shrinkWrap: true,
             children: [
@@ -340,6 +294,10 @@ class _StickerPickerState extends State<StickerPicker> {
             ],
           );
         }
+        final query = _search.text.trim().toLowerCase();
+        final current =
+            groups.where((group) => group.key == _selected).firstOrNull ??
+            groups.first;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -347,72 +305,45 @@ class _StickerPickerState extends State<StickerPicker> {
               key: const ValueKey('sticker-search'),
               controller: _search,
               autofocus: defaultTargetPlatform != TargetPlatform.iOS,
+              enabled: !widget.busy,
               onChanged: (_) => setState(() {}),
-              enabled: !_busy,
+              label: 'Search stickers',
+              showLabel: false,
               placeholder: 'Search stickers',
+              leading: const Icon(CupertinoIcons.search, size: 16),
             ),
             const SizedBox(height: 8),
-            if (_search.text.trim().isEmpty && packs.length > 1) ...[
-              _packChips(packs, theme),
+            if (_search.text.trim().isEmpty && groups.length > 1) ...[
+              _groupChips(groups, current, theme),
               const SizedBox(height: 8),
             ],
             Expanded(
               child: CustomScrollView(
-                key: ValueKey(('sticker-grid', _selected, _search.text)),
+                key: ValueKey(('sticker-grid', current.key, query)),
                 slivers: [
                   if (notices.isNotEmpty) SliverList.list(children: notices),
-                  _grid(_visible(packs)),
+                  _tiles(
+                    query.isEmpty
+                        ? current.stickers
+                        : [
+                            for (final group in groups)
+                              if (group.key != 'recent')
+                                for (final entry in group.stickers)
+                                  if (entry.$2.body.toLowerCase().contains(
+                                        query,
+                                      ) ||
+                                      entry.$2.shortcode.toLowerCase().contains(
+                                        query,
+                                      ))
+                                    entry,
+                          ],
+                  ),
                 ],
               ),
             ),
-            if (_error case final error?)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    style: TextStyle(color: theme.colors.error),
-                  ),
-                ),
-              ),
           ],
         );
       },
-    );
-    return PopScope(
-      canPop: !_busy,
-      child: mobile
-          ? Padding(
-              padding: const EdgeInsets.all(6),
-              child: GlassSurface(
-                borderRadius: BorderRadius.circular(20),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: SizedBox(
-                  width: 460,
-                  height: 400,
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          const Expanded(child: Text('Stickers')),
-                          close,
-                        ],
-                      ),
-                      Expanded(child: catalogView),
-                    ],
-                  ),
-                ),
-              ),
-            )
-          : BloatDialog(
-              title: const Text('Stickers'),
-              content: SizedBox(width: 460, height: 400, child: catalogView),
-              actions: [close],
-            ),
     );
   }
 }

@@ -24,6 +24,7 @@ import 'read_state.dart';
 import 'scroll_anchor.dart';
 import 'message_actions_backend.dart';
 import 'poll_backend.dart';
+import 'picker_recents.dart';
 import 'sticker_backend.dart';
 
 class ChatController {
@@ -698,6 +699,24 @@ class ChatController {
     return owner as StickerBackend;
   }
 
+  /// Emoji and stickers recently chosen in this account's composers.
+  PickerRecents get pickerRecents => _workspace.recents;
+
+  void useEmoji(String glyph) => _useRecent(pickerRecents.useEmoji(glyph));
+
+  void useSticker(StickerPackChoice pack, StickerChoice sticker) => _useRecent(
+    pickerRecents.useSticker((
+      pack: pack.id,
+      shortcode: sticker.shortcode,
+      url: sticker.url,
+    )),
+  );
+
+  void _useRecent(PickerRecents next) {
+    if (_disposed || identical(next, pickerRecents)) return;
+    _saveWorkspace(recents: next);
+  }
+
   Future<StickerCatalogChoice> stickerPacks(String room) =>
       _stickerBackend(backend).stickerPacks(room);
 
@@ -723,6 +742,7 @@ class ChatController {
       expectedUrl: sticker.url,
       threadRootId: threadRootId,
     );
+    (_parent ?? this).useSticker(pack, sticker);
     await revealQueuedMessages(room, generation: generation);
   }, isSend: true);
 
@@ -1170,6 +1190,7 @@ class ChatController {
       showTyping: typingPreferences.value.show,
       shareReadReceipts: shareReadReceipts.value,
       scrollAnchors: _workspace.scrollAnchors,
+      recents: _workspace.recents,
     );
     _publishWorkspace(next);
   }
@@ -1217,6 +1238,7 @@ class ChatController {
       showTyping: typingPreferences.value.show,
       shareReadReceipts: _workspace.shareReadReceipts,
       scrollAnchors: Map.unmodifiable(anchors),
+      recents: _workspace.recents,
     );
     _publishWorkspace(next);
   }
@@ -1229,9 +1251,14 @@ class ChatController {
     bool clearSelection = false,
     AppearancePreferences? appearance,
     ThreadSort? threadSort,
+    PickerRecents? recents,
   }) {
     if (_parent != null) {
-      _parent._saveWorkspace(appearance: appearance, threadSort: threadSort);
+      _parent._saveWorkspace(
+        appearance: appearance,
+        threadSort: threadSort,
+        recents: recents,
+      );
       return;
     }
     final next = WorkspaceSnapshot(
@@ -1251,6 +1278,7 @@ class ChatController {
       showTyping: typingPreferences.value.show,
       shareReadReceipts: shareReadReceipts.value,
       scrollAnchors: _workspace.scrollAnchors,
+      recents: recents ?? _workspace.recents,
     );
     _publishWorkspace(next);
   }

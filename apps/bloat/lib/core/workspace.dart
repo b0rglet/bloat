@@ -10,6 +10,7 @@ import 'composition_draft.dart';
 import 'read_state.dart';
 import 'scroll_anchor.dart';
 import 'persistence_bounds.dart';
+import 'picker_recents.dart';
 
 // Persistence capacity is independent of the SDK's 32 KB send limit. Keep
 // unfinished text while making every admitted state readable after restart.
@@ -68,6 +69,7 @@ class WorkspaceSnapshot {
     this.compositions = const {},
     this.threadReads = const {},
     this.threadSort = ThreadSort.recentActivity,
+    this.recents = const PickerRecents(),
   });
   final Map<String, String> drafts;
   final Map<String, ThreadReadPosition> threadReads;
@@ -79,6 +81,7 @@ class WorkspaceSnapshot {
   final Map<String, ScrollAnchor> scrollAnchors;
   final AppearancePreferences appearance;
   final Map<String, CompositionDraft> compositions;
+  final PickerRecents recents;
 
   Map<String, Object?> toJson() => {
     'version': 4,
@@ -102,6 +105,7 @@ class WorkspaceSnapshot {
     'scrollAnchors': scrollAnchors.map(
       (key, value) => MapEntry(key, value.toJson()),
     ),
+    if (!recents.isEmpty) 'recents': recents.toJson(),
   };
   factory WorkspaceSnapshot.fromJson(Map<String, dynamic> value) {
     try {
@@ -195,6 +199,7 @@ class WorkspaceSnapshot {
         sendTyping: value['sendTyping'] as bool? ?? false,
         showTyping: value['showTyping'] as bool? ?? true,
         shareReadReceipts: value['shareReadReceipts'] as bool? ?? false,
+        recents: PickerRecents.fromJson(value['recents']),
         scrollAnchors: Map.unmodifiable(
           anchors.map(
             (key, value) => MapEntry(
@@ -265,6 +270,7 @@ WorkspaceSnapshot admitWorkspacePreferences(
     appearance: value.appearance,
     compositions: value.compositions,
     threadReads: value.threadReads,
+    recents: value.recents,
   );
 }
 

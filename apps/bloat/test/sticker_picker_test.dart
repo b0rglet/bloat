@@ -9,9 +9,12 @@ import 'package:bloat/core/conversation_tools_backend.dart';
 import 'package:bloat/core/media_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/sticker_backend.dart';
-import 'package:bloat/features/composer/sticker_picker.dart';
+import 'package:bloat/features/composer/expression_picker.dart';
 import 'package:bloat/features/media/attachment_view.dart';
 import 'package:bloat/features/media/image_viewer.dart';
+import 'package:bloat/features/timeline/reaction_picker.dart'
+    show loadReactionEmoji;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom, secondRoom;
@@ -78,6 +81,7 @@ class _Stickers extends ActionBackend
 }
 
 Future<ChatController> _open(WidgetTester tester, _Stickers backend) async {
+  await tester.runAsync(() => loadReactionEmoji(rootBundle));
   final owner = ChatController(backend)..start();
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
@@ -95,6 +99,9 @@ Future<ChatController> _open(WidgetTester tester, _Stickers backend) async {
   );
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('composer-stickers')));
+  await tester.pumpAndSettle();
+  expect(backend.catalogReads, 0);
+  await tester.tap(find.text('Stickers'));
   await tester.pumpAndSettle();
   return owner;
 }
@@ -199,7 +206,10 @@ void main() {
       final search = find.byKey(const ValueKey('sticker-search'));
       await tester.enterText(search, 'Sticker 499');
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Send sticker: Sticker 499'), findsWidgets);
+      expect(
+        find.bySemanticsLabel('Send sticker: Sticker 499'),
+        findsOneWidget,
+      );
       expect(backend.previews.last, 'mxc://test/499');
       await tester.enterText(search, '');
       await tester.pumpAndSettle();
@@ -222,10 +232,12 @@ void main() {
         BloatApplication(
           home: Builder(
             builder: (context) => CupertinoButton(
-              onPressed: () => showStickerPicker(
+              onPressed: () => showExpressionPicker(
                 context,
                 controller,
                 firstRoom.id,
+                initialTab: ExpressionTab.stickers,
+                onEmoji: (_) => false,
                 isCurrent: () => true,
                 dismissed: lifetime.future,
               ),
@@ -245,7 +257,7 @@ void main() {
       expect(find.bySemanticsLabel('Send sticker: Cat'), findsWidgets);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
-      expect(find.byType(StickerPicker), findsNothing);
+      expect(find.byType(ExpressionPicker), findsNothing);
       lifetime.complete();
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
@@ -268,20 +280,25 @@ void main() {
       button.onPressed!();
       await tester.pumpAndSettle();
       expect(owner.selection.value?.id, secondRoom.id);
-      expect(find.byType(StickerPicker), findsNothing);
+      expect(find.byType(ExpressionPicker), findsNothing);
       expect(backend.sent, isEmpty);
+      expect(owner.draftFor(firstRoom.id), isEmpty);
+      expect(owner.draftFor(secondRoom.id), isEmpty);
+      expect(owner.pickerRecents.isEmpty, isTrue);
     },
   );
 
   testWidgets(
-    'sticker sends the selected media and dismisses only its own route',
+    'a sticker send locks tab switching, sends the selected media and dismisses only its own route',
     (tester) async {
       final backend = _Stickers()..gate = Completer<void>();
       await _open(tester, backend);
       await tester.tap(find.bySemanticsLabel('Send sticker: Cat'));
+      await tester.tap(find.text('Emoji'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sticker-browser')), findsOneWidget);
       final alert = showBloatDialog<void>(
-        context: tester.element(find.byType(StickerPicker)),
+        context: tester.element(find.byType(ExpressionPicker)),
         builder: (_) => const CupertinoAlertDialog(title: Text('Other dialog')),
       );
       await tester.pumpAndSettle();
@@ -289,7 +306,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(backend.sent, [(firstRoom.id, 'animals', 'wave', _cat.url, null)]);
       expect(find.text('Other dialog'), findsOneWidget);
-      expect(find.byType(StickerPicker, skipOffstage: false), findsNothing);
+      expect(find.byType(ExpressionPicker, skipOffstage: false), findsNothing);
       Navigator.of(tester.element(find.text('Other dialog'))).pop();
       await alert;
     },
