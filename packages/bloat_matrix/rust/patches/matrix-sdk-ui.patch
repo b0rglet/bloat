@@ -12,7 +12,7 @@ diff -ruN a/.cargo_vcs_info.json b/.cargo_vcs_info.json
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,65 @@
 +# Private timeline coherence patches
 +
 +Published matrix-sdk-ui 0.19.1 source snapshot, Cargo registry package SHA-256:
@@ -34,8 +34,9 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +* Lag recovery installed a cache snapshot but kept the old receiver, whose
 +  retained diffs were already represented by that snapshot. Room, thread,
 +  event-focused and pinned consumers now retain the replacement subscriber
-+  paired atomically with the reset snapshot; thread reset errors terminate the
-+  consumer instead of continuing with stale state. An actual SDK room-cache
++  paired atomically with the reset snapshot. A failed reset retries the
++  subscription with a delay. The consumer resumes only after a fresh snapshot
++  and receiver are available together. An actual SDK room-cache
 +  regression overflows its 32-update channel with 40 SDK sync-to-cache updates,
 +  then runs the real controller/update task through a post-reset fence. Before
 +  the fix it yields 73 events instead of 41 by replaying the retained 32 updates.
@@ -73,6 +74,10 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +The poll regressions cover unauthorized and moderator closures, deferred
 +aggregation, cancellation and timestamp ordering. Crypto and vote aggregation
 +remain SDK-owned.
++
++Rich text, edits and notification bodies share a markup budget before HTML
++sanitization. If formatting exceeds the budget and contains a spoiler, the
++replacement keeps concealment in both plain previews and the timeline.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -129,7 +134,32 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "cmov",
  ]
-@@ -1112,7 +1119,7 @@
+@@ -934,6 +941,16 @@
+ ]
+ 
+ [[package]]
++name = "der"
++version = "0.8.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
++dependencies = [
++ "const-oid",
++ "zeroize",
++]
++
++[[package]]
+ name = "deranged"
+ version = "0.5.8"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1047,6 +1064,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
+ dependencies = [
++ "pkcs8",
+  "serdect",
+  "signature",
+ ]
+@@ -1112,7 +1130,7 @@
  checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
  dependencies = [
   "libc",
@@ -138,7 +168,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -1128,8 +1135,6 @@
+@@ -1128,8 +1146,6 @@
  [[package]]
  name = "eyeball"
  version = "0.8.8"
@@ -147,7 +177,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "futures-core",
   "readlock",
-@@ -1237,9 +1242,9 @@
+@@ -1237,9 +1253,9 @@
  
  [[package]]
  name = "form_urlencoded"
@@ -159,7 +189,23 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "percent-encoding",
  ]
-@@ -1665,6 +1670,7 @@
+@@ -1624,6 +1640,15 @@
+ ]
+ 
+ [[package]]
++name = "http-auth"
++version = "0.1.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "150fa4a9462ef926824cf4519c84ed652ca8f4fbae34cb8af045b5cbcaf98822"
++dependencies = [
++ "memchr",
++]
++
++[[package]]
+ name = "http-body"
+ version = "1.1.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1665,6 +1690,7 @@
  checksum = "818356c5132c1fede50f837ca96afbe78ff42413047f4abb886217845e1b6c8c"
  dependencies = [
   "typenum",
@@ -167,7 +213,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -1982,15 +1988,6 @@
+@@ -1982,15 +2008,6 @@
  
  [[package]]
  name = "itertools"
@@ -183,7 +229,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = "0.14.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
-@@ -2143,9 +2140,9 @@
+@@ -2143,9 +2160,9 @@
  
  [[package]]
  name = "libsqlite3-sys"
@@ -195,7 +241,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "pkg-config",
   "vcpkg",
-@@ -2323,8 +2320,6 @@
+@@ -2323,8 +2340,6 @@
  [[package]]
  name = "matrix-sdk"
  version = "0.19.1"
@@ -204,7 +250,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anymap2",
   "as_variant",
-@@ -2416,8 +2411,6 @@
+@@ -2416,8 +2431,6 @@
  [[package]]
  name = "matrix-sdk-common"
  version = "0.19.1"
@@ -213,7 +259,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "eyeball-im",
   "futures-core",
-@@ -2527,8 +2520,6 @@
+@@ -2527,8 +2540,6 @@
  [[package]]
  name = "matrix-sdk-search"
  version = "0.19.1"
@@ -222,7 +268,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aes",
   "byteorder",
-@@ -2549,8 +2540,6 @@
+@@ -2549,8 +2560,6 @@
  [[package]]
  name = "matrix-sdk-sqlite"
  version = "0.19.1"
@@ -231,7 +277,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "as_variant",
   "async-trait",
-@@ -2560,6 +2549,7 @@
+@@ -2560,6 +2569,7 @@
   "itertools 0.15.0",
   "matrix-sdk-base",
   "matrix-sdk-crypto",
@@ -239,7 +285,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "matrix-sdk-store-encryption",
   "num_cpus",
   "rmp-serde",
-@@ -2568,6 +2558,8 @@
+@@ -2568,6 +2578,8 @@
   "serde",
   "serde_json",
   "serde_path_to_error",
@@ -248,7 +294,24 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "thiserror 2.0.20",
   "tokio",
   "tracing",
-@@ -3165,7 +3157,7 @@
+@@ -3063,6 +3075,16 @@
+ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+ 
+ [[package]]
++name = "pkcs8"
++version = "0.11.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
++dependencies = [
++ "der",
++ "spki",
++]
++
++[[package]]
+ name = "pkg-config"
+ version = "0.3.34"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -3165,7 +3187,7 @@
  checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
  dependencies = [
   "anyhow",
@@ -257,7 +320,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "proc-macro2",
   "quote",
   "syn 2.0.119",
-@@ -3193,9 +3185,9 @@
+@@ -3193,9 +3215,9 @@
  
  [[package]]
  name = "quinn-proto"
@@ -269,7 +332,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aws-lc-rs",
   "bytes",
-@@ -3216,16 +3208,16 @@
+@@ -3216,16 +3238,16 @@
  
  [[package]]
  name = "quinn-udp"
@@ -289,9 +352,131 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -3633,9 +3625,9 @@
+@@ -3499,9 +3521,9 @@
  
  [[package]]
+ name = "ruma"
+-version = "0.17.0"
++version = "0.17.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "fc484e2676b31e677a3e3646078c01d41529eed3360226804a857db8428cc978"
++checksum = "5883cf806b796aba27c7157a438a10df8904bb70511c2fac872c59a7823915f9"
+ dependencies = [
+  "assign",
+  "js_int",
+@@ -3509,15 +3531,16 @@
+  "ruma-client-api",
+  "ruma-common",
+  "ruma-events",
++ "ruma-federation-api",
+  "ruma-html",
+  "web-time",
+ ]
+ 
+ [[package]]
+ name = "ruma-client-api"
+-version = "0.25.0"
++version = "0.25.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "6a6187ddda33fefafe3a738f40075ce2e8a7ecd3606998d2a885cf6dac73629d"
++checksum = "506e521d721c5cbd2c590d50d46c60cd3d32e38c00fbb0173da9a27d9a532172"
+ dependencies = [
+  "as_variant",
+  "assign",
+@@ -3538,9 +3561,7 @@
+ 
+ [[package]]
+ name = "ruma-common"
+-version = "0.20.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "dfbfb1235d65ebd89e169c67cc120a6608530b3445babb8689baba7ef2e72a12"
++version = "0.20.2"
+ dependencies = [
+  "as_variant",
+  "base64 0.23.1",
+@@ -3572,9 +3593,9 @@
+ 
+ [[package]]
+ name = "ruma-events"
+-version = "0.35.0"
++version = "0.35.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "140e7848282c33721f4bc4f1e5922fa5eb92d3a7b497ec4b71086b047ee7cd0d"
++checksum = "28eb4aebc89f505550aad7dacaf86276d8041992836ff53e4cebfcb0165beec5"
+ dependencies = [
+  "as_variant",
+  "indexmap",
+@@ -3593,6 +3614,25 @@
+ ]
+ 
+ [[package]]
++name = "ruma-federation-api"
++version = "0.16.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cc4279fed55a246c3382ca3289bc9081eec97ff6c047365f0a627e02655419bf"
++dependencies = [
++ "http",
++ "http-auth",
++ "js_int",
++ "mime",
++ "ruma-common",
++ "ruma-events",
++ "ruma-signatures",
++ "serde",
++ "serde_json",
++ "thiserror 2.0.20",
++ "tracing",
++]
++
++[[package]]
+ name = "ruma-html"
+ version = "0.9.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -3606,9 +3646,9 @@
+ 
+ [[package]]
+ name = "ruma-identifiers-validation"
+-version = "0.12.1"
++version = "0.14.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9d6cff00317675f487c4e7ccfb18875a14c5a14867b51d13f2a826053f03c432"
++checksum = "e45211431fb8cc8fe7bfaea7b5535da758ba3f692543faa6df9255bbd5e3170c"
+ dependencies = [
+  "js_int",
+  "thiserror 2.0.20",
+@@ -3616,9 +3656,9 @@
+ 
+ [[package]]
+ name = "ruma-macros"
+-version = "0.20.0"
++version = "0.20.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d4b8571408bf1aefd0f06ea49e9d19551bcf4ba7388e19848adcd9291547c6cb"
++checksum = "f0f3214335d3957e7e677d0425949ec6900b74d5b7b5b3736a8a7a9ab0fd11ef"
+ dependencies = [
+  "as_variant",
+  "cfg-if",
+@@ -3632,10 +3672,27 @@
+ ]
+ 
+ [[package]]
++name = "ruma-signatures"
++version = "0.22.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "800646996bcb7e57cd81602efcb6d46918bc6770d8fca15c7820c760f514c1b0"
++dependencies = [
++ "base64 0.23.1",
++ "ed25519-dalek",
++ "pkcs8",
++ "rand 0.10.2",
++ "ruma-common",
++ "ruma-events",
++ "serde_json",
++ "sha2 0.11.0",
++ "thiserror 2.0.20",
++]
++
++[[package]]
  name = "rusqlite"
 -version = "0.40.2"
 +version = "0.41.1"
@@ -301,7 +486,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "bitflags",
   "fallible-iterator",
-@@ -3672,22 +3664,22 @@
+@@ -3672,22 +3729,22 @@
  
  [[package]]
  name = "rustix"
@@ -329,7 +514,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aws-lc-rs",
   "once_cell",
-@@ -3737,7 +3729,7 @@
+@@ -3737,7 +3794,7 @@
   "security-framework",
   "security-framework-sys",
   "webpki-root-certs",
@@ -338,7 +523,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -3748,9 +3740,9 @@
+@@ -3748,9 +3805,9 @@
  
  [[package]]
  name = "rustls-webpki"
@@ -350,7 +535,24 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aws-lc-rs",
   "ring",
-@@ -4359,10 +4351,10 @@
+@@ -4095,6 +4152,16 @@
+ ]
+ 
+ [[package]]
++name = "spki"
++version = "0.8.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
++dependencies = [
++ "base64ct",
++ "der",
++]
++
++[[package]]
+ name = "stable_deref_trait"
+ version = "1.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -4359,10 +4426,10 @@
  checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
  dependencies = [
   "fastrand",
@@ -363,7 +565,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -4492,9 +4484,9 @@
+@@ -4492,9 +4559,9 @@
  
  [[package]]
  name = "tokio"
@@ -375,7 +577,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "bytes",
   "libc",
-@@ -4954,9 +4946,9 @@
+@@ -4954,9 +5021,9 @@
  
  [[package]]
  name = "url"
@@ -387,7 +589,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "form_urlencoded",
   "idna",
-@@ -5021,9 +5013,9 @@
+@@ -5021,9 +5088,9 @@
  
  [[package]]
  name = "vodozemac"
@@ -399,7 +601,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aes",
   "arrayvec",
-@@ -5245,9 +5237,9 @@
+@@ -5245,9 +5312,9 @@
  
  [[package]]
  name = "webpki-root-certs"
@@ -411,7 +613,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "rustls-pki-types",
  ]
-@@ -5299,7 +5291,7 @@
+@@ -5299,7 +5366,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
  dependencies = [
@@ -420,7 +622,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -5589,9 +5581,9 @@
+@@ -5589,9 +5656,9 @@
  
  [[package]]
  name = "xxhash-rust"
@@ -432,7 +634,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  
  [[package]]
  name = "yoke"
-@@ -5708,27 +5700,27 @@
+@@ -5708,27 +5775,27 @@
  
  [[package]]
  name = "zstd"
@@ -477,7 +679,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  # THIS FILE IS AUTOMATICALLY GENERATED BY CARGO
  #
  # When uploading crates to the registry Cargo will automatically
-@@ -326,3 +330,12 @@
+@@ -326,3 +330,13 @@
      "cfg(tarpaulin_include)",
      "cfg(ruma_unstable_exhaustive_types)",
  ]
@@ -485,6 +687,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
 +# Keep upstream regression dependencies outside the Bloat runtime workspace.
 +[workspace]
 +[patch.crates-io]
++ruma-common = { path = "../ruma-common" }
 +matrix-sdk-search = { path = "../matrix-sdk-search" }
 +matrix-sdk-sqlite = { path = "../matrix-sdk-sqlite" }
 +matrix-sdk = { path = "../matrix-sdk" }
@@ -699,33 +902,140 @@ diff -ruN a/LICENSE b/LICENSE
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -27,6 +27,22 @@
+@@ -27,6 +27,80 @@
  pub mod spaces;
  pub mod sync_service;
  pub mod timeline;
 +
-+// Bound work before html5ever builds a tree. The unformatted body is retained.
++// Modified by Bloat: bound sanitization before parsing and keep concealed text
++// out of plaintext-only previews when excessive markup has to be discarded.
 +fn bound_message_html(message: &mut ruma::events::room::message::MessageType) {
 +    use matrix_sdk::ruma::events::room::message::MessageType;
-+    let formatted = match message {
-+        MessageType::Text(text) => &mut text.formatted,
-+        MessageType::Notice(notice) => &mut notice.formatted,
-+        MessageType::Emote(emote) => &mut emote.formatted,
++    let (body, formatted) = match message {
++        MessageType::Text(text) => (&mut text.body, &mut text.formatted),
++        MessageType::Notice(notice) => (&mut notice.body, &mut notice.formatted),
++        MessageType::Emote(emote) => (&mut emote.body, &mut emote.formatted),
 +        _ => return,
 +    };
-+    if formatted.as_ref().is_some_and(|value| {
-+        value.body.len() > 64_000 || value.body.bytes().filter(|&b| b == b'<').take(129).count() > 128
-+    }) {
++    let Some(rich) = formatted.as_mut() else {
++        return;
++    };
++    if markup_within_budget(&rich.body) {
++        return;
++    }
++    // HTML attribute names are ASCII case-insensitive. All valid spellings of
++    // the spoiler attribute contain these literal bytes, regardless of quoting.
++    if rich
++        .body
++        .as_bytes()
++        .windows(b"data-mx-spoiler".len())
++        .any(|name| name.eq_ignore_ascii_case(b"data-mx-spoiler"))
++    {
++        // Preserve an explicit reveal for reasonably sized fallback text
++        // without handing the original over-budget markup to a parser.
++        let mut concealed = String::from("<span data-mx-spoiler>");
++        for c in body.chars() {
++            match c {
++                '<' => concealed.push_str("&lt;"),
++                '>' => concealed.push_str("&gt;"),
++                '&' => concealed.push_str("&amp;"),
++                c => concealed.push(c),
++            }
++            if concealed.len() > 64_000 - "</span>".len() {
++                *body = "[Spoiler]".to_owned();
++                *formatted = None;
++                return;
++            }
++        }
++        concealed.push_str("</span>");
++        *body = "[Spoiler]".to_owned();
++        rich.body = concealed;
++    } else {
 +        *formatted = None;
 +    }
 +}
++// Line breaks are void elements and adjacent list items auto-close. They
++// still count toward the absolute node budget. Keep structural markup within
++// the lower limit before passing the text to the general HTML parser.
++fn markup_within_budget(html: &str) -> bool {
++    if html.len() > 64_000 {
++        return false;
++    }
++    let mut structural = 0;
++    for (i, (offset, _)) in html.match_indices('<').enumerate() {
++        if i >= 2048 {
++            return false;
++        }
++        let tag = &html[offset..];
++        if !["<br>", "<br/>", "<br />", "<li>", "</li>"]
++            .iter()
++            .any(|token| tag.starts_with(token))
++        {
++            structural += 1;
++            if structural > 128 {
++                return false;
++            }
++        }
++    }
++    true
++}
++
  pub mod unable_to_decrypt_hook;
  
  pub use self::{room_list_service::RoomListService, timeline::Timeline};
+@@ -39,3 +113,43 @@
+ 
+ #[cfg(feature = "uniffi")]
+ uniffi::setup_scaffolding!();
++
++#[cfg(test)]
++mod bloat_markup_tests {
++    use ruma::events::room::message::{MessageType, TextMessageEventContent};
++
++    #[test]
++    fn over_budget_markup_keeps_plain_text_only_when_spoilers_are_absent() {
++        assert!(super::markup_within_budget(&format!(
++            "<ul>{}</ul>",
++            "<li>line</li>".repeat(200)
++        )));
++        assert!(super::markup_within_budget(&format!(
++            "{}<span data-mx-spoiler>text</span>",
++            "<br />".repeat(130)
++        )));
++        let tags = "<b></b>".repeat(129);
++        for (markup, expected) in [
++            (
++                format!("{tags}<span DATA-MX-SPOILER>surprise</span>"),
++                "[Spoiler]",
++            ),
++            (tags.clone(), "surprise"),
++        ] {
++            let mut message = MessageType::Text(TextMessageEventContent::html("surprise", markup));
++            super::bound_message_html(&mut message);
++            let MessageType::Text(text) = message else {
++                unreachable!()
++            };
++            assert_eq!(text.body, expected);
++            if expected == "[Spoiler]" {
++                assert_eq!(
++                    text.formatted.unwrap().body,
++                    "<span data-mx-spoiler>surprise</span>"
++                );
++            } else {
++                assert!(text.formatted.is_none());
++            }
++        }
++    }
++}
 diff -ruN a/src/notification_client.rs b/src/notification_client.rs
 --- a/src/notification_client.rs
 +++ b/src/notification_client.rs
-@@ -1171,6 +1171,7 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk-ui 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2023 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -1171,6 +1172,7 @@
                      SyncRoomMessageEvent::Original(ev),
                  )) = &mut event
                  {
@@ -1115,7 +1425,12 @@ diff -ruN a/src/timeline/event_handler.rs b/src/timeline/event_handler.rs
 diff -ruN a/src/timeline/event_item/content/message.rs b/src/timeline/event_item/content/message.rs
 --- a/src/timeline/event_item/content/message.rs
 +++ b/src/timeline/event_item/content/message.rs
-@@ -51,6 +51,7 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk-ui 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2023 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -51,6 +52,7 @@
          edit: Option<RoomMessageEventContentWithoutRelation>,
          remove_reply_fallback: RemoveReplyFallback,
      ) -> Self {
@@ -1123,7 +1438,7 @@ diff -ruN a/src/timeline/event_item/content/message.rs b/src/timeline/event_item
          msgtype.sanitize(DEFAULT_SANITIZER_MODE, remove_reply_fallback);
  
          let mut ret = Self { msgtype, edited: false, mentions };
-@@ -66,6 +67,7 @@
+@@ -66,6 +68,7 @@
      pub(crate) fn apply_edit(&mut self, mut new_content: RoomMessageEventContentWithoutRelation) {
          trace!("applying edit to a Message");
          // Edit's content is never supposed to contain the reply fallback.
@@ -1250,7 +1565,7 @@ diff -ruN a/src/timeline/mod.rs b/src/timeline/mod.rs
 diff -ruN a/src/timeline/tasks/bloat_tests.rs b/src/timeline/tasks/bloat_tests.rs
 --- a/src/timeline/tasks/bloat_tests.rs
 +++ b/src/timeline/tasks/bloat_tests.rs
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,381 @@
 +// Bloat regression coverage for this crate.
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -1507,6 +1822,130 @@ diff -ruN a/src/timeline/tasks/bloat_tests.rs b/src/timeline/tasks/bloat_tests.r
 +        actual, expected,
 +        "thread reset replayed diffs included in its snapshot"
 +    );
++}
++
++#[async_test]
++async fn test_bloat_room_lag_preserves_permalink() {
++    let server = MatrixMockServer::new().await;
++    let client = server.client_builder().build().await;
++    let room = server
++        .sync_joined_room(&client, room_id!("!audit-lag:bloat.test"))
++        .await;
++    client.event_cache().subscribe().unwrap();
++    let (cache, _owner) = room.event_cache().await.unwrap();
++    let f = EventFactory::new()
++        .room(room.room_id())
++        .sender(user_id!("@peer:bloat.test"));
++    let anchor = EventId::parse("$permalink-anchor").unwrap();
++    let target = f
++        .text_msg("Selected permalink")
++        .event_id(&anchor)
++        .into_event();
++    append(&client, &room, target.clone()).await;
++    server
++        .mock_room_event_context()
++        .match_event_id()
++        .ok(matrix_sdk::test_utils::mocks::RoomContextResponseTemplate::new(target.clone()))
++        .mock_once()
++        .mount()
++        .await;
++    let focus = TimelineFocus::Event {
++        target: anchor.clone(),
++        num_context_events: 0,
++        thread_mode: crate::timeline::TimelineEventFocusThreadMode::Automatic {
++            hide_threaded_events: false,
++        },
++    };
++    let controller = TimelineController::new(
++        room.clone(),
++        &focus,
++        client.event_cache(),
++        None,
++        None,
++        false,
++        TimelineSettings::default(),
++    )
++    .await
++    .unwrap();
++    controller
++        .replace_with_initial_remote_events(vec![target], RemoteEventOrigin::Cache)
++        .await;
++    wait_for_event(&controller, &anchor).await;
++    let (_, subscriber) = cache.subscribe().await.unwrap();
++    let (_, mut witness) = cache.subscribe().await.unwrap();
++    for i in 0..40 {
++        let id = EventId::parse(format!("$unrelated-{i}")).unwrap();
++        append(
++            &client,
++            &room,
++            f.text_msg(format!("Other room message {i}"))
++                .event_id(&id)
++                .into_event(),
++        )
++        .await;
++    }
++    append(&client, &room, f.reaction(&anchor, "verified").into_event()).await;
++    assert!(matches!(
++        witness.try_recv(),
++        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
++    ));
++    let task = tokio::spawn(room_event_cache_updates_task(
++        cache,
++        controller.clone(),
++        subscriber,
++        focus,
++    ));
++    // Both consumers must process the lagged snapshot and project the reaction.
++    tokio::time::timeout(Duration::from_secs(10), async {
++        loop {
++            if controller
++                .items()
++                .await
++                .iter()
++                .filter_map(|i| i.as_event())
++                .any(|e| {
++                    e.event_id() == Some(&anchor)
++                        && e.content().reactions().is_some_and(|r| !r.is_empty())
++                })
++            {
++                break;
++            }
++            tokio::task::yield_now().await;
++        }
++    })
++    .await
++    .expect("The focused consumer did not project the new reaction");
++    let unread_count = controller
++        .items()
++        .await
++        .iter()
++        .filter_map(|i| i.as_event())
++        .filter(|e| {
++            e.event_id()
++                .is_some_and(|id| id.as_str().starts_with("$unrelated-"))
++        })
++        .count();
++    task.abort();
++    let _ = task.await;
++    assert_eq!(unread_count, 0);
++}
++
++#[async_test]
++async fn test_bloat_cache_resubscription_retries_transient_errors() {
++    use std::cell::Cell;
++    let attempts = Cell::new(0);
++    let value = retry_subscription(|| {
++        let attempt = attempts.get() + 1;
++        attempts.set(attempt);
++        std::future::ready(if attempt == 3 {
++            Ok("fresh snapshot")
++        } else {
++            Err("temporarily closed")
++        })
++    })
++    .await;
++    assert_eq!(attempts.get(), 3);
++    assert_eq!(value, "fresh snapshot");
 +}
 diff -ruN a/src/timeline/tasks.rs b/src/timeline/tasks.rs
 --- a/src/timeline/tasks.rs

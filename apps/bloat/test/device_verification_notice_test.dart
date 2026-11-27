@@ -37,6 +37,13 @@ class AccountFake implements AccountBackend {
       throw UnimplementedError();
 }
 
+class StreamingAccount extends AccountFake
+    implements DeviceVerificationUpdates {
+  final changes = StreamController<bool>.broadcast();
+  @override
+  Stream<bool> watchDeviceVerification() => changes.stream;
+}
+
 void main() {
   testWidgets(
     'unverified login is visible and completed verification stops polling',
@@ -77,6 +84,36 @@ void main() {
       account.accountWarning.dispose();
     },
   );
+  testWidgets(
+    'verification on another device dismisses the notice immediately',
+    (tester) async {
+      final account = StreamingAccount();
+      final connection = ValueNotifier(ConnectionStatus.online);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: DeviceVerificationNotice(
+            account: account,
+            connection: connection,
+            onManage: () async {},
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Verify device…'), findsOneWidget);
+      account.verified = true;
+      account.changes.add(true);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Verify device…'), findsNothing);
+      expect(account.reads, 2);
+      await tester.pumpWidget(const SizedBox());
+      expect(account.changes.hasListener, isFalse);
+      await account.changes.close();
+      account.accountWarning.dispose();
+      connection.dispose();
+    },
+  );
+
   testWidgets('an unverified online device backs off between checks', (
     tester,
   ) async {

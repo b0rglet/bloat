@@ -67,7 +67,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
             .expect("Matrix runtime")
     })
 }
-const ABI_VERSION: u32 = 36;
+const ABI_VERSION: u32 = 37;
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, Resource>>> = OnceLock::new();
 static JOBS: OnceLock<Mutex<HashMap<u64, CancellationToken>>> = OnceLock::new();
@@ -1187,6 +1187,20 @@ async fn dispatch_stream(
             r.end()?;
             benchmark::benchmark_stream(a, b, c, flow.sink()).await?;
         }
+        // Benchmark an idle subscription. Only actual native cancellation ends
+        // it promptly, even when Dart has stopped accepting data frames.
+        65 => {
+            r.end()?;
+            if flow.sink().add(1u32).await.is_ok() {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            }
+        }
+        222 => {
+            r.end()?;
+            session(handle)?
+                .watch_device_verification(flow.sink())
+                .await?;
+        }
         72 => {
             r.end()?;
             session(handle)?
@@ -1508,7 +1522,7 @@ mod tests {
 
     #[test]
     fn exported_abi_matches_the_current_header() {
-        assert_eq!(bloat_abi_version(), 36);
+        assert_eq!(bloat_abi_version(), 37);
         assert!(
             include_str!("../include/bloat_matrix.h")
                 .contains(&format!("Desktop ABI v{};", bloat_abi_version()))

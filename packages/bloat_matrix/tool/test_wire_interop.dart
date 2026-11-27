@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bloat_matrix/src/ffi/wire.dart';
+import 'package:bloat_matrix/src/room_feature_wire.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -137,7 +138,7 @@ void main() {
       [
         11,
         'reconnecting',
-        0,
+        1,
         12,
         '!invite:test',
         'Invitation',
@@ -145,6 +146,49 @@ void main() {
         'Inviter',
         false,
         true,
+      ],
+    );
+    final summary = rooms.rooms.single;
+    expect(
+      [
+        summary.id,
+        summary.name,
+        summary.topic,
+        summary.encrypted,
+        summary.unreadCount,
+        summary.notificationCount,
+        summary.mentionCount,
+        summary.markedUnread,
+        summary.latestEventId,
+        summary.readEventId,
+        summary.fullyReadEventId,
+        summary.isSpace,
+        summary.spaceChildren,
+        summary.notificationMode?.name,
+        summary.favourite,
+        summary.latestActivityMs,
+        summary.avatar,
+        summary.unreadThreads,
+      ],
+      [
+        '!summary:test',
+        'Summary',
+        'Topic of the room',
+        true,
+        29,
+        17,
+        3,
+        false,
+        r'$latest',
+        r'$read',
+        r'$fully-read',
+        true,
+        ['!child-a:test', '!child-b:test'],
+        'muted',
+        false,
+        8000000001,
+        'mxc://test/avatar',
+        [(root: r'$unread-root', unread: 11, notifications: 7, mentions: 2)],
       ],
     );
     final poll = readPoll(reader), answer = poll.answers.single;
@@ -315,6 +359,115 @@ void main() {
         name.error,
       ],
       ['Thread', true, null, true, 'offline'],
+    );
+    final profile = readAccountProfileRecord(reader);
+    expect(
+      [
+        profile.displayName,
+        profile.deviceName,
+        profile.hasAvatar,
+        profile.managedAccount,
+      ],
+      ['Ali', 'Tablet', true, false],
+    );
+    final actions = readMemberActionsRecord(reader);
+    expect(
+      [
+        actions.own,
+        actions.ignored,
+        actions.membership,
+        actions.powerLevel,
+        actions.ownPowerLevel,
+        actions.canKick,
+        actions.canBan,
+        actions.canUnban,
+        actions.canSetPower,
+      ],
+      [false, true, 'join', '10', '50', true, false, false, true],
+    );
+    final discovered = readRoomDiscoveryRecord(reader);
+    final room = discovered.rooms.single;
+    expect(
+      [
+        room.id,
+        room.name,
+        room.alias,
+        room.topic,
+        room.members,
+        room.joined,
+        room.isSpace,
+        room.joinRule,
+        room.joinTarget,
+        discovered.nextBatch,
+      ],
+      [
+        '!d:test',
+        'Garden',
+        '#garden:test',
+        'Plants',
+        51,
+        false,
+        true,
+        'restricted',
+        '!d:test?via=test',
+        'page 2',
+      ],
+    );
+    final policy = readRoomPolicyRecord(reader);
+    expect(
+      [
+        policy.join,
+        policy.history,
+        policy.editJoin,
+        policy.editHistory,
+        policy.editLevels,
+        policy.notifyRoom,
+        policy.manageChildren,
+        policy.pin,
+        policy.levels,
+        policy.allowedRooms,
+      ],
+      [
+        'restricted',
+        'shared',
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        ['50', '100'],
+        ['!space:test'],
+      ],
+    );
+    final progress = readHistoryProgressRecord(reader);
+    expect(
+      [
+        progress.pages,
+        progress.events,
+        progress.reachedStart,
+        progress.finished,
+      ],
+      [3, 52, true, false],
+    );
+    final exported = readHistoryExportBatchRecord(reader);
+    final message = exported.messages.single;
+    expect(
+      [
+        message.eventId,
+        message.senderId,
+        message.body,
+        message.timestampMs,
+        exported.scannedEvents,
+        exported.finished,
+        exported.limited,
+      ],
+      [r'$history', '@h:test', 'Snow', -4100, 9, false, true],
+    );
+    final pending = readPendingChange(reader);
+    expect(
+      [pending.transactionId, pending.kind, pending.failed, pending.canRetry],
+      ['txn-135', 'edit', true, false],
     );
     reader.finish();
   });

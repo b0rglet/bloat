@@ -44,10 +44,12 @@ class ConversationPolicy {
     required this.manageChildren,
     required this.pin,
     required this.levels,
+    this.allowedRooms = const [],
   });
   final String join, history;
   final bool editJoin, editHistory, editLevels, notifyRoom, manageChildren, pin;
   final Map<RoomPermission, int> levels;
+  final List<String> allowedRooms;
 
   ConversationPolicy withAccess({String? join, String? history}) =>
       ConversationPolicy(
@@ -60,6 +62,7 @@ class ConversationPolicy {
         manageChildren: manageChildren,
         pin: pin,
         levels: levels,
+        allowedRooms: allowedRooms,
       );
 }
 

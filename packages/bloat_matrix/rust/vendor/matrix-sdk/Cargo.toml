@@ -630,6 +630,7 @@ check-cfg = [
 [workspace]
 
 [patch.crates-io]
+ruma-common = { path = "../ruma-common" }
 matrix-sdk-sqlite = { path = "../matrix-sdk-sqlite" }
 matrix-sdk-search = { path = "../matrix-sdk-search" }
 matrix-sdk-common = { path = "../matrix-sdk-common" }

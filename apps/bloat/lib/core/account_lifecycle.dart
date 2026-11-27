@@ -48,6 +48,14 @@ class SignInCancellation {
   }
 }
 
+class PendingSignOutFailure extends ChatFailure {
+  const PendingSignOutFailure()
+    : super(
+        'Could not finish signing out. Bloat will retry sign-out on the next launch.',
+        retryable: true,
+      );
+}
+
 /// Interrupted sign-out stays outside chat while revocation or cleanup retries.
 class LogoutCleanupFailure extends ChatFailure {
   const LogoutCleanupFailure({this.retryCleanup, this.prepareLocalRemoval})

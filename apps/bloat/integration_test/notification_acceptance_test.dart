@@ -25,10 +25,10 @@ void main() {
   testWidgets('real macOS notification delivery and focus acceptance', (
     tester,
   ) async {
-    final config = await fixtureEnvironment();
+    final config = await fixtureEnvironment(profileFixture: true);
     expect(config['BLOAT_NOTIFICATION_ACCEPTANCE'], '1');
     final server = config['BLOAT_TEST_SERVER']!;
-    expect(server.startsWith('http://127.0.0.1:'), isTrue);
+    expect(validFixtureServer(server), isTrue);
     const desktop = DesktopServices();
     final original = await desktop.status();
     final run = config['BLOAT_TEST_RUN']!;

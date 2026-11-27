@@ -72,6 +72,7 @@ Future<void> main() async {
 
     final timelines = <List<TimelineMessage>>[[], []];
     final notifications = <IncomingNotification>[];
+    RoomSummary? peerSummary;
     for (var index = 0; index < 2; index++) {
       final owner = await ChatSession.login(
         homeserver: index == 0 ? server.toString() : peerServer.toString(),
@@ -81,12 +82,14 @@ Future<void> main() async {
         storeSecret: config[index == 0 ? 'secret' : 'peer_secret'] as String,
       );
       owners.add(owner);
+      final current = index;
       bool joined = false;
       subscriptions.add(
-        owner.watchRooms().listen(
-          (u) => joined = u.rooms.any((r) => r.id == room),
-          onError: (Object e) => streamError = e,
-        ),
+        owner.watchRooms().listen((u) {
+          final summary = u.rooms.where((r) => r.id == room).firstOrNull;
+          if (current == 1) peerSummary = summary;
+          joined = summary != null;
+        }, onError: (Object e) => streamError = e),
       );
       await until(() => joined);
       await owner.recoverKeys(
@@ -101,7 +104,6 @@ Future<void> main() async {
           ),
         );
       }
-      final current = index;
       subscriptions.add(
         owner
             .watchTimeline(roomId: room, subscriptionId: 1)
@@ -321,6 +323,48 @@ Future<void> main() async {
     marker('thread_poll_notification');
     final threadPollEvent = threaded(1)!;
     await requirePollNotification(threadPollEvent, threadRoot: a.eventId);
+    int? peerThreadUnread() => peerSummary?.unreadThreads
+        .where((item) => item.root == a.eventId)
+        .firstOrNull
+        ?.unread;
+    await until(() => (peerThreadUnread() ?? 0) > 0);
+    marker('legacy_room_read_covers_earlier_thread_reply');
+    const boundaryText = 'Room boundary after thread poll';
+    await alice.sendText(roomId: room, body: boundaryText);
+    await until(() => message(1, boundaryText)?.eventId != null);
+    final boundary = message(1, boundaryText)!.eventId!;
+    // Exercise a legacy client's room-wide receipt on the disposable
+    // homeserver. The normal Bloat room API now sends a main-scoped receipt.
+    final record = jsonDecode((await bob.sessionRecord()).sessionJson) as Map;
+    final http = HttpClient();
+    try {
+      final request = await http.postUrl(
+        peerServer.replace(
+          pathSegments: [
+            '_matrix',
+            'client',
+            'v3',
+            'rooms',
+            room,
+            'receipt',
+            'm.read.private',
+            boundary,
+          ],
+        ),
+      );
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${record['session']['access_token']}',
+      );
+      request.headers.contentType = ContentType.json;
+      request.write('{}');
+      final result = await request.close();
+      check(result.statusCode == HttpStatus.ok);
+      await result.drain<void>();
+    } finally {
+      http.close(force: true);
+    }
+    await until(() => peerThreadUnread() == null);
     marker('vote_in_thread');
     await views[1].votePoll(
       roomId: room,
@@ -330,13 +374,21 @@ Future<void> main() async {
     marker('wait_for_thread_vote');
     await until(() => threaded(0)?.poll?.totalVoters == 1);
     marker('open_thread_root_poll');
-    await views[1].loadEarlier(subscriptionId: 1);
     Poll? peerThreadRoot() =>
         threadRows[1].where((m) => m.eventId == a.eventId).firstOrNull?.poll;
-    // Empty or locally populated thread windows can borrow the root from the
-    // room controller. Those users receive the room update checked below.
-    final nativeRootLoaded = peerThreadRoot() != null;
-    if (nativeRootLoaded) check(peerThreadRoot()!.closed == false);
+    // Match the thread controller's bounded warm-up. A relations page can
+    // contain only votes, so a successful page need not add any visible row.
+    var atThreadStart = false;
+    for (
+      var page = 0;
+      page < 20 && !atThreadStart && peerThreadRoot() == null;
+      page++
+    ) {
+      atThreadStart = await views[1].loadEarlier(subscriptionId: 1);
+      await Future<void>.delayed(Duration.zero);
+    }
+    await until(() => peerThreadRoot() != null);
+    check(peerThreadRoot()!.closed == false);
     marker('cancel_thread_subscription');
     threadSubscriptions[0].pause();
     await threadSubscriptions[0].cancel().timeout(const Duration(seconds: 10));
@@ -348,7 +400,11 @@ Future<void> main() async {
     await alice.endPoll(roomId: room, messageId: a.id);
     await until(() => poll(1, 'Encrypted lunch?')?.closed == true);
     marker('closed_poll_reaches_open_thread');
-    if (nativeRootLoaded) await until(() => peerThreadRoot()?.closed == true);
+    await until(() => peerThreadRoot()?.closed == true);
+    final afterClosure = (await bob.listThreads(room)).items
+        .singleWhere((thread) => thread.root.eventId == a.eventId);
+    check(afterClosure.readCounts?.unread == 0);
+    check(peerThreadUnread() == null);
     marker('redact_poll');
     await alice.redactMessage(roomId: room, messageId: ha.id);
     await until(
@@ -380,7 +436,8 @@ Future<void> main() async {
       'closed_poll_guard': true,
       'offline_queue_and_closure_cancellation': true,
       'thread_polls': true,
-      'thread_root_in_native_window': nativeRootLoaded,
+      'thread_root_in_native_window': true,
+      'legacy_receipt_covers_reply_and_poll_end_stays_read': true,
       'encrypted_room_and_thread_notifications': true,
       'paused_subscription_cancellation': true,
       'redaction': true,

@@ -105,6 +105,19 @@ class RecoveryIntent extends LogoutIntent {
 
 void main() {
   test(
+    'recording the same sign-out again preserves a completed revocation',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('bloat-intent-');
+      addTearDown(() => directory.delete(recursive: true));
+      final intent = LogoutIntent(File('${directory.path}/logout.intent.v1'));
+      await intent.begin();
+      await intent.revoked();
+      await intent.begin();
+      expect(await intent.file.readAsString(), 'revoked\n');
+    },
+  );
+
+  test(
     'offline sign-out reports the durable retry on the next launch',
     () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

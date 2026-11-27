@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'native_fixture.dart';
 import 'tool_runtime.dart';
 
 class OAuthProbe {
@@ -49,6 +50,10 @@ class OAuthProbe {
     // The driver itself is a direct Dart CLI. This intentional public-API child
     // uses dart run so the mandatory source/hash native-asset hook supplies its
     // @Native mapping; no unverified library path is accepted here.
+    final needsFixture = command == null && configuration['ca'] is String;
+    directory = needsFixture
+        ? await nativeFixtureCheckout()
+        : (directory ?? repoRoot);
     command ??= [
       'dart',
       'run',
@@ -57,7 +62,7 @@ class OAuthProbe {
     final process = await Process.start(
       command.first,
       command.skip(1).toList(),
-      workingDirectory: (directory ?? repoRoot).path,
+      workingDirectory: directory.path,
       environment: environment,
       includeParentEnvironment: false,
     );

@@ -88,6 +88,10 @@ class DeviceVerificationOffer {
   final String id, userId, deviceId;
 }
 
+abstract interface class DeviceVerificationUpdates {
+  Stream<bool> watchDeviceVerification();
+}
+
 abstract interface class IncomingVerificationBackend {
   Stream<List<DeviceVerificationOffer>> watchVerificationOffers();
   Future<VerificationSession> acceptVerificationOffer(String id);

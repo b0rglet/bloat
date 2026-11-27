@@ -69,7 +69,7 @@ Future<void> main() async {
         isNotNull,
         reason: 'Run bash tool/test_matrix.sh desktop to create isolated accounts and server.',
       );
-      expect(server!.startsWith('http://127.0.0.1:'), isTrue);
+      expect(validFixtureServer(server!), isTrue);
       final run = config['BLOAT_TEST_RUN']!;
       final integrationRoot = Directory(
         '${(await getApplicationSupportDirectory()).path}/integration',

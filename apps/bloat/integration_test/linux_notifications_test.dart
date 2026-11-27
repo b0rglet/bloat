@@ -36,7 +36,7 @@ void main() {
       final config = await fixtureEnvironment();
       expect(config['BLOAT_LINUX_NOTIFICATION_ACCEPTANCE'], '1');
       final server = config['BLOAT_TEST_SERVER']!;
-      expect(server.startsWith('http://127.0.0.1:'), isTrue);
+      expect(validFixtureServer(server), isTrue);
       final record = File(config['BLOAT_NOTIFICATION_RECORD']!);
       final room = config['BLOAT_TEST_ROOM']!;
       final other = config['BLOAT_TEST_OTHER_ROOM']!;

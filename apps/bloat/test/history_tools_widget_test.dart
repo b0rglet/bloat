@@ -9,6 +9,8 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/features/search/cached_search_dialog.dart';
 import 'package:bloat/features/search/history_export_dialog.dart';
 import 'package:bloat/platform/desktop_services.dart';
+import 'package:desktop_services/desktop_services.dart'
+    show DesktopErrorCode, DesktopException;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show ControlledBackend, firstRoom;
@@ -88,11 +90,13 @@ class _Desktop extends DesktopServices {
   String? savedName;
   final destination = _Save();
   bool cancelPicker = false;
+  Object? pickerError;
   @override
   bool get filesAvailable => true;
   @override
   Future<DesktopFileSave?> beginFileSave(String name, {int? viewId}) async {
     saves++;
+    if (pickerError case final error?) throw error;
     savedName = name;
     return cancelPicker ? null : destination;
   }
@@ -648,6 +652,30 @@ void main() {
     expect(desktop.destination.cancels, greaterThan(0));
   });
 
+  testWidgets('export shows the actionable native save failure', (
+    tester,
+  ) async {
+    final desktop = _Desktop()
+      ..pickerError = const DesktopException(
+        DesktopErrorCode.denied,
+        'Choose a writable destination.',
+      );
+    await show(
+      tester,
+      HistoryExportDialog(
+        backend: _History(),
+        room: firstRoom,
+        desktop: desktop,
+      ),
+    );
+    await tester.tap(find.text('Save export…'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Choose a writable destination.'),
+      findsOneWidget,
+    );
+    expect(desktop.destination.commits, 0);
+  });
   testWidgets('terminal error after last batch cannot publish output', (
     tester,
   ) async {

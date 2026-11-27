@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show ControlledBackend;
+import 'support/glass_finders.dart';
 import 'session_persistence_test.dart' show account;
 
 class RevokedVault extends SessionVault {
@@ -55,13 +56,16 @@ class GatedBrowserAttempt extends BrowserLoginAttempt {
   final stored = Completer<void>();
   final result = LoginResult();
   int cancelled = 0, writes = 0;
+  bool? privateSession;
   @override
   ValueListenable<bool> get canCancel => state.canCancel;
   @override
   Future<NativeBackend> start({
     required String homeserver,
     String? clientId,
+    bool privateBrowser = false,
   }) async {
+    privateSession = privateBrowser;
     try {
       await authenticated.future;
       return await state.commit(() async {
@@ -130,7 +134,7 @@ void main() {
       final shell = tester.widget<DesktopShell>(find.byType(DesktopShell));
       final signOut = expectLater(
         shell.onLogout(),
-        throwsA(isA<ChatFailure>()),
+        throwsA(isA<PendingSignOutFailure>()),
       );
       await tester.pump();
       expect(backend.calls, ['intent', 'credentials']);
@@ -213,6 +217,16 @@ void main() {
           ),
         ),
       );
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final advanced = findGlassTooltip('Advanced browser settings');
+        await tester.ensureVisible(advanced);
+        await tester.tap(advanced);
+        await tester.pumpAndSettle();
+        final setting = find.byType(BloatSwitchTile);
+        await tester.ensureVisible(setting);
+        await tester.tap(setting);
+        await tester.pumpAndSettle();
+      }
       await tester.ensureVisible(find.text('Continue in browser'));
       await tester.tap(find.text('Continue in browser'));
       await tester.pump();
@@ -225,6 +239,10 @@ void main() {
       attempt.exchanged.complete();
       await tester.pump();
       expect(attempt.writes, 1);
+      expect(
+        attempt.privateSession,
+        defaultTargetPlatform == TargetPlatform.iOS,
+      );
       expect(tester.widget<BloatTextButton>(cancel).onPressed, isNull);
       await attempt.cancel();
       expect(attempt.cancelled, 0);

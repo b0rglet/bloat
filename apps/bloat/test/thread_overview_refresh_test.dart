@@ -37,10 +37,21 @@ void main() {
     expect(backend.overviewCalls, [(firstRoom.id, null)]);
   }
 
+  var replies = 0;
   void activity() {
     chat.timeline.value = TimelineState(
       room: chat.selection.value,
-      messages: const [],
+      messages: [
+        ChatMessage(
+          id: 'root',
+          eventId: r'$root',
+          senderId: '@peer:test',
+          senderName: 'Peer',
+          body: 'Root',
+          timestamp: DateTime(2026),
+          threadReplyCount: ++replies,
+        ),
+      ],
     );
   }
 
@@ -75,7 +86,7 @@ void main() {
   });
 
   testWidgets(
-    'activity in a different room does not refetch the open overview',
+    'only thread activity in the selected room refetches its overview',
     (tester) async {
       await prepare(tester);
       useFreshResult();
@@ -92,9 +103,35 @@ void main() {
         chat.rooms.value.last,
       ];
       await tester.pump(const Duration(seconds: 2));
+      expect(backend.overviewCalls, hasLength(1));
+      activity();
+      await tester.pump(const Duration(seconds: 2));
       expect(backend.overviewCalls, hasLength(2));
     },
   );
+
+  testWidgets('receipts in another room are ignored and local reads coalesce', (
+    tester,
+  ) async {
+    await prepare(tester);
+    useFreshResult();
+    pending.complete(const ThreadOverviewPage([]));
+    await tester.pump();
+    chat.threadReads.value = {
+      'other': ThreadReadPosition(secondRoom.id, 'root', 'a'),
+    };
+    await tester.pump(const Duration(seconds: 2));
+    expect(backend.overviewCalls, hasLength(1));
+    for (final id in ['a', 'b', 'c']) {
+      chat.threadReads.value = {
+        'ours': ThreadReadPosition(firstRoom.id, 'root', id),
+      };
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(backend.overviewCalls, hasLength(1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(backend.overviewCalls, hasLength(2));
+  });
 
   testWidgets('a failed load without new activity does not retry itself', (
     tester,

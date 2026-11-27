@@ -16,10 +16,11 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     ops::Bound,
-    sync::Arc,
+    path::Path,
+    sync::{Arc, Mutex, Weak},
 };
 use tantivy::{
-    Index, IndexReader, IndexWriter, Searcher, SegmentReader, TantivyDocument, Term,
+    Directory, Index, IndexReader, IndexWriter, Searcher, SegmentReader, TantivyDocument, Term,
     collector::TopDocs,
     query::{AllQuery, BooleanQuery, Occur, Query, RangeQuery, TermQuery, TermSetQuery},
     schema::{
@@ -158,6 +159,96 @@ fn index_error(error: impl std::fmt::Display) -> Error {
     Error::LocalSearch(error.to_string())
 }
 
+fn damaged_index(error: &tantivy::TantivyError) -> bool {
+    use tantivy::{
+        TantivyError,
+        directory::error::{OpenDirectoryError, OpenReadError},
+    };
+    match error {
+        TantivyError::DataCorruption(_) => true,
+        TantivyError::OpenReadError(OpenReadError::IoError { io_error, .. })
+        | TantivyError::OpenDirectoryError(OpenDirectoryError::IoError { io_error, .. })
+        | TantivyError::IoError(io_error) => matches!(
+            io_error.kind(),
+            std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof
+        ),
+        _ => false,
+    }
+}
+
+fn retire_index(path: &Path) -> Result<()> {
+    // Legacy releases and other readers may still own their writer. Never
+    // remove a live index or follow a link out of the account directory.
+    if !std::fs::symlink_metadata(path)
+        .map_err(index_error)?
+        .is_dir()
+    {
+        return Err(index_error("Expected a local search index directory"));
+    }
+    let directory = tantivy::directory::MmapDirectory::open(path).map_err(index_error)?;
+    let writer = match directory.acquire_lock(&tantivy::directory::INDEX_WRITER_LOCK) {
+        Ok(writer) => writer,
+        // An older owner can finish indexing with its own durable outbox.
+        Err(tantivy::directory::error::LockError::LockBusy) => return Ok(()),
+        Err(error) => return Err(index_error(error)),
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(index_error)?
+        .as_nanos();
+    let retired = path.with_extension(format!("damaged-{stamp}"));
+    std::fs::rename(path, &retired).map_err(index_error)?;
+    drop(writer);
+    drop(directory);
+    std::fs::remove_dir_all(retired).map_err(index_error)
+}
+
+fn cleanup_obsolete_indexes(account: &Path) -> Result<()> {
+    for entry in std::fs::read_dir(account).map_err(index_error)? {
+        let entry = entry.map_err(index_error)?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let obsolete = matches!(name, "local-message-search-v3" | "local-message-search-v4");
+        let damaged = name
+            .split_once(".damaged-")
+            .is_some_and(|(prefix, suffix)| {
+                matches!(
+                    prefix,
+                    "local-message-search-v3"
+                        | "local-message-search-v4"
+                        | "local-message-search-v5"
+                ) && !suffix.is_empty()
+                    && suffix.bytes().all(|b| b.is_ascii_digit())
+            });
+        if (obsolete || damaged) && entry.file_type().map_err(index_error)?.is_dir() {
+            retire_index(&entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn prune_legacy_tombstones(txn: &rusqlite::Transaction<'_>, database: &Path) -> Result<()> {
+    // An old writer reads its event batch only after opening its index. A
+    // future fresh index will backfill existing events, which excludes these
+    // deletions. Keep live keys: a concurrently opening legacy reader may
+    // already have enqueued them before creating its directory.
+    for name in ["local-message-search-v3", "local-message-search-v4"] {
+        if database
+            .with_file_name(name)
+            .try_exists()
+            .map_err(index_error)?
+        {
+            return Ok(());
+        }
+    }
+    txn.execute(
+        "DELETE FROM local_search_outbox WHERE event_id IN
+         (SELECT event_id FROM local_search_legacy_tombstones)",
+        [],
+    )?;
+    Ok(())
+}
+
 /// Counts for resumable preparation, not an artificial history limit.
 #[derive(Clone, Debug)]
 pub struct IndexProgress {
@@ -259,10 +350,13 @@ impl Fields {
     }
 }
 
+type SnapshotReader = Mutex<Option<Searcher>>;
+
 #[derive(Default)]
 pub(super) struct SearchState {
     pub(super) writer: Option<SearchWriter>,
     pub(super) closed: bool,
+    pub(super) snapshots: Vec<Weak<SnapshotReader>>,
 }
 
 pub(super) struct SearchWriter {
@@ -343,8 +437,7 @@ impl LocalSearchIndex {
             return Err(Error::StoreClosed);
         }
         if guard.writer.is_none() {
-            let path = self.store.db_path.with_file_name("local-message-search-v4");
-            let fresh = !path.join("meta.json").exists();
+            let path = self.store.db_path.with_file_name("local-message-search-v5");
             let password = self
                 .store
                 .encryption
@@ -353,21 +446,37 @@ impl LocalSearchIndex {
                 .map(|cipher| {
                     Zeroizing::new(
                         cipher
-                            .hash_key("local-message-search-v4", b"directory-password")
+                            .hash_key("local-message-search-v5", b"directory-password")
                             .iter()
                             .map(|byte| format!("{byte:02x}"))
                             .collect::<String>(),
                     )
                 })
                 .ok_or_else(|| index_error("Search requires an encrypted SDK event store"))?;
+            let parent = self.store.db_path.clone();
+            let fresh = tokio::task::spawn_blocking(move || -> Result<bool> {
+                let account = parent
+                    .parent()
+                    .ok_or_else(|| index_error("Missing account directory"))?;
+                cleanup_obsolete_indexes(account)?;
+                account
+                    .join("local-message-search-v5/meta.json")
+                    .try_exists()
+                    .map(|exists| !exists)
+                    .map_err(index_error)
+            })
+            .await
+            .map_err(index_error)??;
             // Missing derived data is recoverable from SDK-owned event content.
             // Never acknowledge the existing outbox before rebuilding it.
-            if fresh {
-                self.store.write().await?.with_transaction(|txn| -> Result<()> {
-                    txn.execute("INSERT OR IGNORE INTO local_search_outbox(event_id,room_id) SELECT event_id,room_id FROM events", [])?;
-                    Ok(())
-                }).await?;
-            }
+            let database = self.store.db_path.clone();
+            self.store.write().await?.with_transaction(move |txn| -> Result<()> {
+                prune_legacy_tombstones(txn, &database)?;
+                if fresh {
+                    txn.execute("INSERT OR IGNORE INTO local_search_outbox_v5(event_id,room_id) SELECT event_id,room_id FROM events", [])?;
+                }
+                Ok(())
+            }).await?;
             guard = tokio::task::spawn_blocking(move || -> Result<_> {
                 std::fs::create_dir_all(&path).map_err(index_error)?;
                 // The input is a 256-bit derived key, not a user password.
@@ -378,19 +487,10 @@ impl LocalSearchIndex {
                 let index = match opened {
                     Ok(index) => index,
                     Err(error) => {
-                        use tantivy::{TantivyError, directory::error::OpenDirectoryError};
-                        let damaged = match &error {
-                            TantivyError::DataCorruption(_) => true,
-                            TantivyError::OpenDirectoryError(OpenDirectoryError::IoError { io_error, .. })
-                            | TantivyError::IoError(io_error) => matches!(io_error.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof),
-                            _ => false,
-                        };
-                        if damaged {
-                            // Preserve the old directory for diagnosis. On retry the fresh-index
-                            // path requeues every authoritative SQLite event before creating metadata.
-                            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-                                .map_err(index_error)?.as_nanos();
-                            std::fs::rename(&path, path.with_extension(format!("damaged-{stamp}"))).map_err(index_error)?;
+                        if damaged_index(&error) {
+                            // Detach the derived index atomically. An interruption must not
+                            // leave half an old index looking like a reusable current index.
+                            retire_index(&path)?;
                         }
                         return Err(index_error(error));
                     }
@@ -418,7 +518,7 @@ impl LocalSearchIndex {
         let rooms = self.rooms.clone();
         let (batch,digest_upgrades) = self.store.read().await?.interact(move |conn| -> Result<_> {
             prepare_known_rooms(conn, &rooms)?;
-            let mut pending = conn.prepare("SELECT o.sequence,o.event_id,o.room_id,e.content,e.search_digest FROM local_search_outbox o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL) ORDER BY o.sequence LIMIT ?")?;
+            let mut pending = conn.prepare("SELECT o.sequence,o.event_id,o.room_id,e.content,e.search_digest FROM local_search_outbox_v5 o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL) ORDER BY o.sequence LIMIT ?")?;
             let rows = pending.query_map([BATCH], |row| Ok((row.get::<_,u64>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,Vec<u8>>(2)?,row.get::<_,Option<Vec<u8>>>(3)?,row.get::<_,Option<Vec<u8>>>(4)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut result = Vec::with_capacity(rows.len());
             let mut upgrades = Vec::new();
@@ -497,13 +597,15 @@ stored_projection(conn,&encryption,room_id,&original)?.and_then(|state|state.fin
         .map_err(index_error)??;
         guard = returned;
         let rooms = self.rooms.clone();
+        let database = self.store.db_path.clone();
         let pending = self.store.write().await?.with_transaction(move |txn| -> Result<u64> {
+            prune_legacy_tombstones(txn, &database)?;
             prepare_known_rooms(txn, &rooms)?;
             let mut upgrade=txn.prepare("UPDATE events SET search_digest=? WHERE event_id=? AND content=? AND search_digest IS NULL")?;
             for (key,content,digest) in digest_upgrades {upgrade.execute(params![digest,key,content])?;}
-            let mut remove = txn.prepare("DELETE FROM local_search_outbox WHERE event_id=? AND sequence=?")?;
+            let mut remove = txn.prepare("DELETE FROM local_search_outbox_v5 WHERE event_id=? AND sequence=?")?;
             for (sequence,key) in ack { remove.execute(params![key,sequence])?; }
-            Ok(txn.query_row("SELECT COUNT(*) FROM local_search_outbox o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL)", [], |row| row.get(0))?)
+            Ok(txn.query_row("SELECT COUNT(*) FROM local_search_outbox_v5 o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL)", [], |row| row.get(0))?)
         }).await?;
         drop(guard);
         Ok(IndexProgress {
@@ -520,15 +622,19 @@ stored_projection(conn,&encryption,room_id,&original)?.and_then(|state|state.fin
         query: Option<String>,
         order: SearchOrder,
     ) -> Result<LocalSearchSnapshot> {
-        let guard = self.store.search.lock().await;
+        let mut guard = self.store.search.lock().await;
         let index = guard
             .writer
             .as_ref()
             .ok_or_else(|| index_error("Search index is not prepared"))?;
         let query = query.map(|query| query.to_lowercase());
+        let searcher = Arc::new(Mutex::new(Some(index.reader.searcher())));
+        let fields = index.fields.clone();
+        guard.snapshots.retain(|reader| reader.strong_count() > 0);
+        guard.snapshots.push(Arc::downgrade(&searcher));
         Ok(LocalSearchSnapshot {
-            searcher: index.reader.searcher(),
-            fields: index.fields.clone(),
+            searcher,
+            fields,
             rooms,
             thread: None,
             query,
@@ -558,7 +664,7 @@ stored_projection(conn,&encryption,room_id,&original)?.and_then(|state|state.fin
 /// Immutable encrypted-index view with keyset continuation, without offsets or
 /// an account-wide result vector. Pages have no total-message/year limit.
 pub struct LocalSearchSnapshot {
-    searcher: Searcher,
+    searcher: Arc<SnapshotReader>,
     fields: Fields,
     rooms: Vec<OwnedRoomId>,
     thread: Option<OwnedEventId>,
@@ -597,6 +703,11 @@ impl LocalSearchSnapshot {
     /// Read one bounded page; work is CPU/disk bound, so callers should run it
     /// on a blocking worker rather than an async runtime/UI thread.
     pub fn next_page(&mut self, page_size: usize) -> Result<LocalSearchPage> {
+        let reader = self
+            .searcher
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let searcher = reader.as_ref().ok_or(Error::StoreClosed)?;
         if self.rooms.is_empty() {
             self.finished = true;
             return Ok(LocalSearchPage {
@@ -678,8 +789,7 @@ impl LocalSearchSnapshot {
                 } else {
                     page_size - messages.len()
                 };
-                let hits = self
-                    .searcher
+                let hits = searcher
                     .search(
                         &query,
                         &TopDocs::with_limit(take).tweak_score(move |segment: &SegmentReader| {
@@ -714,7 +824,7 @@ impl LocalSearchSnapshot {
                 key = (u64::MAX - key.0, u64::MAX - key.1);
             }
             self.before = Some(key);
-            let doc: TantivyDocument = self.searcher.doc(address).map_err(index_error)?;
+            let doc: TantivyDocument = searcher.doc(address).map_err(index_error)?;
             let bytes = doc
                 .get_first(self.fields.message)
                 .and_then(|value| value.as_bytes())
@@ -985,5 +1095,153 @@ mod tests {
             page.messages[0].event.event_id(),
             Some(event_id!("$later"))
         );
+    }
+}
+
+#[cfg(test)]
+mod generation_tests {
+    use super::*;
+
+    #[test]
+    fn local_search_generation_acknowledgements_and_room_scoped_relations() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE events(event_id BLOB PRIMARY KEY, room_id BLOB, content BLOB, rel_type TEXT, relates_to BLOB);
+            INSERT INTO events VALUES (x'01', x'11', x'42', NULL, NULL);").unwrap();
+        conn.execute_batch(include_str!(
+            "../../migrations/event_cache_store/019_search_outbox.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!(
+            "../../migrations/event_cache_store/021_scoped_search_relations.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!(
+            "../../migrations/event_cache_store/022_search_generation.sql"
+        ))
+        .unwrap();
+        let dirty = |queue: &str| {
+            conn.prepare(&format!(
+                "SELECT hex(event_id), hex(room_id) FROM {queue} ORDER BY event_id"
+            ))
+            .unwrap()
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+        };
+        let legacy = "local_search_outbox";
+        let current = "local_search_outbox_v5";
+        // Old and new consumers acknowledge independently across a downgrade.
+        conn.execute("DELETE FROM local_search_outbox", []).unwrap();
+        assert_eq!(dirty(current), [("01".into(), "11".into())]);
+        conn.execute_batch("INSERT INTO events(event_id,room_id,content,rel_type,relates_to) VALUES(x'02', x'22', x'42', 'm.replace', x'01');")
+            .unwrap();
+        assert_eq!(dirty(legacy), [("02".into(), "22".into())]);
+        assert_eq!(
+            dirty(current),
+            [("01".into(), "11".into()), ("02".into(), "22".into())]
+        );
+        conn.execute("DELETE FROM local_search_outbox_v5", [])
+            .unwrap();
+        assert_eq!(dirty(legacy), [("02".into(), "22".into())]);
+        // An UPDATE of an existing legacy dirty key must reach a new consumer.
+        conn.execute_batch("UPDATE events SET content=x'43' WHERE event_id=x'02';")
+            .unwrap();
+        assert_eq!(dirty(current), [("02".into(), "22".into())]);
+    }
+
+    #[test]
+    fn local_search_send_and_forget_retires_only_unused_legacy_tombstones() {
+        let root = tempfile::tempdir().unwrap();
+        let database = root.path().join("event-cache.sqlite3");
+        let legacy = root.path().join("local-message-search-v4");
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE events(event_id BLOB PRIMARY KEY, room_id BLOB, content BLOB, rel_type TEXT, relates_to BLOB);").unwrap();
+        conn.execute_batch(include_str!(
+            "../../migrations/event_cache_store/019_search_outbox.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!(
+            "../../migrations/event_cache_store/021_scoped_search_relations.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(include_str!(
+            "../../migrations/event_cache_store/022_search_generation.sql"
+        ))
+        .unwrap();
+        for id in 0..250 {
+            conn.execute(
+                "INSERT INTO events(event_id,room_id,content) VALUES (?,1,1)",
+                [id],
+            )
+            .unwrap();
+        }
+        std::fs::create_dir(&legacy).unwrap();
+        conn.execute("DELETE FROM events WHERE event_id <> 42", [])
+            .unwrap();
+        let prune = |conn: &mut rusqlite::Connection| {
+            let txn = conn.transaction().unwrap();
+            prune_legacy_tombstones(&txn, &database).unwrap();
+            txn.commit().unwrap();
+        };
+        let count = |conn: &rusqlite::Connection, table: &str| {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get::<_, u64>(0)
+            })
+            .unwrap()
+        };
+        prune(&mut conn);
+        assert_eq!(count(&conn, "local_search_outbox"), 250);
+        std::fs::remove_dir(legacy).unwrap();
+        prune(&mut conn);
+        assert_eq!(count(&conn, "local_search_outbox"), 1);
+        assert_eq!(count(&conn, "local_search_legacy_tombstones"), 0);
+        assert_eq!(
+            count(&conn, "local_search_outbox_v5"),
+            250,
+            "current acknowledgements remain independent"
+        );
+    }
+
+    #[tokio::test]
+    async fn local_search_without_a_store_key_preserves_existing_indexes() {
+        let account = tempfile::tempdir().unwrap();
+        let legacy = account.path().join("local-message-search-v3");
+        std::fs::create_dir(&legacy).unwrap();
+        let store = SqliteEventCacheStore::open(account.path(), None).await.unwrap();
+        assert!(store.local_search_index(Vec::new()).catch_up_batch().await.is_err());
+        assert!(legacy.is_dir());
+    }
+
+    #[test]
+    fn local_search_retirement_leaves_unrelated_files_and_active_writers_alone() {
+        use tantivy::directory::{INDEX_WRITER_LOCK, MmapDirectory};
+        let account = tempfile::tempdir().unwrap();
+        let older = account.path().join("local-message-search-v3");
+        let damaged = account.path().join("local-message-search-v4.damaged-123");
+        let other = account.path().join("local-message-search-v4.damaged-notes");
+        let future = account.path().join("local-message-search-v6");
+        for path in [&older, &damaged, &other, &future] {
+            std::fs::create_dir(path).unwrap();
+        }
+        let owner = MmapDirectory::open(&older).unwrap();
+        let writer = owner.acquire_lock(&INDEX_WRITER_LOCK).unwrap();
+        cleanup_obsolete_indexes(account.path()).unwrap();
+        assert!(older.is_dir());
+        drop(writer);
+        drop(owner);
+        cleanup_obsolete_indexes(account.path()).unwrap();
+        assert!(!older.exists() && !damaged.exists());
+        assert!(other.is_dir() && future.is_dir());
+    }
+
+    #[test]
+    fn local_search_permission_failure_preserves_the_index() {
+        use tantivy::directory::error::OpenReadError;
+        let error = OpenReadError::wrap_io_error(
+            std::io::ErrorKind::PermissionDenied.into(),
+            "meta.json".into(),
+        );
+        assert!(!damaged_index(&error.into()));
     }
 }

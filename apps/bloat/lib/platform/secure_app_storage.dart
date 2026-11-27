@@ -1,5 +1,6 @@
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// OS-protected records only; callers own record formats and account policy.
@@ -30,6 +31,13 @@ class SecureAppStorage {
       (defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.linux);
   bool get _macos => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  /// An uninstall removes the local directory names that older releases used
+  /// to discover archived keys. Request item names only from the iOS Keychain.
+  Future<List<String>> iosCredentialNames() async =>
+      (await const MethodChannel('dev.slopbot.bloat/ios-keychain')
+          .invokeListMethod<String>('names', const IOSOptions().accountName)) ??
+      [];
 
   Future<String?> read(String key) => _macos
       ? _desktop.storage.read(key, scope: namespace)

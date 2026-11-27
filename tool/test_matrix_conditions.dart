@@ -308,6 +308,10 @@ final realisticConditionsCases = <String, MatrixTest>{
     await c.waitMessage(c.alice, 'Text after media while offline');
   },
   'RealisticConditionsTests.test_missing_keys_recover_in_place_through_the_manual_abi': (c) async {
+    // Keep more encrypted history than a single initial sync page.
+    for (var index = 0; index < 40; index++) {
+      await c.b('send', {'room': c.room, 'body': 'Recovery history $index'});
+    }
     const body = 'Late recovery fixture';
     await c.b('send', {'room': c.room, 'body': body});
     final target = await c.waitMessage(c.alice, body);
@@ -354,6 +358,7 @@ final realisticConditionsCases = <String, MatrixTest>{
         'event': target['event'],
         'body': body,
         'path': '${c.root.path}/fresh-late-keys',
+        'check_unreads': true,
         'secret': fixtureSecret(32),
         'recovery': recovery,
       },
@@ -364,6 +369,7 @@ final realisticConditionsCases = <String, MatrixTest>{
           expect(report['initially_missing_keys'], isTrue);
           expect(report['same_row'], isTrue);
           expect(report['same_event'], isTrue);
+          expect(report['recovered_receipt_stable'], isTrue);
         }
       },
     );

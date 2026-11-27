@@ -4,9 +4,7 @@ use std::{collections::HashSet, io::Read, sync::Arc, time::Duration};
 use futures_util::{StreamExt, future::BoxFuture, stream};
 use matrix_sdk::{
     Client, Error, Room,
-    attachment::{
-        AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
-    },
+    attachment::{AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseVideoInfo},
     check_validity_of_replacement_events,
     deserialized_responses::TimelineEvent,
     media::{MediaFetcher, MediaFormat, MediaRequestParameters},
@@ -783,24 +781,21 @@ impl ChatSession {
         let _guard = self.lock_room(&room_id).await?;
         self.ensure_open()?;
         let room = self.room(&room_id)?;
-        let size = Some((bytes.len() as u32).into());
+        let size = (bytes.len() as u32).into();
         let info = if content_type.type_() == mime::IMAGE {
-            AttachmentInfo::Image(BaseImageInfo {
-                size,
-                ..Default::default()
-            })
+            AttachmentInfo::Image(super::media_transfer::image_upload_info(size, &bytes))
         } else if content_type.type_() == mime::AUDIO {
             AttachmentInfo::Audio(BaseAudioInfo {
-                size,
+                size: Some(size),
                 ..Default::default()
             })
         } else if content_type.type_() == mime::VIDEO {
             AttachmentInfo::Video(BaseVideoInfo {
-                size,
+                size: Some(size),
                 ..Default::default()
             })
         } else {
-            AttachmentInfo::File(BaseFileInfo { size })
+            AttachmentInfo::File(BaseFileInfo { size: Some(size) })
         };
         if let Some(root) = root {
             let timeline = self.selected_thread(&room_id, &root).await?;

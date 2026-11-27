@@ -171,6 +171,41 @@ void main() {
     expect(tracker.firstUnread(incoming.id), fresh);
   });
 
+  for (final delayedReceipt in [false, true]) {
+    test(
+      'a fresh restored room respects its seen receipt, delayed = $delayedReceipt',
+      () {
+        final history = List.generate(35, (i) => 'recovered-$i');
+        final raw = room(
+          latest: history.last,
+          read: history[24],
+          fully: null,
+          unread: 10,
+        );
+        final initial = delayedReceipt
+            ? room(latest: history.last, read: null, fully: null, unread: 10)
+            : raw;
+        tracker.roomUpdate(initial);
+        tracker.timelineUpdate(
+          TimelineState(
+            room: initial,
+            messages: history.map((id) => message(id)).toList(),
+            readEventId: initial.readEventId,
+            fullyReadEventId: 'room-create',
+            readStartKnown: true,
+          ),
+        );
+        if (delayedReceipt) tracker.roomUpdate(raw);
+        expect(tracker.project(raw).unreadCount, 10);
+        for (final id in history.skip(25)) {
+          viewed(tracker, id);
+        }
+        expect(tracker.project(raw).unreadCount, 0);
+        expect(tracker.forRoom(raw.id)?.fullyRead, history.last);
+      },
+    );
+  }
+
   test('a new SDK count can arrive before the room preview changes', () {
     final old = room(read: ids.last, fully: ids.last, unread: 0);
     window(tracker, old);

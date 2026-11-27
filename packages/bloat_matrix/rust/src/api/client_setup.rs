@@ -162,6 +162,14 @@ pub(super) fn authentication_http_client(
 
 // Opt-in root for the disposable loopback OAuth TLS fixture. This does not
 // change OS trust or disable certificate/hostname verification.
+#[cfg(not(any(test, feature = "fixture-diagnostics")))]
+pub(super) fn configured_test_certificates(
+    _homeserver: &Url,
+) -> Result<Option<Vec<reqwest::Certificate>>, CoreError> {
+    Ok(None)
+}
+
+#[cfg(any(test, feature = "fixture-diagnostics"))]
 pub(super) fn configured_test_certificates(
     homeserver: &Url,
 ) -> Result<Option<Vec<reqwest::Certificate>>, CoreError> {
@@ -172,6 +180,7 @@ pub(super) fn configured_test_certificates(
     local_test_certificates(homeserver, path.as_deref().map(Path::new))
 }
 
+#[cfg(any(test, feature = "fixture-diagnostics"))]
 pub(super) fn local_test_certificates(
     homeserver: &Url,
     path: Option<&Path>,

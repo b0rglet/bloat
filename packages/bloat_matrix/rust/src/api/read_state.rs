@@ -1,12 +1,13 @@
 //! SDK-owned receipt ordering. The application supplies positions it viewed;
 //! the SDK decides whether each receipt would advance its existing frontier.
 use super::{errors::read_state_error, session::ChatSession, types::*};
+use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
 use matrix_sdk::{
     Room, RoomState,
     room::Receipts,
     ruma::{EventId, events::marked_unread::MarkedUnreadEventContent},
 };
-use matrix_sdk_ui::timeline::{RoomExt, TimelineReadReceiptTracking};
+use matrix_sdk_ui::timeline::{RoomExt, TimelineFocus, TimelineReadReceiptTracking};
 
 /// A real room event anchors fully-read progress before the first seen receipt.
 /// Otherwise Matrix's absent-marker fallback would make a first seen receipt
@@ -15,9 +16,9 @@ pub(super) async fn initial_anchor(room: &Room) -> Result<Option<String>, CoreEr
     if let Some(id) = room.fully_read_event_id() {
         return Ok(Some(id.to_string()));
     }
-    if let Some(receipt) = room.read_receipts().latest_active {
-        return Ok(Some(receipt.event_id.to_string()));
-    }
+    // Without an explicit marker, use the immutable room creation event.
+    // Sync may move the implicit seen position between two attempts to persist
+    // the first marker; using that position could silently close an unread gap.
     use matrix_sdk::{
         deserialized_responses::RawSyncOrStrippedState,
         ruma::events::room::create::RoomCreateEventContent,
@@ -162,34 +163,41 @@ impl ChatSession {
         } else {
             fully
         };
-        let active = self
-            .active_timeline
-            .lock()
-            .await
-            .as_ref()
-            .filter(|active| active.timeline.room().room_id() == room.room_id())
-            .map(|active| active.timeline.clone());
-        let timeline = if let Some(timeline) = active {
-            timeline
-        } else {
-            std::sync::Arc::new(
+        // This live timeline excludes threaded events even if another view has
+        // opened a thread or focused a link to one. Its SDK ordering checks
+        // therefore use the main receipt scope.
+        let cached = self.recent_timelines.lock().await.get(&room_id, None);
+        let timeline = match cached {
+            Some(timeline) => timeline,
+            None => std::sync::Arc::new(
                 room.timeline_builder()
+                    .with_focus(TimelineFocus::Live {
+                        hide_threaded_events: true,
+                    })
                     .track_read_marker_and_receipts(TimelineReadReceiptTracking::AllEvents)
                     .build()
                     .await
                     .map_err(read_timeline_error)?,
-            )
+            ),
         };
-        let mut receipts = Receipts::new()
-            .private_read_receipt(Some(seen.clone()))
-            .fully_read_marker(fully);
-        if share_public {
-            receipts = receipts.public_read_receipt(Some(seen));
+        if fully.is_some() {
+            // Persist the contiguous boundary first. A later network failure
+            // must not let Matrix's absent-marker fallback advance it to seen.
+            timeline
+                .send_multiple_receipts(Receipts::new().fully_read_marker(fully))
+                .await
+                .map_err(|error| read_state_error(&error))?;
         }
         timeline
-            .send_multiple_receipts(receipts)
+            .send_single_receipt(ReceiptType::ReadPrivate, seen.clone())
             .await
             .map_err(|error| read_state_error(&error))?;
+        if share_public {
+            timeline
+                .send_single_receipt(ReceiptType::Read, seen)
+                .await
+                .map_err(|error| read_state_error(&error))?;
+        }
         Ok(self.publish_read_change(&room).await)
     }
 

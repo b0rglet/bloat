@@ -62,6 +62,11 @@ impl RequestKey {
 }
 
 static NEXT_OFFER: AtomicU64 = AtomicU64::new(1);
+// Keep capacity for a request from another device of the signed-in user.
+fn has_offer_capacity(total: usize, remote: usize, self_verification: bool) -> bool {
+    total < 8 && (self_verification || remote < 7)
+}
+
 fn next_offer_id() -> Option<String> {
     NEXT_OFFER
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
@@ -261,7 +266,8 @@ impl VerificationInbox {
             return;
         }
         let Some(id) = next_offer_id() else { return };
-        if pending.len() >= 8 {
+        let remote = pending.values().filter(|p| p.key.room.is_some()).count();
+        if !has_offer_capacity(pending.len(), remote, request.is_self_verification()) {
             drop(pending);
             let _ = tokio::time::timeout(Duration::from_secs(2), request.cancel()).await;
             return;
@@ -393,6 +399,15 @@ impl ChatSession {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn own_device_keeps_a_slot_without_evicting_an_existing_offer() {
+        assert!(super::has_offer_capacity(6, 6, false));
+        assert!(!super::has_offer_capacity(7, 7, false));
+        assert!(super::has_offer_capacity(7, 7, true));
+        assert!(super::has_offer_capacity(7, 6, false));
+        assert!(!super::has_offer_capacity(8, 7, true));
+    }
+
     use super::*;
     use matrix_sdk::ruma::{device_id, room_id, user_id};
     use std::collections::BTreeSet;

@@ -1,56 +1,12 @@
 //! Explicit history preparation and complete, streaming local text export.
 //! Persistence, pagination, decryption and relation ownership remain in the SDK.
+pub use super::types::{HistoryExportBatch, HistoryMessage, HistoryProgress};
 use std::time::Duration;
 
 use matrix_sdk::{RoomState, event_cache::EventCacheError};
 
 use super::{session::ChatSession, types::*};
-use crate::{ffi::StreamSink, wire::Wire};
-
-pub struct HistoryProgress {
-    pub pages: u32,
-    pub events: u32,
-    pub reached_start: bool,
-    pub finished: bool,
-}
-impl Wire for HistoryProgress {
-    fn write(&self, out: &mut Vec<u8>) {
-        self.pages.write(out);
-        self.events.write(out);
-        self.reached_start.write(out);
-        self.finished.write(out);
-    }
-}
-
-pub struct HistoryMessage {
-    pub event_id: String,
-    pub sender_id: String,
-    pub body: String,
-    pub timestamp_ms: i64,
-}
-impl Wire for HistoryMessage {
-    fn write(&self, out: &mut Vec<u8>) {
-        self.event_id.write(out);
-        self.sender_id.write(out);
-        self.body.write(out);
-        self.timestamp_ms.write(out);
-    }
-}
-
-pub struct HistoryExportBatch {
-    pub messages: Vec<HistoryMessage>,
-    pub scanned_events: u32,
-    pub finished: bool,
-    pub limited: bool,
-}
-impl Wire for HistoryExportBatch {
-    fn write(&self, out: &mut Vec<u8>) {
-        self.messages.write(out);
-        self.scanned_events.write(out);
-        self.finished.write(out);
-        self.limited.write(out);
-    }
-}
+use crate::ffi::StreamSink;
 
 fn failed() -> CoreError {
     CoreError::new(

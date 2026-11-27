@@ -20,7 +20,9 @@ Regressions cover immediate drop of 128 tasks, cancellation of a started fallibl
 task, and repeated successful completion; existing failure/abort tests also run.
 The published package omits its workspace-only test-macro crate. A native
 `cfg(test)` alias to Tokio's test attribute enables these tests without another
-runtime or macro dependency. The other upstream source is unchanged.
+runtime or macro dependency. The stored timeline-event reader also accepts legacy and current event envelopes.
+It preserves the embedded JSON as a raw event until the SDK needs its content,
+including when restoring a room with a saved latest event.
 
 Modified upstream files carry Bloat modification notices and keep their
 original copyright notices and Apache-2.0 terms. Publication is a separate

@@ -1,9 +1,10 @@
 //! Room interactions backed by SDK state, ephemeral events and the durable send queue.
+pub use super::types::RoomPolicy;
 use super::{
     session::ChatSession,
     types::{CoreError, CoreErrorKind},
 };
-use crate::{ffi::StreamSink, wire::Wire};
+use crate::ffi::StreamSink;
 use matrix_sdk::{
     Room,
     ruma::{
@@ -21,31 +22,6 @@ use matrix_sdk::{
     },
 };
 use serde_json::{Value, json};
-
-pub struct RoomPolicy {
-    join: String,
-    history: String,
-    edit_join: bool,
-    edit_history: bool,
-    edit_levels: bool,
-    notify_room: bool,
-    manage_children: bool,
-    pin: bool,
-    levels: Vec<String>,
-}
-impl Wire for RoomPolicy {
-    fn write(&self, out: &mut Vec<u8>) {
-        self.join.write(out);
-        self.history.write(out);
-        self.edit_join.write(out);
-        self.edit_history.write(out);
-        self.edit_levels.write(out);
-        self.notify_room.write(out);
-        self.manage_children.write(out);
-        self.pin.write(out);
-        self.levels.write(out);
-    }
-}
 
 const LEVEL_FIELDS: &[&str] = &[
     "events_default",
@@ -108,6 +84,93 @@ async fn server_levels(room: &Room) -> Result<(Value, RoomPowerLevelsEventConten
     ))
 }
 
+async fn server_policy_state(
+    room: &Room,
+    kind: StateEventType,
+    field: &str,
+    default: &str,
+) -> Result<Value, CoreError> {
+    match room
+        .client()
+        .send(get_state_event_for_key::v3::Request::new(
+            room.room_id().to_owned(),
+            kind,
+            String::new(),
+        ))
+        .await
+    {
+        Ok(reply) => serde_json::from_str(reply.into_content().json().get())
+            .map_err(|_| CoreError::invalid("The homeserver returned invalid room settings.")),
+        Err(e)
+            if e.as_client_api_error()
+                .is_some_and(|v| v.status_code.as_u16() == 404) =>
+        {
+            Ok(json!({(field):default}))
+        }
+        Err(e) => Err(super::rooms::action_error(
+            "refresh room settings",
+            &e.into(),
+        )),
+    }
+}
+
+fn membership_room(rule: &Value) -> Option<&str> {
+    (rule["type"] == "m.room_membership")
+        .then(|| rule["room_id"].as_str())
+        .flatten()
+}
+
+fn update_join_rule(
+    raw: &mut Value,
+    key: &str,
+    expected: &str,
+    value: &str,
+) -> Result<(), CoreError> {
+    let actual = raw["join_rule"].as_str();
+    if actual != Some(expected) {
+        return Err(CoreError::invalid(
+            "The room access rule changed. Refresh and try again.",
+        ));
+    }
+    let restricted = matches!(expected, "restricted" | "knock_restricted");
+    if key == "join" {
+        if restricted
+            || !matches!(expected, "invite" | "public" | "knock")
+            || !matches!(value, "invite" | "public" | "knock")
+        {
+            return Err(CoreError::invalid("Choose a supported room access rule."));
+        }
+        raw["join_rule"] = json!(value);
+        return Ok(());
+    }
+    matrix_sdk::ruma::RoomId::parse(value)
+        .map_err(|_| CoreError::invalid("Enter a valid Matrix room ID."))?;
+    if key == "restrict_to_room" && matches!(expected, "invite" | "public" | "knock") {
+        raw["join_rule"] = json!("restricted");
+    } else if !restricted || !matches!(key, "add_allowed_room" | "remove_allowed_room") {
+        return Err(CoreError::invalid(
+            "This room access rule cannot be edited here.",
+        ));
+    }
+    let rules = raw
+        .as_object_mut()
+        .and_then(|obj| {
+            obj.entry("allow")
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+        })
+        .ok_or_else(|| CoreError::invalid("The room's access list could not be read."))?;
+    if key == "remove_allowed_room" {
+        rules.retain(|rule| membership_room(rule) != Some(value));
+    } else if !rules
+        .iter()
+        .any(|rule| membership_room(rule) == Some(value))
+    {
+        rules.push(json!({"type":"m.room_membership", "room_id":value}));
+    }
+    Ok(())
+}
+
 impl ChatSession {
     pub async fn room_policy(&self, id: String) -> Result<RoomPolicy, CoreError> {
         self.ensure_open()?;
@@ -121,11 +184,20 @@ impl ChatSession {
         );
         let own = room.own_user_id();
         let can = |kind| levels.user_can_send_state(own, kind);
+        let join = server_policy_state(&room, StateEventType::RoomJoinRules, "join_rule", "invite")
+            .await?;
         Ok(RoomPolicy {
-            join: room
-                .join_rule()
-                .map(|r| r.as_str().to_owned())
-                .unwrap_or_else(|| "invite".into()),
+            join: join["join_rule"]
+                .as_str()
+                .ok_or_else(|| CoreError::invalid("The room access rule could not be read."))?
+                .to_owned(),
+            allowed_rooms: join["allow"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(membership_room)
+                .map(str::to_owned)
+                .collect(),
             history: room.history_visibility_or_default().as_str().into(),
             edit_join: can(StateEventType::RoomJoinRules),
             edit_history: can(StateEventType::RoomHistoryVisibility),
@@ -150,63 +222,38 @@ impl ChatSession {
     ) -> Result<(), CoreError> {
         let _guard = self.lock_room(&id).await?;
         let room = self.room(&id)?;
-        if key == "join" || key == "history" {
-            let (kind, field, valid) = if key == "join" {
-                (
-                    StateEventType::RoomJoinRules,
-                    "join_rule",
-                    matches!(value.as_str(), "invite" | "public" | "knock"),
-                )
-            } else {
+        if matches!(
+            key.as_str(),
+            "join" | "restrict_to_room" | "add_allowed_room" | "remove_allowed_room" | "history"
+        ) {
+            let (kind, field, default) = if key == "history" {
                 (
                     StateEventType::RoomHistoryVisibility,
                     "history_visibility",
-                    matches!(
-                        value.as_str(),
-                        "joined" | "invited" | "shared" | "world_readable"
-                    ),
+                    "shared",
                 )
+            } else {
+                (StateEventType::RoomJoinRules, "join_rule", "invite")
             };
-            if !valid {
-                return Err(CoreError::invalid("Unknown room access setting."));
-            }
             require_state(&room, kind.clone()).await?;
-            let previous = room
-                .client()
-                .send(get_state_event_for_key::v3::Request::new(
-                    room.room_id().to_owned(),
-                    kind.clone(),
-                    String::new(),
-                ))
-                .await;
-            let actual = match previous {
-                Ok(reply) => serde_json::from_str::<Value>(reply.into_content().json().get())
-                    .ok()
-                    .and_then(|v| v[field].as_str().map(str::to_owned))
-                    .unwrap_or_default(),
-                Err(e)
-                    if e.as_client_api_error()
-                        .is_some_and(|v| v.status_code.as_u16() == 404) =>
-                {
-                    if key == "history" {
-                        "shared".into()
-                    } else {
-                        "invite".into()
-                    }
+            let mut raw = server_policy_state(&room, kind.clone(), field, default).await?;
+            if key == "history" {
+                if !matches!(
+                    value.as_str(),
+                    "joined" | "invited" | "shared" | "world_readable"
+                ) {
+                    return Err(CoreError::invalid("Unknown room history setting."));
                 }
-                Err(e) => {
-                    return Err(super::rooms::action_error(
-                        "refresh room settings",
-                        &e.into(),
+                if raw[field].as_str() != Some(&expected) {
+                    return Err(CoreError::invalid(
+                        "This setting changed. Refresh the room settings and try again.",
                     ));
                 }
-            };
-            if actual != expected {
-                return Err(CoreError::invalid(
-                    "This setting changed. Refresh the room settings and try again.",
-                ));
+                raw[field] = json!(value);
+            } else {
+                update_join_rule(&mut raw, &key, &expected, &value)?;
             }
-            room.send_state_event_raw(kind.to_string().as_str(), "", json!({(field):value}))
+            room.send_state_event_raw(kind.to_string().as_str(), "", raw)
                 .await
         } else {
             let key = match key.as_str() {
@@ -501,5 +548,58 @@ impl ChatSession {
                     .collect()
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod restricted_policy_tests {
+    use super::*;
+    #[test]
+    fn edits_merge_with_current_rules_and_preserve_extensions() {
+        let custom = json!({"type": "org.example.membership", "id": "example"});
+        let mut state = json!({"join_rule":"knock_restricted","org.example.setting":true,"allow":[custom.clone()]});
+        assert!(update_join_rule(&mut state, "join", "knock_restricted", "public").is_err());
+        assert!(
+            update_join_rule(
+                &mut state,
+                "add_allowed_room",
+                "restricted",
+                "!space:localhost"
+            )
+            .is_err()
+        );
+        for _ in 0..2 {
+            update_join_rule(
+                &mut state,
+                "add_allowed_room",
+                "knock_restricted",
+                "!space:localhost",
+            )
+            .unwrap();
+        }
+        assert_eq!(state["allow"].as_array().unwrap().len(), 2);
+        update_join_rule(
+            &mut state,
+            "remove_allowed_room",
+            "knock_restricted",
+            "!space:localhost",
+        )
+        .unwrap();
+        assert_eq!(
+            state,
+            json!({"join_rule":"knock_restricted","org.example.setting":true,"allow":[custom]})
+        );
+        let mut invite = json!({"join_rule":"invite"});
+        update_join_rule(
+            &mut invite,
+            "restrict_to_room",
+            "invite",
+            "!space:localhost",
+        )
+        .unwrap();
+        assert_eq!(
+            invite,
+            json!({"join_rule":"restricted","allow":[{"type":"m.room_membership","room_id":"!space:localhost"}]})
+        );
     }
 }

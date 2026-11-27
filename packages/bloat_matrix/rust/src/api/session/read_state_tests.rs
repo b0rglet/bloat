@@ -242,7 +242,7 @@ impl Operation {
         match self {
             Self::Room => {
                 assert!(path.ends_with("/read_markers"));
-                assert_eq!(body["m.read.private"], EVENT);
+                assert!(body.get("m.read.private").is_none());
                 assert_eq!(body["m.fully_read"], EVENT);
             }
             Self::Thread => {
@@ -348,10 +348,43 @@ async fn read_retry_after_disconnect_or_permanent_rejection_can_succeed() {
             operation.assert_request(&server.state.lock().unwrap());
             server.state.lock().unwrap().response = Response::Http(200, "{}");
             operation.run(&session).await.unwrap();
-            assert_eq!(server.state.lock().unwrap().writes.len(), 2);
+            {
+                let state = server.state.lock().unwrap();
+                if matches!(operation, Operation::Room) {
+                    assert_eq!(state.writes.len(), 3);
+                    assert!(state.writes[2].0.contains("/receipt/m.read.private/"));
+                    assert_eq!(state.writes[2].1["thread_id"], "main");
+                } else {
+                    assert_eq!(state.writes.len(), 2);
+                }
+            }
             session.shutdown().await;
         }
     }
+}
+
+#[tokio::test]
+async fn main_public_and_private_receipts_do_not_acknowledge_threads() {
+    let server = Server::new(Response::Http(200, "{}"), None);
+    let session = server.session().await;
+    session
+        .advance_read_state(ROOM.into(), EVENT.into(), None, true)
+        .await
+        .unwrap();
+    {
+        let state = server.state.lock().unwrap();
+        assert_eq!(state.writes.len(), 3);
+        assert_eq!(state.writes[0].1, json!({"m.fully_read": "$create"}));
+        for (index, receipt_type) in [(1, "m.read.private"), (2, "m.read")] {
+            assert!(
+                state.writes[index]
+                    .0
+                    .contains(&format!("/receipt/{receipt_type}/"))
+            );
+            assert_eq!(state.writes[index].1, json!({"thread_id": "main"}));
+        }
+    }
+    session.shutdown().await;
 }
 
 #[tokio::test]

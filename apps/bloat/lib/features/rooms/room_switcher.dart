@@ -29,13 +29,14 @@ class _RoomSwitcherState extends State<RoomSwitcher> {
   void _filter() {
     _matches = _query.isEmpty
         ? widget.rooms
-        : widget.rooms
-              .where(
-                (entry) =>
-                    entry.room.name.toLowerCase().contains(_query) ||
-                    entry.room.id.toLowerCase().contains(_query),
-              )
-              .toList();
+        : widget.rooms.where((entry) {
+            final room = entry.room;
+            if (room.name.toLowerCase().contains(_query)) return true;
+            final id = room.id.toLowerCase();
+            if (_query.startsWith('!')) return id.startsWith(_query);
+            final server = id.indexOf(':');
+            return (server < 0 ? id : id.substring(0, server)).contains(_query);
+          }).toList();
   }
 
   int get _selected {

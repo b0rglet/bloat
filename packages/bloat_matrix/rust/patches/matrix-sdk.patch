@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,124 @@
 +# Private room-cache publication ordering patch
 +
 +The local echo snapshot also omits requests with a persisted cancellation
@@ -122,6 +122,10 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +encrypted search writer before another client can restore the same store.
 +
 +The client exposes its existing local event store for unread thread snapshots and change notifications.
++
++A focused-event cache can request context from the homeserver when the local
++lookup fails. The receipt filter excludes non-thread relations to the root from
++thread unread counts. Explicit thread replies still advance those counts.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -364,7 +368,102 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -3839,9 +3833,9 @@
+@@ -3665,9 +3659,9 @@
+ 
+ [[package]]
+ name = "ruma"
+-version = "0.17.0"
++version = "0.17.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "fc484e2676b31e677a3e3646078c01d41529eed3360226804a857db8428cc978"
++checksum = "5883cf806b796aba27c7157a438a10df8904bb70511c2fac872c59a7823915f9"
+ dependencies = [
+  "assign",
+  "js_int",
+@@ -3683,9 +3677,9 @@
+ 
+ [[package]]
+ name = "ruma-client-api"
+-version = "0.25.0"
++version = "0.25.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "6a6187ddda33fefafe3a738f40075ce2e8a7ecd3606998d2a885cf6dac73629d"
++checksum = "506e521d721c5cbd2c590d50d46c60cd3d32e38c00fbb0173da9a27d9a532172"
+ dependencies = [
+  "as_variant",
+  "assign",
+@@ -3706,9 +3700,7 @@
+ 
+ [[package]]
+ name = "ruma-common"
+-version = "0.20.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "dfbfb1235d65ebd89e169c67cc120a6608530b3445babb8689baba7ef2e72a12"
++version = "0.20.2"
+ dependencies = [
+  "as_variant",
+  "base64 0.23.1",
+@@ -3740,9 +3732,9 @@
+ 
+ [[package]]
+ name = "ruma-events"
+-version = "0.35.0"
++version = "0.35.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "140e7848282c33721f4bc4f1e5922fa5eb92d3a7b497ec4b71086b047ee7cd0d"
++checksum = "28eb4aebc89f505550aad7dacaf86276d8041992836ff53e4cebfcb0165beec5"
+ dependencies = [
+  "as_variant",
+  "indexmap",
+@@ -3762,9 +3754,9 @@
+ 
+ [[package]]
+ name = "ruma-federation-api"
+-version = "0.16.0"
++version = "0.16.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b1597e46af9ecbdcb52ea96f6fe811f5977ac66779dab25d2e4bfb9c55bc5371"
++checksum = "cc4279fed55a246c3382ca3289bc9081eec97ff6c047365f0a627e02655419bf"
+ dependencies = [
+  "http",
+  "http-auth",
+@@ -3795,9 +3787,9 @@
+ 
+ [[package]]
+ name = "ruma-identifiers-validation"
+-version = "0.12.1"
++version = "0.14.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9d6cff00317675f487c4e7ccfb18875a14c5a14867b51d13f2a826053f03c432"
++checksum = "e45211431fb8cc8fe7bfaea7b5535da758ba3f692543faa6df9255bbd5e3170c"
+ dependencies = [
+  "js_int",
+  "thiserror 2.0.20",
+@@ -3805,9 +3797,9 @@
+ 
+ [[package]]
+ name = "ruma-macros"
+-version = "0.20.0"
++version = "0.20.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d4b8571408bf1aefd0f06ea49e9d19551bcf4ba7388e19848adcd9291547c6cb"
++checksum = "f0f3214335d3957e7e677d0425949ec6900b74d5b7b5b3736a8a7a9ab0fd11ef"
+ dependencies = [
+  "as_variant",
+  "cfg-if",
+@@ -3822,9 +3814,9 @@
+ 
+ [[package]]
+ name = "ruma-signatures"
+-version = "0.22.0"
++version = "0.22.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b1457e32794f6200c0d45dc3f75f47ac23414825492fe643fc550bb90af80a40"
++checksum = "800646996bcb7e57cd81602efcb6d46918bc6770d8fca15c7820c760f514c1b0"
+ dependencies = [
+  "base64 0.23.1",
+  "ed25519-dalek",
+@@ -3839,9 +3831,9 @@
  
  [[package]]
  name = "rusqlite"
@@ -376,7 +475,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "bitflags",
   "fallible-iterator",
-@@ -3878,22 +3872,22 @@
+@@ -3878,22 +3870,22 @@
  
  [[package]]
  name = "rustix"
@@ -404,7 +503,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aws-lc-rs",
   "once_cell",
-@@ -3943,7 +3937,7 @@
+@@ -3943,7 +3935,7 @@
   "security-framework",
   "security-framework-sys",
   "webpki-root-certs",
@@ -413,7 +512,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -3954,9 +3948,9 @@
+@@ -3954,9 +3946,9 @@
  
  [[package]]
  name = "rustls-webpki"
@@ -425,7 +524,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aws-lc-rs",
   "ring",
-@@ -4343,12 +4337,12 @@
+@@ -4343,12 +4335,12 @@
  
  [[package]]
  name = "spki"
@@ -441,7 +540,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -4616,10 +4610,10 @@
+@@ -4616,10 +4608,10 @@
  checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
  dependencies = [
   "fastrand",
@@ -454,7 +553,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -4749,9 +4743,9 @@
+@@ -4749,9 +4741,9 @@
  
  [[package]]
  name = "tokio"
@@ -466,7 +565,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "bytes",
   "libc",
-@@ -5214,9 +5208,9 @@
+@@ -5214,9 +5206,9 @@
  
  [[package]]
  name = "url"
@@ -478,7 +577,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "form_urlencoded",
   "idna",
-@@ -5281,9 +5275,9 @@
+@@ -5281,9 +5273,9 @@
  
  [[package]]
  name = "vodozemac"
@@ -490,7 +589,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aes",
   "arrayvec",
-@@ -5505,9 +5499,9 @@
+@@ -5505,9 +5497,9 @@
  
  [[package]]
  name = "webpki-root-certs"
@@ -502,7 +601,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "rustls-pki-types",
  ]
-@@ -5559,7 +5553,7 @@
+@@ -5559,7 +5551,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
  dependencies = [
@@ -511,7 +610,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -5749,9 +5743,9 @@
+@@ -5749,9 +5741,9 @@
  
  [[package]]
  name = "xxhash-rust"
@@ -523,7 +622,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  
  [[package]]
  name = "yoke"
-@@ -5868,27 +5862,27 @@
+@@ -5868,27 +5860,27 @@
  
  [[package]]
  name = "zstd"
@@ -576,7 +675,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  ]
  unstable-msc4426 = ["matrix-sdk-base/unstable-msc4426"]
  
-@@ -619,3 +624,13 @@
+@@ -619,3 +624,14 @@
      "cfg(tarpaulin_include)",
      "cfg(ruma_unstable_exhaustive_types)",
  ]
@@ -586,6 +685,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
 +[workspace]
 +
 +[patch.crates-io]
++ruma-common = { path = "../ruma-common" }
 +matrix-sdk-sqlite = { path = "../matrix-sdk-sqlite" }
 +matrix-sdk-search = { path = "../matrix-sdk-search" }
 +matrix-sdk-common = { path = "../matrix-sdk-common" }
@@ -1047,7 +1147,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
          Span::current().record("homeserver", debug(&homeserver_cfg));
  
          #[cfg_attr(target_family = "wasm", allow(clippy::infallible_destructuring_match))]
-@@ -669,12 +680,24 @@
+@@ -669,12 +680,28 @@
              HttpConfig::Custom(c) => c,
          };
  
@@ -1055,6 +1155,8 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
 +        let mut local_search_store = None;
 +        #[cfg(feature = "sqlite")]
 +        let mut local_media_store = None;
++        #[cfg(feature = "sqlite")]
++        let mut local_state_store = None;
          let base_client = if let Some(base_client) = self.base_client {
              base_client
          } else {
@@ -1068,12 +1170,14 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
 +                    &mut local_search_store,
 +                    #[cfg(feature = "sqlite")]
 +                    &mut local_media_store,
++                    #[cfg(feature = "sqlite")]
++                    &mut local_state_store,
 +                )
 +                .await?,
                  self.threading_support,
                  self.dm_room_definition,
              );
-@@ -696,20 +719,31 @@
+@@ -696,20 +723,31 @@
          let http_client = HttpClient::new(inner_http_client.clone(), self.request_config);
  
          #[allow(unused_variables)]
@@ -1109,7 +1213,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
              )?;
  
              tracing::info!(?version, "selected sliding sync version");
-@@ -718,7 +752,10 @@
+@@ -718,7 +756,10 @@
          };
  
          let allow_insecure_oauth = homeserver.scheme() == "http";
@@ -1121,7 +1225,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
  
          // Enable the send queue by default.
          let send_queue = Arc::new(SendQueueData::new(true));
-@@ -740,8 +777,10 @@
+@@ -740,8 +781,10 @@
          let thread_subscriptions_catchup = OnceCell::new();
  
          #[cfg(feature = "experimental-search")]
@@ -1134,7 +1238,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
  
          let inner = ClientInner::new(
              auth_ctx,
-@@ -751,6 +790,10 @@
+@@ -751,6 +794,12 @@
              Arc::new(StdRwLock::new(PresenceState::Online)),
              http_client,
              base_client,
@@ -1142,10 +1246,12 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
 +            local_search_store,
 +            #[cfg(feature = "sqlite")]
 +            local_media_store,
++            #[cfg(feature = "sqlite")]
++            local_state_store,
              supported_versions,
              well_known,
              self.respect_login_well_known,
-@@ -782,7 +825,10 @@
+@@ -782,7 +831,10 @@
  /// slashes before being parsed.
  pub fn sanitize_server_name(s: &str) -> crate::Result<OwnedServerName, IdParseError> {
      ServerName::parse(
@@ -1157,7 +1263,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
      )
  }
  
-@@ -790,6 +836,10 @@
+@@ -790,6 +842,11 @@
  async fn build_store_config(
      builder_config: BuilderStoreConfig,
      cross_process_store_config: &CrossProcessLockConfig,
@@ -1165,10 +1271,11 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
 +        matrix_sdk_sqlite::SqliteEventCacheStore,
 +    >,
 +    #[cfg(feature = "sqlite")] local_media_store: &mut Option<matrix_sdk_sqlite::SqliteMediaStore>,
++    #[cfg(feature = "sqlite")] local_state_store: &mut Option<matrix_sdk_sqlite::SqliteStateStore>,
  ) -> Result<StoreConfig, ClientBuildError> {
      #[allow(clippy::infallible_destructuring_match)]
      let store_config = match builder_config {
-@@ -814,6 +864,19 @@
+@@ -814,6 +871,20 @@
                  matrix_sdk_sqlite::SqliteEventCacheStore::open_with_config(&config_with_cache_path),
                  matrix_sdk_sqlite::SqliteMediaStore::open_with_config(&config),
              )?;
@@ -1185,10 +1292,11 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
 +            }
 +            *local_search_store = Some(event_cache_store.clone());
 +            *local_media_store = Some(media_store.clone());
++            *local_state_store = Some(state_store.clone());
              let store_config = StoreConfig::new(cross_process_store_config.clone())
                  .state_store(state_store)
                  .event_cache_store(event_cache_store)
-@@ -924,16 +987,19 @@
+@@ -924,16 +995,19 @@
          #[allow(clippy::infallible_destructuring_match)]
          match self {
              #[cfg(feature = "sqlite")]
@@ -1212,7 +1320,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
  
              Self::Custom(store_config) => f.debug_tuple("Custom").field(store_config).finish(),
          }
-@@ -1008,22 +1074,40 @@
+@@ -1008,22 +1082,40 @@
  
      #[test]
      fn test_sanitize_server_name() {
@@ -1260,7 +1368,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
      }
  
      // Note: Due to a limitation of the http mocking library the following tests all
-@@ -1070,9 +1154,10 @@
+@@ -1070,9 +1162,10 @@
          builder = builder.server_name_or_homeserver_url(server.uri());
          let error = builder.build().await.unwrap_err();
  
@@ -1274,7 +1382,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
      }
  
      #[async_test]
-@@ -1108,9 +1193,11 @@
+@@ -1108,9 +1201,11 @@
          builder = builder.server_name_or_homeserver_url(server.uri());
          let error = builder.build().await.unwrap_err();
  
@@ -1289,7 +1397,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
      }
  
      #[async_test]
-@@ -1189,7 +1276,10 @@
+@@ -1189,7 +1284,10 @@
  
          // Then the homeserver should have been resolved through the
          // `/_matrix/client/versions` check alone.
@@ -1301,7 +1409,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
      }
  
      #[async_test]
-@@ -1203,9 +1293,14 @@
+@@ -1203,9 +1301,14 @@
          let homeserver_name = format!("matrix.server.com:{port}");
  
          // Every host is resolved to the mock server and recorded.
@@ -1319,7 +1427,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
  
          Mock::given(method("GET"))
              .and(path("/.well-known/matrix/client"))
-@@ -1235,12 +1330,20 @@
+@@ -1235,12 +1338,20 @@
  
          // Then homeserver should be the only host that was contacted while building.
          let resolved_hosts = resolver.hosts.lock().unwrap();
@@ -1343,7 +1451,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
          assert_eq!(client.server(), None);
      }
  
-@@ -1274,7 +1377,10 @@
+@@ -1274,7 +1385,10 @@
  
          let client = builder.build().await.unwrap();
          assert_matches!(
@@ -1355,7 +1463,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
              TrustRequirement::CrossSigned
          );
      }
-@@ -1292,7 +1398,10 @@
+@@ -1292,7 +1406,10 @@
  
          let client = builder.build().await.unwrap();
          assert_matches!(
@@ -1367,7 +1475,7 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
              TrustRequirement::Untrusted
          );
      }
-@@ -1301,8 +1410,11 @@
+@@ -1301,8 +1418,11 @@
      async fn test_cross_process_store_locks_holder_name() {
          {
              let homeserver = make_mock_homeserver().await;
@@ -1384,7 +1492,12 @@ diff -ruN a/src/client/builder/mod.rs b/src/client/builder/mod.rs
 diff -ruN a/src/client/futures.rs b/src/client/futures.rs
 --- a/src/client/futures.rs
 +++ b/src/client/futures.rs
-@@ -89,87 +89,19 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2023 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -89,87 +90,19 @@
      boxed_into_future!();
  
      fn into_future(self) -> Self::IntoFuture {
@@ -1479,7 +1592,7 @@ diff -ruN a/src/client/futures.rs b/src/client/futures.rs
              {
                  return Box::pin(client.send_inner(request, config, send_progress)).await;
              }
-@@ -189,7 +121,9 @@
+@@ -189,7 +122,9 @@
  
  impl SendMediaUploadRequest {
      pub fn new(request: SendRequest<media::create_content::v3::Request>) -> Self {
@@ -1490,7 +1603,7 @@ diff -ruN a/src/client/futures.rs b/src/client/futures.rs
      }
  
      /// Replace the default `SharedObservable` used for tracking upload
-@@ -202,7 +136,9 @@
+@@ -202,7 +137,9 @@
          mut self,
          send_progress: SharedObservable<TransmissionProgress>,
      ) -> Self {
@@ -1501,7 +1614,7 @@ diff -ruN a/src/client/futures.rs b/src/client/futures.rs
          self
      }
  
-@@ -234,5 +170,66 @@
+@@ -234,5 +171,66 @@
  
              send_request.into_future().await.map_err(Into::into)
          })
@@ -1590,7 +1703,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  }
  
-@@ -321,6 +327,10 @@
+@@ -321,6 +327,12 @@
  
      /// User session data.
      pub(super) base_client: BaseClient,
@@ -1598,10 +1711,12 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 +    pub(crate) local_search_store: Option<matrix_sdk_sqlite::SqliteEventCacheStore>,
 +    #[cfg(feature = "sqlite")]
 +    pub(crate) local_media_store: Option<matrix_sdk_sqlite::SqliteMediaStore>,
++    #[cfg(feature = "sqlite")]
++    pub(crate) local_state_store: Option<matrix_sdk_sqlite::SqliteStateStore>,
  
      /// Collection of in-memory caches for the [`Client`].
      pub(crate) caches: ClientCaches,
-@@ -454,6 +464,10 @@
+@@ -454,6 +466,11 @@
          sync_presence: Arc<StdRwLock<PresenceState>>,
          http_client: HttpClient,
          base_client: BaseClient,
@@ -1609,10 +1724,11 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 +            matrix_sdk_sqlite::SqliteEventCacheStore,
 +        >,
 +        #[cfg(feature = "sqlite")] local_media_store: Option<matrix_sdk_sqlite::SqliteMediaStore>,
++        #[cfg(feature = "sqlite")] local_state_store: Option<matrix_sdk_sqlite::SqliteStateStore>,
          supported_versions: CachedValue<TtlValue<SupportedVersions>>,
          well_known: CachedValue<TtlValue<Option<WellKnownResponse>>>,
          respect_login_well_known: bool,
-@@ -485,6 +499,10 @@
+@@ -485,6 +502,12 @@
              sync_presence,
              http_client,
              base_client,
@@ -1620,10 +1736,12 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 +            local_search_store,
 +            #[cfg(feature = "sqlite")]
 +            local_media_store,
++            #[cfg(feature = "sqlite")]
++            local_state_store,
              caches,
              locks: Default::default(),
              cross_process_lock_config,
-@@ -533,9 +551,12 @@
+@@ -533,9 +556,12 @@
              )
          });
  
@@ -1639,7 +1757,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let _ = join!(init_event_cache, init_thread_subscription_catchup);
  
-@@ -563,7 +584,9 @@
+@@ -563,7 +589,9 @@
      /// Returns a subscriber that publishes an event every time the ignore user
      /// list changes.
      pub fn subscribe_to_ignore_user_list_changes(&self) -> Subscriber<Vec<String>> {
@@ -1650,7 +1768,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Create a new [`ClientBuilder`].
-@@ -663,7 +686,11 @@
+@@ -663,7 +691,11 @@
          use ruma::api::federation::discovery::get_server_version;
  
          let res = self
@@ -1663,7 +1781,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .await?;
  
          // Extract server info, using defaults if fields are missing.
-@@ -671,7 +698,10 @@
+@@ -671,7 +703,10 @@
          let server_name_str = server.name.unwrap_or_else(|| "unknown".to_owned());
          let version = server.version.unwrap_or_else(|| "unknown".to_owned());
  
@@ -1675,7 +1793,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get a copy of the default request config.
-@@ -767,7 +797,10 @@
+@@ -767,7 +802,10 @@
      pub fn subscribe_to_own_profile(
          &self,
      ) -> Result<impl Stream<Item = ruma::profile::UserProfile> + use<>> {
@@ -1687,7 +1805,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          let mut updates = self.subscribe_to_global_profile_updates();
          let client = self.clone();
  
-@@ -850,7 +883,10 @@
+@@ -850,7 +888,10 @@
              return Ok(());
          }
  
@@ -1699,7 +1817,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          let mut request = set_presence_status::v3::Request::new(user_id, presence);
          request.status_msg = status_msg;
  
-@@ -903,6 +939,36 @@
+@@ -903,6 +944,36 @@
          self.base_client().event_cache_store()
      }
  
@@ -1736,7 +1854,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      /// Get a reference to the media store.
      pub fn media_store(&self) -> &MediaStoreLock {
          self.base_client().media_store()
-@@ -1239,7 +1305,10 @@
+@@ -1239,7 +1310,10 @@
      ) -> Result<impl Stream<Item = BeaconInfoUpdate> + use<>> {
          let observer = self.observe_events::<OriginalSyncBeaconInfoEvent, Room>();
          let mut stream = observer.subscribe();
@@ -1748,7 +1866,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          Ok(async_stream::stream! {
              let _observer = observer;
  
-@@ -1382,9 +1451,13 @@
+@@ -1382,9 +1456,13 @@
          H: Fn(Notification, Room, Client) -> Fut + SendOutsideWasm + SyncOutsideWasm + 'static,
          Fut: Future<Output = ()> + SendOutsideWasm + 'static,
      {
@@ -1765,7 +1883,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          self
      }
-@@ -1394,7 +1467,13 @@
+@@ -1394,7 +1472,13 @@
      /// The returned receiver will receive a new message for each sync response
      /// that contains updates for that room.
      pub fn subscribe_to_room_updates(&self, room_id: &RoomId) -> broadcast::Receiver<RoomUpdate> {
@@ -1780,7 +1898,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              btree_map::Entry::Vacant(entry) => {
                  let (tx, rx) = broadcast::channel(8);
                  entry.insert(tx);
-@@ -1420,7 +1499,11 @@
+@@ -1420,7 +1504,11 @@
      ///
      /// This will return the list of joined, invited, and left rooms.
      pub fn rooms(&self) -> Vec<Room> {
@@ -1793,7 +1911,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get all the rooms the client knows about, filtered by room state.
-@@ -1475,7 +1558,10 @@
+@@ -1475,7 +1563,10 @@
          self.base_client()
              .rooms_filtered(RoomStateFilter::JOINED)
              .iter()
@@ -1805,7 +1923,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .sum()
      }
  
-@@ -1485,7 +1571,9 @@
+@@ -1485,7 +1576,9 @@
      ///
      /// `room_id` - The unique id of the room that should be fetched.
      pub fn get_room(&self, room_id: &RoomId) -> Option<Room> {
@@ -1816,7 +1934,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Gets the preview of a room, whether the current user has joined it or
-@@ -1589,7 +1677,8 @@
+@@ -1589,7 +1682,8 @@
      /// Panics if a session was already restored or logged in.
      #[instrument(skip_all)]
      pub async fn restore_session(&self, session: impl Into<AuthSession>) -> Result<()> {
@@ -1826,7 +1944,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Restore a session previously logged-in using one of the available
-@@ -1611,7 +1700,11 @@
+@@ -1611,7 +1705,11 @@
          let session = session.into();
          match session {
              AuthSession::Matrix(session) => {
@@ -1839,7 +1957,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              }
              AuthSession::OAuth(session) => {
                  Box::pin(self.oauth().restore_session(*session, room_load_settings)).await
-@@ -1720,7 +1813,10 @@
+@@ -1720,7 +1818,10 @@
              let request = FilterUploadRequest::new(user_id.to_owned(), definition);
              let response = self.send(request).await?;
  
@@ -1851,7 +1969,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
              Ok(response.filter_id)
          }
-@@ -1794,8 +1890,9 @@
+@@ -1794,8 +1895,9 @@
          // race.
          #[cfg(feature = "e2e-encryption")]
          if self.inner.enable_share_history_on_invite
@@ -1863,7 +1981,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          {
              crate::room::shared_room_history::maybe_accept_key_bundle(&room, inviter.user_id())
                  .await?;
-@@ -1823,7 +1920,8 @@
+@@ -1823,7 +1925,8 @@
  
          let request = join_room_by_id::v3::Request::new(room_id.to_owned());
          let response = self.send(request).await?;
@@ -1873,7 +1991,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Join a room by `RoomOrAliasId`.
-@@ -1851,7 +1949,8 @@
+@@ -1851,7 +1954,8 @@
              via: server_names.to_owned(),
          });
          let response = self.send(request).await?;
@@ -1883,7 +2001,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Search the homeserver's directory of public rooms.
-@@ -1933,14 +2032,18 @@
+@@ -1933,14 +2037,18 @@
          let is_direct_room = request.is_direct;
          let response = self.send(request).await?;
  
@@ -1905,7 +2023,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          {
              // FIXME: Retry in the background
              error!("Failed to mark room as DM: {error}");
-@@ -2004,8 +2107,9 @@
+@@ -2004,8 +2112,9 @@
                  DmRoomDefinition::TwoMembers => {
                      let service_members_count =
                          r.service_members().map(|s| s.len()).unwrap_or_default() as u64;
@@ -1917,7 +2035,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
                      targets_match && active_non_service_members <= 2
                  }
              }
-@@ -2122,7 +2226,9 @@
+@@ -2122,7 +2231,9 @@
      {
          let homeserver = self.homeserver().to_string();
          let access_token = self.access_token();
@@ -1928,7 +2046,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let path_builder_input =
              Request::PathBuilder::get_path_builder_input(self, skip_auth).await?;
-@@ -2166,7 +2272,8 @@
+@@ -2166,7 +2277,8 @@
      ) -> HttpResult<get_supported_versions::Response> {
          // Since this was called by the user, try to refresh the access token if
          // necessary.
@@ -1938,7 +2056,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Fetches server versions from network; no caching.
-@@ -2190,7 +2297,9 @@
+@@ -2190,7 +2302,9 @@
          let homeserver = self.homeserver().to_string();
  
          // If we have a fresh access token, try with it first.
@@ -1949,7 +2067,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              && self.auth_ctx().has_valid_access_token()
              && let Some(access_token) = self.access_token()
          {
-@@ -2262,7 +2371,10 @@
+@@ -2262,7 +2376,10 @@
              // If the server name wasn't available, extract it from the user id and build a URL:
              // Reuse the same scheme as the homeserver url does, assuming if it's `http` there it
              // will be the same for the public server url, lacking a better candidate.
@@ -1961,7 +2079,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // If the server name is available, first try using it
          let response = if let Some(server_url) = server_url {
-@@ -2279,7 +2391,8 @@
+@@ -2279,7 +2396,8 @@
              warn!(
                  "Fetching the well-known from the server name didn't work, using the homeserver url instead"
              );
@@ -1971,7 +2089,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          } else {
              response
          }
-@@ -2433,7 +2546,9 @@
+@@ -2433,7 +2551,9 @@
              }
          };
  
@@ -1982,7 +2100,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Only cache the result if the request was authenticated.
          if self.auth_ctx().has_valid_access_token() {
-@@ -2524,11 +2639,12 @@
+@@ -2524,11 +2644,12 @@
              debug!("spawning task to refresh supported versions cache");
  
              let client = self.clone();
@@ -2000,7 +2118,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          Ok(Some(value.into_data()))
-@@ -2589,7 +2705,10 @@
+@@ -2589,7 +2710,10 @@
          self.inner.caches.supported_versions.reset();
  
          // Empty the store cache.
@@ -2012,7 +2130,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get the well-known file of the homeserver from the cache.
-@@ -2622,9 +2741,10 @@
+@@ -2622,9 +2746,10 @@
              debug!("spawning task to refresh well-known cache");
  
              let client = self.clone();
@@ -2026,7 +2144,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          Ok(CachedValue::Cached(value.into_data()))
-@@ -2752,7 +2872,9 @@
+@@ -2752,7 +2877,9 @@
      pub async fn well_known_rtc_transports(&self) -> HttpResult<Vec<RtcTransport>> {
          let well_known = self.well_known().await;
  
@@ -2037,7 +2155,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get the RTC transports advertised by the homeserver by fetching them
-@@ -2787,11 +2909,12 @@
+@@ -2787,11 +2914,12 @@
              debug!("spawning task to refresh RTC transports cache");
  
              let client = self.clone();
@@ -2055,7 +2173,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          CachedValue::Cached(value.into_data())
-@@ -2904,7 +3027,10 @@
+@@ -2904,7 +3032,10 @@
          // any transports, fall back to the well-known foci.
          // `well_known` returns `None` when well-known discovery is
          // disabled, which correctly collapses into "nothing was discovered".
@@ -2067,7 +2185,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get information about the homeserver's advertised map tile server, if
-@@ -2915,7 +3041,10 @@
+@@ -2915,7 +3046,10 @@
      /// when well-known discovery was disabled with
      /// [`ClientBuilder::disable_well_known_lookup`].
      pub async fn tile_server(&self) -> Option<TileServerInfo> {
@@ -2079,7 +2197,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Empty the well-known cache.
-@@ -2927,7 +3056,10 @@
+@@ -2927,7 +3061,10 @@
          self.inner.caches.well_known.reset();
  
          // Empty the store cache.
@@ -2091,7 +2209,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Check whether MSC 4028 is enabled on the homeserver.
-@@ -2945,7 +3077,10 @@
+@@ -2945,7 +3082,10 @@
      /// # anyhow::Ok(()) };
      /// ```
      pub async fn can_homeserver_push_encrypted_event_to_device(&self) -> HttpResult<bool> {
@@ -2103,7 +2221,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Get information of all our own devices.
-@@ -2984,7 +3119,8 @@
+@@ -2984,7 +3124,8 @@
      pub async fn get_retention_configuration(
          &self,
      ) -> HttpResult<get_retention_configuration::unstable::Response> {
@@ -2113,7 +2231,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Delete the given devices from the server.
-@@ -3214,7 +3350,10 @@
+@@ -3214,7 +3355,10 @@
              request_config.timeout = Some(base_timeout + timeout);
          }
  
@@ -2125,7 +2243,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          let next_batch = response.next_batch.clone();
          let response = self.process_sync(response).await?;
  
-@@ -3287,7 +3426,8 @@
+@@ -3287,7 +3431,8 @@
      /// [argument docs]: #method.sync_once
      /// [`sync_with_callback`]: #method.sync_with_callback
      pub async fn sync(&self, sync_settings: crate::config::SyncSettings) -> Result<(), Error> {
@@ -2135,7 +2253,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Repeatedly call sync to synchronize the client state with the server.
-@@ -3570,10 +3710,34 @@
+@@ -3570,10 +3715,34 @@
  
      /// Get the notification settings of the current owner of the client.
      pub async fn notification_settings(&self) -> NotificationSettings {
@@ -2171,7 +2289,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      /// Create a new specialized `Client` that can process notifications.
      ///
      /// See [`CrossProcessLock::new`] to learn more about
-@@ -3596,6 +3760,10 @@
+@@ -3596,6 +3765,12 @@
                      .base_client
                      .clone_with_in_memory_state_store(cross_process_lock_config.clone(), false)
                      .await?,
@@ -2179,10 +2297,12 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 +                self.inner.local_search_store.clone(),
 +                #[cfg(feature = "sqlite")]
 +                self.inner.local_media_store.clone(),
++                #[cfg(feature = "sqlite")]
++                None, // The notification sub-client uses an in-memory state store.
                  self.inner.caches.supported_versions.value(),
                  self.inner.caches.well_known.value(),
                  self.inner.respect_login_well_known,
-@@ -3672,7 +3840,11 @@
+@@ -3672,7 +3847,11 @@
          let request =
              assign!(knock_room::v3::Request::new(room_id_or_alias), { reason, via: server_names });
          let response = self.send(request).await?;
@@ -2195,7 +2315,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          Ok(Room::new(self.clone(), base_room))
      }
  
-@@ -3704,14 +3876,16 @@
+@@ -3704,14 +3883,16 @@
                  .upload_size
          } else {
              #[allow(deprecated)]
@@ -2216,7 +2336,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
      }
  
-@@ -3740,9 +3914,13 @@
+@@ -3740,9 +3921,13 @@
      pub async fn enabled_thread_subscriptions(&self) -> Result<bool> {
          // Check if the client is configured to support thread subscriptions first.
          match self.base_client().threading_support {
@@ -2232,7 +2352,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          // Now, let's check that the server supports it.
-@@ -3888,7 +4066,14 @@
+@@ -3888,7 +4073,14 @@
              None
          };
  
@@ -2248,7 +2368,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          Ok(StoreSizes {
              crypto_store: crypto_store_size,
-@@ -3922,7 +4107,10 @@
+@@ -3922,7 +4114,10 @@
          &self,
          room_id: &RoomId,
      ) -> Result<Option<RoomPendingKeyBundleDetails>> {
@@ -2260,7 +2380,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Returns the [`DmRoomDefinition`] this client uses to check if a room is
-@@ -3982,7 +4170,9 @@
+@@ -3982,7 +4177,9 @@
  impl WeakClient {
      /// Construct a [`WeakClient`] from a `Arc<ClientInner>`.
      pub(crate) fn from_inner(client: &Arc<ClientInner>) -> Self {
@@ -2271,7 +2391,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      /// Construct a [`WeakClient`] from a [`Client`].
-@@ -4070,8 +4260,10 @@
+@@ -4070,8 +4267,10 @@
      async fn test_sync_presence_is_shared_by_client_clones_and_notification_child() {
          let client = MockClientBuilder::new(None).build().await;
          let clone = client.clone();
@@ -2284,7 +2404,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          assert_eq!(client.sync_presence(), PresenceState::Online);
          assert_eq!(clone.sync_presence(), PresenceState::Online);
-@@ -4084,7 +4276,10 @@
+@@ -4084,7 +4283,10 @@
  
          assert_eq!(client.sync_presence(), PresenceState::Unavailable);
          assert_eq!(clone.sync_presence(), PresenceState::Unavailable);
@@ -2296,7 +2416,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          notification_client
              .set_presence(PresenceState::Offline, None, false)
-@@ -4110,7 +4305,10 @@
+@@ -4110,7 +4312,10 @@
                  .mount_as_scoped()
                  .await;
  
@@ -2308,7 +2428,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          client
-@@ -4127,7 +4325,10 @@
+@@ -4127,7 +4332,10 @@
                  .mount_as_scoped()
                  .await;
  
@@ -2320,7 +2440,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          {
-@@ -4180,7 +4381,9 @@
+@@ -4180,7 +4388,9 @@
          let client = MockClientBuilder::new(None).unlogged().build().await;
  
          assert_matches!(
@@ -2331,7 +2451,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              Err(Error::AuthenticationRequired)
          );
      }
-@@ -4248,7 +4451,13 @@
+@@ -4248,7 +4458,13 @@
              .await;
  
          // The `/versions` is on the homeserver (e.g. `matrix-client.matrix.org`).
@@ -2346,7 +2466,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let client = Client::builder()
              .insecure_server_name_no_tls(alice.server_name())
-@@ -4269,7 +4478,13 @@
+@@ -4269,7 +4485,13 @@
          let domain = homeserver_url.strip_prefix("http://").unwrap();
          let alice = UserId::parse("@alice:".to_owned() + domain).unwrap();
  
@@ -2361,7 +2481,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let client = Client::builder()
              .insecure_server_name_no_tls(alice.server_name())
-@@ -4277,7 +4492,10 @@
+@@ -4277,7 +4499,10 @@
              .await
              .unwrap();
  
@@ -2373,7 +2493,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(client.homeserver(), Url::parse(&homeserver_url).unwrap());
  
          let new_server = Url::parse("http://example.org").unwrap();
-@@ -4299,7 +4517,13 @@
+@@ -4299,7 +4524,13 @@
          let domain = server_url.strip_prefix("http://").unwrap();
          let alice = UserId::parse("@alice:".to_owned() + domain).unwrap();
  
@@ -2388,7 +2508,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          assert!(
              Client::builder()
-@@ -4323,7 +4547,8 @@
+@@ -4323,7 +4554,8 @@
                  builder.add_joined_room(
                      JoinedRoomBuilder::default()
                          .add_state_event(
@@ -2398,7 +2518,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
                          )
                          .add_state_event(f.default_power_levels()),
                  );
-@@ -4367,7 +4592,12 @@
+@@ -4367,7 +4599,12 @@
  
          server.mock_login().error500().expect(2..).mount().await;
  
@@ -2412,7 +2532,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -4381,7 +4611,12 @@
+@@ -4381,7 +4618,12 @@
  
          server.mock_login().error500().expect(3..).mount().await;
  
@@ -2426,7 +2546,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -4416,7 +4651,10 @@
+@@ -4416,7 +4658,10 @@
          let result = &response.results[0];
          assert_eq!(result.user_id.to_string(), "@test:example.me");
          assert_eq!(result.display_name.clone().unwrap(), "Test");
@@ -2438,7 +2558,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert!(!response.limited);
      }
  
-@@ -4443,9 +4681,18 @@
+@@ -4443,9 +4688,18 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().no_server_versions().build().await;
  
@@ -2459,7 +2579,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert!(msc4028_enabled);
      }
  
-@@ -4454,7 +4701,10 @@
+@@ -4454,7 +4708,10 @@
          // Tracking recently visited rooms requires authentication
          let client = MockClientBuilder::new(None).unlogged().build().await;
          assert_matches!(
@@ -2471,7 +2591,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              Err(Error::AuthenticationRequired)
          );
  
-@@ -4465,21 +4715,39 @@
+@@ -4465,21 +4722,39 @@
          assert_eq!(account.get_recently_visited_rooms().await.unwrap().len(), 0);
  
          // Tracking a valid room id should add it to the list
@@ -2517,7 +2637,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(account.get_recently_visited_rooms().await.unwrap().len(), 2);
          assert_eq!(
              account.get_recently_visited_rooms().await.unwrap(),
-@@ -4487,7 +4755,10 @@
+@@ -4487,7 +4762,10 @@
          );
  
          // Tracking the first room yet again should move it to the front of the list
@@ -2529,7 +2649,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(account.get_recently_visited_rooms().await.unwrap().len(), 2);
          assert_eq!(
              account.get_recently_visited_rooms().await.unwrap(),
-@@ -4502,7 +4773,10 @@
+@@ -4502,7 +4780,10 @@
                  .unwrap();
          }
  
@@ -2541,7 +2661,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And the initial rooms should've been pushed out
          let rooms = account.get_recently_visited_rooms().await.unwrap();
-@@ -4515,7 +4789,8 @@
+@@ -4515,7 +4796,8 @@
  
      #[async_test]
      async fn test_client_no_cycle_with_event_cache() {
@@ -2551,7 +2671,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Wait for the init tasks to die.
          sleep(Duration::from_secs(1)).await;
-@@ -4530,12 +4805,21 @@
+@@ -4530,12 +4812,21 @@
              let response = SyncResponseBuilder::default()
                  .add_joined_room(JoinedRoomBuilder::new(room_id))
                  .build_sync_response();
@@ -2576,7 +2696,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          }
  
          drop(client);
-@@ -4580,12 +4864,24 @@
+@@ -4580,12 +4871,24 @@
              .build()
              .await;
  
@@ -2603,7 +2723,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          drop(client);
  
-@@ -4612,24 +4908,50 @@
+@@ -4612,24 +4915,50 @@
  
          let supported = client.supported_versions().await.unwrap();
          assert!(supported.versions.contains(&MatrixVersion::V1_0));
@@ -2659,7 +2779,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(client.inner.caches.supported_versions.value(), CachedValue::Cached(value) if !value.has_expired());
  
          // Force an expiry of the data.
-@@ -4652,7 +4974,9 @@
+@@ -4652,7 +4981,9 @@
          let server_url = server.uri();
          let domain = server_url.strip_prefix("http://").unwrap();
          let server_name = <&ServerName>::try_from(domain).unwrap();
@@ -2670,7 +2790,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let well_known_mock = server
              .mock_well_known()
-@@ -4703,7 +5027,13 @@
+@@ -4703,7 +5034,13 @@
          // Now, reset the cache, and observe the endpoints being called again once.
          client.reset_well_known().await.unwrap();
  
@@ -2685,7 +2805,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Hits network again.
          assert_eq!(client.well_known_rtc_transports().await.unwrap(), rtc_foci);
-@@ -4734,10 +5064,14 @@
+@@ -4734,10 +5071,14 @@
          };
  
          let server = MatrixMockServer::new().await;
@@ -2702,7 +2822,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                  "rtc_transports": [
                      { "type": "livekit", "livekit_service_url": "https://livekit.example.com" }
-@@ -4751,9 +5085,15 @@
+@@ -4751,9 +5092,15 @@
          let client = server.client_builder().build().await;
  
          // First call hits the network.
@@ -2720,7 +2840,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(client.inner.caches.rtc_transports.value(), CachedValue::Cached(value) if !value.has_expired());
  
          drop(transports_mock);
-@@ -4762,7 +5102,9 @@
+@@ -4762,7 +5109,9 @@
          client.reset_rtc_transports();
  
          Mock::given(method("GET"))
@@ -2731,7 +2851,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                  "rtc_transports": [
                      { "type": "livekit", "livekit_service_url": "https://livekit.example.com" }
-@@ -4774,9 +5116,15 @@
+@@ -4774,9 +5123,15 @@
              .await;
  
          // Hits network again.
@@ -2749,7 +2869,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // Force an expiry of the data.
          let mut ttl_value = TtlValue::new(Some(transports.clone()));
-@@ -4805,7 +5153,9 @@
+@@ -4805,7 +5160,9 @@
          // We expect it to be hit only once, despite several calls, thanks to the
          // negative caching.
          Mock::given(method("GET"))
@@ -2760,7 +2880,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                  "errcode": "M_UNRECOGNIZED",
                  "error": "Unrecognized request",
-@@ -4851,7 +5201,9 @@
+@@ -4851,7 +5208,9 @@
          };
  
          Mock::given(method("GET"))
@@ -2771,7 +2891,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
              .respond_with(response)
              .named("transports mock")
              .expect(1)
-@@ -4862,7 +5214,9 @@
+@@ -4862,7 +5221,9 @@
      #[async_test]
      async fn test_discover_rtc_transports_prefers_the_endpoint() {
          let server = MatrixMockServer::new().await;
@@ -2782,7 +2902,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let _transports_mock = mock_rtc_transports_endpoint(&server, true).await;
  
-@@ -4878,14 +5232,19 @@
+@@ -4878,14 +5239,19 @@
  
          let client = server.client_builder().build().await;
  
@@ -2804,7 +2924,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let _transports_mock = mock_rtc_transports_endpoint(&server, false).await;
  
-@@ -4901,12 +5260,21 @@
+@@ -4901,12 +5267,21 @@
  
          // The homeserver doesn't implement the discovery endpoint, so the well-known
          // foci are used instead.
@@ -2828,7 +2948,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5051,7 +5419,10 @@
+@@ -5051,7 +5426,10 @@
              })
              .await;
  
@@ -2840,7 +2960,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(room.room_id(), room_id);
      }
  
-@@ -5080,8 +5451,12 @@
+@@ -5080,8 +5458,12 @@
              }
          });
  
@@ -2855,7 +2975,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(room.room_id(), room_id);
      }
  
-@@ -5092,7 +5467,12 @@
+@@ -5092,7 +5474,12 @@
          let room_id = room_id!("!room:example.org");
          // Room is not present so the client won't be able to find it. The call will
          // timeout.
@@ -2869,7 +2989,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5112,9 +5492,12 @@
+@@ -5112,9 +5499,12 @@
              .unwrap();
  
          // Room is locally present, but not synced, the call will timeout
@@ -2885,7 +3005,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5122,9 +5505,16 @@
+@@ -5122,9 +5512,16 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -2904,7 +3024,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Ok(true));
      }
  
-@@ -5140,7 +5530,9 @@
+@@ -5140,7 +5537,9 @@
              .mount()
              .await;
  
@@ -2915,7 +3035,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Ok(false));
      }
  
-@@ -5149,9 +5541,16 @@
+@@ -5149,9 +5548,16 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -2934,7 +3054,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_matches!(ret, Err(_));
      }
  
-@@ -5160,7 +5559,12 @@
+@@ -5160,7 +5566,12 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -2948,7 +3068,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let ret = client
              .create_room_alias(
-@@ -5199,10 +5603,14 @@
+@@ -5199,10 +5610,14 @@
  
          server.mock_room_join(target_room_id).ok().mount().await;
  
@@ -2965,7 +3085,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert!(ret.is_ok());
      }
  
-@@ -5214,10 +5622,18 @@
+@@ -5214,10 +5629,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -2986,7 +3106,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5236,10 +5652,18 @@
+@@ -5236,10 +5659,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -3007,7 +3127,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5258,10 +5682,18 @@
+@@ -5258,10 +5689,18 @@
          let room_id = room_id!("!a-room:matrix.org");
  
          // Make sure the summary endpoint is called once
@@ -3028,7 +3148,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, the server endpoint was reached
          let preview = client
-@@ -5283,7 +5715,10 @@
+@@ -5283,7 +5722,10 @@
          server.mock_room_summary().ok(room_id).never().mount().await;
  
          // We create a locally cached joined room
@@ -3040,7 +3160,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // And we get a preview, no server endpoint was reached
          let preview = client
-@@ -5312,8 +5747,11 @@
+@@ -5312,8 +5754,11 @@
              })
              .await;
  
@@ -3054,7 +3174,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let initial_value: MediaPreviewConfigEventContent = initial_value.unwrap();
          assert_eq!(initial_value.invite_avatars, Some(InviteAvatars::Off));
-@@ -5363,8 +5801,11 @@
+@@ -5363,8 +5808,11 @@
              })
              .await;
  
@@ -3068,7 +3188,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let initial_value: MediaPreviewConfigEventContent = initial_value.unwrap();
          assert_eq!(initial_value.invite_avatars, Some(InviteAvatars::Off));
-@@ -5401,7 +5842,11 @@
+@@ -5401,7 +5849,11 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3081,7 +3201,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          assert!(initial_value.is_none());
      }
-@@ -5413,12 +5858,33 @@
+@@ -5413,12 +5865,33 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3118,7 +3238,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5438,12 +5904,33 @@
+@@ -5438,12 +5911,33 @@
              .mount()
              .await;
  
@@ -3155,7 +3275,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5462,12 +5949,33 @@
+@@ -5462,12 +5956,33 @@
              .mount()
              .await;
  
@@ -3192,7 +3312,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5475,9 +5983,23 @@
+@@ -5475,9 +5990,23 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3218,7 +3338,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          let data = vec![1, 2];
          let upload_request =
-@@ -5491,7 +6013,12 @@
+@@ -5491,7 +6020,12 @@
          let media_request = SendMediaUploadRequest::new(request);
  
          let error = media_request.await.err();
@@ -3232,7 +3352,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          assert_eq!(max, uint!(1));
          assert_eq!(current, UInt::new_wrapping(data.len() as u64));
      }
-@@ -5544,7 +6071,9 @@
+@@ -5544,7 +6078,9 @@
  
          // Call each version of the endpoint once to check the timeouts.
          let mut stream = Box::pin(
@@ -3243,7 +3363,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
          );
  
          timeout(Duration::from_secs(1), async {
-@@ -5569,14 +6098,25 @@
+@@ -5569,14 +6105,25 @@
          let response = SyncResponseBuilder::default()
              .add_joined_room(JoinedRoomBuilder::default().add_state_event(f.member(user_id)))
              .add_global_account_data(
@@ -3272,7 +3392,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5594,14 +6134,25 @@
+@@ -5594,14 +6141,25 @@
                      .add_state_event(f.member(user_id).invited(user_id).display_name("example")),
              )
              .add_global_account_data(
@@ -3301,7 +3421,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5623,14 +6174,25 @@
+@@ -5623,14 +6181,25 @@
                  JoinedRoomBuilder::default().add_state_event(f.member(user_id).leave()),
              )
              .add_global_account_data(
@@ -3330,7 +3450,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5640,7 +6202,10 @@
+@@ -5640,7 +6209,10 @@
  
          server.mock_get_device().ok().expect(1).mount().await;
  
@@ -3342,7 +3462,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5648,7 +6213,10 @@
+@@ -5648,7 +6220,10 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3354,7 +3474,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5658,7 +6226,10 @@
+@@ -5658,7 +6233,10 @@
  
          server.mock_get_device().error500().expect(1).mount().await;
  
@@ -3366,7 +3486,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
      }
  
      #[async_test]
-@@ -5708,8 +6279,12 @@
+@@ -5708,8 +6286,12 @@
          macro_rules! assert_key_count {
              ($client: ident, $count:literal) => {{
                  let machine = $client.olm_machine().await;
@@ -3381,7 +3501,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
                  assert_eq!(uploaded_key_counts, $count)
              }};
          }
-@@ -5762,7 +6337,12 @@
+@@ -5762,7 +6344,12 @@
          let server = MatrixMockServer::new().await;
          let client = server.client_builder().build().await;
  
@@ -3395,7 +3515,7 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
  
          // In the beginning there were no uploaded keys.
          assert_key_count!(client, 0);
-@@ -5793,7 +6373,9 @@
+@@ -5793,7 +6380,9 @@
          let client = server.client_builder().build().await;
  
          Mock::given(method("GET"))
@@ -3409,7 +3529,51 @@ diff -ruN a/src/client/mod.rs b/src/client/mod.rs
 diff -ruN a/src/event_cache/caches/aggregator.rs b/src/event_cache/caches/aggregator.rs
 --- a/src/event_cache/caches/aggregator.rs
 +++ b/src/event_cache/caches/aggregator.rs
-@@ -95,7 +95,7 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2026 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -19,10 +20,11 @@
+     sync::Timeline,
+ };
+ use ruma::{
+-    OwnedEventId,
++    OwnedEventId, OwnedUserId,
++    EventId, UserId,
+     events::{
+         AnySyncEphemeralRoomEvent,
+-        receipt::{ReceiptEventContent, ReceiptThread, Receipts},
++        receipt::{Receipt, ReceiptEventContent, ReceiptThread, ReceiptType},
+         relation::RelationType,
+     },
+     room_version_rules::RedactionRules,
+@@ -39,17 +41,13 @@
+     timeline: &Timeline,
+     ephemeral: &[AnySyncEphemeralRoomEvent],
+ ) -> (Timeline, MaybeReceiptEventContent) {
+-    (
+-        timeline.clone(),
+-        filter_read_receipts_and_group_by(ephemeral, |receipt_thread| match receipt_thread {
+-            ReceiptThread::Main | ReceiptThread::Unthreaded => Some(()),
+-            _ => None,
+-        })
+-        .map(|(_receipt_thread, (event_id, event_receipts))| {
+-            (event_id.clone(), event_receipts.clone())
+-        })
+-        .collect(),
+-    )
++    let mut receipts = MaybeReceiptEventContent::none();
++    for (event, ty, user, receipt) in receipt_entries(ephemeral) {
++        if matches!(receipt.thread, ReceiptThread::Main | ReceiptThread::Unthreaded) {
++            append_receipt(&mut receipts, event, ty, user, receipt.clone());
++        }
++    }
++    (timeline.clone(), receipts)
+ }
+ 
+ pub async fn aggregate_timeline_and_read_receipts_for_threads<'sync, 'state>(
+@@ -95,7 +93,7 @@
                  | RelationType::Reference
                  | _ => {
                      // First, look for the related event in `timeline` backwards.
@@ -3418,7 +3582,7 @@ diff -ruN a/src/event_cache/caches/aggregator.rs b/src/event_cache/caches/aggreg
                          .iter()
                          .rev()
                          .find(|event| event.event_id() == Some(&related_event_id))
-@@ -114,7 +114,8 @@
+@@ -114,7 +112,8 @@
                              ),
                              None => None,
                          },
@@ -3428,10 +3592,117 @@ diff -ruN a/src/event_cache/caches/aggregator.rs b/src/event_cache/caches/aggreg
                          new_events_by_thread
                              .entry(thread_root)
                              .or_insert_with(default_entry)
+@@ -180,21 +179,11 @@
+         }
+     }
+ 
+-    for (thread_root, (read_receipt_event_id, read_receipt_event)) in
+-        filter_read_receipts_and_group_by(ephemeral, |receipt_thread| match receipt_thread {
+-            ReceiptThread::Thread(thread_id) => Some(thread_id),
+-            _ => None,
+-        })
+-    {
+-        // 1. Create an empty `Timeline` if it doesn't exist so that it triggers the
+-        //    update for this thread in `Caches`. This is done by `default_entry`.
+-        // 2. Accumulate the read receipt event.
+-        new_events_by_thread
+-            .entry(thread_root.to_owned())
+-            .or_insert_with(default_entry)
+-            .1
+-            .get_or_insert_with(|| ReceiptEventContent(BTreeMap::new()))
+-            .insert(read_receipt_event_id.clone(), read_receipt_event.clone());
++    for (event, ty, user, receipt) in receipt_entries(ephemeral) {
++        if let ReceiptThread::Thread(root) = &receipt.thread {
++            let entry = new_events_by_thread.entry(root.clone()).or_insert_with(default_entry);
++            append_receipt(&mut entry.1, event, ty, user, receipt.clone());
++        }
+     }
+ 
+     Ok(new_events_by_thread)
+@@ -254,37 +243,46 @@
+     new_timeline
+ }
+ 
+-/// Filter (deserialised) ephemeral events to only keep the read receipts
+-/// matching a particular predicate.
+-///
+-/// Read receipts have a deep structure (an entanglement of `BTreeMap`). The
+-/// returned iterator returns the tuple `(OwnedEventId, Receipts)`, which is the
+-/// second level. However, the `predicate` is applied on the fourth level,
+-/// directly on the leaf of the read receipts.
+-///
+-/// The predicate is used with [`Iterator::filter_map`], and thus can return a
+-/// group key (it can be anything). This group key is associated to the tuple
+-/// mentioned earlier, and should be used to “group” read receipts. This is
+-/// useful when one wants to group read receipts by their `ReceiptThread` for
+-/// example.
+-fn filter_read_receipts_and_group_by<'e, F, G>(
+-    events: &'e [AnySyncEphemeralRoomEvent],
+-    predicate: F,
+-) -> impl Iterator<Item = (G, (&'e OwnedEventId, &'e Receipts))>
+-where
+-    F: Fn(&'e ReceiptThread) -> Option<G>,
+-{
+-    events
+-        .iter()
+-        .filter_map(|ephemeral| match ephemeral {
+-            AnySyncEphemeralRoomEvent::Receipt(receipt_event) => Some(receipt_event),
+-            _ => None,
+-        })
+-        .flat_map(|receipt_event| receipt_event.content.iter())
+-        .filter_map(move |(event_id, event_receipts)| {
+-            Some((
+-                predicate(&event_receipts.first_key_value()?.1.first_key_value()?.1.thread)?,
+-                (event_id, event_receipts),
+-            ))
+-        })
++// Modified by Bloat: each receipt in a sync event has its own user and
++// scope. A single event can carry both room and thread receipts.
++fn receipt_entries(events: &[AnySyncEphemeralRoomEvent])
++    -> impl Iterator<Item = (&OwnedEventId, &ReceiptType, &OwnedUserId, &Receipt)> {
++    events.iter().filter_map(|event| match event {
++        AnySyncEphemeralRoomEvent::Receipt(receipt) => Some(&receipt.content),
++        _ => None,
++    }).flat_map(|content| content.iter()).flat_map(|(event, types)| {
++        types.iter().flat_map(move |(ty, users)| users.iter().map(move |(user, receipt)| (event, ty, user, receipt)))
++    })
++}
++
++fn append_receipt(receipts: &mut MaybeReceiptEventContent, event: &EventId, ty: &ReceiptType, user: &UserId, receipt: Receipt) {
++    receipts.get_or_insert_with(|| ReceiptEventContent(BTreeMap::new())).0
++        .entry(event.to_owned()).or_default().entry(ty.clone()).or_default().insert(user.to_owned(), receipt);
++}
++
++#[cfg(feature = "sqlite")]
++pub(super) async fn project_unthreaded_receipts(
++    room: &crate::Room,
++    ephemeral: &[AnySyncEphemeralRoomEvent],
++    threads: &mut HashMap<OwnedEventId, (Timeline, MaybeReceiptEventContent)>,
++) -> Result<()> {
++    use matrix_sdk_base::event_cache::store::EventCacheStoreError;
++    let client = room.client();
++    let Some(store) = client.local_thread_store() else { return Ok(()) };
++    // Only the signed-in user's room-wide receipts affect local unread counts.
++    for (anchor, ty, user, receipt) in receipt_entries(ephemeral).filter(|(_, ty, user, receipt)| {
++        user.as_str() == room.own_user_id().as_str() && matches!(ty, ReceiptType::Read | ReceiptType::ReadPrivate)
++            && receipt.thread == ReceiptThread::Unthreaded
++    }) {
++        let mut roots = threads.keys().cloned().collect::<std::collections::HashSet<_>>();
++        roots.extend(store.unread_threads(room.room_id()).await.map_err(EventCacheStoreError::from)?.into_iter().map(|(root, _)| root));
++        let positions = store.thread_positions_at_room_receipt(room.room_id(), anchor, roots.into_iter().collect()).await.map_err(EventCacheStoreError::from)?;
++        for (root, end) in positions {
++            let mut projected = receipt.clone();
++            projected.thread = ReceiptThread::Thread(root.clone());
++            let entry = threads.entry(root).or_insert_with(|| (Timeline::default(), MaybeReceiptEventContent::none()));
++            append_receipt(&mut entry.1, &end, ty, user, projected);
++        }
++    }
++    Ok(())
+ }
 diff -ruN a/src/event_cache/caches/event_focused/local.rs b/src/event_cache/caches/event_focused/local.rs
 --- a/src/event_cache/caches/event_focused/local.rs
 +++ b/src/event_cache/caches/event_focused/local.rs
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,442 @@
 +// Bloat: local event context retains real cached and network boundaries.
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -3571,14 +3842,14 @@ diff -ruN a/src/event_cache/caches/event_focused/local.rs b/src/event_cache/cach
 +    }
 +}
 +
-+pub(super) async fn retain_network_events(room: &Room, events: &[Event]) -> Result<()> {
-+    if let Some(store) = room.client().inner.local_search_store.as_ref() {
-+        store
-+            .retain_focused_events(room.room_id(), events)
-+            .await
-+            .map_err(|error| EventCacheError::Storage(error.into()))?;
++// Display already fetched events even when the optional offline copy cannot
++// be written. Network and pagination errors still leave the gap retryable.
++pub(super) async fn retain_network_events(room: &Room, events: &[Event]) {
++    if let Some(store) = room.client().inner.local_search_store.as_ref()
++        && store.retain_focused_events(room.room_id(), events).await.is_err()
++    {
++        tracing::warn!("Could not retain fetched event context");
 +    }
-+    Ok(())
 +}
 +
 +async fn fetch_local_page(
@@ -3661,7 +3932,7 @@ diff -ruN a/src/event_cache/caches/event_focused/local.rs b/src/event_cache/cach
 +                            .await?
 +                    }
 +                };
-+                retain_network_events(room, &events).await?;
++                retain_network_events(room, &events).await;
 +                if !forward {
 +                    events.reverse();
 +                }
@@ -3797,6 +4068,82 @@ diff -ruN a/src/event_cache/caches/event_focused/local.rs b/src/event_cache/cach
 +            "retained events obey the current ignore list"
 +        );
 +    }
++    #[tokio::test]
++    async fn network_context_remains_available_when_local_store_is_closed() {
++        use wiremock::{
++            Mock, ResponseTemplate,
++            matchers::{method, path_regex},
++        };
++        let (builder, server) = test_client_builder_with_server().await;
++        let directory = tempfile::tempdir().unwrap();
++        let client = builder
++            .sqlite_store(directory.path(), Some("context-fallback"))
++            .build()
++            .await
++            .unwrap();
++        set_client_session(&client).await;
++        let room_id = room_id!("!context:test");
++        client
++            .base_client()
++            .get_or_create_room(room_id, RoomState::Joined);
++        let target = event_id!("$selected");
++        let factory = EventFactory::new()
++            .room(room_id)
++            .sender(user_id!("@peer:test"));
++        let event = factory.text_msg("Selected").event_id(target).into_event();
++        let neighbor = factory
++            .text_msg("Neighbor")
++            .event_id(event_id!("$neighbor"))
++            .into_event();
++        Mock::given(method("GET")).and(path_regex("/context/")).respond_with(
++            ResponseTemplate::new(200).set_body_json(serde_json::json!({
++                "event": event.raw(), "events_after": [neighbor.raw()], "events_before": [], "state": [], "end": "continue",
++            }))
++        ).expect(1).mount(&server).await;
++        let next = factory.text_msg("Next page").event_id(event_id!("$next")).into_event();
++        Mock::given(method("GET")).and(path_regex("/messages$")).respond_with(
++            ResponseTemplate::new(200).set_body_json(serde_json::json!({
++                "start": "continue", "chunk": [next.raw()],
++            }))
++        ).expect(1).mount(&server).await;
++        client
++            .inner
++            .local_search_store
++            .as_ref()
++            .unwrap()
++            .close()
++            .await
++            .unwrap();
++        let mut state = EventFocusedCacheState {
++            room: WeakRoom::new(WeakClient::from_client(&client), room_id.to_owned()),
++            focused_event_id: target.to_owned(),
++            pagination_mode: EventFocusedPaginationMode::Room {
++                hide_thread_events: true,
++            },
++            chunk: EventLinkedChunk::new(),
++            initial_num_context_events: 5,
++            thread_mode: EventFocusThreadMode::Automatic,
++            update_sender: Sender::new(32),
++            linked_chunk_update_sender: Sender::new(32),
++            local_context: None,
++        };
++        let start = state
++            .start_from(5, EventFocusThreadMode::Automatic)
++            .await
++            .unwrap();
++        assert_eq!(
++            start
++                .events
++                .iter()
++                .filter_map(|e| e.event_id())
++                .collect::<Vec<_>>(),
++            [target, event_id!("$neighbor")]
++        );
++        let page = state.paginate_forwards(5).await.unwrap();
++        assert_eq!(page.events.len(), 1);
++        assert_eq!(page.events[0].event_id(), Some(event_id!("$next")));
++        assert!(page.hit_end_of_timeline);
++    }
 +}
 diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches/event_focused/mod.rs
 --- a/src/event_cache/caches/event_focused/mod.rs
@@ -3826,15 +4173,17 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
      /// The room owning this event-focused cache.
      room: WeakRoom,
  
-@@ -175,16 +182,30 @@
+@@ -175,16 +182,32 @@
      /// `/context`.
      async fn reload_impl(&mut self) -> Result<StartFromResult> {
          let room = self.room.get().ok_or(EventCacheError::ClientDropped)?;
 +        #[cfg(feature = "sqlite")]
 +        {
 +            self.local_context = None;
-+            if let Some(result) = self.start_from_local(&room).await? {
-+                return Ok(result);
++            match self.start_from_local(&room).await {
++                Ok(Some(result)) => return Ok(result),
++                Ok(None) => {}
++                Err(_) => tracing::warn!("Local focused history is unavailable; fetching context"),
 +            }
 +        }
          let num_context_events = self.initial_num_context_events;
@@ -3856,12 +4205,12 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
 +            .await?;
  
 +        #[cfg(feature = "sqlite")]
-+        local::retain_network_events(&room, &result.events).await?;
++        local::retain_network_events(&room, &result.events).await;
 +
          // Detect if the focused event is part of a thread.
          let thread_root = match thread_mode {
              EventFocusThreadMode::ForceThread => {
-@@ -229,11 +250,14 @@
+@@ -229,11 +252,14 @@
              // Check if the thread root is included in the response. Start from the
              // beginning, since it's more likely to be around there, in that
              // case.
@@ -3880,7 +4229,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
  
              // Filter events to only include those in the thread.
              let thread_events = result
-@@ -300,8 +324,10 @@
+@@ -300,8 +326,10 @@
  
          // Insert backward gap at the back if we have a token, and the events
          // themselves.
@@ -3893,7 +4242,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
  
          // Insert forward gap at back if we have a token.
          if let Some(next_token) = next_gap_token {
-@@ -314,13 +340,15 @@
+@@ -314,13 +342,15 @@
      fn propagate_changes(&mut self) {
          let updates = self.chunk.store_updates().take();
          if !updates.is_empty() {
@@ -3916,7 +4265,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
          }
      }
  
-@@ -328,7 +356,9 @@
+@@ -328,7 +358,9 @@
      fn notify_subscribers(&mut self, origin: EventsOrigin) {
          let diffs = self.chunk.updates_as_vector_diffs();
          if !diffs.is_empty() {
@@ -3927,7 +4276,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
          }
      }
  
-@@ -349,13 +379,20 @@
+@@ -349,13 +381,20 @@
      /// there are more events to fetch.
      #[instrument(skip(self), fields(room_id = %self.room.room_id()))]
      async fn paginate_backwards(&mut self, num_events: u16) -> Result<PaginationResult> {
@@ -3949,17 +4298,17 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
          };
  
          let token = gap.token;
-@@ -375,6 +412,9 @@
+@@ -375,6 +414,9 @@
          // fetch methods.
          events.reverse();
  
 +        #[cfg(feature = "sqlite")]
-+        local::retain_network_events(&room, &events).await?;
++        local::retain_network_events(&room, &events).await;
 +
          let hit_end = new_token.is_none();
          let new_gap = new_token.map(|t| Gap { token: t });
  
-@@ -384,18 +424,25 @@
+@@ -384,18 +426,25 @@
          };
  
          let events = if hide_thread_events {
@@ -3988,7 +4337,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
      }
  
      /// Fetch events for backward room pagination (returns events and optional
-@@ -461,13 +508,20 @@
+@@ -461,13 +510,20 @@
      /// there are more events to fetch.
      #[instrument(skip(self), fields(room_id = %self.room.room_id()))]
      async fn paginate_forwards(&mut self, num_events: u16) -> Result<PaginationResult> {
@@ -4010,17 +4359,17 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
          };
  
          let token = gap.token;
-@@ -483,6 +537,9 @@
+@@ -483,6 +539,9 @@
              }
          };
  
 +        #[cfg(feature = "sqlite")]
-+        local::retain_network_events(&room, &events).await?;
++        local::retain_network_events(&room, &events).await;
 +
          let hit_end = new_token.is_none();
          let new_gap = new_token.map(|t| Gap { token: t });
  
-@@ -492,18 +549,25 @@
+@@ -492,18 +551,25 @@
          };
  
          let events = if hide_thread_events {
@@ -4049,7 +4398,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
      }
  
      /// Fetch events for forward room pagination.
-@@ -580,6 +644,8 @@
+@@ -580,6 +646,8 @@
                  EventFocusedStateSelector::new(room.room_id().to_owned(), key.clone()),
                  |_store_guard| async {
                      Ok(EventFocusedCacheState {
@@ -4058,7 +4407,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
                          room,
                          focused_event_id: key.focused_event_id,
                          pagination_mode: EventFocusedPaginationMode::Room {
-@@ -595,7 +661,9 @@
+@@ -595,7 +663,9 @@
              )
              .await?;
  
@@ -4069,7 +4418,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
      }
  
      /// Read all current events.
-@@ -605,13 +673,21 @@
+@@ -605,13 +675,21 @@
      pub async fn events(&self) -> Result<Vec<Event>> {
          let state = self.inner.read().await?;
  
@@ -4093,7 +4442,7 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
          let recv = state.update_sender.subscribe();
          Ok((events, recv))
      }
-@@ -635,19 +711,31 @@
+@@ -635,19 +713,31 @@
          num_context_events: u16,
          thread_mode: EventFocusThreadMode,
      ) -> Result<StartFromResult> {
@@ -4128,10 +4477,33 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
      }
  
      /// Get the thread root event ID if this linked chunk is in thread mode.
+diff -ruN a/src/event_cache/caches/mod.rs b/src/event_cache/caches/mod.rs
+--- a/src/event_cache/caches/mod.rs
++++ b/src/event_cache/caches/mod.rs
+@@ -358,6 +358,14 @@
+                 .await?
+             };
+ 
++            #[cfg(feature = "sqlite")]
++            let timeline_and_read_receipts_for_threads = {
++                let mut threads = timeline_and_read_receipts_for_threads;
++                if let Some(owner) = room.weak_room().get() {
++                    aggregator::project_unthreaded_receipts(&owner, &original_ephemeral, &mut threads).await?;
++                }
++                threads
++            };
+             for (thread_id, (timeline, read_receipts)) in timeline_and_read_receipts_for_threads {
+                 // Update the thread summary if and only if there are new events.
+                 let update_thread_summary = timeline.events.is_empty().not();
 diff -ruN a/src/event_cache/caches/pagination.rs b/src/event_cache/caches/pagination.rs
 --- a/src/event_cache/caches/pagination.rs
 +++ b/src/event_cache/caches/pagination.rs
-@@ -17,7 +17,6 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2026 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -17,7 +18,6 @@
  use std::{pin::Pin, sync::Arc, time::Duration};
  
  use eyeball::{ObservableWriteGuard, SharedObservable};
@@ -4139,7 +4511,7 @@ diff -ruN a/src/event_cache/caches/pagination.rs b/src/event_cache/caches/pagina
  use futures_util::{
      FutureExt as _,
      future::{Either, Shared, ready},
-@@ -259,14 +258,12 @@
+@@ -259,14 +259,12 @@
  
                  LoadMoreEventsBackwardsOutcome::Events {
                      events,
@@ -4154,7 +4526,7 @@ diff -ruN a/src/event_cache/caches/pagination.rs b/src/event_cache/caches/pagina
                                  reached_start,
                              )
                              .await,
-@@ -361,7 +358,6 @@
+@@ -361,7 +359,6 @@
      fn conclude_backwards_pagination_from_disk(
          &self,
          events: Vec<Event>,
@@ -4162,13 +4534,158 @@ diff -ruN a/src/event_cache/caches/pagination.rs b/src/event_cache/caches/pagina
          reached_start: bool,
      ) -> impl Future<Output = BackPaginationOutcome> + SendOutsideWasm;
  
-@@ -442,5 +438,5 @@
+@@ -442,5 +439,5 @@
      StartOfTimeline,
  
      /// Events have been inserted.
 -    Events { events: Vec<Event>, timeline_event_diffs: Vec<VectorDiff<Event>>, reached_start: bool },
 +    Events { events: Vec<Event>, reached_start: bool },
  }
+diff -ruN a/src/event_cache/caches/read_receipts.rs b/src/event_cache/caches/read_receipts.rs
+--- a/src/event_cache/caches/read_receipts.rs
++++ b/src/event_cache/caches/read_receipts.rs
+@@ -280,11 +280,11 @@
+     fn receipt_thread_matches(&self, receipt_thread: &ReceiptThread) -> bool;
+ 
+     /// Find the receipt event for a specific user in the store.
+-    async fn stored_receipt_event_for_user(
++    async fn stored_receipt_events_for_user(
+         &self,
+         user_id: &UserId,
+         receipt_type: ReceiptType,
+-    ) -> Option<(OwnedEventId, Receipt)>;
++    ) -> Vec<(OwnedEventId, Receipt)>;
+ }
+ 
+ /// Type to filter room events that are candidates for read receipts.
+@@ -328,32 +328,22 @@
+         matches!(receipt_thread, ReceiptThread::Unthreaded | ReceiptThread::Main)
+     }
+ 
+-    async fn stored_receipt_event_for_user(
++    async fn stored_receipt_events_for_user(
+         &self,
+         user_id: &UserId,
+         receipt_type: ReceiptType,
+-    ) -> Option<(OwnedEventId, Receipt)> {
+-        // We want to prioritize an `Unthreaded` receipt over a `Main`-threaded one, for
+-        // better compatibility with thread-unaware clients.
+-        for receipt_thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
+-            let receipt_event = self
+-                .state_store
+-                .get_user_room_receipt_event(
+-                    self.room_id,
+-                    receipt_type.clone(),
+-                    &receipt_thread,
+-                    user_id,
+-                )
+-                .await
+-                .ok()
+-                .flatten();
+-
+-            if receipt_event.is_some() {
+-                return receipt_event;
++    ) -> Vec<(OwnedEventId, Receipt)> {
++        // A thread-aware and a legacy client can write independent frontiers.
++        // Retrieve both so that their actual event order decides which is newer.
++        let mut candidates = Vec::new();
++        for scope in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
++            if let Ok(Some(receipt)) = self.state_store
++                .get_user_room_receipt_event(self.room_id, receipt_type.clone(), &scope, user_id)
++                .await {
++                candidates.push(receipt);
+             }
+         }
+-
+-        None
++        candidates
+     }
+ }
+ 
+@@ -383,11 +373,8 @@
+         self.room_id
+     }
+ 
+-    fn filter(&self, _event: &TimelineEvent) -> bool {
+-        // This type is built from a `ThreadEventCacheState`. The thread event cache
+-        // contains all in-thread events for this particular thread. No need to filter
+-        // them.
+-        true
++    fn filter(&self, event: &TimelineEvent) -> bool {
++        is_thread_receipt_position(event.raw(), self.thread_id)
+     }
+ 
+     fn receipt_thread_matches(&self, receipt_thread: &ReceiptThread) -> bool {
+@@ -397,11 +384,11 @@
+         )
+     }
+ 
+-    async fn stored_receipt_event_for_user(
++    async fn stored_receipt_events_for_user(
+         &self,
+         user_id: &UserId,
+         receipt_type: ReceiptType,
+-    ) -> Option<(OwnedEventId, Receipt)> {
++    ) -> Vec<(OwnedEventId, Receipt)> {
+         self.state_store
+             .get_user_room_receipt_event(
+                 self.room_id,
+@@ -411,10 +398,17 @@
+             )
+             .await
+             .ok()
+-            .flatten()
++            .flatten().into_iter().collect()
+     }
+ }
+ 
++// Modified by Bloat: the thread cache also stores edits, poll endings and other
++// aggregations. Only the root and actual replies are readable thread positions.
++fn is_thread_receipt_position(event: &Raw<AnySyncTimelineEvent>, root: &EventId) -> bool {
++    extract_thread_root(event).as_deref() == Some(root)
++        || event.get_field::<OwnedEventId>("event_id").ok().flatten().as_deref() == Some(root)
++}
++
+ /// The receipt types we look for, in order of priority (the first ones are more
+ /// likely to be ahead in the timeline, so we look for them first).
+ const ALL_RECEIPT_TYPES: [ReceiptType; 2] = [ReceiptType::ReadPrivate, ReceiptType::Read];
+@@ -535,9 +529,7 @@
+     T: EventFilter,
+ {
+     for receipt_type in ALL_RECEIPT_TYPES {
+-        if let Some((event_id, _receipt)) =
+-            event_filter.stored_receipt_event_for_user(user_id, receipt_type).await
+-        {
++        for (event_id, _receipt) in event_filter.stored_receipt_events_for_user(user_id, receipt_type).await {
+             trace!(%event_id, "Found a dormant receipt in the store");
+ 
+             if read_receipts.latest_active.is_none() {
+@@ -789,6 +781,25 @@
+         assert!(stop_on_event_ids(HashSet::new())(&outcome).is_continue());
+     }
+ 
++    #[test]
++    fn test_thread_receipt_positions_exclude_aggregations() {
++        use ruma::{events::AnySyncTimelineEvent, serde::Raw};
++        use serde_json::json;
++
++        let root = event_id!("$poll");
++        for (id, ty, relation, target, expected) in [
++            ("$poll", "m.poll.start", "", "", true),
++            ("$reply", "m.room.message", "m.thread", "$poll", true),
++            ("$another", "m.room.message", "m.thread", "$other", false),
++            ("$closed", "m.poll.end", "m.reference", "$poll", false),
++            ("$encrypted", "m.room.encrypted", "m.reference", "$poll", false),
++        ] {
++            let event: Raw<AnySyncTimelineEvent> = serde_json::from_value(json!({
++                "event_id": id, "type": ty, "content": {"m.relates_to": {"rel_type": relation, "event_id": target}}
++            })).unwrap();
++            assert_eq!(super::is_thread_receipt_position(&event, root), expected, "{id}");
++        }
++    }
+     #[test]
+     fn test_room_message_marks_as_unread() {
+         let user_id = user_id!("@alice:example.org");
 diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod.rs
 --- a/src/event_cache/caches/room/mod.rs
 +++ b/src/event_cache/caches/room/mod.rs
@@ -4419,7 +4936,12 @@ diff -ruN a/src/event_cache/caches/room/mod.rs b/src/event_cache/caches/room/mod
 diff -ruN a/src/event_cache/caches/room/pagination.rs b/src/event_cache/caches/room/pagination.rs
 --- a/src/event_cache/caches/room/pagination.rs
 +++ b/src/event_cache/caches/room/pagination.rs
-@@ -25,7 +25,6 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2024 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -25,7 +26,6 @@
  };
  
  use eyeball::{SharedObservable, Subscriber};
@@ -4427,7 +4949,7 @@ diff -ruN a/src/event_cache/caches/room/pagination.rs b/src/event_cache/caches/r
  use futures_core::{Stream, ready};
  use matrix_sdk_base::{
      event_cache::{Event, Gap},
-@@ -263,9 +262,17 @@
+@@ -263,9 +263,17 @@
              ChunkContent::Items(events) => {
                  trace!(?reached_start, "reloaded chunk from disk ({} items)", events.len());
  
@@ -4446,7 +4968,7 @@ diff -ruN a/src/event_cache/caches/room/pagination.rs b/src/event_cache/caches/r
                      reached_start,
                  }
              }
-@@ -306,19 +313,8 @@
+@@ -306,19 +314,8 @@
      async fn conclude_backwards_pagination_from_disk(
          &self,
          events: Vec<Event>,
@@ -4469,7 +4991,12 @@ diff -ruN a/src/event_cache/caches/room/pagination.rs b/src/event_cache/caches/r
 diff -ruN a/src/event_cache/caches/thread/pagination.rs b/src/event_cache/caches/thread/pagination.rs
 --- a/src/event_cache/caches/thread/pagination.rs
 +++ b/src/event_cache/caches/thread/pagination.rs
-@@ -15,7 +15,6 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2026 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -15,7 +16,6 @@
  use std::{fmt, sync::Arc};
  
  use eyeball::SharedObservable;
@@ -4477,7 +5004,7 @@ diff -ruN a/src/event_cache/caches/thread/pagination.rs b/src/event_cache/caches
  use matrix_sdk_base::{
      event_cache::{Event, Gap},
      linked_chunk::{ChunkContent, LinkedChunkId, Update},
-@@ -209,9 +208,17 @@
+@@ -209,9 +209,17 @@
              ChunkContent::Items(events) => {
                  trace!(?reached_start, "reloaded chunk from disk ({} items)", events.len());
  
@@ -4496,7 +5023,7 @@ diff -ruN a/src/event_cache/caches/thread/pagination.rs b/src/event_cache/caches
                      reached_start,
                  }
              }
-@@ -257,19 +264,8 @@
+@@ -257,19 +265,8 @@
      async fn conclude_backwards_pagination_from_disk(
          &self,
          events: Vec<Event>,
@@ -4519,7 +5046,12 @@ diff -ruN a/src/event_cache/caches/thread/pagination.rs b/src/event_cache/caches
 diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
 --- a/src/event_cache/mod.rs
 +++ b/src/event_cache/mod.rs
-@@ -789,7 +789,7 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2024 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -789,7 +790,7 @@
  
  #[cfg(test)]
  mod tests {
@@ -4528,7 +5060,7 @@ diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
  
      use assert_matches::assert_matches;
      use futures_util::FutureExt as _;
-@@ -798,16 +798,11 @@
+@@ -798,16 +799,11 @@
          linked_chunk::{ChunkIdentifier, LinkedChunkId, Position, Update},
          sync::{JoinedRoomUpdate, RoomUpdates, Timeline},
      };
@@ -4547,7 +5079,7 @@ diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
  
      #[async_test]
      async fn test_must_explicitly_subscribe() {
-@@ -1096,7 +1091,16 @@
+@@ -1096,7 +1092,16 @@
      #[cfg(not(target_family = "wasm"))]
      #[async_test]
      async fn test_no_refcycle_event_cache_tasks() {
@@ -4568,7 +5100,12 @@ diff -ruN a/src/event_cache/mod.rs b/src/event_cache/mod.rs
 diff -ruN a/src/http_client/mod.rs b/src/http_client/mod.rs
 --- a/src/http_client/mod.rs
 +++ b/src/http_client/mod.rs
-@@ -83,6 +83,51 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2020 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -83,6 +84,51 @@
  }
  
  impl HttpClient {
@@ -4620,7 +5157,7 @@ diff -ruN a/src/http_client/mod.rs b/src/http_client/mod.rs
      pub(crate) fn new(inner: reqwest::Client, request_config: RequestConfig) -> Self {
          HttpClient {
              inner,
-@@ -172,14 +217,17 @@
+@@ -172,14 +218,17 @@
              // Erase the query parameters for the sake of secrecy (in case a token is
              // present).
              if let Some(path_and_query) = &mut uri_parts.path_and_query {
@@ -4641,7 +5178,7 @@ diff -ruN a/src/http_client/mod.rs b/src/http_client/mod.rs
  
              // POST, PUT, PATCH are the only methods that are reasonably used
              // in conjunction with request bodies
-@@ -207,7 +255,13 @@
+@@ -207,7 +256,13 @@
  
          async move {
              let request = self
@@ -4656,7 +5193,7 @@ diff -ruN a/src/http_client/mod.rs b/src/http_client/mod.rs
                  .map_err(HttpError::IntoHttp)?;
              record_request_uri_and_size(&request);
  
-@@ -246,7 +300,9 @@
+@@ -246,7 +301,9 @@
      let status = response.status();
  
      let mut http_builder = http::Response::builder().status(status);
@@ -4667,7 +5204,7 @@ diff -ruN a/src/http_client/mod.rs b/src/http_client/mod.rs
  
      for (k, v) in response.headers_mut().drain() {
          if let Some(key) = k {
-@@ -256,7 +312,9 @@
+@@ -256,7 +313,9 @@
  
      let body = response.bytes().await?;
  
@@ -4678,7 +5215,7 @@ diff -ruN a/src/http_client/mod.rs b/src/http_client/mod.rs
  }
  
  /// Marker trait to identify the authentication schemes that the
-@@ -345,8 +403,9 @@
+@@ -345,8 +404,9 @@
                  // If we're skipping auth we might not get all the supported features, so just
                  // fetch the versions and don't cache them.
                  let request_config = RequestConfig::default().retry_limit(5).skip_auth();
@@ -4690,7 +5227,7 @@ diff -ruN a/src/http_client/mod.rs b/src/http_client/mod.rs
  
                  response.as_supported_versions()
              };
-@@ -468,7 +527,11 @@
+@@ -468,7 +528,11 @@
          // give it some time to issue the requests
          tokio::time::sleep(Duration::from_secs(1)).await;
  
@@ -5366,7 +5903,12 @@ diff -ruN a/src/media/chunked.rs b/src/media/chunked.rs
 diff -ruN a/src/media.rs b/src/media.rs
 --- a/src/media.rs
 +++ b/src/media.rs
-@@ -15,6 +15,13 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2021 Kévin Commaille
+ // Copyright 2022 The Matrix.org Foundation C.I.C.
+ //
+@@ -15,6 +16,13 @@
  
  //! High-level media API.
  
@@ -5380,7 +5922,7 @@ diff -ruN a/src/media.rs b/src/media.rs
  #[cfg(feature = "e2e-encryption")]
  use std::io::Read;
  use std::{fmt, time::Duration};
-@@ -93,7 +100,10 @@
+@@ -93,7 +101,10 @@
      pub fn persist(self, path: &Path) -> Result<File, PersistError> {
          self.file.persist(path).map_err(|e| PersistError {
              error: e.error,
@@ -5392,7 +5934,7 @@ diff -ruN a/src/media.rs b/src/media.rs
          })
      }
  }
-@@ -217,14 +227,19 @@
+@@ -217,14 +228,19 @@
          request_config: Option<RequestConfig>,
      ) -> SendMediaUploadRequest {
          let request_config = request_config.unwrap_or_else(|| {
@@ -5414,7 +5956,7 @@ diff -ruN a/src/media.rs b/src/media.rs
          SendMediaUploadRequest::new(request)
      }
  
-@@ -307,7 +322,12 @@
+@@ -307,7 +323,12 @@
  
          let request_config = self.client.request_config().timeout(timeout);
  
@@ -5428,7 +5970,7 @@ diff -ruN a/src/media.rs b/src/media.rs
              match err.client_api_error_kind() {
                  Some(ErrorKind::CannotOverwriteMedia) => {
                      Err(Error::Media(MediaError::CannotOverwriteMedia))
-@@ -375,47 +395,53 @@
+@@ -375,47 +396,53 @@
              (None, false)
          };
  
@@ -5517,7 +6059,7 @@ diff -ruN a/src/media.rs b/src/media.rs
      }
  
      /// Get a media file's content.
-@@ -444,22 +470,34 @@
+@@ -444,22 +471,34 @@
                  format: MediaFormat::File,
              };
  
@@ -5559,7 +6101,7 @@ diff -ruN a/src/media.rs b/src/media.rs
          {
              return Ok(content);
          }
-@@ -491,7 +529,13 @@
+@@ -491,7 +530,13 @@
      ///
      /// * `request` - The `MediaRequest` of the content.
      pub async fn remove_media_content(&self, request: &MediaRequestParameters) -> Result<()> {
@@ -5574,7 +6116,7 @@ diff -ruN a/src/media.rs b/src/media.rs
      }
  
      /// Delete all the media content corresponding to the given
-@@ -501,7 +545,13 @@
+@@ -501,7 +546,13 @@
      ///
      /// * `uri` - The `MxcUri` of the files.
      pub async fn remove_media_content_for_uri(&self, uri: &MxcUri) -> Result<()> {
@@ -5589,7 +6131,7 @@ diff -ruN a/src/media.rs b/src/media.rs
      }
  
      /// Get the file of the given media event content.
-@@ -524,10 +574,15 @@
+@@ -524,10 +575,15 @@
          event_content: &impl MediaEventContent,
          use_cache: bool,
      ) -> Result<Option<Vec<u8>>> {
@@ -5607,7 +6149,7 @@ diff -ruN a/src/media.rs b/src/media.rs
                  use_cache,
              )
              .await?;
-@@ -578,10 +633,15 @@
+@@ -578,10 +634,15 @@
          settings: MediaThumbnailSettings,
          use_cache: bool,
      ) -> Result<Option<Vec<u8>>> {
@@ -5625,7 +6167,7 @@ diff -ruN a/src/media.rs b/src/media.rs
                  use_cache,
              )
              .await?;
-@@ -708,13 +768,23 @@
+@@ -708,13 +769,23 @@
      ///
      /// * `policy` - The `MediaRetentionPolicy` to use.
      pub async fn set_media_retention_policy(&self, policy: MediaRetentionPolicy) -> Result<()> {
@@ -5651,7 +6193,7 @@ diff -ruN a/src/media.rs b/src/media.rs
      }
  
      /// Clean up the media cache with the current [`MediaRetentionPolicy`].
-@@ -736,7 +806,9 @@
+@@ -736,7 +807,9 @@
          let upload_thumbnail = self.upload_thumbnail(thumbnail, send_progress.clone());
  
          let upload_attachment = async move {
@@ -5662,7 +6204,7 @@ diff -ruN a/src/media.rs b/src/media.rs
          };
  
          let (thumbnail, response) = try_join(upload_thumbnail, upload_attachment).await?;
-@@ -795,7 +867,8 @@
+@@ -795,7 +868,8 @@
              MediaSource::Encrypted(file) => &file.url,
          };
  
@@ -5672,7 +6214,7 @@ diff -ruN a/src/media.rs b/src/media.rs
      }
  }
  
-@@ -828,11 +901,19 @@
+@@ -828,11 +902,19 @@
                      let content = if use_auth {
                          let request =
                              authenticated_media::get_content::v1::Request::from_uri(&file.url)?;
@@ -5694,7 +6236,7 @@ diff -ruN a/src/media.rs b/src/media.rs
                      };
  
                      #[cfg(feature = "e2e-encryption")]
-@@ -868,7 +949,11 @@
+@@ -868,7 +950,11 @@
                              request.method = Some(settings.method.clone());
                              request.animated = Some(settings.animated);
  
@@ -5707,7 +6249,7 @@ diff -ruN a/src/media.rs b/src/media.rs
                          } else {
                              #[allow(deprecated)]
                              let request = {
-@@ -883,15 +968,27 @@
+@@ -883,15 +969,27 @@
                                  request
                              };
  
@@ -6019,6 +6561,15 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      future::IntoFuture,
      ops::Not,
      str::FromStr as _,
+@@ -158,7 +159,7 @@
+     event_cache::store::EventCacheStoreError,
+     media::{MediaRequestParameters, store::MediaStoreError},
+     store::{
+-        ChildTransactionId, DependentQueuedRequest, DependentQueuedRequestKind, DynStateStore,
++        ChildTransactionId, DependentQueuedRequest, DependentQueuedRequestKind,
+         FinishUploadThumbnailInfo, QueueWedgeError, QueuedRequest, QueuedRequestKind,
+         SentMediaInfo, SentRequestKey, SerializableEventContent,
+     },
 @@ -194,6 +195,14 @@
  mod progress;
  mod upload;
@@ -6641,7 +7192,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  )
                  .await?;
  
-@@ -1705,18 +1877,8 @@
+@@ -1705,35 +1877,104 @@
          // There's only a single media to be sent, so it has at most one thumbnail.
          let thumbnail_file_sizes = vec![thumbnail.as_ref().map(|t| t.file_size)];
  
@@ -6656,39 +7207,124 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
 -                thumbnail,
 -            )
 -            .await?;
--
-+        // Persist the dependency before its runnable upload.
-+        let thumbnail_info = thumbnail.as_ref().map(|t| t.finish_upload_thumbnail_info.clone());
-         // Push the dependent request for the event itself.
-         store
-             .save_dependent_queued_request(
-@@ -1732,8 +1894,24 @@
-                 },
-             )
-             .await?;
-+        if let Err(error) = self
-+            .push_thumbnail_and_media_uploads(
-+                store,
-+                &content_type,
-+                send_event_txn.clone(),
-+                created_at,
-+                upload_file_txn.clone(),
-+                file_media_request,
-+                thumbnail,
-+            )
-+            .await {
-+            store.remove_dependent_queued_request(&self.room_id, &send_event_txn.into()).await?;
-+            return Err(error);
++        let thumbnail_info = thumbnail
++            .as_ref()
++            .map(|t| t.finish_upload_thumbnail_info.clone());
++        let mut dependents = vec![(
++            upload_file_txn.clone(),
++            send_event_txn.clone().into(),
++            DependentQueuedRequestKind::FinishUpload {
++                local_echo: Box::new(event),
++                file_upload: upload_file_txn.clone(),
++                thumbnail_info,
++                extra_content,
++            },
++        )];
++        let (upload_id, content_type, cache_key) = match thumbnail {
++            Some(thumbnail) => {
++                let thumbnail_id = thumbnail.finish_upload_thumbnail_info.txn;
++                dependents.push((
++                    thumbnail_id.clone(),
++                    upload_file_txn.into(),
++                    DependentQueuedRequestKind::UploadFileOrThumbnail {
++                        content_type: content_type.to_string(),
++                        cache_key: file_media_request,
++                        related_to: send_event_txn.clone(),
++                        parent_is_thumbnail_upload: true,
++                    },
++                ));
++                (
++                    thumbnail_id,
++                    thumbnail.content_type,
++                    thumbnail.media_request_parameters,
++                )
++            }
++            None => (upload_file_txn, content_type, file_media_request),
++        };
++        let runnable = QueuedRequestKind::MediaUpload {
++            content_type: content_type.to_string(),
++            cache_key,
++            thumbnail_source: None,
++            related_to: send_event_txn.clone(),
++            #[cfg(feature = "unstable-msc4274")]
++            accumulated: vec![],
++        };
+ 
+-        // Push the dependent request for the event itself.
+-        store
+-            .save_dependent_queued_request(
+-                &self.room_id,
+-                &upload_file_txn,
+-                send_event_txn.clone().into(),
+-                created_at,
+-                DependentQueuedRequestKind::FinishUpload {
+-                    local_echo: Box::new(event),
+-                    file_upload: upload_file_txn.clone(),
+-                    thumbnail_info,
+-                    extra_content,
+-                },
+-            )
+-            .await?;
++        #[cfg(feature = "sqlite")]
++        if let Some(sqlite) = &client.inner.local_state_store {
++            sqlite
++                .save_media_upload_chain(
++                    &self.room_id,
++                    created_at,
++                    Self::LOW_PRIORITY,
++                    (upload_id, runnable),
++                    dependents,
++                )
++                .await
++                .map_err(StoreError::from)?;
++            self.thumbnail_file_sizes
++                .lock()
++                .insert(send_event_txn, thumbnail_file_sizes);
++            return Ok(());
 +        }
  
 -        self.thumbnail_file_sizes.lock().insert(send_event_txn, thumbnail_file_sizes);
++        // Custom stores implement the upstream single-request interface.
++        let mut saved = Vec::with_capacity(dependents.len());
++        let result = async {
++            for (parent, child, content) in dependents {
++                store
++                    .save_dependent_queued_request(
++                        &self.room_id,
++                        &parent,
++                        child.clone(),
++                        created_at,
++                        content,
++                    )
++                    .await?;
++                saved.push(child);
++            }
++            store
++                .save_send_queue_request(
++                    &self.room_id,
++                    upload_id,
++                    created_at,
++                    runnable,
++                    Self::LOW_PRIORITY,
++                )
++                .await
++        }
++        .await;
++        if let Err(error) = result {
++            for child in saved {
++                store
++                    .remove_dependent_queued_request(&self.room_id, &child)
++                    .await?;
++            }
++            return Err(error.into());
++        }
 +        self.thumbnail_file_sizes
 +            .lock()
 +            .insert(send_event_txn, thumbnail_file_sizes);
  
          Ok(())
      }
-@@ -1761,8 +1939,12 @@
+@@ -1761,8 +2002,12 @@
              return Ok(());
          };
  
@@ -6703,7 +7339,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          let thumbnail_info = self
              .push_thumbnail_and_media_uploads(
-@@ -1776,8 +1958,10 @@
+@@ -1776,8 +2021,10 @@
              )
              .await?;
  
@@ -6716,7 +7352,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          thumbnail_file_sizes.push(thumbnail.as_ref().map(|t| t.file_size));
  
          let mut last_upload_file_txn = upload_file_txn.clone();
-@@ -1863,7 +2047,9 @@
+@@ -1863,7 +2110,9 @@
              )
              .await?;
  
@@ -6727,7 +7363,19 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
          Ok(())
      }
-@@ -1893,8 +2079,24 @@
+@@ -1874,9 +2123,10 @@
+     /// the media itself. Otherwise, pushes a
+     /// [`QueuedRequestKind::MediaUpload`] to upload the media directly.
+     #[allow(clippy::too_many_arguments)]
++    #[cfg(feature = "unstable-msc4274")]
+     async fn push_thumbnail_and_media_uploads(
+         &self,
+-        store: &DynStateStore,
++        store: &matrix_sdk_base::store::DynStateStore,
+         content_type: &Mime,
+         send_event_txn: OwnedTransactionId,
+         created_at: MilliSecondsSinceUnixEpoch,
+@@ -1893,8 +2143,24 @@
          {
              let upload_thumbnail_txn = thumbnail_info.txn.clone();
  
@@ -6753,7 +7401,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  .save_send_queue_request(
                      &self.room_id,
                      upload_thumbnail_txn.clone(),
-@@ -1909,24 +2111,11 @@
+@@ -1909,24 +2175,11 @@
                      },
                      Self::LOW_PRIORITY,
                  )
@@ -6782,7 +7430,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              Ok(Some(thumbnail_info))
          } else {
              // Save the file upload as its own request, not a dependent one.
-@@ -1966,7 +2155,10 @@
+@@ -1966,7 +2219,10 @@
          let requests = store.load_send_queue_requests(&self.room_id).await?;
  
          // If the target event has been already sent, abort immediately.
@@ -6794,7 +7442,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              // We didn't find it as a queued request; try to find it as a dependent queued
              // request.
              let dependent_requests = store.load_dependent_queued_requests(&self.room_id).await?;
-@@ -2007,20 +2199,40 @@
+@@ -2007,20 +2263,40 @@
  
          let queued_requests = store.load_send_queue_requests(&self.room_id).await?;
  
@@ -6838,7 +7486,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              Some(LocalEcho {
                  transaction_id: queued.transaction_id.clone(),
                  content: match queued.kind {
-@@ -2056,10 +2268,13 @@
+@@ -2056,10 +2332,13 @@
              })
          });
  
@@ -6856,7 +7504,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  DependentQueuedRequestKind::EditEvent { .. }
                  | DependentQueuedRequestKind::RedactEvent
                  | DependentQueuedRequestKind::RedactEventWithReason { .. } => {
-@@ -2123,7 +2338,10 @@
+@@ -2123,7 +2402,10 @@
                  }
  
                  #[cfg(feature = "unstable-msc4274")]
@@ -6868,7 +7516,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                      // Materialize as an event local echo.
                      self.create_gallery_local_echo(
                          dep.own_transaction_id,
-@@ -2153,7 +2371,9 @@
+@@ -2153,7 +2435,9 @@
          // If any of the uploads wedged, the gallery event is wedged too.
          let send_error = item_infos.iter().find_map(|i| {
              media_upload_errors.remove(&i.file_upload).or_else(|| {
@@ -6879,7 +7527,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              })
          });
  
-@@ -2411,7 +2631,10 @@
+@@ -2411,7 +2695,10 @@
              }
  
              #[cfg(feature = "unstable-msc4274")]
@@ -6891,7 +7539,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  let Some(parent_key) = parent_key else {
                      // Not finished yet, we should retry later => false.
                      return Ok(false);
-@@ -2477,7 +2700,10 @@
+@@ -2477,7 +2764,10 @@
          for dependent in canonicalized_dependent_requests {
              let dependent_id = dependent.own_transaction_id.clone();
  
@@ -6903,7 +7551,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
                  Ok(should_remove) => {
                      if should_remove {
                          // The dependent request has been successfully applied, forget about it.
-@@ -2820,7 +3046,12 @@
+@@ -2820,7 +3110,12 @@
          transaction_id: OwnedTransactionId,
          created_at: MilliSecondsSinceUnixEpoch,
      ) -> Self {
@@ -6917,7 +7565,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      fn nyi_for_uploads(&self) -> Result<(), RoomSendQueueStorageError> {
-@@ -2864,9 +3095,10 @@
+@@ -2864,9 +3159,10 @@
                  self.room.inner.notifier.notify_one();
  
                  // Propagate a cancelled update.
@@ -6931,7 +7579,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
                  return Ok(true);
              }
-@@ -2883,9 +3115,10 @@
+@@ -2883,9 +3179,10 @@
              self.room.inner.notifier.notify_one();
  
              // Propagate a cancelled update too.
@@ -6945,7 +7593,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -2909,17 +3142,24 @@
+@@ -2909,17 +3206,24 @@
  
          let serializable = SerializableEventContent::from_raw(new_content, event_type);
  
@@ -6975,7 +7623,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -2969,10 +3209,11 @@
+@@ -2969,10 +3273,11 @@
                  .map_err(RoomSendQueueStorageError::JsonSerialization)?;
  
              // Propagate a replaced update too.
@@ -6991,7 +7639,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -3004,7 +3245,10 @@
+@@ -3004,7 +3309,10 @@
                  .map_err(RoomSendQueueError::StorageError)?;
  
              if let Some(txn) = &handles.upload_thumbnail_txn {
@@ -7003,7 +7651,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
              }
          }
  
-@@ -3030,8 +3274,12 @@
+@@ -3030,8 +3338,12 @@
          trace!("received an intent to react");
  
          let created_at = MilliSecondsSinceUnixEpoch::now();
@@ -7018,7 +7666,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          {
              trace!("successfully queued react");
  
-@@ -3044,16 +3292,17 @@
+@@ -3044,16 +3356,17 @@
                  transaction_id: reaction_txn_id.clone(),
              };
  
@@ -7046,7 +7694,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(Some(send_handle))
          } else {
-@@ -3076,7 +3325,10 @@
+@@ -3076,7 +3389,10 @@
      /// Creates a new [`SendReactionHandle`].
      #[cfg(test)]
      pub(crate) fn new(room: RoomSendQueue, transaction_id: ChildTransactionId) -> Self {
@@ -7058,7 +7706,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      /// Abort the sending of the reaction.
-@@ -3084,13 +3336,20 @@
+@@ -3084,13 +3400,20 @@
      /// Will return true if the reaction could be aborted, false if it's been
      /// sent (and there's no matching local echo anymore).
      pub async fn abort(&self) -> Result<bool, RoomSendQueueStorageError> {
@@ -7083,7 +7731,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              return Ok(true);
          }
-@@ -3128,7 +3387,10 @@
+@@ -3128,7 +3451,10 @@
      /// Creates a new [`SendRedactionHandle`].
      #[cfg(test)]
      pub(crate) fn new(room: RoomSendQueue, transaction_id: OwnedTransactionId) -> Self {
@@ -7095,7 +7743,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      }
  
      /// Abort the sending of the redaction.
-@@ -3147,9 +3409,10 @@
+@@ -3147,9 +3473,10 @@
              self.room.inner.notifier.notify_one();
  
              // Propagate a cancelled update too.
@@ -7109,7 +7757,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  
              Ok(true)
          } else {
-@@ -3217,7 +3480,10 @@
+@@ -3217,7 +3544,10 @@
          }
      }
  
@@ -7121,7 +7769,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
  }
  
  #[cfg(all(test, not(target_family = "wasm")))]
-@@ -3239,6 +3505,134 @@
+@@ -3239,6 +3569,134 @@
      use super::canonicalize_dependent_requests;
      use crate::{client::WeakClient, test_utils::logged_in_client};
  
@@ -7256,7 +7904,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
      #[test]
      fn test_canonicalize_dependent_events_created_at() {
          // Test to ensure the created_at field is being serialized and retrieved
-@@ -3385,7 +3779,10 @@
+@@ -3385,7 +3843,10 @@
          let res = canonicalize_dependent_requests(&inputs);
  
          assert_eq!(res.len(), 1);
@@ -7268,7 +7916,7 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
          assert_eq!(res[0].parent_transaction_id, txn);
      }
  
-@@ -3481,7 +3878,9 @@
+@@ -3481,7 +3942,9 @@
          let react_id = ChildTransactionId::new();
          let react = DependentQueuedRequest {
              own_transaction_id: react_id.clone(),
@@ -7282,7 +7930,12 @@ diff -ruN a/src/send_queue/mod.rs b/src/send_queue/mod.rs
 diff -ruN a/src/send_queue/progress.rs b/src/send_queue/progress.rs
 --- a/src/send_queue/progress.rs
 +++ b/src/send_queue/progress.rs
-@@ -94,18 +94,22 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2024 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -94,18 +95,22 @@
          };
  
          // Get the size of the file being uploaded from the event cache.
@@ -7317,7 +7970,12 @@ diff -ruN a/src/send_queue/progress.rs b/src/send_queue/progress.rs
 diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
 --- a/src/send_queue/upload.rs
 +++ b/src/send_queue/upload.rs
-@@ -126,7 +126,10 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2024 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -126,7 +127,10 @@
          match itemtype {
              GalleryItemType::Audio(event) => match sent.get(&event.source.unique_key()) {
                  Some(sent) => event.source = sent.file.clone(),
@@ -7329,7 +7987,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              },
              GalleryItemType::File(event) => match sent.get(&event.source.unique_key()) {
                  Some(sent) => {
-@@ -135,7 +138,10 @@
+@@ -135,7 +139,10 @@
                          info.thumbnail_source = sent.thumbnail.clone();
                      }
                  }
@@ -7341,7 +7999,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              },
              GalleryItemType::Image(event) => match sent.get(&event.source.unique_key()) {
                  Some(sent) => {
-@@ -144,7 +150,10 @@
+@@ -144,7 +151,10 @@
                          info.thumbnail_source = sent.thumbnail.clone();
                      }
                  }
@@ -7353,7 +8011,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              },
              GalleryItemType::Video(event) => match sent.get(&event.source.unique_key()) {
                  Some(sent) => {
-@@ -153,7 +162,10 @@
+@@ -153,7 +163,10 @@
                          info.thumbnail_source = sent.thumbnail.clone();
                      }
                  }
@@ -7365,7 +8023,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              },
  
              _ => {
-@@ -195,12 +207,126 @@
+@@ -195,12 +208,126 @@
      /// and can be retrieved at any time, by calling
      /// [`Media::get_media_content()`] with the `MediaSource` that can be found
      /// in the local or remote echo, and using a `MediaFormat::File`.
@@ -7493,7 +8151,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
          mut config: AttachmentConfig,
      ) -> Result<SendHandle, RoomSendQueueError> {
          let Some(room) = self.inner.room.get() else {
-@@ -213,17 +339,63 @@
+@@ -213,17 +340,63 @@
  
          let filename = filename.into();
          let extra_content = config.extra_content.take();
@@ -7563,7 +8221,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
          // Create the content for the media event.
          let event_content = room
-@@ -266,7 +438,10 @@
+@@ -266,7 +439,10 @@
          let send_handle = SendHandle {
              room: self.clone(),
              transaction_id: send_event_txn.clone().into(),
@@ -7575,7 +8233,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              created_at,
          };
  
-@@ -323,8 +498,10 @@
+@@ -323,8 +499,10 @@
              return Err(RoomSendQueueError::EmptyGallery);
          }
  
@@ -7588,7 +8246,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
          Span::current().record("event_txn", tracing::field::display(&*send_event_txn));
  
-@@ -333,7 +510,12 @@
+@@ -333,7 +511,12 @@
          let mut media_handles = Vec::with_capacity(gallery.len());
  
          for item_info in gallery.items {
@@ -7602,7 +8260,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
              let upload_file_txn = TransactionId::new();
  
-@@ -345,8 +527,13 @@
+@@ -345,8 +528,13 @@
                  upload_thumbnail_txn,
                  event_thumbnail_info,
                  queue_thumbnail_info,
@@ -7618,7 +8276,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
              item_types.push(Room::make_gallery_item_type(
                  &content_type,
-@@ -364,12 +551,17 @@
+@@ -364,12 +552,17 @@
                  thumbnail: queue_thumbnail_info,
              });
  
@@ -7639,7 +8297,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
          let event_content = room
              .make_media_event(
                  MessageType::Gallery(GalleryMessageEventContent::new(body, formatted, item_types)),
-@@ -418,25 +610,25 @@
+@@ -418,25 +611,25 @@
  
      async fn cache_media(
          room: &Room,
@@ -7678,7 +8336,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
          // Process the thumbnail, if it's been provided.
          if let Some(thumbnail) = thumbnail {
              let txn = TransactionId::new();
-@@ -501,13 +693,17 @@
+@@ -501,13 +694,17 @@
      }
  
      let (raw, event_type) = content.into_raw();
@@ -7699,7 +8357,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              }
              serde_json::map::Entry::Vacant(entry) => {
                  entry.insert(value);
-@@ -540,7 +736,9 @@
+@@ -540,7 +737,9 @@
          // Both uploads are ready: enqueue the event with its final data.
          let sent_media = parent_key
              .into_media()
@@ -7710,7 +8368,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
          update_media_cache_keys_after_upload(client, &file_upload_txn, thumbnail_info, &sent_media)
              .await?;
-@@ -592,7 +790,9 @@
+@@ -592,7 +791,9 @@
          // All uploads are ready: enqueue the event with its final data.
          let sent_gallery = parent_key
              .into_media()
@@ -7721,7 +8379,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
          let mut sent_media_vec = sent_gallery.accumulated;
          sent_media_vec.push(AccumulatedSentMediaInfo {
-@@ -603,7 +803,10 @@
+@@ -603,7 +804,10 @@
          let mut sent_infos = HashMap::new();
  
          for (item_info, sent_media) in zip(item_infos, sent_media_vec) {
@@ -7733,7 +8391,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
              // Store the sent media under the original cache key for later insertion into
              // the local echo.
-@@ -665,7 +868,9 @@
+@@ -665,7 +869,9 @@
          // file or thumbnail upload request into a ready one.
          let sent_media = parent_key
              .into_media()
@@ -7744,7 +8402,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
          // If the previous upload was a thumbnail, it shouldn't have
          // a thumbnail itself.
-@@ -752,7 +957,9 @@
+@@ -752,7 +958,9 @@
          let mut removed_dependent_event = false;
  
          if let Some(thumbnail_txn) = &handles.upload_thumbnail_txn
@@ -7755,7 +8413,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
          {
              // The thumbnail upload existed as a request: either it was pending (something
              // else was being sent), or it was actively being sent.
-@@ -778,8 +985,9 @@
+@@ -778,8 +986,9 @@
                  warn!("unable to find the dependent file upload request");
              }
  
@@ -7767,7 +8425,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
              if !removed_dependent_event {
                  warn!("unable to find the dependent media event upload request");
-@@ -793,7 +1001,10 @@
+@@ -793,7 +1002,10 @@
          // So the next target is the upload request itself, in both cases.
  
          if !removed_dependent_upload {
@@ -7779,7 +8437,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
                  // The upload existed as a request: either it was pending (something else was
                  // being sent), or it was actively being sent.
                  trace!("could remove file upload request, removing 1 dependent request");
-@@ -842,7 +1053,9 @@
+@@ -842,7 +1054,9 @@
                  .remove_media_content_for_uri(&Media::make_local_uri(&handles.upload_file_txn))
                  .await?;
              if let Some(txn) = &handles.upload_thumbnail_txn {
@@ -7790,7 +8448,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              }
          }
  
-@@ -877,8 +1090,9 @@
+@@ -877,8 +1091,9 @@
              // back into the database, and return early.
              let dependent_requests = store.load_dependent_queued_requests(&self.room_id).await?;
  
@@ -7802,7 +8460,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              {
                  trace!("found the caption to edit in a dependent request");
  
-@@ -923,7 +1137,10 @@
+@@ -923,7 +1138,10 @@
  
          trace!("found the caption to edit as a request");
  
@@ -7814,7 +8472,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              return Err(InvalidMediaCaptionEdit);
          };
  
-@@ -950,7 +1167,9 @@
+@@ -950,7 +1168,9 @@
                      txn,
                      ChildTransactionId::new(),
                      MilliSecondsSinceUnixEpoch::now(),
@@ -7825,7 +8483,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
                  )
                  .await?;
  
-@@ -963,7 +1182,9 @@
+@@ -963,7 +1183,9 @@
              .update_send_queue_request(
                  &self.room_id,
                  txn,
@@ -7836,7 +8494,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
              )
              .await?;
  
-@@ -984,8 +1205,11 @@
+@@ -984,8 +1206,11 @@
      let from_req = Media::make_local_file_media_request(file_upload_txn);
  
      trace!(from = ?from_req.source, to = ?sent_media.file, "renaming media file key in cache store");
@@ -7850,7 +8508,7 @@ diff -ruN a/src/send_queue/upload.rs b/src/send_queue/upload.rs
  
      // The media file can now be removed during cleanups.
      media_store
-@@ -996,7 +1220,10 @@
+@@ -996,7 +1221,10 @@
      media_store
          .replace_media_key(
              &from_req,

@@ -19,10 +19,9 @@ import '../platform/desktop_services.dart';
 Future<void> main() async {
   final watch = Stopwatch()..start();
   final binding = WidgetsFlutterBinding.ensureInitialized();
-  final config = await fixtureEnvironment();
+  final config = await fixtureEnvironment(profileFixture: true);
   final server = config['BLOAT_TEST_SERVER'] ?? '';
-  if (config['BLOAT_STARTUP_PROBE'] != '1' ||
-      !server.startsWith('http://127.0.0.1:')) {
+  if (config['BLOAT_STARTUP_PROBE'] != '1' || !validFixtureServer(server)) {
     throw StateError('Use the isolated startup profiler.');
   }
   final run = config['BLOAT_TEST_RUN']!;

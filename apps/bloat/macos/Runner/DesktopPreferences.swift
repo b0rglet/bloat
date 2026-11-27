@@ -8,6 +8,7 @@ final class DesktopPreferences {
     channel.setMethodCallHandler { call, result in
       let defaults = UserDefaults.standard
       switch call.method {
+      case "bundleIdentifier": result(Bundle.main.bundleIdentifier)
       case "preferences":
         let values = call.arguments as? [String: Any] ?? [:]
         for key in ["enabled", "previews", "sound", "badge", "mentionsOnly"] {

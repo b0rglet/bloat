@@ -12,16 +12,8 @@ class AccountProfile {
 }
 
 extension AccountProfileOperations on ChatSession {
-  Future<AccountProfile> accountProfile() => _call(
-    110,
-    null,
-    (r) => AccountProfile(
-      displayName: r.string(),
-      deviceName: r.string(),
-      hasAvatar: r.boolean(),
-      managedAccount: r.boolean(),
-    ),
-  );
+  Future<AccountProfile> accountProfile() =>
+      _call(110, null, readAccountProfileRecord);
   Future<void> setProfileName(String name) =>
       _call(111, WireWriter()..string(name), (_) {});
   Future<void> setDeviceName(String name) =>

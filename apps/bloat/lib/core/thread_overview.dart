@@ -13,7 +13,7 @@ class ThreadOverviewController extends ChangeNotifier {
   ThreadOverviewController(this.chat) {
     chat.selection.addListener(_roomChanged);
     chat.rooms.addListener(_roomsChanged);
-    chat.timeline.addListener(_activity);
+    chat.timeline.addListener(_roomTimelineChanged);
     chat.connection.addListener(_connectionChanged);
     chat.threadPanel.addListener(_paneChanged);
     chat.threadReads.addListener(_readChanged);
@@ -23,6 +23,29 @@ class ThreadOverviewController extends ChangeNotifier {
   final ChatController chat;
   String? _room;
   ChatRoom? _lastOverviewRoom;
+  Map<String, (int, String?, String, MessageKind)> _roomThreads = {};
+  Map<String, String> _roomReads = {};
+
+  void _roomTimelineChanged() {
+    final timeline = chat.timeline.value;
+    final next = <String, (int, String?, String, MessageKind)>{
+      if (timeline.room?.id == _room)
+        for (final message in timeline.messages)
+          if (message.eventId != null &&
+              (message.threadReplyCount > 0 || message.threadRootId != null))
+            message.eventId!: (
+              message.threadReplyCount,
+              message.threadRootId,
+              message.previewBody,
+              message.kind,
+            ),
+    };
+    if (!mapEquals(next, _roomThreads)) {
+      _roomThreads = next;
+      _activity();
+    }
+  }
+
   ChatRoom? get _roomSummary =>
       chat.rooms.value.where((room) => room.id == _room).firstOrNull;
   final _server = <String, ThreadOverviewEntry>{};
@@ -132,6 +155,8 @@ class ThreadOverviewController extends ChangeNotifier {
     if (room == _room) return;
     _room = room;
     _lastOverviewRoom = _roomSummary;
+    _roomThreads = {};
+    _roomReads = _currentRoomReads();
     _generation++;
     _refreshTimer?.cancel();
     _refreshTimer = null;
@@ -158,21 +183,30 @@ class ThreadOverviewController extends ChangeNotifier {
     if (_visible && online) unawaited(_fetch(more: false, background: true));
   }
 
+  Map<String, String> _currentRoomReads() => {
+    for (final p in chat.threadReads.value.values)
+      if (p.roomId == _room) p.rootEventId: p.eventId,
+  };
+
   void _readChanged() {
     if (_disposed) return;
-    _dirty = true;
-    _notify();
-    if (!_visible || !online) return;
-    if (loading) {
+    final next = _currentRoomReads();
+    if (mapEquals(next, _roomReads)) return;
+    _roomReads = next;
+    if (loading && _visible && online) {
+      _dirty = true;
       _refreshAfterLoad = true;
+      _notify();
     } else {
-      unawaited(_fetch(more: false, background: true));
+      _activity();
     }
   }
 
   void _roomsChanged() {
     final selected = _roomSummary;
-    if (selected == _lastOverviewRoom) return;
+    if (listEquals(selected?.unreadThreads, _lastOverviewRoom?.unreadThreads)) {
+      return;
+    }
     _lastOverviewRoom = selected;
     _activity();
   }
@@ -301,7 +335,7 @@ class ThreadOverviewController extends ChangeNotifier {
     _refreshTimer?.cancel();
     chat.selection.removeListener(_roomChanged);
     chat.rooms.removeListener(_roomsChanged);
-    chat.timeline.removeListener(_activity);
+    chat.timeline.removeListener(_roomTimelineChanged);
     chat.connection.removeListener(_connectionChanged);
     chat.threadPanel.removeListener(_paneChanged);
     chat.threadReads.removeListener(_readChanged);

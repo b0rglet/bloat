@@ -43,6 +43,9 @@ import Foundation
 
   static func main() {
     historyTests()
+    let restoredAccounts = NotificationGate(seen: [["removed", "past"], ["active", "current"]])
+    restoredAccounts.bindScopes(["active"])
+    precondition(restoredAccounts.seen == [["active", "current"]])
     let distinctMarkers = NotificationGate()
     distinctMarkers.bindScopes(["a|b", "a"])
     distinctMarkers.configure(enabled: true, sound: true, badge: true)

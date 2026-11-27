@@ -78,3 +78,26 @@ impl MergePolicy for BoundedMergePolicy {
         result
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tantivy::{Index, index::SegmentId, schema::Schema};
+
+    #[test]
+    fn local_search_delete_heavy_segment_can_merge_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let index = Index::create_in_ram(Schema::builder().build());
+        let meta = index.new_segment_meta(SegmentId::generate_random(), 100);
+        let policy = BoundedMergePolicy::new(dir.path().into());
+        assert!(
+            policy
+                .compute_merge_candidates(std::slice::from_ref(&meta))
+                .is_empty()
+        );
+        let deleted = meta.with_delete_meta(40, 1);
+        let candidates = policy.compute_merge_candidates(std::slice::from_ref(&deleted));
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].0, [deleted.id()]);
+    }
+}

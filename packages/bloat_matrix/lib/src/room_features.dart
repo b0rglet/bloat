@@ -49,10 +49,11 @@ class RoomPolicy {
     this.manageChildren,
     this.pin,
     this.levels,
+    this.allowedRooms,
   );
   final String join, history;
   final bool editJoin, editHistory, editLevels, notifyRoom, manageChildren, pin;
-  final List<String> levels;
+  final List<String> levels, allowedRooms;
 }
 
 class LinkPreview {

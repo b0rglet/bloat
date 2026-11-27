@@ -1,3 +1,4 @@
+// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
 // Copyright 2021 Kévin Commaille
 // Copyright 2022 The Matrix.org Foundation C.I.C.
 //

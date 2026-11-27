@@ -1,4 +1,5 @@
 //! Bounded public-directory and Space projections. Browsing never joins rooms.
+pub use super::types::{DiscoveredRoom, RoomDiscoveryPage};
 use std::collections::HashMap;
 
 use matrix_sdk::{
@@ -11,45 +12,6 @@ use matrix_sdk::{
 };
 
 use super::{session::ChatSession, types::CoreError};
-use crate::wire::Wire;
-
-pub struct DiscoveredRoom {
-    pub id: String,
-    pub name: String,
-    pub alias: String,
-    pub topic: String,
-    pub members: u32,
-    pub joined: bool,
-    pub is_space: bool,
-    pub join_rule: String,
-    pub join_target: String,
-}
-
-pub struct RoomDiscoveryPage {
-    pub rooms: Vec<DiscoveredRoom>,
-    pub next_batch: Option<String>,
-}
-
-impl Wire for DiscoveredRoom {
-    fn write(&self, out: &mut Vec<u8>) {
-        self.id.write(out);
-        self.name.write(out);
-        self.alias.write(out);
-        self.topic.write(out);
-        self.members.write(out);
-        self.joined.write(out);
-        self.is_space.write(out);
-        self.join_rule.write(out);
-        self.join_target.write(out);
-    }
-}
-
-impl Wire for RoomDiscoveryPage {
-    fn write(&self, out: &mut Vec<u8>) {
-        self.rooms.write(out);
-        self.next_batch.write(out);
-    }
-}
 
 fn cursor(value: Option<String>) -> Result<Option<String>, CoreError> {
     match value {

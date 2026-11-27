@@ -50,7 +50,7 @@ Place `GlassTheme` below your app's `MediaQuery`. Application state and callback
 remain with the host.
 
 ```dart
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:glass/glass.dart';
 
 GlassTheme(

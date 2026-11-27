@@ -1082,7 +1082,7 @@ async fn local_encrypted_roundtrip_and_restore() {
         bob_room
             .load_user_receipt(
                 ReceiptType::ReadPrivate,
-                &ReceiptThread::Unthreaded,
+                &ReceiptThread::Main,
                 bob.client.user_id().unwrap()
             )
             .await
@@ -1096,7 +1096,7 @@ async fn local_encrypted_roundtrip_and_restore() {
         alice_room
             .load_user_receipt(
                 ReceiptType::Read,
-                &ReceiptThread::Unthreaded,
+                &ReceiptThread::Main,
                 bob.client.user_id().unwrap()
             )
             .await
@@ -1116,7 +1116,7 @@ async fn local_encrypted_roundtrip_and_restore() {
         alice_room
             .load_user_receipt(
                 ReceiptType::Read,
-                &ReceiptThread::Unthreaded,
+                &ReceiptThread::Main,
                 bob.client.user_id().unwrap()
             )
             .await
@@ -1186,7 +1186,7 @@ async fn local_encrypted_roundtrip_and_restore() {
         bob_room
             .load_user_receipt(
                 ReceiptType::ReadPrivate,
-                &ReceiptThread::Unthreaded,
+                &ReceiptThread::Main,
                 bob.client.user_id().unwrap()
             )
             .await
@@ -1210,7 +1210,7 @@ async fn local_encrypted_roundtrip_and_restore() {
         bob_room
             .load_user_receipt(
                 ReceiptType::ReadPrivate,
-                &ReceiptThread::Unthreaded,
+                &ReceiptThread::Main,
                 bob.client.user_id().unwrap()
             )
             .await
@@ -1270,7 +1270,7 @@ async fn local_encrypted_roundtrip_and_restore() {
         other_room
             .load_user_receipt(
                 ReceiptType::ReadPrivate,
-                &ReceiptThread::Unthreaded,
+                &ReceiptThread::Main,
                 other_bob.client.user_id().unwrap()
             )
             .await

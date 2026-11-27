@@ -1194,7 +1194,8 @@ class _MessageComposerState extends State<MessageComposer> {
                           onInvoked:
                               widget.controller.recordComposerInteraction,
                           stage: _stage,
-                          editing: () => _composition != null,
+                          textOnly: () =>
+                              _composition != null || _queuingAttachments,
                           insertText: _insertText,
                           alive: () =>
                               mounted && widget.active && draftKey == _draftKey,
@@ -1287,7 +1288,7 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
     required this.desktop,
     required this.onInvoked,
     required this.stage,
-    required this.editing,
+    required this.textOnly,
     required this.insertText,
     required this.alive,
     required this.onError,
@@ -1295,7 +1296,7 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
   final DesktopServices desktop;
   final VoidCallback onInvoked;
   final ValueChanged<List<DesktopFile>> stage;
-  final bool Function() editing;
+  final bool Function() textOnly;
   final ValueChanged<String> insertText;
   final bool Function() alive;
   final VoidCallback onError;
@@ -1323,19 +1324,27 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
         if (error.code != 'unsupported') rethrow;
         files = const [];
       }
-      if (files.isNotEmpty && editing()) {
-        await Future.wait(files.map((file) => file.close()));
-        final text =
-            clipboardText ??
-            (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-        if (!alive()) return;
-        if (text != null && text.isNotEmpty) {
-          insertText(text);
-        } else {
-          onError();
+      if (files.isNotEmpty) {
+        // Normal paste prefers the selected text when an application also
+        // provides a bitmap. Shift-paste explicitly requests the attachment.
+        var keepFiles = false;
+        try {
+          final preferText =
+              textOnly() ||
+              files.every((file) => file.mime.startsWith('image/'));
+          final text = preferText ? clipboardText ?? await _readPasteText() : null;
+          if (!alive()) return;
+          if (text != null && text.isNotEmpty) {
+            insertText(text);
+          } else if (textOnly()) {
+            onError();
+          } else {
+            stage(files);
+            keepFiles = true;
+          }
+        } finally {
+          if (!keepFiles) await Future.wait(files.map((file) => file.close()));
         }
-      } else if (files.isNotEmpty) {
-        stage(files);
       } else if (alive()) {
         if (clipboardText case final text?) {
           insertText(text);
@@ -1345,6 +1354,18 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
       }
     } catch (_) {
       if (alive()) onError();
+    }
+  }
+
+  // The native picker can return a usable image even if the text flavor
+  // is unavailable through Flutter's separate clipboard channel.
+  Future<String?> _readPasteText() async {
+    try {
+      return (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 }

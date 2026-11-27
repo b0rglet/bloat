@@ -30,6 +30,10 @@ impl CoreError {
             retryable,
         }
     }
+    #[cfg(not(any(test, feature = "fixture-diagnostics")))]
+    pub(crate) fn record_operation(&self, _operation: u32) {}
+
+    #[cfg(any(test, feature = "fixture-diagnostics"))]
     pub(crate) fn record_operation(&self, operation: u32) {
         let kind = &self.kind;
         let retryable = self.retryable;
@@ -501,4 +505,74 @@ pub struct ThreadNameState {
     pub pending_name: Option<String>,
     pub send_failed: bool,
     pub error: Option<String>,
+}
+
+pub struct RoomPolicy {
+    pub join: String,
+    pub history: String,
+    pub edit_join: bool,
+    pub edit_history: bool,
+    pub edit_levels: bool,
+    pub notify_room: bool,
+    pub manage_children: bool,
+    pub pin: bool,
+    pub levels: Vec<String>,
+    pub allowed_rooms: Vec<String>,
+}
+
+pub struct AccountProfile {
+    pub display_name: String,
+    pub device_name: String,
+    pub has_avatar: bool,
+    pub managed_account: bool,
+}
+
+pub struct HistoryProgress {
+    pub pages: u32,
+    pub events: u32,
+    pub reached_start: bool,
+    pub finished: bool,
+}
+
+pub struct HistoryMessage {
+    pub event_id: String,
+    pub sender_id: String,
+    pub body: String,
+    pub timestamp_ms: i64,
+}
+
+pub struct HistoryExportBatch {
+    pub messages: Vec<HistoryMessage>,
+    pub scanned_events: u32,
+    pub finished: bool,
+    pub limited: bool,
+}
+
+pub struct MemberActions {
+    pub own: bool,
+    pub ignored: bool,
+    pub membership: String,
+    pub power_level: String,
+    pub own_power_level: String,
+    pub can_kick: bool,
+    pub can_ban: bool,
+    pub can_unban: bool,
+    pub can_set_power: bool,
+}
+
+pub struct DiscoveredRoom {
+    pub id: String,
+    pub name: String,
+    pub alias: String,
+    pub topic: String,
+    pub members: u32,
+    pub joined: bool,
+    pub is_space: bool,
+    pub join_rule: String,
+    pub join_target: String,
+}
+
+pub struct RoomDiscoveryPage {
+    pub rooms: Vec<DiscoveredRoom>,
+    pub next_batch: Option<String>,
 }

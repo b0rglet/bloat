@@ -93,7 +93,7 @@ void main() {
 
   final registry = AccountRegistry(
     namespace: namespace,
-    storage: CallbackSecureAppStorage(handler),
+    storage: CallbackSecureAppStorage(handler, keyNames: () => values.keys),
   );
   test(
     'discover readable archives alongside a damaged older record and retry',
@@ -579,8 +579,124 @@ void main() {
       values['$namespace.damaged-account.${alice.storeId}.v1'],
       'old unreadable record',
     );
+    final catalog = await registry.listArchives([]);
+    expect(catalog.damaged, {alice.storeId});
+    await registry.discardDamagedBackups(catalog.damaged);
+    expect(values['$namespace.damaged-account.${alice.storeId}.v1'], isNull);
+    expect((await registry.listArchives([alice.storeId])).damaged, isEmpty);
     await registry.register(account('c', 'alice'));
     expect(await registry.list(), hasLength(2));
+  });
+
+  test(
+    'a damaged login and a legacy backup recover only archive fields',
+    () async {
+      await registry.register(alice);
+      final data = jsonDecode(alice.encode()) as Map;
+      data['version'] = 2;
+      values[credential(alice)] = jsonEncode(data);
+      await NativeBackend.removeSavedSignIn(vault: vault(alice));
+      expect(
+        (await vault(alice).readArchivedKey(alice.storeId))?.secret,
+        alice.storeSecret,
+      );
+      expect(values['$namespace.damaged-account.${alice.storeId}.v1'], isNull);
+      final bobBackup = '$namespace.damaged-account.${bob.storeId}.v1';
+      values[bobBackup] = bob.encode();
+      final catalog = await registry.listArchives([alice.storeId, bob.storeId]);
+      expect(
+        catalog.entries.map((e) => e.userId),
+        unorderedEquals([alice.userId, bob.userId]),
+      );
+      expect(values[bobBackup], isNull);
+      for (final value in [alice, bob]) {
+        final archive = jsonDecode(
+          values['$namespace.archived-store.${value.storeId}']!,
+        ) as Map;
+        expect(
+          archive.keys,
+          unorderedEquals(['storeId', 'storeSecret', 'userId', 'deviceId']),
+        );
+      }
+    },
+  );
+
+  test(
+    'an unrecognized account identity stays quarantined across archive reloads',
+    () async {
+      await registry.register(alice);
+      final data = jsonDecode(alice.encode()) as Map;
+      data['userId'] = bob.userId;
+      values[credential(alice)] = jsonEncode(data);
+      await NativeBackend.removeSavedSignIn(vault: vault(alice));
+      final catalog = await registry.listArchives([alice.storeId]);
+      expect(catalog.damaged, {alice.storeId});
+      expect(catalog.entries, isEmpty);
+      expect(await vault(alice).readArchivedKey(alice.storeId), isNull);
+    },
+  );
+
+  test('a fresh iOS app container retires stale accounts and preserves an existing installation', () async {
+    final app = await Directory.systemTemp.createTemp('bloat-install-');
+    final reinstall = await Directory.systemTemp.createTemp('bloat-reinstall-');
+    final upgraded = AccountRegistry(
+      namespace: namespace,
+      storage: registry.storage,
+      iosInstallation: app,
+    );
+    final reinstalled = AccountRegistry(
+      namespace: namespace,
+      storage: registry.storage,
+      iosInstallation: reinstall,
+    );
+    addTearDown(() => app.delete(recursive: true));
+    addTearDown(() => reinstall.delete(recursive: true));
+    await Directory('${app.path}/accounts/${alice.storeId}')
+        .create(recursive: true);
+    await registry.register(alice);
+    await registry.writePushBinding(alice.storeId, (
+      appId: 'test',
+      key: 'old-token',
+    ));
+    expect((await upgraded.list()).single.userId, alice.userId);
+    expect((await upgraded.list()).single.userId, alice.userId);
+    final orphan = '$namespace.damaged-account.${'d' * 32}.v1';
+    values[orphan] = 'legacy backup';
+    final orphanSession = credential(bob);
+    values[orphanSession] = bob.encode();
+    values['another-app-entry'] = 'preserved';
+    final archive = account('e', 'older');
+    await registry.vaultForAccount(archive.storeId).preserveStoreKey(archive);
+    expect((await reinstalled.listArchives([])).entries, isEmpty);
+    expect(await reinstalled.list(), isEmpty);
+    expect(values.containsKey(orphan), isFalse);
+    expect(values.containsKey(orphanSession), isFalse);
+    expect(values.containsKey('another-app-entry'), isTrue);
+    expect(values[credential(alice)], isNull);
+    expect(await registry.readPushBinding(alice.storeId), isNull);
+    final fresh = account('c', 'alice');
+    await registry.register(fresh);
+    await registry.register(bob);
+    final calls = <String>[];
+    await registry.retirePushers(bob.storeId, (_, key) async => calls.add(key));
+    expect(calls, isEmpty);
+    await expectLater(
+      registry.retirePushers(
+        fresh.storeId,
+        (_, _) async => throw StateError('offline'),
+      ),
+      throwsStateError,
+    );
+    await registry.retirePushers(
+      fresh.storeId,
+      (_, key) async => calls.add(key),
+    );
+    await registry.retirePushers(
+      fresh.storeId,
+      (_, key) async => calls.add(key),
+    );
+    expect(calls, ['old-token']);
+    expect(values['$namespace.retired-pushers.v1'], isNull);
   });
 
   test('Windows registry uses only the private OS vault', () async {

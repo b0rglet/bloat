@@ -1,4 +1,5 @@
 //! Account profile and first-client setup. SDK objects and credentials stay here.
+pub use super::types::AccountProfile;
 use matrix_sdk::{
     authentication::AuthSession,
     encryption::VerificationState,
@@ -7,23 +8,6 @@ use matrix_sdk::{
 use zeroize::Zeroizing;
 
 use super::{session::ChatSession, types::*};
-use crate::wire::Wire;
-
-pub struct AccountProfile {
-    pub display_name: String,
-    pub device_name: String,
-    pub has_avatar: bool,
-    pub managed_account: bool,
-}
-
-impl Wire for AccountProfile {
-    fn write(&self, out: &mut Vec<u8>) {
-        self.display_name.write(out);
-        self.device_name.write(out);
-        self.has_avatar.write(out);
-        self.managed_account.write(out);
-    }
-}
 
 fn account_error(action: &str, error: &matrix_sdk::Error) -> CoreError {
     if super::session::session_token_is_invalid(error) {

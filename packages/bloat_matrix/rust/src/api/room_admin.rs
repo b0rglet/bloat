@@ -1,4 +1,5 @@
 //! Permission-aware room actions. The SDK remains the owner of account data.
+pub use super::types::MemberActions;
 use matrix_sdk::ruma::{
     EventId, Int,
     api::client::state::get_state_event_for_key,
@@ -10,33 +11,6 @@ use matrix_sdk::ruma::{
 };
 
 use super::{session::ChatSession, types::CoreError};
-use crate::wire::Wire;
-
-pub struct MemberActions {
-    pub own: bool,
-    pub ignored: bool,
-    pub membership: String,
-    pub power_level: String,
-    pub own_power_level: String,
-    pub can_kick: bool,
-    pub can_ban: bool,
-    pub can_unban: bool,
-    pub can_set_power: bool,
-}
-
-impl Wire for MemberActions {
-    fn write(&self, out: &mut Vec<u8>) {
-        self.own.write(out);
-        self.ignored.write(out);
-        self.membership.write(out);
-        self.power_level.write(out);
-        self.own_power_level.write(out);
-        self.can_kick.write(out);
-        self.can_ban.write(out);
-        self.can_unban.write(out);
-        self.can_set_power.write(out);
-    }
-}
 
 fn power_label(value: UserPowerLevel) -> String {
     match value {

@@ -185,8 +185,10 @@ impl EventFocusedCacheState {
         #[cfg(feature = "sqlite")]
         {
             self.local_context = None;
-            if let Some(result) = self.start_from_local(&room).await? {
-                return Ok(result);
+            match self.start_from_local(&room).await {
+                Ok(Some(result)) => return Ok(result),
+                Ok(None) => {}
+                Err(_) => tracing::warn!("Local focused history is unavailable; fetching context"),
             }
         }
         let num_context_events = self.initial_num_context_events;
@@ -204,7 +206,7 @@ impl EventFocusedCacheState {
             .await?;
 
         #[cfg(feature = "sqlite")]
-        local::retain_network_events(&room, &result.events).await?;
+        local::retain_network_events(&room, &result.events).await;
 
         // Detect if the focused event is part of a thread.
         let thread_root = match thread_mode {
@@ -413,7 +415,7 @@ impl EventFocusedCacheState {
         events.reverse();
 
         #[cfg(feature = "sqlite")]
-        local::retain_network_events(&room, &events).await?;
+        local::retain_network_events(&room, &events).await;
 
         let hit_end = new_token.is_none();
         let new_gap = new_token.map(|t| Gap { token: t });
@@ -538,7 +540,7 @@ impl EventFocusedCacheState {
         };
 
         #[cfg(feature = "sqlite")]
-        local::retain_network_events(&room, &events).await?;
+        local::retain_network_events(&room, &events).await;
 
         let hit_end = new_token.is_none();
         let new_gap = new_token.map(|t| Gap { token: t });

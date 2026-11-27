@@ -594,6 +594,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Dropped.txt'), findsOneWidget);
+    // This clipboard contains only the image supplied by the native picker.
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
     desktop.selection = [
       DesktopFile(name: 'Pasted.png', mime: 'image/png', bytes: Uint8List(1)),
     ];

@@ -55,7 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
   BrowserLoginAttempt? _browser;
   bool _busy = false;
   bool _obscure = true;
-  bool _showBrowserSettings = false;
+  bool _showBrowserSettings = false, _privateBrowser = false;
   String? _error;
 
   bool get _nativeLogin =>
@@ -108,6 +108,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final backend = await attempt.start(
         homeserver: _server.text.trim(),
         clientId: _clientId.text.trim(),
+        privateBrowser: _privateBrowser,
       );
       if (!mounted) {
         await backend.shutdown();
@@ -263,6 +264,16 @@ class _LoginScreenState extends State<LoginScreen> {
                   'Only needed if your homeserver requires pre-registration.',
               autocorrect: false,
             ),
+          ),
+        if (_showBrowserSettings &&
+            (defaultTargetPlatform == TargetPlatform.macOS ||
+                defaultTargetPlatform == TargetPlatform.iOS))
+          BloatSwitchTile(
+            title: const Text('Use a private browser session'),
+            value: _privateBrowser,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _privateBrowser = value),
           ),
         if (attempt != null)
           ValueListenableBuilder<bool>(

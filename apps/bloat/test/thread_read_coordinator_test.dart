@@ -79,6 +79,11 @@ void main() {
       initialWorkspace: WorkspaceSnapshot(
         threadReads: {
           key: const ThreadReadPosition('!restored:test', r'$root', r'$seen'),
+          conversationKey('!left:test', r'$old'): const ThreadReadPosition(
+            '!left:test',
+            r'$old',
+            r'$old-reply',
+          ),
         },
       ),
     )..offline = false;
@@ -90,7 +95,7 @@ void main() {
       await reads.start();
       backend.roomStream.add(
         RoomListUpdate(
-          rooms: [backend.current],
+          rooms: [const ChatRoom(id: '!restored:test', name: 'Restored')],
           status: ConnectionStatus.online,
         ),
       );
@@ -112,6 +117,16 @@ void main() {
     }
   });
   test('side-pane exposure sends thread receipts through the parent without reading room gaps', () async {
+    Future<void> waitForRead(bool Function() observed) async {
+      final clock = Stopwatch()..start();
+      while (!observed()) {
+        if (clock.elapsed >= const Duration(seconds: 10)) {
+          fail('Timed out waiting for read progress.');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
     final backend = ConcurrentReadFixture()..offline = false;
     backend.current = const ChatRoom(
       id: '!concurrent:test',
@@ -198,7 +213,7 @@ void main() {
         generation: pane.timelineGeneration,
         messages: const [MessageVisibility(r'$thread', 0, 1, 1)],
       );
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await waitForRead(() => backend.threadCalls.isNotEmpty);
       expect(backend.threadCalls, [
         (backend.current.id, r'$origin', r'$thread', false),
       ]);
@@ -211,7 +226,9 @@ void main() {
           messages: const [MessageVisibility(r'$origin', 0, 1, 1)],
         ),
       );
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await waitForRead(
+        () => main.reads.locallyViewed(backend.current.id, r'$origin'),
+      );
       expect(main.reads.locallyViewed(backend.current.id, r'$origin'), isTrue);
       expect(backend.threadCalls.length, 1);
       expect(backend.view.threadCalls, isEmpty);

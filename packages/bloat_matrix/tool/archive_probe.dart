@@ -28,6 +28,18 @@ Future<void> main() async {
           if (hits.results.single.eventId != event) {
             throw StateError('live target');
           }
+          final reply = config['threadQuery'] as String;
+          final matching = await live
+              .searchCachedMessages(reply, roomId: room, threadRoot: event)
+              .firstWhere((p) => p.complete);
+          final unrelated = await live
+              .searchCachedMessages(reply, roomId: room, threadRoot: r'$other')
+              .firstWhere((p) => p.complete);
+          if (matching.results.single.eventId != config['threadEvent'] ||
+              matching.results.single.threadRoot != event ||
+              unrelated.results.isNotEmpty) {
+            throw StateError('live thread search');
+          }
           await live.logout();
         } finally {
           live.dispose();
@@ -125,6 +137,7 @@ Future<void> main() async {
       if (error is StateError &&
           const {
             'live target',
+            'live thread search',
             'archive target',
             'main context',
             'obsolete content',

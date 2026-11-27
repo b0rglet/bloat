@@ -26,6 +26,7 @@ class DeviceVerificationNotice extends StatefulWidget {
 
 class DeviceVerificationNoticeState extends State<DeviceVerificationNotice> {
   SecurityInfo? _security;
+  StreamSubscription<bool>? _verification;
   Timer? _retry;
   int _generation = 0, _pollSeconds = 10;
   bool _failed = false, _managing = false;
@@ -33,7 +34,50 @@ class DeviceVerificationNoticeState extends State<DeviceVerificationNotice> {
   void initState() {
     super.initState();
     widget.connection.addListener(_connection);
+    _listen();
     _connection();
+  }
+
+  void _listen() {
+    final account = widget.account;
+    if (account is! DeviceVerificationUpdates) return;
+    _verification = (account as DeviceVerificationUpdates)
+        .watchDeviceVerification()
+        .distinct()
+        .listen(
+          (verified) {
+            if (mounted &&
+                identical(widget.account, account) &&
+                widget.connection.value == ConnectionStatus.online &&
+                (verified || _security != null) &&
+                _security?.verified != verified) {
+              unawaited(refresh());
+            }
+          },
+          onError: (Object _) {
+            // The online status check and its backoff remain available after
+            // an interrupted native subscription.
+          },
+        );
+  }
+
+  @override
+  void didUpdateWidget(DeviceVerificationNotice oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final changed = !identical(oldWidget.account, widget.account);
+    if (changed) {
+      _verification?.cancel();
+      _verification = null;
+      _generation++;
+      _security = null;
+      _failed = false;
+      _listen();
+    }
+    if (oldWidget.connection != widget.connection) {
+      oldWidget.connection.removeListener(_connection);
+      widget.connection.addListener(_connection);
+    }
+    if (changed || oldWidget.connection != widget.connection) _connection();
   }
 
   void _connection() {
@@ -71,6 +115,7 @@ class DeviceVerificationNoticeState extends State<DeviceVerificationNotice> {
 
   @override
   void dispose() {
+    _verification?.cancel();
     _retry?.cancel();
     _generation++;
     widget.connection.removeListener(_connection);

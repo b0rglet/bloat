@@ -148,6 +148,20 @@ class _Fixture {
                       'origin_server_ts': 3,
                       'content': {'msgtype': 'm.text', 'body': 'fixture'},
                     },
+                    {
+                      'type': 'm.room.message',
+                      'sender': '@other:localhost',
+                      'event_id': r'$fixture-reply',
+                      'origin_server_ts': 4,
+                      'content': {
+                        'msgtype': 'm.text',
+                        'body': 'fixture reply',
+                        'm.relates_to': {
+                          'rel_type': 'm.thread',
+                          'event_id': _event,
+                        },
+                      },
+                    },
                   ],
                 },
                 'ephemeral': {'events': <Object>[]},
@@ -155,6 +169,32 @@ class _Fixture {
               },
             },
           },
+        };
+      } else if (path.endsWith('/messages') &&
+          request.uri.queryParameters['from'] == 'highlight-start') {
+        responseStatus = HttpStatus.ok;
+        body = {
+          'start': 'highlight-start',
+          'end': 'highlight-continued',
+          'chunk': [
+            for (final threaded in [true, false])
+              {
+                'type': 'm.room.message',
+                'room_id': _room,
+                'event_id': threaded ? r'$thread-mention' : r'$room-mention',
+                'sender': '@mentioner:localhost',
+                'origin_server_ts': threaded ? 8000000001 : 51,
+                'content': {
+                  'msgtype': 'm.text',
+                  'body': 'A mention',
+                  'm.mentions': {
+                    'user_ids': [_user],
+                  },
+                  if (threaded)
+                    'm.relates_to': {'rel_type': 'm.thread', 'event_id': _event},
+                },
+              },
+          ],
         };
       } else if (path.endsWith('/thumbnail/localhost/room-picture')) {
         request.response.headers.contentType = ContentType('image', 'png');
@@ -263,6 +303,48 @@ void main() {
     fixture = await _Fixture.open();
     addTearDown(fixture.close);
   });
+
+  test(
+    'historical mentions retain all highlight fields across the native ABI',
+    () async {
+      final page = await fixture.session.roomHighlights(
+        _room,
+        cached: false,
+        from: 'highlight-start',
+      );
+      expect(page.next, 'highlight-continued');
+      expect(page.events, [
+        (
+          eventId: r'$thread-mention',
+          sender: '@mentioner:localhost',
+          timestampMs: 8000000001,
+          threadRoot: _event,
+        ),
+        (
+          eventId: r'$room-mention',
+          sender: '@mentioner:localhost',
+          timestampMs: 51,
+          threadRoot: null,
+        ),
+      ]);
+    },
+  );
+
+  test(
+    'native search includes the root and replies only for the matching thread',
+    () async {
+      Future<List<String>> hits(String root) async {
+        final page = await fixture.session
+            .searchCachedMessages('fixture', roomId: _room, threadRoot: root)
+            .firstWhere((page) => page.complete)
+            .timeout(const Duration(seconds: 10));
+        return [for (final result in page.results) result.eventId];
+      }
+
+      expect(await hits(_event), [r'$fixture-reply', _event]);
+      expect(await hits(r'$another-thread'), isEmpty);
+    },
+  );
 
   test(
     'a regular room exposes its current avatar through the native ABI',
@@ -378,8 +460,7 @@ void main() {
         switch (operation) {
           case _Operation.room:
             expect(request.path, endsWith('/read_markers'));
-            expect(request.body['m.read.private'], _event);
-            expect(request.body['m.fully_read'], _event);
+            expect(request.body, {'m.fully_read': _event});
           case _Operation.thread:
             expect(request.path, contains('/receipt/m.read.private/'));
             expect(request.body['thread_id'], r'$root');
@@ -389,7 +470,17 @@ void main() {
         }
         fixture.status = HttpStatus.ok;
         await fixture.run(operation);
-        expect(fixture.writes, hasLength(2));
+        if (operation == _Operation.room) {
+          expect(fixture.writes, hasLength(3));
+          expect(fixture.writes[1].path, request.path);
+          expect(fixture.writes[1].body, request.body);
+          final receipt = fixture.writes.last;
+          expect(receipt.path, contains('/receipt/m.read.private/'));
+          expect(Uri.decodeComponent(receipt.path), endsWith('/$_event'));
+          expect(receipt.body, {'thread_id': 'main'});
+        } else {
+          expect(fixture.writes, hasLength(2));
+        }
       },
     );
   }

@@ -12,7 +12,7 @@ diff -ruN a/.cargo_vcs_info.json b/.cargo_vcs_info.json
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,33 @@
 +# Private SDK task-lifetime patch
 +
 +Snapshot: matrix-sdk-common 0.19.1 from the published Cargo registry package.
@@ -35,7 +35,9 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +task, and repeated successful completion; existing failure/abort tests also run.
 +The published package omits its workspace-only test-macro crate. A native
 +`cfg(test)` alias to Tokio's test attribute enables these tests without another
-+runtime or macro dependency. The other upstream source is unchanged.
++runtime or macro dependency. The stored timeline-event reader also accepts legacy and current event envelopes.
++It preserves the embedded JSON as a raw event until the SDK needs its content,
++including when restoring a room with a saved latest event.
 +
 +Modified upstream files carry Bloat modification notices and keep their
 +original copyright notices and Apache-2.0 terms. Publication is a separate
@@ -2641,7 +2643,12 @@ diff -ruN a/LICENSE b/LICENSE
 diff -ruN a/src/deserialized_responses.rs b/src/deserialized_responses.rs
 --- a/src/deserialized_responses.rs
 +++ b/src/deserialized_responses.rs
-@@ -876,42 +876,35 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk-common 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2023 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -876,42 +877,35 @@
  }
  
  impl<'de> Deserialize<'de> for TimelineEvent {

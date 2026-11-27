@@ -214,3 +214,48 @@ async fn corrupted_encrypted_download_never_becomes_a_readable_transfer() {
             .is_err()
     );
 }
+
+#[test]
+fn image_upload_metadata_reads_dimensions_without_decoding_pixels() {
+    let header = b"GIF89a\x40\x00\x30\x00\x00\x00\x00";
+    let info = image_upload_info(90000u32.into(), header);
+    assert_eq!(info.width, Some(64u32.into()));
+    assert_eq!(info.height, Some(48u32.into()));
+    assert_eq!(info.size, Some(90000u32.into()));
+    let unknown = image_upload_info(3u32.into(), b"raw");
+    assert_eq!(
+        (unknown.width, unknown.height, unknown.size),
+        (None, None, Some(3u32.into()))
+    );
+}
+
+#[tokio::test]
+async fn staged_image_dimensions_survive_a_split_header() {
+    let server = Server::new(Vec::new());
+    let root = tempfile::tempdir().unwrap();
+    let client = server.client(root.path()).await;
+    let image = b"GIF89a\x40\x00\x30\x00\x00\x00\x00";
+    let media = client.media();
+    let request = media
+        .begin_chunked_upload(image.len() as u64)
+        .await
+        .unwrap();
+    for (index, chunk) in image.chunks(3).enumerate() {
+        media
+            .write_chunked_upload(&request, (index * 3) as u64, chunk.to_vec())
+            .await
+            .unwrap();
+    }
+    let size = media.finish_chunked_upload(&request).await.unwrap();
+    let transfer =
+        AttachmentTransfer::new(client, request, CancellationToken::new(), size, None, false);
+    let info = transfer
+        .staged_image_info(UInt::new(size).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        (info.width, info.height),
+        (Some(64u32.into()), Some(48u32.into()))
+    );
+    transfer.cancel().await;
+}

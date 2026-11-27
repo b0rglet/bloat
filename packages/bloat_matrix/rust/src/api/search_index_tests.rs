@@ -544,7 +544,52 @@ async fn threads_malformed_edits_redactions_and_disk_only_decryption_are_indexed
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn truncated_derived_search_key_rebuilds_from_retained_history() {
+async fn damaged_metadata_and_keys_rebuild_from_retained_history() {
+    for file in ["seshat-index.key", "meta.json", ".managed.json"] {
+        check_damaged_index(file).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forgetting_a_room_removes_index_entries_even_when_room_is_no_longer_known() {
+    let fixture = Fixture::new(30, 40);
+    let directory = tempfile::tempdir().unwrap();
+    let client = client(&fixture, directory.path(), true).await;
+    save(&client, &message("$gone", 100, "forgottenneedle")).await;
+    let original = prepared(&client).await;
+    assert_eq!(
+        drain(
+            &mut original
+                .snapshot_newest(vec![room().to_owned()], "forgottenneedle".into())
+                .await
+                .unwrap()
+        ),
+        ["$gone"]
+    );
+    let lock = client.event_cache_store().lock().await.unwrap();
+    lock.as_clean()
+        .unwrap()
+        .clear_all_events(Some(room()))
+        .await
+        .unwrap();
+    drop(lock);
+    let unknown = client
+        .local_thread_store()
+        .unwrap()
+        .local_search_index(Vec::new());
+    while unknown.catch_up_batch().await.unwrap().pending_events > 0 {}
+    assert!(
+        drain(
+            &mut original
+                .snapshot_newest(vec![room().to_owned()], "forgottenneedle".into())
+                .await
+                .unwrap()
+        )
+        .is_empty()
+    );
+}
+
+async fn check_damaged_index(file: &str) {
     let fixture = Fixture::new(30, 40);
     let directory = tempfile::tempdir().unwrap();
     let first = client(&fixture, directory.path(), true).await;
@@ -557,14 +602,19 @@ async fn truncated_derived_search_key_rebuilds_from_retained_history() {
     let session = ChatSession::from_client(first).await.unwrap();
     session.shutdown().await;
     drop(session);
-    let key = directory
-        .path()
-        .join("local-message-search-v4/seshat-index.key");
+    let key = directory.path().join("local-message-search-v5").join(file);
     assert!(key.is_file());
     std::fs::write(key, []).unwrap();
     let restored = client(&fixture, directory.path(), false).await;
     let index = restored.local_search_index().unwrap();
     assert!(index.catch_up_batch().await.is_err());
+    assert!(!std::fs::read_dir(directory.path()).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains(".damaged-")
+    }));
     let index = prepared(&restored).await;
     let mut hits = index
         .snapshot_newest(vec![room().to_owned()], "retained search message".into())
@@ -581,12 +631,20 @@ async fn restore_and_rebuild_index(directory: &std::path::Path) {
     let progress = index.catch_up_batch().await.unwrap();
     assert!(progress.pending_events > 0);
     assert!(progress.indexed_events <= 1024);
+    let mut old_reader = index
+        .snapshot_oldest(vec![room().to_owned()])
+        .await
+        .unwrap();
     let old_index = index;
     let session = ChatSession::from_client(first).await.unwrap();
     session.shutdown().await;
     drop(session);
     let restored = client(&fixture, directory, false).await;
     assert!(old_index.catch_up_batch().await.is_err());
+    assert!(
+        old_reader.next_page(1).is_err(),
+        "shutdown releases even a retained snapshot"
+    );
     drop(old_index);
     let index = prepared(&restored).await;
     let mut snapshot = index
@@ -599,7 +657,7 @@ async fn restore_and_rebuild_index(directory: &std::path::Path) {
     let session = ChatSession::from_client(restored).await.unwrap();
     session.shutdown().await;
     drop(session);
-    std::fs::remove_dir_all(directory.join("local-message-search-v4")).unwrap();
+    std::fs::remove_dir_all(directory.join("local-message-search-v5")).unwrap();
     let rebuilt = client(&fixture, directory, false).await;
     let index = prepared(&rebuilt).await;
     assert_eq!(

@@ -101,7 +101,7 @@ class ThreadMessagePreview {
         eventId: message.eventId!,
         senderId: message.senderId,
         senderName: message.senderName,
-        body: message.body,
+        body: message.previewBody,
         timestamp: message.timestamp,
         kind: message.kind,
       );

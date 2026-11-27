@@ -16,10 +16,16 @@ import 'chat_controller_test.dart';
 import 'concurrent_threads_test.dart';
 import 'thread_panes_test.dart' show settleController;
 
-ChatMessage message(String id, String body, {String? thread}) => ChatMessage(
+ChatMessage message(
+  String id,
+  String body, {
+  String? thread,
+  String? formatted,
+}) => ChatMessage(
   id: id,
   eventId: id,
   body: body,
+  formattedBody: formatted,
   senderId: '@peer:test',
   senderName: 'Peer',
   timestamp: DateTime(2026),
@@ -172,7 +178,11 @@ void main() {
       await chat.openThread(firstRoom, 'root');
       final old = chat.threadPanel.value!;
       final starting = [
-        message('root', 'Thread topic'),
+        message(
+          'root',
+          'Secret thread topic',
+          formatted: '<span data-mx-spoiler>Secret thread topic</span>',
+        ),
         message('reply', 'Old reply', thread: 'root'),
       ];
       backend.views.single.timelines[old.timelineGeneration]!.add(
@@ -202,7 +212,8 @@ void main() {
       final restoring = chat.selectRoom(firstRoom);
       await tester.pump();
       expect(find.text('Original room content'), findsOneWidget);
-      expect(find.text('Thread topic'), findsOneWidget);
+      expect(find.text('Secret thread topic'), findsNothing);
+      expect(find.text('Spoiler'), findsOneWidget);
       expect(find.text('Old reply'), findsOneWidget);
       expect(chat.timeline.value.messages, isEmpty);
       expect(chat.visibility.value.messages, isEmpty);

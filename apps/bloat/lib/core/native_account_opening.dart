@@ -364,6 +364,7 @@ class NativeBrowserLoginAttempt {
   Future<OpenedNativeAccount> start({
     required String homeserver,
     String? clientId,
+    bool privateBrowser = false,
   }) async {
     _cancellation.check();
     await _retryFailedOpenings(
@@ -393,7 +394,10 @@ class NativeBrowserLoginAttempt {
       _cancellation.check();
       final url = await _auth!.authorizationUrl();
       _cancellation.check();
-      final callback = await desktop.authenticate(url);
+      final callback = await desktop.authenticate(
+        url,
+        privateBrowser: privateBrowser,
+      );
       _cancellation.check();
       return await _cancellation.commit(() async {
         // Callback exchange can create a server device. Disable cancellation

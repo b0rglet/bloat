@@ -255,3 +255,127 @@ async fn test_bloat_thread_overflow_replaces_snapshot_and_subscription() {
         "thread reset replayed diffs included in its snapshot"
     );
 }
+
+#[async_test]
+async fn test_bloat_room_lag_preserves_permalink() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!audit-lag:bloat.test"))
+        .await;
+    client.event_cache().subscribe().unwrap();
+    let (cache, _owner) = room.event_cache().await.unwrap();
+    let f = EventFactory::new()
+        .room(room.room_id())
+        .sender(user_id!("@peer:bloat.test"));
+    let anchor = EventId::parse("$permalink-anchor").unwrap();
+    let target = f
+        .text_msg("Selected permalink")
+        .event_id(&anchor)
+        .into_event();
+    append(&client, &room, target.clone()).await;
+    server
+        .mock_room_event_context()
+        .match_event_id()
+        .ok(matrix_sdk::test_utils::mocks::RoomContextResponseTemplate::new(target.clone()))
+        .mock_once()
+        .mount()
+        .await;
+    let focus = TimelineFocus::Event {
+        target: anchor.clone(),
+        num_context_events: 0,
+        thread_mode: crate::timeline::TimelineEventFocusThreadMode::Automatic {
+            hide_threaded_events: false,
+        },
+    };
+    let controller = TimelineController::new(
+        room.clone(),
+        &focus,
+        client.event_cache(),
+        None,
+        None,
+        false,
+        TimelineSettings::default(),
+    )
+    .await
+    .unwrap();
+    controller
+        .replace_with_initial_remote_events(vec![target], RemoteEventOrigin::Cache)
+        .await;
+    wait_for_event(&controller, &anchor).await;
+    let (_, subscriber) = cache.subscribe().await.unwrap();
+    let (_, mut witness) = cache.subscribe().await.unwrap();
+    for i in 0..40 {
+        let id = EventId::parse(format!("$unrelated-{i}")).unwrap();
+        append(
+            &client,
+            &room,
+            f.text_msg(format!("Other room message {i}"))
+                .event_id(&id)
+                .into_event(),
+        )
+        .await;
+    }
+    append(&client, &room, f.reaction(&anchor, "verified").into_event()).await;
+    assert!(matches!(
+        witness.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
+    ));
+    let task = tokio::spawn(room_event_cache_updates_task(
+        cache,
+        controller.clone(),
+        subscriber,
+        focus,
+    ));
+    // Both consumers must process the lagged snapshot and project the reaction.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if controller
+                .items()
+                .await
+                .iter()
+                .filter_map(|i| i.as_event())
+                .any(|e| {
+                    e.event_id() == Some(&anchor)
+                        && e.content().reactions().is_some_and(|r| !r.is_empty())
+                })
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("The focused consumer did not project the new reaction");
+    let unread_count = controller
+        .items()
+        .await
+        .iter()
+        .filter_map(|i| i.as_event())
+        .filter(|e| {
+            e.event_id()
+                .is_some_and(|id| id.as_str().starts_with("$unrelated-"))
+        })
+        .count();
+    task.abort();
+    let _ = task.await;
+    assert_eq!(unread_count, 0);
+}
+
+#[async_test]
+async fn test_bloat_cache_resubscription_retries_transient_errors() {
+    use std::cell::Cell;
+    let attempts = Cell::new(0);
+    let value = retry_subscription(|| {
+        let attempt = attempts.get() + 1;
+        attempts.set(attempt);
+        std::future::ready(if attempt == 3 {
+            Ok("fresh snapshot")
+        } else {
+            Err("temporarily closed")
+        })
+    })
+    .await;
+    assert_eq!(attempts.get(), 3);
+    assert_eq!(value, "fresh snapshot");
+}

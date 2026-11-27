@@ -86,6 +86,8 @@ class _ConversationToolsState extends State<_ConversationTools> {
   final previews = <String, Future<String?>>{};
   final children = <String>{};
   Set<String> observedChildren = {};
+  final accessRoom = TextEditingController();
+  bool editingAccess = false;
   final level = TextEditingController();
   @override
   void initState() {
@@ -97,6 +99,7 @@ class _ConversationToolsState extends State<_ConversationTools> {
   @override
   void dispose() {
     if (roomPicker) widget.controller.rooms.removeListener(_roomsChanged);
+    accessRoom.dispose();
     level.dispose();
     super.dispose();
   }
@@ -301,14 +304,24 @@ class _ConversationToolsState extends State<_ConversationTools> {
     final confirmed = await showBloatDialog<bool>(
       context: context,
       builder: (context) => BloatDialog(
-        title: Text(
-          field == 'join'
-              ? 'Change who can join?'
-              : 'Change history visibility?',
-        ),
-        content: Text(
-          'Change from ${expected.replaceAll('_', ' ')} to ${value.replaceAll('_', ' ')} for this room?',
-        ),
+        title: Text(switch (field) {
+          'join' => 'Change who can join?',
+          'restrict_to_room' => 'Restrict who can join?',
+          'add_allowed_room' => 'Allow members of this room to join?',
+          'remove_allowed_room' => 'Remove this room from the access list?',
+          'history' => 'Change history visibility?',
+          _ =>
+            'Change required power level for “${RoomPermission.values.byName(field).label}”?',
+        }),
+        content: Text(switch (field) {
+          'restrict_to_room' =>
+            'Members of $value will be allowed to join. Other users will need an invitation.',
+          'add_allowed_room' => 'Members of $value will be allowed to join.',
+          'remove_allowed_room' =>
+            'Membership in $value will no longer grant access. Existing members will stay in this room.',
+          _ =>
+            'Change from ${expected.replaceAll('_', ' ')} to ${value.replaceAll('_', ' ')} for this room?',
+        }),
         actions: [
           BloatTextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -326,6 +339,8 @@ class _ConversationToolsState extends State<_ConversationTools> {
       await tools.changeRoomPolicy(room, field, expected, value);
       policy = null;
       permission = null;
+      editingAccess = false;
+      accessRoom.clear();
       final current = await tools.roomPolicy(room);
       // A successful state write can arrive before the next sync echo.
       policy = current.withAccess(
@@ -341,10 +356,18 @@ class _ConversationToolsState extends State<_ConversationTools> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text('Who can join · ${p.join}'),
-      if (p.editJoin && !const ['invite', 'knock', 'public'].contains(p.join))
-        const Text(
-          'Use a client that supports this join rule to edit its access list.',
-        ),
+      if (const ['restricted', 'knock_restricted'].contains(p.join))
+        for (final id in p.allowedRooms)
+          Row(
+            children: [
+              Expanded(child: Text(id)),
+              if (p.editJoin)
+                _button(
+                  'Remove',
+                  () => _setPolicy('remove_allowed_room', p.join, id),
+                ),
+            ],
+          ),
       if (p.editJoin && const ['invite', 'knock', 'public'].contains(p.join))
         Wrap(
           children: [
@@ -356,6 +379,46 @@ class _ConversationToolsState extends State<_ConversationTools> {
               ),
           ],
         ),
+      if (p.editJoin &&
+          const [
+            'invite',
+            'knock',
+            'public',
+            'restricted',
+            'knock_restricted',
+          ].contains(p.join))
+        if (editingAccess) ...[
+          BloatTextField(
+            controller: accessRoom,
+            label: 'Allowed room ID',
+            onChanged: (_) => setState(() {}),
+          ),
+          _button(
+            'Save access rule',
+            accessRoom.text.trim().startsWith('!')
+                ? () => _setPolicy(
+                    p.join.endsWith('restricted')
+                        ? 'add_allowed_room'
+                        : 'restrict_to_room',
+                    p.join,
+                    accessRoom.text.trim(),
+                  )
+                : null,
+          ),
+          _button(
+            'Cancel',
+            () => setState(() {
+              editingAccess = false;
+              accessRoom.clear();
+            }),
+          ),
+        ] else
+          _button(
+            p.join.endsWith('restricted')
+                ? 'Add allowed room…'
+                : 'Restrict to members of a room…',
+            () => setState(() => editingAccess = true),
+          ),
       const SizedBox(height: 12),
       Text('History visibility · ${p.history}'),
       if (p.editHistory)

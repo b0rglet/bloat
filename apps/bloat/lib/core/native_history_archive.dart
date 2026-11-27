@@ -43,6 +43,7 @@ Future<ArchiveCatalog<ArchivedHistoryBackend>> loadHistoryArchives({
   final catalog = await registry.listArchives(localIds);
   return (
     unreadable: catalog.unreadable,
+    damaged: catalog.damaged,
     entries: [
       for (final info in catalog.entries)
         NativeHistoryArchive(info, () async {

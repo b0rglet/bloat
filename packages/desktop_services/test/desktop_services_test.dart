@@ -461,6 +461,13 @@ void main() {
       url: Uri.parse('https://example.invalid'),
       callback: Uri.parse('private-app:/auth/callback'),
     );
+    expect((calls.last.arguments as Map).containsKey('ephemeral'), isFalse);
+    await settings.authentication.authenticate(
+      url: Uri.parse('https://example.invalid'),
+      callback: Uri.parse('private-app:/auth/callback'),
+      ephemeral: true,
+    );
+    expect((calls.last.arguments as Map)['ephemeral'], isTrue);
     await settings.authentication.cancel();
     await settings.window.close();
     expect(

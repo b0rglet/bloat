@@ -11,7 +11,7 @@
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu"
   ],
-  "cargo_lock_sha256": "bf8a6653f2c8bc9c5c6189ed2feb74b44e7da91921e4e56fa324107e55fd0088",
+  "cargo_lock_sha256": "49bb8504ae92edd06b5ab3b4ca9f5c6923a5a93077bcafda93ae477b7baef35e",
   "licenses": [
     {
       "packages": [
@@ -1205,6 +1205,12 @@
     },
     {
       "packages": [
+        "imagesize 0.15.0"
+      ],
+      "text": "MIT License\n\nCopyright (c) 2017 Maiddog\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+    },
+    {
+      "packages": [
         "imbl 7.0.2",
         "imbl-sized-chunks 0.2.0"
       ],
@@ -2069,7 +2075,6 @@
     {
       "packages": [
         "windows-link 0.2.1",
-        "windows-sys 0.52.0",
         "windows-sys 0.59.0",
         "windows-sys 0.61.2",
         "windows-targets 0.52.6",
@@ -2081,7 +2086,6 @@
     {
       "packages": [
         "windows-link 0.2.1",
-        "windows-sys 0.52.0",
         "windows-sys 0.59.0",
         "windows-sys 0.61.2",
         "windows-targets 0.52.6",

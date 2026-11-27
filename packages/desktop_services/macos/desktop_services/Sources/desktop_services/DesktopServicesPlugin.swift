@@ -636,6 +636,7 @@ public final class DesktopServicesPlugin: NSObject, FlutterPlugin, FlutterStream
       }
       result?(callback.absoluteString)
     }}
+    session.prefersEphemeralWebBrowserSession = args["ephemeral"] as? Bool ?? false
     session.presentationContextProvider = self; browser = session
     if !session.start() { browser = nil; browserID = nil; browserReply = nil; browserWindow = nil; reply(error("failed", "The OS could not start browser authentication.")) }
   }

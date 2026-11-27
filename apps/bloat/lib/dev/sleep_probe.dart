@@ -21,7 +21,7 @@ import '../platform/session_vault.dart';
 
 Future<void> main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
-  final config = await fixtureEnvironment();
+  final config = await fixtureEnvironment(profileFixture: true);
   final server = Uri.parse(config['BLOAT_TEST_SERVER'] ?? '');
   if (config['BLOAT_SLEEP_PROBE'] != '1' ||
       server.scheme != 'http' ||

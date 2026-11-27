@@ -69,7 +69,7 @@ class CachedConversationView extends StatelessWidget {
                         ),
                       ),
                     Text(
-                      root.body,
+                      root.previewBody,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),

@@ -171,6 +171,14 @@ class MobilePushAccount extends ChangeNotifier {
           await registry.writeNotificationPreferences(id, prefs);
         }
         enabled = prefs.enabled;
+        if (enable == false) await service.clear(id);
+        await registry.retirePushers(id, (appId, key) async {
+          // A prior sign-in can use this same APNs key. Deletion (including
+          // a lost response) invalidates our last confirmed registration.
+          if (_confirmed == (appId: appId, key: key)) _confirmed = null;
+          await backend.configurePush(appId, key, null);
+        });
+        if (_closed || _loggingOut) return;
         final saved = await registry.readPushBinding(id);
         if (_closed || _loggingOut) return;
         final configured = service.configured;
@@ -195,7 +203,6 @@ class MobilePushAccount extends ChangeNotifier {
           _confirmed = null;
         }
         if (_closed || _loggingOut) return;
-        if (enable == false) await service.clear(id);
         if (desired != null && desired != _confirmed) {
           // Journal the key before posting. A lost reply can still be removed on opt-out.
           await registry.writePushBinding(id, desired);

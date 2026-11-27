@@ -358,6 +358,14 @@ impl Caches {
                 .await?
             };
 
+            #[cfg(feature = "sqlite")]
+            let timeline_and_read_receipts_for_threads = {
+                let mut threads = timeline_and_read_receipts_for_threads;
+                if let Some(owner) = room.weak_room().get() {
+                    aggregator::project_unthreaded_receipts(&owner, &original_ephemeral, &mut threads).await?;
+                }
+                threads
+            };
             for (thread_id, (timeline, read_receipts)) in timeline_and_read_receipts_for_threads {
                 // Update the thread summary if and only if there are new events.
                 let update_thread_summary = timeline.events.is_empty().not();

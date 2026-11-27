@@ -520,7 +520,8 @@ eviction limits. SDK objects remain in Rust, with their normal sync, edits and
 late-decryption tasks; Flutter holds only the active presentation window.
 This limits retained timeline owners, not the SDK's entire event/cache memory.
 
-For a short local diagnosis, set `BLOAT_TIMELINE_TRACE=1` when running the probe.
+For a local Rust fixture build with the `fixture-diagnostics` Cargo feature,
+`BLOAT_TIMELINE_TRACE=1` enables a short trace. Production libraries omit the switch.
 Its first-update native trace reports cumulative SDK-open, subscription,
 read-anchor and publish durations plus message/missing-key counts. It contains
 no room/event identifiers or content. Leave it off for resource acceptance runs.

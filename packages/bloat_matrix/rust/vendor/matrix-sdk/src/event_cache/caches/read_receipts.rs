@@ -280,11 +280,11 @@ pub trait EventFilter {
     fn receipt_thread_matches(&self, receipt_thread: &ReceiptThread) -> bool;
 
     /// Find the receipt event for a specific user in the store.
-    async fn stored_receipt_event_for_user(
+    async fn stored_receipt_events_for_user(
         &self,
         user_id: &UserId,
         receipt_type: ReceiptType,
-    ) -> Option<(OwnedEventId, Receipt)>;
+    ) -> Vec<(OwnedEventId, Receipt)>;
 }
 
 /// Type to filter room events that are candidates for read receipts.
@@ -328,32 +328,22 @@ impl<'cache> EventFilter for RoomReadReceiptEventFilter<'cache> {
         matches!(receipt_thread, ReceiptThread::Unthreaded | ReceiptThread::Main)
     }
 
-    async fn stored_receipt_event_for_user(
+    async fn stored_receipt_events_for_user(
         &self,
         user_id: &UserId,
         receipt_type: ReceiptType,
-    ) -> Option<(OwnedEventId, Receipt)> {
-        // We want to prioritize an `Unthreaded` receipt over a `Main`-threaded one, for
-        // better compatibility with thread-unaware clients.
-        for receipt_thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
-            let receipt_event = self
-                .state_store
-                .get_user_room_receipt_event(
-                    self.room_id,
-                    receipt_type.clone(),
-                    &receipt_thread,
-                    user_id,
-                )
-                .await
-                .ok()
-                .flatten();
-
-            if receipt_event.is_some() {
-                return receipt_event;
+    ) -> Vec<(OwnedEventId, Receipt)> {
+        // A thread-aware and a legacy client can write independent frontiers.
+        // Retrieve both so that their actual event order decides which is newer.
+        let mut candidates = Vec::new();
+        for scope in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
+            if let Ok(Some(receipt)) = self.state_store
+                .get_user_room_receipt_event(self.room_id, receipt_type.clone(), &scope, user_id)
+                .await {
+                candidates.push(receipt);
             }
         }
-
-        None
+        candidates
     }
 }
 
@@ -383,11 +373,8 @@ impl<'cache> EventFilter for ThreadReadReceiptEventFilter<'cache> {
         self.room_id
     }
 
-    fn filter(&self, _event: &TimelineEvent) -> bool {
-        // This type is built from a `ThreadEventCacheState`. The thread event cache
-        // contains all in-thread events for this particular thread. No need to filter
-        // them.
-        true
+    fn filter(&self, event: &TimelineEvent) -> bool {
+        is_thread_receipt_position(event.raw(), self.thread_id)
     }
 
     fn receipt_thread_matches(&self, receipt_thread: &ReceiptThread) -> bool {
@@ -397,11 +384,11 @@ impl<'cache> EventFilter for ThreadReadReceiptEventFilter<'cache> {
         )
     }
 
-    async fn stored_receipt_event_for_user(
+    async fn stored_receipt_events_for_user(
         &self,
         user_id: &UserId,
         receipt_type: ReceiptType,
-    ) -> Option<(OwnedEventId, Receipt)> {
+    ) -> Vec<(OwnedEventId, Receipt)> {
         self.state_store
             .get_user_room_receipt_event(
                 self.room_id,
@@ -411,8 +398,15 @@ impl<'cache> EventFilter for ThreadReadReceiptEventFilter<'cache> {
             )
             .await
             .ok()
-            .flatten()
+            .flatten().into_iter().collect()
     }
+}
+
+// Modified by Bloat: the thread cache also stores edits, poll endings and other
+// aggregations. Only the root and actual replies are readable thread positions.
+fn is_thread_receipt_position(event: &Raw<AnySyncTimelineEvent>, root: &EventId) -> bool {
+    extract_thread_root(event).as_deref() == Some(root)
+        || event.get_field::<OwnedEventId>("event_id").ok().flatten().as_deref() == Some(root)
 }
 
 /// The receipt types we look for, in order of priority (the first ones are more
@@ -535,9 +529,7 @@ async fn try_find_stored_receipts<T>(
     T: EventFilter,
 {
     for receipt_type in ALL_RECEIPT_TYPES {
-        if let Some((event_id, _receipt)) =
-            event_filter.stored_receipt_event_for_user(user_id, receipt_type).await
-        {
+        for (event_id, _receipt) in event_filter.stored_receipt_events_for_user(user_id, receipt_type).await {
             trace!(%event_id, "Found a dormant receipt in the store");
 
             if read_receipts.latest_active.is_none() {
@@ -789,6 +781,25 @@ mod tests {
         assert!(stop_on_event_ids(HashSet::new())(&outcome).is_continue());
     }
 
+    #[test]
+    fn test_thread_receipt_positions_exclude_aggregations() {
+        use ruma::{events::AnySyncTimelineEvent, serde::Raw};
+        use serde_json::json;
+
+        let root = event_id!("$poll");
+        for (id, ty, relation, target, expected) in [
+            ("$poll", "m.poll.start", "", "", true),
+            ("$reply", "m.room.message", "m.thread", "$poll", true),
+            ("$another", "m.room.message", "m.thread", "$other", false),
+            ("$closed", "m.poll.end", "m.reference", "$poll", false),
+            ("$encrypted", "m.room.encrypted", "m.reference", "$poll", false),
+        ] {
+            let event: Raw<AnySyncTimelineEvent> = serde_json::from_value(json!({
+                "event_id": id, "type": ty, "content": {"m.relates_to": {"rel_type": relation, "event_id": target}}
+            })).unwrap();
+            assert_eq!(super::is_thread_receipt_position(&event, root), expected, "{id}");
+        }
+    }
     #[test]
     fn test_room_message_marks_as_unread() {
         let user_id = user_id!("@alice:example.org");

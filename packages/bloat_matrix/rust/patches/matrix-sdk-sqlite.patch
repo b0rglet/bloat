@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,112 @@
 +# Private source-bound media cache patch
 +
 +Snapshot: matrix-sdk-sqlite 0.19.1, published crates.io archive SHA-256
@@ -105,6 +105,15 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +A later close or reopen finishes draining the same pool.
 +
 +The event cache projects nonzero thread receipt counters from its encrypted thread metadata. It hydrates the projection on first use, updates it on SDK writes, and wakes the account room publisher when counts change.
++
++Event-cache schema v22 gives the v5 search index its own persistent dirty queue.
++The legacy queue remains available to older builds. An acknowledgement in either
++generation leaves the other generation's pending work intact. The index writer
++retires superseded and damaged directories after taking their writer locks.
++Snapshot shutdown releases pinned readers before the store is reopened.
++
++Each SQLite media send persists its runnable upload and its dependent send in
++one state-store transaction. A failed insert rolls back both records.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -534,7 +543,21 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "date_header"
  version = "1.0.5"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -563,17 +746,31 @@
+@@ -559,21 +742,45 @@
+ checksum = "a9244323129647178bf41ac861a2cdb9d9c81b9b09d3d0d1de9cd302b33b8a1d"
+ 
+ [[package]]
++name = "der"
++version = "0.8.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
++dependencies = [
++ "const-oid",
++ "zeroize",
++]
++
++[[package]]
+ name = "deranged"
  version = "0.5.8"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c"
@@ -568,7 +591,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -588,6 +785,12 @@
+@@ -588,11 +795,18 @@
  ]
  
  [[package]]
@@ -581,7 +604,13 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "ed25519"
  version = "3.0.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -607,7 +810,7 @@
+ checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
+ dependencies = [
++ "pkcs8",
+  "serdect",
+  "signature",
+ ]
+@@ -607,7 +821,7 @@
   "ed25519",
   "rand_core 0.10.1",
   "serde",
@@ -590,7 +619,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "signature",
   "subtle",
   "zeroize",
-@@ -632,20 +835,29 @@
+@@ -632,20 +846,29 @@
  checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
  
  [[package]]
@@ -623,7 +652,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "futures-core",
   "readlock",
-@@ -680,6 +892,12 @@
+@@ -680,6 +903,12 @@
  checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
  
  [[package]]
@@ -636,7 +665,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "fastrand"
  version = "2.5.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -711,9 +929,9 @@
+@@ -711,9 +940,9 @@
  
  [[package]]
  name = "form_urlencoded"
@@ -648,7 +677,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "percent-encoding",
  ]
-@@ -728,6 +946,16 @@
+@@ -728,6 +957,16 @@
  ]
  
  [[package]]
@@ -665,7 +694,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "futures"
  version = "0.3.34"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -816,6 +1044,16 @@
+@@ -816,6 +1055,16 @@
  ]
  
  [[package]]
@@ -682,7 +711,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "getrandom"
  version = "0.4.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -891,6 +1129,17 @@
+@@ -891,6 +1140,17 @@
  
  [[package]]
  name = "hashbrown"
@@ -700,7 +729,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = "0.17.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
-@@ -904,7 +1153,7 @@
+@@ -904,7 +1164,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "32069d97bb81e38fa67eab65e3393bf804bb85969f2bc06bf13f64aef5aba248"
  dependencies = [
@@ -709,7 +738,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -934,7 +1183,7 @@
+@@ -934,7 +1194,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
  dependencies = [
@@ -718,7 +747,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -949,7 +1198,7 @@
+@@ -949,7 +1209,7 @@
   "hkdf",
   "hybrid-array",
   "rand_core 0.10.1",
@@ -727,7 +756,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "subtle",
   "x25519-dalek",
   "zeroize",
-@@ -966,6 +1215,12 @@
+@@ -966,6 +1226,12 @@
  ]
  
  [[package]]
@@ -740,7 +769,23 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "http"
  version = "1.5.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1017,6 +1272,7 @@
+@@ -976,6 +1242,15 @@
+ ]
+ 
+ [[package]]
++name = "http-auth"
++version = "0.1.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "150fa4a9462ef926824cf4519c84ed652ca8f4fbae34cb8af045b5cbcaf98822"
++dependencies = [
++ "memchr",
++]
++
++[[package]]
+ name = "http-body"
+ version = "1.1.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1017,6 +1292,7 @@
  checksum = "818356c5132c1fede50f837ca96afbe78ff42413047f4abb886217845e1b6c8c"
  dependencies = [
   "typenum",
@@ -748,7 +793,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -1174,6 +1430,12 @@
+@@ -1174,6 +1450,12 @@
  ]
  
  [[package]]
@@ -761,7 +806,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "idna"
  version = "1.1.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1222,7 +1484,7 @@
+@@ -1222,7 +1504,7 @@
  checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
  dependencies = [
   "equivalent",
@@ -770,7 +815,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "serde",
   "serde_core",
  ]
-@@ -1253,10 +1515,19 @@
+@@ -1253,10 +1535,19 @@
  ]
  
  [[package]]
@@ -792,7 +837,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "either",
  ]
-@@ -1277,10 +1548,20 @@
+@@ -1277,10 +1568,20 @@
  checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
  
  [[package]]
@@ -815,7 +860,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "cfg-if",
   "futures-util",
-@@ -1322,6 +1603,12 @@
+@@ -1322,6 +1623,12 @@
  checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
  
  [[package]]
@@ -828,7 +873,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "libc"
  version = "0.2.189"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1335,9 +1622,9 @@
+@@ -1335,9 +1642,9 @@
  
  [[package]]
  name = "libsqlite3-sys"
@@ -840,7 +885,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "cc",
   "pkg-config",
-@@ -1384,6 +1671,21 @@
+@@ -1384,6 +1691,21 @@
  checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
  
  [[package]]
@@ -862,7 +907,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "maplit"
  version = "1.0.2"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1466,8 +1768,6 @@
+@@ -1466,8 +1788,6 @@
  [[package]]
  name = "matrix-sdk-common"
  version = "0.19.1"
@@ -871,7 +916,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "eyeball-im",
   "futures-core",
-@@ -1514,7 +1814,7 @@
+@@ -1514,7 +1834,7 @@
   "ruma",
   "serde",
   "serde_json",
@@ -880,7 +925,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "subtle",
   "thiserror",
   "time",
-@@ -1528,6 +1828,26 @@
+@@ -1528,6 +1848,26 @@
  ]
  
  [[package]]
@@ -907,7 +952,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "matrix-sdk-sqlite"
  version = "0.19.1"
  dependencies = [
-@@ -1542,6 +1862,7 @@
+@@ -1542,6 +1882,7 @@
   "matrix-sdk-base",
   "matrix-sdk-common",
   "matrix-sdk-crypto",
@@ -915,7 +960,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "matrix-sdk-store-encryption",
   "matrix-sdk-test",
   "matrix-sdk-test-utils",
-@@ -1552,7 +1873,9 @@
+@@ -1552,7 +1893,9 @@
   "serde",
   "serde_json",
   "serde_path_to_error",
@@ -925,7 +970,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "tempfile",
   "thiserror",
   "tokio",
-@@ -1579,7 +1902,7 @@
+@@ -1579,7 +1922,7 @@
   "serde",
   "serde_bytes",
   "serde_json",
@@ -934,7 +979,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "thiserror",
   "zeroize",
  ]
-@@ -1600,7 +1923,7 @@
+@@ -1600,7 +1943,7 @@
   "ruma",
   "serde",
   "serde_json",
@@ -943,7 +988,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "tokio",
   "tracing-subscriber",
   "vodozemac",
-@@ -1629,12 +1952,30 @@
+@@ -1629,12 +1972,36 @@
  ]
  
  [[package]]
@@ -971,10 +1016,16 @@ diff -ruN a/Cargo.lock b/Cargo.lock
 +]
 +
 +[[package]]
++name = "mime"
++version = "0.3.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
++
++[[package]]
  name = "minicov"
  version = "0.3.8"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1662,6 +2003,12 @@
+@@ -1662,6 +2029,12 @@
  ]
  
  [[package]]
@@ -987,7 +1038,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "new_debug_unreachable"
  version = "1.0.6"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1719,12 +2066,36 @@
+@@ -1719,12 +2092,36 @@
  checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
  
  [[package]]
@@ -1024,7 +1075,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "parking_lot"
  version = "0.12.5"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1753,7 +2124,7 @@
+@@ -1753,7 +2150,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
  dependencies = [
@@ -1033,7 +1084,24 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -1867,7 +2238,7 @@
+@@ -1850,6 +2247,16 @@
+ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+ 
+ [[package]]
++name = "pkcs8"
++version = "0.11.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
++dependencies = [
++ "der",
++ "spki",
++]
++
++[[package]]
+ name = "pkg-config"
+ version = "0.3.34"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1867,7 +2274,7 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c"
  dependencies = [
@@ -1042,7 +1110,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "universal-hash",
  ]
  
-@@ -1884,6 +2255,16 @@
+@@ -1884,6 +2291,16 @@
  checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
  
  [[package]]
@@ -1059,7 +1127,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "proc-macro-crate"
  version = "3.5.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -1918,7 +2299,7 @@
+@@ -1918,7 +2335,7 @@
  checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
  dependencies = [
   "anyhow",
@@ -1068,7 +1136,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "proc-macro2",
   "quote",
   "syn 2.0.119",
-@@ -1972,6 +2353,26 @@
+@@ -1972,6 +2389,26 @@
  ]
  
  [[package]]
@@ -1095,9 +1163,131 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "readlock"
  version = "0.1.8"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2178,9 +2579,9 @@
+@@ -2045,9 +2482,9 @@
  
  [[package]]
+ name = "ruma"
+-version = "0.17.0"
++version = "0.17.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "fc484e2676b31e677a3e3646078c01d41529eed3360226804a857db8428cc978"
++checksum = "5883cf806b796aba27c7157a438a10df8904bb70511c2fac872c59a7823915f9"
+ dependencies = [
+  "assign",
+  "js_int",
+@@ -2055,15 +2492,16 @@
+  "ruma-client-api",
+  "ruma-common",
+  "ruma-events",
++ "ruma-federation-api",
+  "ruma-html",
+  "web-time",
+ ]
+ 
+ [[package]]
+ name = "ruma-client-api"
+-version = "0.25.0"
++version = "0.25.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "6a6187ddda33fefafe3a738f40075ce2e8a7ecd3606998d2a885cf6dac73629d"
++checksum = "506e521d721c5cbd2c590d50d46c60cd3d32e38c00fbb0173da9a27d9a532172"
+ dependencies = [
+  "as_variant",
+  "assign",
+@@ -2084,9 +2522,7 @@
+ 
+ [[package]]
+ name = "ruma-common"
+-version = "0.20.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "dfbfb1235d65ebd89e169c67cc120a6608530b3445babb8689baba7ef2e72a12"
++version = "0.20.2"
+ dependencies = [
+  "as_variant",
+  "base64 0.23.1",
+@@ -2118,9 +2554,9 @@
+ 
+ [[package]]
+ name = "ruma-events"
+-version = "0.35.0"
++version = "0.35.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "140e7848282c33721f4bc4f1e5922fa5eb92d3a7b497ec4b71086b047ee7cd0d"
++checksum = "28eb4aebc89f505550aad7dacaf86276d8041992836ff53e4cebfcb0165beec5"
+ dependencies = [
+  "as_variant",
+  "indexmap",
+@@ -2138,6 +2574,25 @@
+ ]
+ 
+ [[package]]
++name = "ruma-federation-api"
++version = "0.16.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cc4279fed55a246c3382ca3289bc9081eec97ff6c047365f0a627e02655419bf"
++dependencies = [
++ "http",
++ "http-auth",
++ "js_int",
++ "mime",
++ "ruma-common",
++ "ruma-events",
++ "ruma-signatures",
++ "serde",
++ "serde_json",
++ "thiserror",
++ "tracing",
++]
++
++[[package]]
+ name = "ruma-html"
+ version = "0.9.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2151,9 +2606,9 @@
+ 
+ [[package]]
+ name = "ruma-identifiers-validation"
+-version = "0.12.1"
++version = "0.14.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9d6cff00317675f487c4e7ccfb18875a14c5a14867b51d13f2a826053f03c432"
++checksum = "e45211431fb8cc8fe7bfaea7b5535da758ba3f692543faa6df9255bbd5e3170c"
+ dependencies = [
+  "js_int",
+  "thiserror",
+@@ -2161,9 +2616,9 @@
+ 
+ [[package]]
+ name = "ruma-macros"
+-version = "0.20.0"
++version = "0.20.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d4b8571408bf1aefd0f06ea49e9d19551bcf4ba7388e19848adcd9291547c6cb"
++checksum = "f0f3214335d3957e7e677d0425949ec6900b74d5b7b5b3736a8a7a9ab0fd11ef"
+ dependencies = [
+  "as_variant",
+  "cfg-if",
+@@ -2177,10 +2632,27 @@
+ ]
+ 
+ [[package]]
++name = "ruma-signatures"
++version = "0.22.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "800646996bcb7e57cd81602efcb6d46918bc6770d8fca15c7820c760f514c1b0"
++dependencies = [
++ "base64 0.23.1",
++ "ed25519-dalek",
++ "pkcs8",
++ "rand",
++ "ruma-common",
++ "ruma-events",
++ "serde_json",
++ "sha2 0.11.0",
++ "thiserror",
++]
++
++[[package]]
  name = "rusqlite"
 -version = "0.40.2"
 +version = "0.41.1"
@@ -1107,7 +1297,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "bitflags",
   "fallible-iterator",
-@@ -2191,6 +2592,16 @@
+@@ -2191,6 +2663,16 @@
  ]
  
  [[package]]
@@ -1124,7 +1314,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "rustc-hash"
  version = "2.1.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2207,15 +2618,15 @@
+@@ -2207,15 +2689,15 @@
  
  [[package]]
  name = "rustix"
@@ -1143,7 +1333,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -2259,9 +2670,9 @@
+@@ -2259,9 +2741,9 @@
  
  [[package]]
  name = "scroll_derive"
@@ -1155,7 +1345,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "proc-macro2",
   "quote",
-@@ -2376,13 +2787,24 @@
+@@ -2376,13 +2858,24 @@
  
  [[package]]
  name = "sha2"
@@ -1182,7 +1372,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -2441,6 +2863,15 @@
+@@ -2441,6 +2934,15 @@
  checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
  
  [[package]]
@@ -1198,7 +1388,24 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "slab"
  version = "0.4.12"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2505,6 +2936,12 @@
+@@ -2469,6 +2971,16 @@
+ ]
+ 
+ [[package]]
++name = "spki"
++version = "0.8.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
++dependencies = [
++ "base64ct",
++ "der",
++]
++
++[[package]]
+ name = "stable_deref_trait"
+ version = "1.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2505,6 +3017,12 @@
  ]
  
  [[package]]
@@ -1211,7 +1418,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "subtle"
  version = "2.6.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2544,6 +2981,154 @@
+@@ -2544,6 +3062,154 @@
  ]
  
  [[package]]
@@ -1366,7 +1573,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "tempfile"
  version = "3.27.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2553,7 +3138,7 @@
+@@ -2553,7 +3219,7 @@
   "getrandom",
   "once_cell",
   "rustix",
@@ -1375,7 +1582,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  ]
  
  [[package]]
-@@ -2663,9 +3248,9 @@
+@@ -2663,9 +3329,9 @@
  
  [[package]]
  name = "tokio"
@@ -1387,7 +1594,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "bytes",
   "libc",
-@@ -2819,12 +3404,42 @@
+@@ -2819,12 +3485,42 @@
  checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
  
  [[package]]
@@ -1430,7 +1637,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "typewit"
  version = "1.14.2"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -2869,9 +3484,9 @@
+@@ -2869,9 +3565,9 @@
  
  [[package]]
  name = "uniffi"
@@ -1442,7 +1649,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "cargo_metadata",
-@@ -2883,9 +3498,9 @@
+@@ -2883,9 +3579,9 @@
  
  [[package]]
  name = "uniffi_bindgen"
@@ -1454,7 +1661,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "askama",
-@@ -2909,9 +3524,9 @@
+@@ -2909,9 +3605,9 @@
  
  [[package]]
  name = "uniffi_core"
@@ -1466,7 +1673,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "bytes",
-@@ -2921,9 +3536,9 @@
+@@ -2921,9 +3617,9 @@
  
  [[package]]
  name = "uniffi_internal_macros"
@@ -1478,7 +1685,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "indexmap",
-@@ -2934,9 +3549,9 @@
+@@ -2934,9 +3630,9 @@
  
  [[package]]
  name = "uniffi_macros"
@@ -1490,7 +1697,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "camino",
   "fs-err",
-@@ -2951,9 +3566,9 @@
+@@ -2951,9 +3647,9 @@
  
  [[package]]
  name = "uniffi_meta"
@@ -1502,7 +1709,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "siphasher",
-@@ -2963,9 +3578,9 @@
+@@ -2963,9 +3659,9 @@
  
  [[package]]
  name = "uniffi_pipeline"
@@ -1514,7 +1721,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "heck",
-@@ -2976,9 +3591,9 @@
+@@ -2976,9 +3672,9 @@
  
  [[package]]
  name = "uniffi_udl"
@@ -1526,7 +1733,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "anyhow",
   "textwrap",
-@@ -2992,15 +3607,15 @@
+@@ -2992,15 +3688,15 @@
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
  dependencies = [
@@ -1545,7 +1752,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "form_urlencoded",
   "idna",
-@@ -3022,6 +3637,12 @@
+@@ -3022,6 +3718,12 @@
  checksum = "c8232dd3cdaed5356e0f716d285e4b40b932ac434100fe9b7e0e8e935b9e6246"
  
  [[package]]
@@ -1558,7 +1765,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "utf8_iter"
  version = "1.0.4"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -3035,6 +3656,7 @@
+@@ -3035,6 +3737,7 @@
  dependencies = [
   "getrandom",
   "js-sys",
@@ -1566,7 +1773,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "wasm-bindgen",
  ]
  
-@@ -3052,9 +3674,9 @@
+@@ -3052,9 +3755,9 @@
  
  [[package]]
  name = "vodozemac"
@@ -1578,7 +1785,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "aes",
   "arrayvec",
-@@ -3075,7 +3697,7 @@
+@@ -3075,7 +3778,7 @@
   "serde",
   "serde_bytes",
   "serde_json",
@@ -1587,7 +1794,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
   "subtle",
   "thiserror",
   "x25519-dalek",
-@@ -3109,9 +3731,9 @@
+@@ -3109,9 +3812,9 @@
  
  [[package]]
  name = "wasm-bindgen"
@@ -1599,7 +1806,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "cfg-if",
   "once_cell",
-@@ -3122,19 +3744,20 @@
+@@ -3122,19 +3825,20 @@
  
  [[package]]
  name = "wasm-bindgen-futures"
@@ -1624,7 +1831,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "quote",
   "wasm-bindgen-macro-support",
-@@ -3142,9 +3765,9 @@
+@@ -3142,9 +3846,9 @@
  
  [[package]]
  name = "wasm-bindgen-macro-support"
@@ -1636,7 +1843,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "bumpalo",
   "proc-macro2",
-@@ -3155,18 +3778,18 @@
+@@ -3155,18 +3859,18 @@
  
  [[package]]
  name = "wasm-bindgen-shared"
@@ -1659,7 +1866,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "async-trait",
   "cast",
-@@ -3186,9 +3809,9 @@
+@@ -3186,9 +3890,9 @@
  
  [[package]]
  name = "wasm-bindgen-test-macro"
@@ -1671,7 +1878,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "proc-macro2",
   "quote",
-@@ -3197,15 +3820,15 @@
+@@ -3197,15 +3901,15 @@
  
  [[package]]
  name = "wasm-bindgen-test-shared"
@@ -1691,7 +1898,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  dependencies = [
   "js-sys",
   "wasm-bindgen",
-@@ -3259,15 +3882,37 @@
+@@ -3259,15 +3963,37 @@
  checksum = "29333c3ea1ba8b17211763463ff24ee84e41c78224c16b001cd907e663a38c68"
  
  [[package]]
@@ -1730,7 +1937,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  name = "windows-link"
  version = "0.2.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
-@@ -3275,15 +3920,6 @@
+@@ -3275,15 +4001,6 @@
  
  [[package]]
  name = "windows-sys"
@@ -1746,7 +1953,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  version = "0.59.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
-@@ -3422,9 +4058,9 @@
+@@ -3422,9 +4139,9 @@
  
  [[package]]
  name = "xxhash-rust"
@@ -1758,7 +1965,7 @@ diff -ruN a/Cargo.lock b/Cargo.lock
  
  [[package]]
  name = "yoke"
-@@ -3518,3 +4154,31 @@
+@@ -3518,3 +4235,31 @@
  version = "1.0.23"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
@@ -1836,13 +2043,14 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  [dev-dependencies.assert_matches]
  version = "1.5.0"
  default-features = false
-@@ -265,3 +281,9 @@
+@@ -265,3 +281,10 @@
      "cfg(tarpaulin_include)",
      "cfg(ruma_unstable_exhaustive_types)",
  ]
 +
 +[workspace]
 +[patch.crates-io]
++ruma-common = { path = "../ruma-common" }
 +matrix-sdk-search = { path = "../matrix-sdk-search" }
 +matrix-sdk-common = { path = "../matrix-sdk-common" }
 +eyeball = { path = "../eyeball" }
@@ -2182,6 +2390,45 @@ diff -ruN a/migrations/event_cache_store/021_scoped_search_relations.sql b/migra
 +    INSERT INTO local_search_outbox(event_id, room_id)
 +        SELECT event_id, room_id FROM events WHERE event_id=NEW.relates_to AND room_id=NEW.room_id
 +        ON CONFLICT(event_id) DO UPDATE SET sequence=excluded.sequence,room_id=excluded.room_id;
++END;
+diff -ruN a/migrations/event_cache_store/022_search_generation.sql b/migrations/event_cache_store/022_search_generation.sql
+--- a/migrations/event_cache_store/022_search_generation.sql
++++ b/migrations/event_cache_store/022_search_generation.sql
+@@ -0,0 +1,35 @@
++-- Bloat: independent acknowledgements for different on-disk search schemas.
++-- Legacy releases write/consume local_search_outbox. Keep the opaque dirty key
++-- in the v5 queue even when another version acknowledges it first. Both queues
++-- coalesce by event, including updates to a relation's original event.
++CREATE TABLE local_search_outbox_v5 (
++    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
++    event_id BLOB NOT NULL UNIQUE,
++    room_id BLOB NOT NULL
++);
++CREATE INDEX local_search_outbox_v5_room ON local_search_outbox_v5(room_id, sequence);
++CREATE TRIGGER local_search_v5_insert AFTER INSERT ON local_search_outbox BEGIN
++    INSERT INTO local_search_outbox_v5(event_id, room_id) VALUES (NEW.event_id, NEW.room_id)
++        ON CONFLICT(event_id) DO UPDATE SET sequence=excluded.sequence, room_id=excluded.room_id;
++END;
++CREATE TRIGGER local_search_v5_update AFTER UPDATE ON local_search_outbox BEGIN
++    INSERT INTO local_search_outbox_v5(event_id, room_id) VALUES (NEW.event_id, NEW.room_id)
++        ON CONFLICT(event_id) DO UPDATE SET sequence=excluded.sequence, room_id=excluded.room_id;
++END;
++INSERT INTO local_search_outbox_v5(event_id, room_id) SELECT event_id, room_id FROM events;
++
++-- Keep track of pending legacy deletions so retirement never scans all retained
++-- history. Once no older index exists, these keys have no documents to remove.
++CREATE TABLE local_search_legacy_tombstones (event_id BLOB PRIMARY KEY) WITHOUT ROWID;
++INSERT INTO local_search_legacy_tombstones
++    SELECT o.event_id FROM local_search_outbox o WHERE NOT EXISTS
++    (SELECT 1 FROM events e WHERE e.event_id=o.event_id);
++CREATE TRIGGER local_search_legacy_deleted AFTER DELETE ON events BEGIN
++    INSERT OR IGNORE INTO local_search_legacy_tombstones VALUES (OLD.event_id);
++END;
++CREATE TRIGGER local_search_legacy_reinserted AFTER INSERT ON events BEGIN
++    DELETE FROM local_search_legacy_tombstones WHERE event_id=NEW.event_id;
++END;
++CREATE TRIGGER local_search_legacy_ack AFTER DELETE ON local_search_outbox BEGIN
++    DELETE FROM local_search_legacy_tombstones WHERE event_id=OLD.event_id;
 +END;
 diff -ruN a/migrations/media_store/003_chunked_media.sql b/migrations/media_store/003_chunked_media.sql
 --- a/migrations/media_store/003_chunked_media.sql
@@ -3239,10 +3486,178 @@ diff -ruN a/src/event_cache_store/local_context.rs b/src/event_cache_store/local
 +        }
 +    }
 +}
+diff -ruN a/src/event_cache_store/receipt_projection.rs b/src/event_cache_store/receipt_projection.rs
+--- a/src/event_cache_store/receipt_projection.rs
++++ b/src/event_cache_store/receipt_projection.rs
+@@ -0,0 +1,164 @@
++// Bloat: project unthreaded receipts onto persisted thread positions.
++// SPDX-License-Identifier: Apache-2.0
++
++use super::*;
++use std::collections::HashMap;
++
++impl SqliteEventCacheStore {
++    /// Last known reply (or root) at or before a room-wide read receipt, for
++    /// each requested thread. Compare actual room topology, never timestamps.
++    pub async fn thread_positions_at_room_receipt(
++        &self,
++        room: &RoomId,
++        receipt: &EventId,
++        threads: Vec<OwnedEventId>,
++    ) -> Result<Vec<(OwnedEventId, OwnedEventId)>> {
++        if threads.is_empty() {
++            return Ok(Vec::new());
++        }
++        let encryption = self.encryption.clone();
++        let timeline =
++            encryption.encode_linked_chunk(keys::LINKED_CHUNKS, &LinkedChunkId::Room(room));
++        let room = encryption.encode_room_id(keys::EVENTS, room);
++        let receipt = encryption.encode_event_id(keys::EVENTS, receipt);
++        self.read().await?.with_transaction(move |txn| -> Result<_> {
++            let anchor: Option<(u64, u64)> = txn.query_row(
++                "SELECT chunk_id, position FROM event_chunks WHERE linked_chunk_id=? AND event_id=?",
++                (&timeline, receipt), |row| Ok((row.get(0)?, row.get(1)?)),
++            ).optional()?;
++            let Some((head, position)) = anchor else { return Ok(Vec::new()) };
++            let mut earlier = HashMap::new();
++            let mut chunk = Some(head);
++            let mut previous = txn.prepare_cached(
++                "SELECT previous FROM linked_chunks WHERE linked_chunk_id=? AND id=?"
++            )?;
++            while let Some(id) = chunk {
++                let rank = earlier.len();
++                if earlier.insert(id, rank).is_some() {
++                    return Err(Error::InvalidData { details: "Stored room timeline contains a cycle".into() });
++                }
++                chunk = previous.query_row((&timeline, id), |row| row.get(0))?;
++            }
++            // Enumerate indexed relation positions only. Fetch/decrypt exactly
++            // one event body per affected thread, even for long room histories.
++            let mut candidates = txn.prepare_cached(
++                "SELECT c.chunk_id,c.position,c.event_id FROM events e JOIN event_chunks c ON c.event_id=e.event_id
++                 WHERE c.linked_chunk_id=?1 AND e.room_id=?2 AND e.relates_to=?3 AND e.rel_type='m.thread'
++                 UNION ALL SELECT chunk_id,position,event_id FROM event_chunks WHERE linked_chunk_id=?1 AND event_id=?3"
++            )?;
++            let mut content = txn.prepare_cached("SELECT content FROM events WHERE room_id=? AND event_id=?")?;
++            let mut results = Vec::new();
++            for root in threads {
++                let key = encryption.encode_event_id(keys::EVENTS, &root);
++                let mut rows = candidates.query((&timeline, &room, key))?;
++                let mut best = None;
++                while let Some(row) = rows.next()? {
++                    let chunk: u64 = row.get(0)?;
++                    let offset: u64 = row.get(1)?;
++                    let Some(&rank) = earlier.get(&chunk) else { continue };
++                    if chunk == head && offset > position { continue; }
++                    let order = (std::cmp::Reverse(rank), offset);
++                    if best.as_ref().is_none_or(|(prior, _)| order > *prior) {
++                        best = Some((order, row.get::<_, Vec<u8>>(2)?));
++                    }
++                }
++                if let Some((_, event_key)) = best {
++                    let bytes: Vec<u8> = content.query_row((&room, event_key), |row| row.get(0))?;
++                    if let Some(id) = encryption.decode_event(&bytes)?.event_id() {
++                        results.push((root, id.to_owned()));
++                    }
++                }
++            }
++            Ok(results)
++        }).await
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use matrix_sdk_test::{async_test, event_factory::EventFactory};
++    use ruma::{event_id, room_id, user_id};
++
++    #[async_test]
++    async fn test_global_receipt_maps_to_only_the_replies_it_covers() {
++        let dir = tempfile::tempdir().unwrap();
++        let store = SqliteEventCacheStore::open(dir.path(), Some("receipt-test"))
++            .await
++            .unwrap();
++        let room = room_id!("!room:example.org");
++        let root = event_id!("$root");
++        let f = EventFactory::new()
++            .room(room)
++            .sender(user_id!("@peer:example.org"));
++        let first = event_id!("$first");
++        let marker = event_id!("$marker");
++        let second = event_id!("$second");
++        for (chunk, previous, events) in [
++            (
++                42,
++                None,
++                vec![
++                    f.text_msg("root").event_id(root).into_event(),
++                    f.text_msg("before")
++                        .event_id(first)
++                        .in_thread(root, root)
++                        .into_event(),
++                ],
++            ),
++            (
++                7,
++                Some(42),
++                vec![
++                    f.text_msg("room-wide boundary")
++                        .event_id(marker)
++                        .into_event(),
++                    f.text_msg("after")
++                        .event_id(second)
++                        .in_thread(root, first)
++                        .into_event(),
++                ],
++            ),
++        ] {
++            store
++                .handle_linked_chunk_updates(
++                    LinkedChunkId::Room(room),
++                    vec![
++                        Update::NewItemsChunk {
++                            previous: previous.map(ChunkIdentifier::new),
++                            new: ChunkIdentifier::new(chunk),
++                            next: None,
++                        },
++                        Update::PushItems {
++                            at: Position::new(ChunkIdentifier::new(chunk), 0),
++                            items: events,
++                        },
++                    ],
++                )
++                .await
++                .unwrap();
++        }
++        for (boundary, end) in [(marker, first), (second, second), (root, root)] {
++            let result = store
++                .thread_positions_at_room_receipt(
++                    room,
++                    boundary,
++                    vec![root.to_owned(), event_id!("$other").to_owned()],
++                )
++                .await
++                .unwrap();
++            assert_eq!(result, vec![(root.to_owned(), end.to_owned())]);
++        }
++        assert!(
++            store
++                .thread_positions_at_room_receipt(
++                    room,
++                    event_id!("$unknown"),
++                    vec![root.to_owned()]
++                )
++                .await
++                .unwrap()
++                .is_empty()
++        );
++    }
++}
 diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 --- a/src/event_cache_store/search.rs
 +++ b/src/event_cache_store/search.rs
-@@ -0,0 +1,989 @@
+@@ -0,0 +1,1247 @@
 +//! Durable local search. SQLite transactions record opaque dirty keys; an
 +//! authenticated encrypted Tantivy index acknowledges them only after commit.
 +//! Thus interrupted indexing resumes, including events stored only in threads
@@ -3261,10 +3676,11 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +use std::{
 +    collections::{HashMap, HashSet, VecDeque},
 +    ops::Bound,
-+    sync::Arc,
++    path::Path,
++    sync::{Arc, Mutex, Weak},
 +};
 +use tantivy::{
-+    Index, IndexReader, IndexWriter, Searcher, SegmentReader, TantivyDocument, Term,
++    Directory, Index, IndexReader, IndexWriter, Searcher, SegmentReader, TantivyDocument, Term,
 +    collector::TopDocs,
 +    query::{AllQuery, BooleanQuery, Occur, Query, RangeQuery, TermQuery, TermSetQuery},
 +    schema::{
@@ -3403,6 +3819,96 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +    Error::LocalSearch(error.to_string())
 +}
 +
++fn damaged_index(error: &tantivy::TantivyError) -> bool {
++    use tantivy::{
++        TantivyError,
++        directory::error::{OpenDirectoryError, OpenReadError},
++    };
++    match error {
++        TantivyError::DataCorruption(_) => true,
++        TantivyError::OpenReadError(OpenReadError::IoError { io_error, .. })
++        | TantivyError::OpenDirectoryError(OpenDirectoryError::IoError { io_error, .. })
++        | TantivyError::IoError(io_error) => matches!(
++            io_error.kind(),
++            std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof
++        ),
++        _ => false,
++    }
++}
++
++fn retire_index(path: &Path) -> Result<()> {
++    // Legacy releases and other readers may still own their writer. Never
++    // remove a live index or follow a link out of the account directory.
++    if !std::fs::symlink_metadata(path)
++        .map_err(index_error)?
++        .is_dir()
++    {
++        return Err(index_error("Expected a local search index directory"));
++    }
++    let directory = tantivy::directory::MmapDirectory::open(path).map_err(index_error)?;
++    let writer = match directory.acquire_lock(&tantivy::directory::INDEX_WRITER_LOCK) {
++        Ok(writer) => writer,
++        // An older owner can finish indexing with its own durable outbox.
++        Err(tantivy::directory::error::LockError::LockBusy) => return Ok(()),
++        Err(error) => return Err(index_error(error)),
++    };
++    let stamp = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map_err(index_error)?
++        .as_nanos();
++    let retired = path.with_extension(format!("damaged-{stamp}"));
++    std::fs::rename(path, &retired).map_err(index_error)?;
++    drop(writer);
++    drop(directory);
++    std::fs::remove_dir_all(retired).map_err(index_error)
++}
++
++fn cleanup_obsolete_indexes(account: &Path) -> Result<()> {
++    for entry in std::fs::read_dir(account).map_err(index_error)? {
++        let entry = entry.map_err(index_error)?;
++        let name = entry.file_name();
++        let Some(name) = name.to_str() else { continue };
++        let obsolete = matches!(name, "local-message-search-v3" | "local-message-search-v4");
++        let damaged = name
++            .split_once(".damaged-")
++            .is_some_and(|(prefix, suffix)| {
++                matches!(
++                    prefix,
++                    "local-message-search-v3"
++                        | "local-message-search-v4"
++                        | "local-message-search-v5"
++                ) && !suffix.is_empty()
++                    && suffix.bytes().all(|b| b.is_ascii_digit())
++            });
++        if (obsolete || damaged) && entry.file_type().map_err(index_error)?.is_dir() {
++            retire_index(&entry.path())?;
++        }
++    }
++    Ok(())
++}
++
++fn prune_legacy_tombstones(txn: &rusqlite::Transaction<'_>, database: &Path) -> Result<()> {
++    // An old writer reads its event batch only after opening its index. A
++    // future fresh index will backfill existing events, which excludes these
++    // deletions. Keep live keys: a concurrently opening legacy reader may
++    // already have enqueued them before creating its directory.
++    for name in ["local-message-search-v3", "local-message-search-v4"] {
++        if database
++            .with_file_name(name)
++            .try_exists()
++            .map_err(index_error)?
++        {
++            return Ok(());
++        }
++    }
++    txn.execute(
++        "DELETE FROM local_search_outbox WHERE event_id IN
++         (SELECT event_id FROM local_search_legacy_tombstones)",
++        [],
++    )?;
++    Ok(())
++}
++
 +/// Counts for resumable preparation, not an artificial history limit.
 +#[derive(Clone, Debug)]
 +pub struct IndexProgress {
@@ -3504,10 +4010,13 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +    }
 +}
 +
++type SnapshotReader = Mutex<Option<Searcher>>;
++
 +#[derive(Default)]
 +pub(super) struct SearchState {
 +    pub(super) writer: Option<SearchWriter>,
 +    pub(super) closed: bool,
++    pub(super) snapshots: Vec<Weak<SnapshotReader>>,
 +}
 +
 +pub(super) struct SearchWriter {
@@ -3588,8 +4097,7 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +            return Err(Error::StoreClosed);
 +        }
 +        if guard.writer.is_none() {
-+            let path = self.store.db_path.with_file_name("local-message-search-v4");
-+            let fresh = !path.join("meta.json").exists();
++            let path = self.store.db_path.with_file_name("local-message-search-v5");
 +            let password = self
 +                .store
 +                .encryption
@@ -3598,21 +4106,37 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +                .map(|cipher| {
 +                    Zeroizing::new(
 +                        cipher
-+                            .hash_key("local-message-search-v4", b"directory-password")
++                            .hash_key("local-message-search-v5", b"directory-password")
 +                            .iter()
 +                            .map(|byte| format!("{byte:02x}"))
 +                            .collect::<String>(),
 +                    )
 +                })
 +                .ok_or_else(|| index_error("Search requires an encrypted SDK event store"))?;
++            let parent = self.store.db_path.clone();
++            let fresh = tokio::task::spawn_blocking(move || -> Result<bool> {
++                let account = parent
++                    .parent()
++                    .ok_or_else(|| index_error("Missing account directory"))?;
++                cleanup_obsolete_indexes(account)?;
++                account
++                    .join("local-message-search-v5/meta.json")
++                    .try_exists()
++                    .map(|exists| !exists)
++                    .map_err(index_error)
++            })
++            .await
++            .map_err(index_error)??;
 +            // Missing derived data is recoverable from SDK-owned event content.
 +            // Never acknowledge the existing outbox before rebuilding it.
-+            if fresh {
-+                self.store.write().await?.with_transaction(|txn| -> Result<()> {
-+                    txn.execute("INSERT OR IGNORE INTO local_search_outbox(event_id,room_id) SELECT event_id,room_id FROM events", [])?;
-+                    Ok(())
-+                }).await?;
-+            }
++            let database = self.store.db_path.clone();
++            self.store.write().await?.with_transaction(move |txn| -> Result<()> {
++                prune_legacy_tombstones(txn, &database)?;
++                if fresh {
++                    txn.execute("INSERT OR IGNORE INTO local_search_outbox_v5(event_id,room_id) SELECT event_id,room_id FROM events", [])?;
++                }
++                Ok(())
++            }).await?;
 +            guard = tokio::task::spawn_blocking(move || -> Result<_> {
 +                std::fs::create_dir_all(&path).map_err(index_error)?;
 +                // The input is a 256-bit derived key, not a user password.
@@ -3623,19 +4147,10 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +                let index = match opened {
 +                    Ok(index) => index,
 +                    Err(error) => {
-+                        use tantivy::{TantivyError, directory::error::OpenDirectoryError};
-+                        let damaged = match &error {
-+                            TantivyError::DataCorruption(_) => true,
-+                            TantivyError::OpenDirectoryError(OpenDirectoryError::IoError { io_error, .. })
-+                            | TantivyError::IoError(io_error) => matches!(io_error.kind(), std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof),
-+                            _ => false,
-+                        };
-+                        if damaged {
-+                            // Preserve the old directory for diagnosis. On retry the fresh-index
-+                            // path requeues every authoritative SQLite event before creating metadata.
-+                            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-+                                .map_err(index_error)?.as_nanos();
-+                            std::fs::rename(&path, path.with_extension(format!("damaged-{stamp}"))).map_err(index_error)?;
++                        if damaged_index(&error) {
++                            // Detach the derived index atomically. An interruption must not
++                            // leave half an old index looking like a reusable current index.
++                            retire_index(&path)?;
 +                        }
 +                        return Err(index_error(error));
 +                    }
@@ -3663,7 +4178,7 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +        let rooms = self.rooms.clone();
 +        let (batch,digest_upgrades) = self.store.read().await?.interact(move |conn| -> Result<_> {
 +            prepare_known_rooms(conn, &rooms)?;
-+            let mut pending = conn.prepare("SELECT o.sequence,o.event_id,o.room_id,e.content,e.search_digest FROM local_search_outbox o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL) ORDER BY o.sequence LIMIT ?")?;
++            let mut pending = conn.prepare("SELECT o.sequence,o.event_id,o.room_id,e.content,e.search_digest FROM local_search_outbox_v5 o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL) ORDER BY o.sequence LIMIT ?")?;
 +            let rows = pending.query_map([BATCH], |row| Ok((row.get::<_,u64>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,Vec<u8>>(2)?,row.get::<_,Option<Vec<u8>>>(3)?,row.get::<_,Option<Vec<u8>>>(4)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
 +            let mut result = Vec::with_capacity(rows.len());
 +            let mut upgrades = Vec::new();
@@ -3742,13 +4257,15 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +        .map_err(index_error)??;
 +        guard = returned;
 +        let rooms = self.rooms.clone();
++        let database = self.store.db_path.clone();
 +        let pending = self.store.write().await?.with_transaction(move |txn| -> Result<u64> {
++            prune_legacy_tombstones(txn, &database)?;
 +            prepare_known_rooms(txn, &rooms)?;
 +            let mut upgrade=txn.prepare("UPDATE events SET search_digest=? WHERE event_id=? AND content=? AND search_digest IS NULL")?;
 +            for (key,content,digest) in digest_upgrades {upgrade.execute(params![digest,key,content])?;}
-+            let mut remove = txn.prepare("DELETE FROM local_search_outbox WHERE event_id=? AND sequence=?")?;
++            let mut remove = txn.prepare("DELETE FROM local_search_outbox_v5 WHERE event_id=? AND sequence=?")?;
 +            for (sequence,key) in ack { remove.execute(params![key,sequence])?; }
-+            Ok(txn.query_row("SELECT COUNT(*) FROM local_search_outbox o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL)", [], |row| row.get(0))?)
++            Ok(txn.query_row("SELECT COUNT(*) FROM local_search_outbox_v5 o LEFT JOIN events e ON e.event_id=o.event_id LEFT JOIN local_search_known_rooms k ON k.room_id=o.room_id WHERE e.event_id IS NULL OR (e.room_id=o.room_id AND k.room_id IS NOT NULL)", [], |row| row.get(0))?)
 +        }).await?;
 +        drop(guard);
 +        Ok(IndexProgress {
@@ -3765,15 +4282,19 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +        query: Option<String>,
 +        order: SearchOrder,
 +    ) -> Result<LocalSearchSnapshot> {
-+        let guard = self.store.search.lock().await;
++        let mut guard = self.store.search.lock().await;
 +        let index = guard
 +            .writer
 +            .as_ref()
 +            .ok_or_else(|| index_error("Search index is not prepared"))?;
 +        let query = query.map(|query| query.to_lowercase());
++        let searcher = Arc::new(Mutex::new(Some(index.reader.searcher())));
++        let fields = index.fields.clone();
++        guard.snapshots.retain(|reader| reader.strong_count() > 0);
++        guard.snapshots.push(Arc::downgrade(&searcher));
 +        Ok(LocalSearchSnapshot {
-+            searcher: index.reader.searcher(),
-+            fields: index.fields.clone(),
++            searcher,
++            fields,
 +            rooms,
 +            thread: None,
 +            query,
@@ -3803,7 +4324,7 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +/// Immutable encrypted-index view with keyset continuation, without offsets or
 +/// an account-wide result vector. Pages have no total-message/year limit.
 +pub struct LocalSearchSnapshot {
-+    searcher: Searcher,
++    searcher: Arc<SnapshotReader>,
 +    fields: Fields,
 +    rooms: Vec<OwnedRoomId>,
 +    thread: Option<OwnedEventId>,
@@ -3842,6 +4363,11 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +    /// Read one bounded page; work is CPU/disk bound, so callers should run it
 +    /// on a blocking worker rather than an async runtime/UI thread.
 +    pub fn next_page(&mut self, page_size: usize) -> Result<LocalSearchPage> {
++        let reader = self
++            .searcher
++            .lock()
++            .unwrap_or_else(|error| error.into_inner());
++        let searcher = reader.as_ref().ok_or(Error::StoreClosed)?;
 +        if self.rooms.is_empty() {
 +            self.finished = true;
 +            return Ok(LocalSearchPage {
@@ -3923,8 +4449,7 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +                } else {
 +                    page_size - messages.len()
 +                };
-+                let hits = self
-+                    .searcher
++                let hits = searcher
 +                    .search(
 +                        &query,
 +                        &TopDocs::with_limit(take).tweak_score(move |segment: &SegmentReader| {
@@ -3959,7 +4484,7 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +                key = (u64::MAX - key.0, u64::MAX - key.1);
 +            }
 +            self.before = Some(key);
-+            let doc: TantivyDocument = self.searcher.doc(address).map_err(index_error)?;
++            let doc: TantivyDocument = searcher.doc(address).map_err(index_error)?;
 +            let bytes = doc
 +                .get_first(self.fields.message)
 +                .and_then(|value| value.as_bytes())
@@ -4232,10 +4757,158 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +        );
 +    }
 +}
++
++#[cfg(test)]
++mod generation_tests {
++    use super::*;
++
++    #[test]
++    fn local_search_generation_acknowledgements_and_room_scoped_relations() {
++        let conn = rusqlite::Connection::open_in_memory().unwrap();
++        conn.execute_batch("CREATE TABLE events(event_id BLOB PRIMARY KEY, room_id BLOB, content BLOB, rel_type TEXT, relates_to BLOB);
++            INSERT INTO events VALUES (x'01', x'11', x'42', NULL, NULL);").unwrap();
++        conn.execute_batch(include_str!(
++            "../../migrations/event_cache_store/019_search_outbox.sql"
++        ))
++        .unwrap();
++        conn.execute_batch(include_str!(
++            "../../migrations/event_cache_store/021_scoped_search_relations.sql"
++        ))
++        .unwrap();
++        conn.execute_batch(include_str!(
++            "../../migrations/event_cache_store/022_search_generation.sql"
++        ))
++        .unwrap();
++        let dirty = |queue: &str| {
++            conn.prepare(&format!(
++                "SELECT hex(event_id), hex(room_id) FROM {queue} ORDER BY event_id"
++            ))
++            .unwrap()
++            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
++            .unwrap()
++            .collect::<rusqlite::Result<Vec<_>>>()
++            .unwrap()
++        };
++        let legacy = "local_search_outbox";
++        let current = "local_search_outbox_v5";
++        // Old and new consumers acknowledge independently across a downgrade.
++        conn.execute("DELETE FROM local_search_outbox", []).unwrap();
++        assert_eq!(dirty(current), [("01".into(), "11".into())]);
++        conn.execute_batch("INSERT INTO events(event_id,room_id,content,rel_type,relates_to) VALUES(x'02', x'22', x'42', 'm.replace', x'01');")
++            .unwrap();
++        assert_eq!(dirty(legacy), [("02".into(), "22".into())]);
++        assert_eq!(
++            dirty(current),
++            [("01".into(), "11".into()), ("02".into(), "22".into())]
++        );
++        conn.execute("DELETE FROM local_search_outbox_v5", [])
++            .unwrap();
++        assert_eq!(dirty(legacy), [("02".into(), "22".into())]);
++        // An UPDATE of an existing legacy dirty key must reach a new consumer.
++        conn.execute_batch("UPDATE events SET content=x'43' WHERE event_id=x'02';")
++            .unwrap();
++        assert_eq!(dirty(current), [("02".into(), "22".into())]);
++    }
++
++    #[test]
++    fn local_search_send_and_forget_retires_only_unused_legacy_tombstones() {
++        let root = tempfile::tempdir().unwrap();
++        let database = root.path().join("event-cache.sqlite3");
++        let legacy = root.path().join("local-message-search-v4");
++        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
++        conn.execute_batch("CREATE TABLE events(event_id BLOB PRIMARY KEY, room_id BLOB, content BLOB, rel_type TEXT, relates_to BLOB);").unwrap();
++        conn.execute_batch(include_str!(
++            "../../migrations/event_cache_store/019_search_outbox.sql"
++        ))
++        .unwrap();
++        conn.execute_batch(include_str!(
++            "../../migrations/event_cache_store/021_scoped_search_relations.sql"
++        ))
++        .unwrap();
++        conn.execute_batch(include_str!(
++            "../../migrations/event_cache_store/022_search_generation.sql"
++        ))
++        .unwrap();
++        for id in 0..250 {
++            conn.execute(
++                "INSERT INTO events(event_id,room_id,content) VALUES (?,1,1)",
++                [id],
++            )
++            .unwrap();
++        }
++        std::fs::create_dir(&legacy).unwrap();
++        conn.execute("DELETE FROM events WHERE event_id <> 42", [])
++            .unwrap();
++        let prune = |conn: &mut rusqlite::Connection| {
++            let txn = conn.transaction().unwrap();
++            prune_legacy_tombstones(&txn, &database).unwrap();
++            txn.commit().unwrap();
++        };
++        let count = |conn: &rusqlite::Connection, table: &str| {
++            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
++                row.get::<_, u64>(0)
++            })
++            .unwrap()
++        };
++        prune(&mut conn);
++        assert_eq!(count(&conn, "local_search_outbox"), 250);
++        std::fs::remove_dir(legacy).unwrap();
++        prune(&mut conn);
++        assert_eq!(count(&conn, "local_search_outbox"), 1);
++        assert_eq!(count(&conn, "local_search_legacy_tombstones"), 0);
++        assert_eq!(
++            count(&conn, "local_search_outbox_v5"),
++            250,
++            "current acknowledgements remain independent"
++        );
++    }
++
++    #[tokio::test]
++    async fn local_search_without_a_store_key_preserves_existing_indexes() {
++        let account = tempfile::tempdir().unwrap();
++        let legacy = account.path().join("local-message-search-v3");
++        std::fs::create_dir(&legacy).unwrap();
++        let store = SqliteEventCacheStore::open(account.path(), None).await.unwrap();
++        assert!(store.local_search_index(Vec::new()).catch_up_batch().await.is_err());
++        assert!(legacy.is_dir());
++    }
++
++    #[test]
++    fn local_search_retirement_leaves_unrelated_files_and_active_writers_alone() {
++        use tantivy::directory::{INDEX_WRITER_LOCK, MmapDirectory};
++        let account = tempfile::tempdir().unwrap();
++        let older = account.path().join("local-message-search-v3");
++        let damaged = account.path().join("local-message-search-v4.damaged-123");
++        let other = account.path().join("local-message-search-v4.damaged-notes");
++        let future = account.path().join("local-message-search-v6");
++        for path in [&older, &damaged, &other, &future] {
++            std::fs::create_dir(path).unwrap();
++        }
++        let owner = MmapDirectory::open(&older).unwrap();
++        let writer = owner.acquire_lock(&INDEX_WRITER_LOCK).unwrap();
++        cleanup_obsolete_indexes(account.path()).unwrap();
++        assert!(older.is_dir());
++        drop(writer);
++        drop(owner);
++        cleanup_obsolete_indexes(account.path()).unwrap();
++        assert!(!older.exists() && !damaged.exists());
++        assert!(other.is_dir() && future.is_dir());
++    }
++
++    #[test]
++    fn local_search_permission_failure_preserves_the_index() {
++        use tantivy::directory::error::OpenReadError;
++        let error = OpenReadError::wrap_io_error(
++            std::io::ErrorKind::PermissionDenied.into(),
++            "meta.json".into(),
++        );
++        assert!(!damaged_index(&error.into()));
++    }
++}
 diff -ruN a/src/event_cache_store/search_merge_policy.rs b/src/event_cache_store/search_merge_policy.rs
 --- a/src/event_cache_store/search_merge_policy.rs
 +++ b/src/event_cache_store/search_merge_policy.rs
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,103 @@
 +//! Bound individual merged index segments, not the amount of searchable history.
 +//! Tantivy requests some complete dictionary/fast-field ranges as contiguous
 +//! memory. Keeping merge output bounded prevents one corpus-sized allocation.
@@ -4314,6 +4987,29 @@ diff -ruN a/src/event_cache_store/search_merge_policy.rs b/src/event_cache_store
 +            }
 +        }
 +        result
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use tantivy::{Index, index::SegmentId, schema::Schema};
++
++    #[test]
++    fn local_search_delete_heavy_segment_can_merge_alone() {
++        let dir = tempfile::tempdir().unwrap();
++        let index = Index::create_in_ram(Schema::builder().build());
++        let meta = index.new_segment_meta(SegmentId::generate_random(), 100);
++        let policy = BoundedMergePolicy::new(dir.path().into());
++        assert!(
++            policy
++                .compute_merge_candidates(std::slice::from_ref(&meta))
++                .is_empty()
++        );
++        let deleted = meta.with_delete_meta(40, 1);
++        let candidates = policy.compute_merge_candidates(std::slice::from_ref(&deleted));
++        assert_eq!(candidates.len(), 1);
++        assert_eq!(candidates[0].0, [deleted.id()]);
 +    }
 +}
 diff -ruN a/src/event_cache_store/search_projection.rs b/src/event_cache_store/search_projection.rs
@@ -4543,19 +5239,20 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      fmt,
      iter::once,
      ops::{Deref, Not},
-@@ -62,6 +63,11 @@
+@@ -62,6 +63,12 @@
      },
  };
  
 +/// Bounded context and navigation over the SDK's persisted linked chunks.
 +pub mod local_context;
++mod receipt_projection;
 +/// Encrypted, resumable local message search owned by this event store.
 +pub mod search;
 +
  mod keys {
      // Tables
      pub const LINKED_CHUNKS: &str = "linked_chunks";
-@@ -86,10 +92,86 @@
+@@ -86,10 +93,86 @@
      cipher: Option<StoreCipher>,
  }
  
@@ -4643,7 +5340,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          // Extract the relationship info here.
          let raw_event = event.raw();
          let (relates_to, rel_type) = extract_event_relation(raw_event).unzip();
-@@ -98,6 +180,7 @@
+@@ -98,6 +181,7 @@
          let content = self.encode_value(serialized)?;
  
          Ok(EncodedEvent {
@@ -4651,7 +5348,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              content,
              rel_type,
              relates_to: relates_to
-@@ -106,9 +189,42 @@
+@@ -106,9 +190,42 @@
      }
  
      fn decode_event(&self, raw_encoded_event: &[u8]) -> Result<Event> {
@@ -4695,7 +5392,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      /// Encode the event ID as a _key_: it cannot be decoded, but this is
      /// stable.
      fn encode_event_id(&self, table_name: &str, event_id: &EventId) -> Key {
-@@ -132,7 +248,6 @@
+@@ -132,7 +249,6 @@
      }
  
      /// Decode a thread ID (which is an [`EventId`]).
@@ -4703,7 +5400,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      fn decode_thread_id(&self, encoded_thread_id: &[u8]) -> Result<OwnedEventId> {
          let as_slice = self.decode_value(encoded_thread_id)?;
          let as_str = str::from_utf8(as_slice.as_ref())?;
-@@ -147,7 +262,9 @@
+@@ -147,7 +263,9 @@
  
      /// Decode a [`ThreadInfo`].
      fn decode_thread_info(&self, encoded_thread_info: &[u8]) -> Result<ThreadInfo> {
@@ -4714,7 +5411,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  }
  
-@@ -157,9 +274,39 @@
+@@ -157,9 +275,39 @@
      }
  }
  
@@ -4754,7 +5451,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      /// Type to encrypt keys and values.
      encryption: Arc<Encryption>,
  
-@@ -179,11 +326,18 @@
+@@ -179,11 +327,18 @@
  #[cfg(not(tarpaulin_include))]
  impl fmt::Debug for SqliteEventCacheStore {
      fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -4774,7 +5471,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      /// Open the SQLite-based event cache store at the given path using the
      /// given passphrase to encrypt private data.
      pub async fn open(
-@@ -209,7 +363,9 @@
+@@ -209,7 +364,9 @@
  
          let _timer = timer!("open_with_config");
  
@@ -4785,7 +5482,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          let db_path = config.path.join(DATABASE_NAME);
          let pool_config = config.pool_config();
-@@ -217,12 +373,20 @@
+@@ -217,12 +374,20 @@
  
          let pool = config.build_pool_of_connections(DATABASE_NAME)?;
  
@@ -4810,7 +5507,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          Ok(this)
      }
-@@ -252,10 +416,15 @@
+@@ -252,10 +417,15 @@
          let connections = SqliteConnections {
              pool,
              // Use `conn` as our selected write connection.
@@ -4827,7 +5524,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              encryption: Arc::new(Encryption { cipher }),
              connections: Arc::new(Mutex::new(Some(connections))),
              db_path,
-@@ -279,7 +448,9 @@
+@@ -279,7 +449,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
          // connection did enable it before.
@@ -4838,7 +5535,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          Ok(connection)
      }
-@@ -290,7 +461,7 @@
+@@ -290,7 +462,7 @@
          let write_connection = {
              let guard = self.connections.lock().await;
              let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
@@ -4847,7 +5544,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          };
  
          let connection = write_connection.lock_owned().await;
-@@ -299,7 +470,9 @@
+@@ -299,7 +471,9 @@
          // support must be enabled on a per-connection basis. Execute it every
          // time we try to get a connection, since we can't guarantee a previous
          // connection did enable it before.
@@ -4858,7 +5555,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          Ok(connection)
      }
-@@ -319,7 +492,7 @@
+@@ -319,7 +493,7 @@
          let write_connection = {
              let guard = self.connections.lock().await;
              let conns = guard.as_ref().ok_or(Error::StoreClosed)?;
@@ -4867,7 +5564,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          };
          write_connection.lock().await.vacuum().await
      }
-@@ -333,8 +506,69 @@
+@@ -333,8 +507,75 @@
          Ok(Some(pool.get().await?.get_db_size().await?))
      }
  
@@ -4922,6 +5619,12 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
 +        guard.closed = true;
 +        if guard.writer.is_some() {
 +            let _ = tokio::task::spawn_blocking(move || {
++                // A page may already be running on another blocking worker. Wait
++                // for that page, then release its segment mappings even if the
++                // consumer holds an idle snapshot across account shutdown.
++                for snapshot in guard.snapshots.drain(..).filter_map(|reader| reader.upgrade()) {
++                    snapshot.lock().unwrap_or_else(|error| error.into_inner()).take();
++                }
 +                if let Some(writer) = guard.writer.take() {
 +                    writer.finish();
 +                }
@@ -4938,7 +5641,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          Ok(())
      }
  
-@@ -346,6 +580,7 @@
+@@ -346,6 +587,7 @@
              self.runtime_config,
          )
          .await?;
@@ -4946,7 +5649,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          Ok(())
      }
  
-@@ -358,6 +593,7 @@
+@@ -358,6 +600,7 @@
  }
  
  struct EncodedEvent {
@@ -4954,7 +5657,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      content: Vec<u8>,
      rel_type: Option<String>,
      relates_to: Option<Key>,
-@@ -407,7 +643,12 @@
+@@ -407,7 +650,12 @@
              CHUNK_TYPE_GAP_TYPE_STRING => {
                  // It's a gap!
                  let gap = self.load_gap_content(encryption, linked_chunk_id, id)?;
@@ -4968,7 +5671,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              }
  
              CHUNK_TYPE_EVENT_TYPE_STRING => {
-@@ -493,7 +734,9 @@
+@@ -493,7 +741,9 @@
      if version < 2 {
          debug!("Upgrading database to version 2");
          conn.with_transaction(|txn| {
@@ -4979,7 +5682,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              txn.set_db_version(2)
          })
          .await?;
-@@ -502,7 +745,9 @@
+@@ -502,7 +752,9 @@
      if version < 3 {
          debug!("Upgrading database to version 3");
          conn.with_transaction(|txn| {
@@ -4990,7 +5693,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              txn.set_db_version(3)
          })
          .await?;
-@@ -533,7 +778,9 @@
+@@ -533,7 +785,9 @@
      if version < 6 {
          debug!("Upgrading database to version 6");
          conn.with_transaction(|txn| {
@@ -5001,7 +5704,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              txn.set_db_version(6)
          })
          .await?;
-@@ -575,7 +822,9 @@
+@@ -575,7 +829,9 @@
      if version < 10 {
          debug!("Upgrading database to version 10");
          conn.with_transaction(|txn| {
@@ -5012,7 +5715,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              txn.set_db_version(10)
          })
          .await?;
-@@ -645,7 +894,9 @@
+@@ -645,7 +901,9 @@
      if version < 16 {
          debug!("Upgrading database to version 16");
          conn.with_transaction(|txn| {
@@ -5023,7 +5726,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              txn.set_db_version(16)
          })
          .await?;
-@@ -671,6 +922,30 @@
+@@ -671,6 +929,36 @@
          .await?;
      }
  
@@ -5051,10 +5754,16 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
 +            txn.set_db_version(21)
 +        }).await?;
 +    }
++    if version < 22 {
++        conn.with_transaction(|txn| {
++            txn.execute_batch(include_str!("../migrations/event_cache_store/022_search_generation.sql"))?;
++            txn.set_db_version(22)
++        }).await?;
++    }
      Ok(())
  }
  
-@@ -731,12 +1006,16 @@
+@@ -731,12 +1019,16 @@
      ) -> Result<(), Self::Error> {
          let _timer = timer!("method");
  
@@ -5075,7 +5784,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          // Use a single transaction throughout this function, so that either all updates
          // work, or none is taken into account.
          with_immediate_transaction(self, move |txn| {
-@@ -834,7 +1113,7 @@
+@@ -834,7 +1126,7 @@
                          // deduplicated and moved to another position; or because it was inserted
                          // outside the context of a linked chunk (e.g. pinned event).
                          let mut content_statement = txn.prepare(
@@ -5084,7 +5793,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
                          )?;
  
                          let invalid_event = |event: TimelineEvent| {
-@@ -881,7 +1160,8 @@
+@@ -881,7 +1173,8 @@
                                      hashed_session_id,
                                      encoded_event.content,
                                      encoded_event.relates_to,
@@ -5094,7 +5803,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
                                  ))?;
                              }
                          }
-@@ -918,7 +1198,7 @@
+@@ -918,7 +1211,7 @@
                              let encoded_event = encryption.encode_event(&event)?;
  
                              txn.execute(
@@ -5103,7 +5812,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
                                  (
                                      &hashed_room_id,
                                      &hashed_event_id,
-@@ -926,7 +1206,8 @@
+@@ -926,7 +1219,8 @@
                                      hashed_session_id,
                                      encoded_event.content,
                                      encoded_event.relates_to,
@@ -5113,7 +5822,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
                                  ),
                              )?;
                          }
-@@ -1105,6 +1386,9 @@
+@@ -1105,6 +1399,9 @@
          })
          .await?;
  
@@ -5123,7 +5832,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          Ok(())
      }
  
-@@ -1115,8 +1399,9 @@
+@@ -1115,8 +1412,9 @@
      ) -> Result<Vec<RawChunk<Event, Gap>>, Self::Error> {
          let _timer = timer!("method");
  
@@ -5135,7 +5844,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          let encryption = self.encryption.clone();
  
          let result = self
-@@ -1158,90 +1443,29 @@
+@@ -1158,90 +1456,29 @@
      ) -> Result<Vec<ChunkMetadata>, Self::Error> {
          let _timer = timer!("method");
  
@@ -5241,7 +5950,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              })
              .await
      }
-@@ -1253,8 +1477,9 @@
+@@ -1253,8 +1490,9 @@
      ) -> Result<(Option<RawChunk<Event, Gap>>, ChunkIdentifierGenerator), Self::Error> {
          let _timer = timer!("method");
  
@@ -5253,7 +5962,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          let encryption = self.encryption.clone();
  
          self
-@@ -1348,8 +1573,9 @@
+@@ -1348,8 +1586,9 @@
      ) -> Result<Option<RawChunk<Event, Gap>>, Self::Error> {
          let _timer = timer!("method");
  
@@ -5265,7 +5974,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          let encryption = self.encryption.clone();
  
          self
-@@ -1399,8 +1625,9 @@
+@@ -1399,8 +1638,9 @@
          thread_id: &EventId,
      ) -> Result<ThreadInfo, Self::Error> {
          let linked_chunk_id = LinkedChunkId::Thread(room_id, thread_id);
@@ -5277,7 +5986,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          let encryption = self.encryption.clone();
  
          // First off, try by selecting the thread info. It's the most common case. If it
-@@ -1434,8 +1661,9 @@
+@@ -1434,8 +1674,9 @@
          // The thread doesn't exist, let's create it.
  
          let thread_info = ThreadInfo::new();
@@ -5289,7 +5998,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          let hashed_room_id = self.encryption.encode_room_id(keys::EVENTS, room_id);
          let hashed_thread_id = self.encryption.encode_thread_id(thread_id)?;
          let encoded_thread_id = self.encryption.encode_thread_info(&thread_info)?;
-@@ -1445,7 +1673,12 @@
+@@ -1445,7 +1686,12 @@
              .with_transaction(move |txn| {
                  txn.execute(
                      "INSERT INTO threads VALUES (?, ?, ?, ?)",
@@ -5303,7 +6012,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
                  )?;
  
                  Ok::<(), Self::Error>(())
-@@ -1461,11 +1694,13 @@
+@@ -1461,11 +1707,13 @@
          thread_id: &EventId,
          thread_info: &ThreadInfo,
      ) -> Result<(), Self::Error> {
@@ -5320,7 +6029,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          self.write()
              .await?
              .with_transaction(move |txn| {
-@@ -1474,9 +1709,34 @@
+@@ -1474,9 +1722,34 @@
                      (encoded_thread_info, hashed_linked_chunk_id),
                  )?;
  
@@ -5357,7 +6066,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      #[instrument(skip(self))]
-@@ -1486,14 +1746,17 @@
+@@ -1486,14 +1759,17 @@
          match room_id {
              // Clear all events.
              None => {
@@ -5377,7 +6086,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
                          Ok(())
                      })
-@@ -1507,7 +1770,7 @@
+@@ -1507,7 +1783,7 @@
  
                  self.write()
                      .await?
@@ -5386,7 +6095,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
                          // Delete linked chunks for the room and pinned-events caches.
                          {
                              let mut delete =
-@@ -1544,7 +1807,11 @@
+@@ -1544,7 +1820,11 @@
                      })
                      .await
              }
@@ -5399,7 +6108,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      #[instrument(skip(self, event_ids))]
-@@ -1563,8 +1830,9 @@
+@@ -1563,8 +1843,9 @@
          }
  
          // Select all events that exist in the store, i.e. the duplicates.
@@ -5411,7 +6120,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          let event_ids_and_hashed_event_ids = event_ids
              .into_iter()
              .map(|event_id| {
-@@ -1679,7 +1947,9 @@
+@@ -1679,7 +1960,9 @@
              .with_transaction(move |txn| -> Result<_> {
                  let Some(event) = txn
                      .prepare("SELECT content FROM events WHERE event_id = ? AND room_id = ?")?
@@ -5422,7 +6131,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
                      .optional()?
                  else {
                      // Event is not found.
-@@ -1701,8 +1971,9 @@
+@@ -1701,8 +1984,9 @@
          let _timer = timer!("method");
  
          let hashed_room_id = self.encryption.encode_room_id(keys::EVENTS, room_id);
@@ -5434,7 +6143,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          let hashed_event_id = self.encryption.encode_event_id(keys::EVENTS, event_id);
  
          let filters = filters.map(ToOwned::to_owned);
-@@ -1790,8 +2061,10 @@
+@@ -1790,8 +2074,10 @@
          };
  
          let hashed_event_type = self.encryption.encode_key(keys::EVENTS, event_type);
@@ -5447,7 +6156,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          let hashed_room_id = self.encryption.encode_room_id(keys::EVENTS, room_id);
          let hashed_event_id = self.encryption.encode_event_id(keys::EVENTS, event_id);
-@@ -1801,7 +2074,7 @@
+@@ -1801,7 +2087,7 @@
              .await?
              .with_transaction(move |txn| -> Result<_> {
                  txn.execute(
@@ -5456,7 +6165,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
                      (
                          &hashed_room_id,
                          hashed_event_id,
-@@ -1809,13 +2082,16 @@
+@@ -1809,13 +2095,16 @@
                          hashed_session_id,
                          encoded_event.content,
                          encoded_event.relates_to,
@@ -5475,7 +6184,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      async fn close(&self) -> Result<(), Self::Error> {
-@@ -2058,9 +2334,16 @@
+@@ -2058,9 +2347,16 @@
      async fn get_event_cache_store() -> Result<SqliteEventCacheStore, EventCacheStoreError> {
          let tmpdir_path = new_event_cache_store_workspace();
  
@@ -5494,7 +6203,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      event_cache_store_integration_tests!();
-@@ -2068,12 +2351,16 @@
+@@ -2068,12 +2364,16 @@
  
      #[async_test]
      async fn test_encryption_encode_decode_thread_id_roundtrip() {
@@ -5514,7 +6223,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          assert_eq!(thread_id, decoded_thread_id);
      }
-@@ -2083,17 +2370,25 @@
+@@ -2083,17 +2383,25 @@
          let tmpdir_path = new_event_cache_store_workspace();
          let store_open_config = SqliteStoreConfig::new(tmpdir_path).pool_max_size(42);
  
@@ -5543,7 +6252,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          // Check that cascading worked. Yes, SQLite, I doubt you.
          let gaps = store
-@@ -2120,10 +2415,16 @@
+@@ -2120,10 +2428,16 @@
  
      #[async_test]
      async fn test_linked_chunk_remove_item() {
@@ -5562,7 +6271,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          let room_id = *DEFAULT_TEST_ROOM_ID;
          let hashed_linked_chunk_id = store
-@@ -2149,10 +2450,16 @@
+@@ -2149,10 +2463,16 @@
  
      #[async_test]
      async fn test_linked_chunk_clear() {
@@ -5581,7 +6290,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          // Check that cascading worked. Yes, SQLite, I doubt you.
          store
-@@ -2178,7 +2485,9 @@
+@@ -2178,7 +2498,9 @@
  
      #[async_test]
      async fn test_linked_chunk_update_is_a_transaction() {
@@ -5592,7 +6301,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          let room_id = *DEFAULT_TEST_ROOM_ID;
          let linked_chunk_id = LinkedChunkId::Room(room_id);
-@@ -2245,7 +2554,10 @@
+@@ -2245,7 +2567,10 @@
          let name = NUM.fetch_add(1, SeqCst).to_string();
          let tmpdir_path = TMP_DIR.path().join(name);
  
@@ -5604,7 +6313,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          Ok(SqliteEventCacheStore::open(
              tmpdir_path.to_str().unwrap(),
-@@ -2279,20 +2591,28 @@
+@@ -2279,20 +2604,28 @@
          let edit = f
              .text_msg("Find me")
              .event_id(edit_id)
@@ -5637,7 +6346,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
  
          // Craft a `RelationType` that will inject some SQL to be executed. The
          // `OR 1=1` ensures that all the previous parameters, the room
-@@ -2341,7 +2661,9 @@
+@@ -2341,7 +2674,9 @@
      async fn new_store() -> SqliteEventCacheStore {
          let name = NUM.fetch_add(1, SeqCst).to_string();
          let tmpdir_path = TMP_DIR.path().join(name);
@@ -5648,7 +6357,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      #[async_test]
-@@ -2410,11 +2732,16 @@
+@@ -2410,11 +2745,16 @@
          let store = new_store().await;
          store.close().await.unwrap();
  
@@ -5667,7 +6376,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      #[async_test]
-@@ -2422,11 +2749,16 @@
+@@ -2422,11 +2762,16 @@
          let store = new_store().await;
          store.close().await.unwrap();
  
@@ -5686,7 +6395,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      #[async_test]
-@@ -2434,7 +2766,10 @@
+@@ -2434,7 +2779,10 @@
          let store = new_store().await;
  
          // Take a lease lock — this is persisted in the database.
@@ -5698,7 +6407,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
          assert!(result.is_some(), "should have acquired the lock");
  
          // Close and reopen.
-@@ -2442,8 +2777,14 @@
+@@ -2442,8 +2790,14 @@
          store.reopen().await.unwrap();
  
          // The lock should still be held by the original holder after reopen.
@@ -5715,7 +6424,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      #[async_test]
-@@ -2455,7 +2796,9 @@
+@@ -2455,7 +2809,9 @@
              store.reopen().await.unwrap();
  
              // After each cycle, the store should be fully operational.
@@ -5726,7 +6435,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
              assert!(result.is_ok(), "store should work after close/reopen cycle");
          }
      }
-@@ -2465,15 +2808,22 @@
+@@ -2465,15 +2821,22 @@
          let store = new_store().await;
  
          // Do a few reads to exercise the pool.
@@ -5752,7 +6461,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      #[async_test]
-@@ -2484,12 +2834,22 @@
+@@ -2484,12 +2847,22 @@
          store.reopen().await.unwrap();
  
          // Read should work immediately after reopen.
@@ -5779,7 +6488,7 @@ diff -ruN a/src/event_cache_store.rs b/src/event_cache_store.rs
      }
  
      #[async_test]
-@@ -2510,14 +2870,20 @@
+@@ -2510,14 +2883,20 @@
          tokio::time::sleep(std::time::Duration::from_millis(200)).await;
  
          // The close task should still be running because we hold a connection.
@@ -7071,7 +7780,7 @@ diff -ruN a/src/media_store.rs b/src/media_store.rs
 diff -ruN a/src/state_store/chunked_media.rs b/src/state_store/chunked_media.rs
 --- a/src/state_store/chunked_media.rs
 +++ b/src/state_store/chunked_media.rs
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,313 @@
 +// Bloat: durable send-queue references for protected staging cleanup.
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -7080,6 +7789,64 @@ diff -ruN a/src/state_store/chunked_media.rs b/src/state_store/chunked_media.rs
 +use ruma::{OwnedMxcUri, events::room::MediaSource};
 +
 +impl SqliteStateStore {
++    /// Publish one runnable upload and its dependent steps in one SQLite
++    /// transaction. A queue reopened after interruption sees the complete
++    /// upload chain or no part of it. Media bytes are staged separately.
++    pub async fn save_media_upload_chain(
++        &self,
++        room_id: &RoomId,
++        created_at: MilliSecondsSinceUnixEpoch,
++        priority: usize,
++        runnable: (OwnedTransactionId, QueuedRequestKind),
++        dependents: Vec<(
++            OwnedTransactionId,
++            ChildTransactionId,
++            DependentQueuedRequestKind,
++        )>,
++    ) -> Result<()> {
++        let room_key = self.encode_key(keys::SEND_QUEUE, room_id);
++        let dependent_key = self.encode_key(keys::DEPENDENTS_SEND_QUEUE, room_id);
++        let room_value = self.serialize_value(&room_id.to_owned())?;
++        let (id, content) = runnable;
++        let content = self.serialize_json(&content)?;
++        let mut rows = Vec::with_capacity(dependents.len());
++        for (parent, child, content) in dependents {
++            rows.push((
++                parent.to_string(),
++                child.to_string(),
++                self.serialize_json(&content)?,
++            ));
++        }
++        let timestamp: u64 = created_at.0.into();
++        self.write()
++            .await?
++            .with_transaction(move |txn| {
++                let mut insert = txn.prepare_cached(
++                    "INSERT INTO dependent_send_queue_events
++                 (room_id, parent_transaction_id, own_transaction_id, content, created_at)
++                 VALUES (?, ?, ?, ?, ?)",
++                )?;
++                for (parent, child, content) in rows {
++                    insert.execute((&dependent_key, parent, child, content, timestamp))?;
++                }
++                txn.prepare_cached(
++                    "INSERT INTO send_queue_events
++                 (room_id, room_id_val, transaction_id, content, priority, created_at)
++                 VALUES (?, ?, ?, ?, ?, ?)",
++                )?
++                .execute((
++                    room_key,
++                    room_value,
++                    id.to_string(),
++                    content,
++                    priority,
++                    timestamp,
++                ))?;
++                Ok(())
++            })
++            .await
++    }
++
 +    /// Enumerate every durable media owner before startup garbage collection.
 +    /// Dependent-only rooms are included; a decoding/storage failure aborts
 +    /// enumeration so callers can preserve staged data instead of guessing.
@@ -7171,6 +7938,67 @@ diff -ruN a/src/state_store/chunked_media.rs b/src/state_store/chunked_media.rs
 +        }
 +    }
 +
++    #[async_test]
++    async fn test_media_chain_is_atomic_even_when_runnable_insert_fails() {
++        let directory = tempfile::tempdir().unwrap();
++        let store = SqliteStateStore::open(directory.path(), Some("queue-transaction"))
++            .await
++            .unwrap();
++        let room = room_id!("!uploads:test");
++        let now = MilliSecondsSinceUnixEpoch::now();
++        let upload = || QueuedRequestKind::MediaUpload {
++            content_type: "image/png".into(),
++            cache_key: request("file"),
++            thumbnail_source: None,
++            related_to: "send".into(),
++            #[cfg(feature = "unstable-msc4274")]
++            accumulated: vec![],
++        };
++        let dependency = || {
++            (
++                "file".into(),
++                ChildTransactionId::new(),
++                DependentQueuedRequestKind::FinishUpload {
++                    local_echo: Box::new(RoomMessageEventContent::text_plain("caption")),
++                    file_upload: "file".into(),
++                    thumbnail_info: None,
++                    extra_content: None,
++                },
++            )
++        };
++        store
++            .save_media_upload_chain(room, now, 0, ("file".into(), upload()), vec![dependency()])
++            .await
++            .unwrap();
++        assert!(
++            store
++                .save_media_upload_chain(
++                    room,
++                    now,
++                    0,
++                    ("file".into(), upload()),
++                    vec![dependency()]
++                )
++                .await
++                .is_err()
++        );
++        drop(store);
++        let reopened = SqliteStateStore::open(directory.path(), Some("queue-transaction"))
++            .await
++            .unwrap();
++        assert_eq!(
++            reopened.load_send_queue_requests(room).await.unwrap().len(),
++            1
++        );
++        assert_eq!(
++            reopened
++                .load_dependent_queued_requests(room)
++                .await
++                .unwrap()
++                .len(),
++            1
++        );
++    }
 +    #[async_test]
 +    async fn test_references_cover_primary_and_dependent_only_rooms() {
 +        let root = tempfile::tempdir().unwrap();

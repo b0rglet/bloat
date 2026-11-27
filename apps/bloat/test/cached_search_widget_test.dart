@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloat/core/appearance.dart';
+import 'package:bloat/core/account_navigation.dart';
 import 'package:bloat/core/maintenance_backend.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/search/cached_search_dialog.dart';
@@ -62,6 +63,40 @@ void main() {
     });
     return backend;
   }
+
+  testWidgets(
+    'discarding unreadable archived credentials requires confirmation',
+    (tester) async {
+      final navigation = AccountNavigation();
+      var discarded = false;
+      navigation.discardDamagedArchives = () async {
+        discarded = true;
+      };
+      navigation.updateArchives([], error: 'Unreadable sign-in backup');
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CachedSearchDialog(
+            navigation: navigation,
+            initialAllAccounts: true,
+          ),
+        ),
+      );
+      final action = find.text('Delete unreadable sign-in backups…');
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(discarded, isFalse);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete backups'));
+      await tester.pumpAndSettle();
+      expect(discarded, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      navigation.dispose();
+    },
+  );
 
   testWidgets('changing date order restarts the query at the index', (
     tester,

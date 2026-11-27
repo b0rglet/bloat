@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'worker_reply_iterator.dart';
+import 'native_fixture.dart';
 import 'tool_runtime.dart';
 
 class SecurityProbe {
@@ -54,6 +55,9 @@ class SecurityProbe {
       'BLOAT_CORE_DIAGNOSTICS': diagnostics ? '1' : '0',
     }..remove('BLOAT_MATRIX_TEST_CA');
     if (ca != null) environment['BLOAT_MATRIX_TEST_CA'] = ca.path;
+    final directory = command == null && (ca != null || diagnostics)
+        ? await nativeFixtureCheckout()
+        : repoRoot;
     command ??= [
       'dart',
       'run',
@@ -63,7 +67,7 @@ class SecurityProbe {
       await Process.start(
         command.first,
         command.skip(1).toList(),
-        workingDirectory: repoRoot.path,
+        workingDirectory: directory.path,
         environment: environment,
         includeParentEnvironment: false,
       ),

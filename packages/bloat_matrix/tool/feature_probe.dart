@@ -603,6 +603,45 @@ Future<void> main() async {
       ),
       'space_child_removed',
     );
+    // Use the isolated private space to verify access-list edits survive
+    // separate reads from the homeserver, including a stale editor.
+    final originalJoin = (await session.roomPolicy(newSpace)).join;
+    await session.changeRoomPolicy(
+      newSpace,
+      'restrict_to_room',
+      originalJoin,
+      publicRoom,
+    );
+    await session.changeRoomPolicy(
+      newSpace,
+      'add_allowed_room',
+      'restricted',
+      destination,
+    );
+    final withBoth = await session.roomPolicy(newSpace);
+    _check(
+      withBoth.join == 'restricted' &&
+          withBoth.allowedRooms.length == 2 &&
+          withBoth.allowedRooms.contains(publicRoom) &&
+          withBoth.allowedRooms.contains(destination),
+      'restricted_allow_list_round_trip',
+    );
+    await invalid(
+      () => session.changeRoomPolicy(newSpace, 'join', originalJoin, 'public'),
+      'stale_restricted_policy_rejected',
+    );
+    await session.changeRoomPolicy(
+      newSpace,
+      'remove_allowed_room',
+      'restricted',
+      publicRoom,
+    );
+    final afterRemoval = await session.roomPolicy(newSpace);
+    _check(
+      afterRemoval.join == 'restricted' &&
+          afterRemoval.allowedRooms.single == destination,
+      'restricted_allow_list_remove_one',
+    );
     final policy = await session.roomPolicy(publicRoom);
     _check(
       policy.editLevels && policy.notifyRoom && policy.pin,

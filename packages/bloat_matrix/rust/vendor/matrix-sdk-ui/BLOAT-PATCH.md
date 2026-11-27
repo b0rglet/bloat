@@ -19,8 +19,9 @@ Three independently reproduced bugs are fixed without changing public APIs:
 * Lag recovery installed a cache snapshot but kept the old receiver, whose
   retained diffs were already represented by that snapshot. Room, thread,
   event-focused and pinned consumers now retain the replacement subscriber
-  paired atomically with the reset snapshot; thread reset errors terminate the
-  consumer instead of continuing with stale state. An actual SDK room-cache
+  paired atomically with the reset snapshot. A failed reset retries the
+  subscription with a delay. The consumer resumes only after a fresh snapshot
+  and receiver are available together. An actual SDK room-cache
   regression overflows its 32-update channel with 40 SDK sync-to-cache updates,
   then runs the real controller/update task through a post-reset fence. Before
   the fix it yields 73 events instead of 41 by replaying the retained 32 updates.
@@ -58,3 +59,7 @@ or reopens the poll when none remain.
 The poll regressions cover unauthorized and moderator closures, deferred
 aggregation, cancellation and timestamp ordering. Crypto and vote aggregation
 remain SDK-owned.
+
+Rich text, edits and notification bodies share a markup budget before HTML
+sanitization. If formatting exceeds the budget and contains a spoiler, the
+replacement keeps concealment in both plain previews and the timeline.

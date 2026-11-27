@@ -159,7 +159,7 @@ use matrix_sdk_base::{
     event_cache::store::EventCacheStoreError,
     media::{MediaRequestParameters, store::MediaStoreError},
     store::{
-        ChildTransactionId, DependentQueuedRequest, DependentQueuedRequestKind, DynStateStore,
+        ChildTransactionId, DependentQueuedRequest, DependentQueuedRequestKind,
         FinishUploadThumbnailInfo, QueueWedgeError, QueuedRequest, QueuedRequestKind,
         SentMediaInfo, SentRequestKey, SerializableEventContent,
     },
@@ -1877,38 +1877,101 @@ impl QueueStorage {
         // There's only a single media to be sent, so it has at most one thumbnail.
         let thumbnail_file_sizes = vec![thumbnail.as_ref().map(|t| t.file_size)];
 
-        // Persist the dependency before its runnable upload.
-        let thumbnail_info = thumbnail.as_ref().map(|t| t.finish_upload_thumbnail_info.clone());
-        // Push the dependent request for the event itself.
-        store
-            .save_dependent_queued_request(
-                &self.room_id,
-                &upload_file_txn,
-                send_event_txn.clone().into(),
-                created_at,
-                DependentQueuedRequestKind::FinishUpload {
-                    local_echo: Box::new(event),
-                    file_upload: upload_file_txn.clone(),
-                    thumbnail_info,
-                    extra_content,
-                },
-            )
-            .await?;
-        if let Err(error) = self
-            .push_thumbnail_and_media_uploads(
-                store,
-                &content_type,
-                send_event_txn.clone(),
-                created_at,
-                upload_file_txn.clone(),
-                file_media_request,
-                thumbnail,
-            )
-            .await {
-            store.remove_dependent_queued_request(&self.room_id, &send_event_txn.into()).await?;
-            return Err(error);
+        let thumbnail_info = thumbnail
+            .as_ref()
+            .map(|t| t.finish_upload_thumbnail_info.clone());
+        let mut dependents = vec![(
+            upload_file_txn.clone(),
+            send_event_txn.clone().into(),
+            DependentQueuedRequestKind::FinishUpload {
+                local_echo: Box::new(event),
+                file_upload: upload_file_txn.clone(),
+                thumbnail_info,
+                extra_content,
+            },
+        )];
+        let (upload_id, content_type, cache_key) = match thumbnail {
+            Some(thumbnail) => {
+                let thumbnail_id = thumbnail.finish_upload_thumbnail_info.txn;
+                dependents.push((
+                    thumbnail_id.clone(),
+                    upload_file_txn.into(),
+                    DependentQueuedRequestKind::UploadFileOrThumbnail {
+                        content_type: content_type.to_string(),
+                        cache_key: file_media_request,
+                        related_to: send_event_txn.clone(),
+                        parent_is_thumbnail_upload: true,
+                    },
+                ));
+                (
+                    thumbnail_id,
+                    thumbnail.content_type,
+                    thumbnail.media_request_parameters,
+                )
+            }
+            None => (upload_file_txn, content_type, file_media_request),
+        };
+        let runnable = QueuedRequestKind::MediaUpload {
+            content_type: content_type.to_string(),
+            cache_key,
+            thumbnail_source: None,
+            related_to: send_event_txn.clone(),
+            #[cfg(feature = "unstable-msc4274")]
+            accumulated: vec![],
+        };
+
+        #[cfg(feature = "sqlite")]
+        if let Some(sqlite) = &client.inner.local_state_store {
+            sqlite
+                .save_media_upload_chain(
+                    &self.room_id,
+                    created_at,
+                    Self::LOW_PRIORITY,
+                    (upload_id, runnable),
+                    dependents,
+                )
+                .await
+                .map_err(StoreError::from)?;
+            self.thumbnail_file_sizes
+                .lock()
+                .insert(send_event_txn, thumbnail_file_sizes);
+            return Ok(());
         }
 
+        // Custom stores implement the upstream single-request interface.
+        let mut saved = Vec::with_capacity(dependents.len());
+        let result = async {
+            for (parent, child, content) in dependents {
+                store
+                    .save_dependent_queued_request(
+                        &self.room_id,
+                        &parent,
+                        child.clone(),
+                        created_at,
+                        content,
+                    )
+                    .await?;
+                saved.push(child);
+            }
+            store
+                .save_send_queue_request(
+                    &self.room_id,
+                    upload_id,
+                    created_at,
+                    runnable,
+                    Self::LOW_PRIORITY,
+                )
+                .await
+        }
+        .await;
+        if let Err(error) = result {
+            for child in saved {
+                store
+                    .remove_dependent_queued_request(&self.room_id, &child)
+                    .await?;
+            }
+            return Err(error.into());
+        }
         self.thumbnail_file_sizes
             .lock()
             .insert(send_event_txn, thumbnail_file_sizes);
@@ -2060,9 +2123,10 @@ impl QueueStorage {
     /// the media itself. Otherwise, pushes a
     /// [`QueuedRequestKind::MediaUpload`] to upload the media directly.
     #[allow(clippy::too_many_arguments)]
+    #[cfg(feature = "unstable-msc4274")]
     async fn push_thumbnail_and_media_uploads(
         &self,
-        store: &DynStateStore,
+        store: &matrix_sdk_base::store::DynStateStore,
         content_type: &Mime,
         send_event_txn: OwnedTransactionId,
         created_at: MilliSecondsSinceUnixEpoch,

@@ -345,6 +345,9 @@ impl ChatSession {
         self.ensure_open()?;
         // Opt-in local diagnostics contain durations/counts only, never room IDs,
         // event IDs, message bodies, credentials, or SDK debug representations.
+        #[cfg(not(any(test, feature = "fixture-diagnostics")))]
+        let trace: Option<std::time::Instant> = None;
+        #[cfg(any(test, feature = "fixture-diagnostics"))]
         let trace = (std::env::var("BLOAT_TIMELINE_TRACE").as_deref() == Ok("1"))
             .then(std::time::Instant::now);
         self.timeline_generation

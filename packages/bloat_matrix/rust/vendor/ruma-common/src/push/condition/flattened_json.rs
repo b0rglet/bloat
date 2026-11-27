@@ -1,3 +1,4 @@
+// Modified for Bloat from ruma-common 0.20.2. See BLOAT-PATCH.md.
 use std::collections::BTreeMap;
 
 use as_variant::as_variant;

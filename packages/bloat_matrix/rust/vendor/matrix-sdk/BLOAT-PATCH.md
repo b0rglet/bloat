@@ -118,3 +118,7 @@ message available to offline search. Account shutdown explicitly releases the
 encrypted search writer before another client can restore the same store.
 
 The client exposes its existing local event store for unread thread snapshots and change notifications.
+
+A focused-event cache can request context from the homeserver when the local
+lookup fails. The receipt filter excludes non-thread relations to the root from
+thread unread counts. Explicit thread replies still advance those counts.

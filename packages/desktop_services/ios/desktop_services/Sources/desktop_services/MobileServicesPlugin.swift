@@ -163,6 +163,7 @@ public final class MobileServicesPlugin: NSObject, FlutterPlugin, FlutterStreamH
     browserWindow = window
     browserID = id
     browserReply = result
+    session.prefersEphemeralWebBrowserSession = args["ephemeral"] as? Bool ?? false
     session.presentationContextProvider = self
     browser = session
     if !session.start() {

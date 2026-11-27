@@ -140,7 +140,12 @@ class _HistoryExportDialogState extends State<HistoryExportDialog> {
     } catch (error) {
       if (_current(generation)) {
         setState(
-          () => _error = error is ChatFailure ? error.message : 'Could not save the export. Your destination file has not been replaced. Try again.',
+          () => _error = error is ChatFailure
+              ? error.message
+              : fileFailureMessage(
+                  error,
+                  'Could not save the export. Your destination file has not been replaced. Try again.',
+                ),
         );
       }
     } finally {

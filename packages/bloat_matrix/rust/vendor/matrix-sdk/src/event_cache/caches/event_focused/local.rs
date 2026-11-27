@@ -137,14 +137,14 @@ impl EventFocusedCacheState {
     }
 }
 
-pub(super) async fn retain_network_events(room: &Room, events: &[Event]) -> Result<()> {
-    if let Some(store) = room.client().inner.local_search_store.as_ref() {
-        store
-            .retain_focused_events(room.room_id(), events)
-            .await
-            .map_err(|error| EventCacheError::Storage(error.into()))?;
+// Display already fetched events even when the optional offline copy cannot
+// be written. Network and pagination errors still leave the gap retryable.
+pub(super) async fn retain_network_events(room: &Room, events: &[Event]) {
+    if let Some(store) = room.client().inner.local_search_store.as_ref()
+        && store.retain_focused_events(room.room_id(), events).await.is_err()
+    {
+        tracing::warn!("Could not retain fetched event context");
     }
-    Ok(())
 }
 
 async fn fetch_local_page(
@@ -227,7 +227,7 @@ async fn fetch_local_page(
                             .await?
                     }
                 };
-                retain_network_events(room, &events).await?;
+                retain_network_events(room, &events).await;
                 if !forward {
                     events.reverse();
                 }
@@ -362,5 +362,81 @@ mod tests {
             0,
             "retained events obey the current ignore list"
         );
+    }
+    #[tokio::test]
+    async fn network_context_remains_available_when_local_store_is_closed() {
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
+        let (builder, server) = test_client_builder_with_server().await;
+        let directory = tempfile::tempdir().unwrap();
+        let client = builder
+            .sqlite_store(directory.path(), Some("context-fallback"))
+            .build()
+            .await
+            .unwrap();
+        set_client_session(&client).await;
+        let room_id = room_id!("!context:test");
+        client
+            .base_client()
+            .get_or_create_room(room_id, RoomState::Joined);
+        let target = event_id!("$selected");
+        let factory = EventFactory::new()
+            .room(room_id)
+            .sender(user_id!("@peer:test"));
+        let event = factory.text_msg("Selected").event_id(target).into_event();
+        let neighbor = factory
+            .text_msg("Neighbor")
+            .event_id(event_id!("$neighbor"))
+            .into_event();
+        Mock::given(method("GET")).and(path_regex("/context/")).respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "event": event.raw(), "events_after": [neighbor.raw()], "events_before": [], "state": [], "end": "continue",
+            }))
+        ).expect(1).mount(&server).await;
+        let next = factory.text_msg("Next page").event_id(event_id!("$next")).into_event();
+        Mock::given(method("GET")).and(path_regex("/messages$")).respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "start": "continue", "chunk": [next.raw()],
+            }))
+        ).expect(1).mount(&server).await;
+        client
+            .inner
+            .local_search_store
+            .as_ref()
+            .unwrap()
+            .close()
+            .await
+            .unwrap();
+        let mut state = EventFocusedCacheState {
+            room: WeakRoom::new(WeakClient::from_client(&client), room_id.to_owned()),
+            focused_event_id: target.to_owned(),
+            pagination_mode: EventFocusedPaginationMode::Room {
+                hide_thread_events: true,
+            },
+            chunk: EventLinkedChunk::new(),
+            initial_num_context_events: 5,
+            thread_mode: EventFocusThreadMode::Automatic,
+            update_sender: Sender::new(32),
+            linked_chunk_update_sender: Sender::new(32),
+            local_context: None,
+        };
+        let start = state
+            .start_from(5, EventFocusThreadMode::Automatic)
+            .await
+            .unwrap();
+        assert_eq!(
+            start
+                .events
+                .iter()
+                .filter_map(|e| e.event_id())
+                .collect::<Vec<_>>(),
+            [target, event_id!("$neighbor")]
+        );
+        let page = state.paginate_forwards(5).await.unwrap();
+        assert_eq!(page.events.len(), 1);
+        assert_eq!(page.events[0].event_id(), Some(event_id!("$next")));
+        assert!(page.hit_end_of_timeline);
     }
 }

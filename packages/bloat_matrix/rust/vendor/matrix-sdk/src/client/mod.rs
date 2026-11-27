@@ -331,6 +331,8 @@ pub(crate) struct ClientInner {
     pub(crate) local_search_store: Option<matrix_sdk_sqlite::SqliteEventCacheStore>,
     #[cfg(feature = "sqlite")]
     pub(crate) local_media_store: Option<matrix_sdk_sqlite::SqliteMediaStore>,
+    #[cfg(feature = "sqlite")]
+    pub(crate) local_state_store: Option<matrix_sdk_sqlite::SqliteStateStore>,
 
     /// Collection of in-memory caches for the [`Client`].
     pub(crate) caches: ClientCaches,
@@ -468,6 +470,7 @@ impl ClientInner {
             matrix_sdk_sqlite::SqliteEventCacheStore,
         >,
         #[cfg(feature = "sqlite")] local_media_store: Option<matrix_sdk_sqlite::SqliteMediaStore>,
+        #[cfg(feature = "sqlite")] local_state_store: Option<matrix_sdk_sqlite::SqliteStateStore>,
         supported_versions: CachedValue<TtlValue<SupportedVersions>>,
         well_known: CachedValue<TtlValue<Option<WellKnownResponse>>>,
         respect_login_well_known: bool,
@@ -503,6 +506,8 @@ impl ClientInner {
             local_search_store,
             #[cfg(feature = "sqlite")]
             local_media_store,
+            #[cfg(feature = "sqlite")]
+            local_state_store,
             caches,
             locks: Default::default(),
             cross_process_lock_config,
@@ -3764,6 +3769,8 @@ impl Client {
                 self.inner.local_search_store.clone(),
                 #[cfg(feature = "sqlite")]
                 self.inner.local_media_store.clone(),
+                #[cfg(feature = "sqlite")]
+                None, // The notification sub-client uses an in-memory state store.
                 self.inner.caches.supported_versions.value(),
                 self.inner.caches.well_known.value(),
                 self.inner.respect_login_well_known,

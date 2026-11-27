@@ -120,16 +120,13 @@ void main() {
     final first = Completer<void>();
     final pausedDone = Completer<void>();
     var received = 0;
-    late StreamSubscription<TimelineUpdate> sub;
+    late StreamSubscription<int> sub;
     sub = NativeTransport.instance
         .watch(
-          63,
+          65,
           0,
-          WireWriter()
-            ..u32(500)
-            ..u32(120)
-            ..u32(256),
-          readTimelineUpdate,
+          null,
+          (reader) => reader.u32(),
           owner: streamOwner,
         )
         .listen(
@@ -147,7 +144,7 @@ void main() {
     streamOwner.dispose();
     sub.resume();
     await pausedDone.future.timeout(const Duration(seconds: 10));
-    expect(received, lessThan(256));
+    expect(received, 1);
     await ManualTransport().empty();
 
     final closingOwner = NativeHandle((1 << 50) + 2);

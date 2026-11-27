@@ -48,10 +48,9 @@ class _ProbeFailure extends StateError {
 
 Future<void> main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
-  final config = await fixtureEnvironment();
+  final config = await fixtureEnvironment(profileFixture: true);
   final server = config['BLOAT_TEST_SERVER'] ?? '';
-  if (config['BLOAT_RETENTION_PROBE'] != '1' ||
-      !server.startsWith('http://127.0.0.1:')) {
+  if (config['BLOAT_RETENTION_PROBE'] != '1' || !validFixtureServer(server)) {
     throw StateError(
       'Run tool/profile_matrix_retention.sh with isolated local accounts.',
     );

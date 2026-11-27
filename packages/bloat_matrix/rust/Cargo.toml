@@ -9,10 +9,14 @@ license = "MIT"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+fixture-diagnostics = []
+
 [dependencies]
 anyhow = "1"
 futures-util = "0.3"
 http = "1"
+imagesize = { version = "=0.15.0", default-features = false, features = ["gif", "heif", "jpeg", "png", "webp"] }
 matrix-sdk = { version = "=0.19.1", default-features = false, features = ["e2e-encryption", "sqlite", "bundled-sqlite", "rustls-aws-lc-rs", "markdown"] }
 matrix-sdk-crypto = "=0.19.1"
 matrix-sdk-ui = "=0.19.1"

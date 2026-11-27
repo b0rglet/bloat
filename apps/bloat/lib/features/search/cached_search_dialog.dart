@@ -1230,6 +1230,49 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                         if (widget.navigation?.archiveError
                             case final warning?) ...[
                           Text(warning),
+                          if (widget.navigation?.discardDamagedArchives
+                              case final discard?)
+                            BloatTextButton(
+                              onPressed: () async {
+                                final confirmed = await showBloatDialog<bool>(
+                                  context: context,
+                                  builder: (context) => BloatDialog(
+                                    title: const Text(
+                                      'Delete unreadable sign-in backups?',
+                                    ),
+                                    content: const Text(
+                                      'These saved credentials may contain the only key to the affected local history. Deleting them is permanent.',
+                                    ),
+                                    actions: [
+                                      BloatTextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(context, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      BloatButton(
+                                        onPressed: () =>
+                                            Navigator.pop(context, true),
+                                        child: const Text('Delete backups'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (confirmed != true) return;
+                                try {
+                                  await discard();
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    showBloatNotice(
+                                      context,
+                                      'Could not clear the backups. Unlock secure storage and retry.',
+                                    );
+                                  }
+                                }
+                              },
+                              child: const Text(
+                                'Delete unreadable sign-in backups…',
+                              ),
+                            ),
                           if (widget.navigation?.retryArchives != null)
                             BloatTextButton(
                               onPressed: widget.navigation?.retryArchives,

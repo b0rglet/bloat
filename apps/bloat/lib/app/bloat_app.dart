@@ -190,7 +190,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     account: _navigation.activeAccountId,
     grouped: _navigation.grouped,
     recentRoomsFirst: _navigation.recentRoomsFirst,
-    space: _navigation.selectedSpace,
+    space: _navigation.preferredSpace,
   );
   bool _addingAccount = false;
   AppPreferences? _preferences;
@@ -1181,7 +1181,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     try {
       final catalog = load == null
           ? await loadHistoryArchives()
-          : (entries: await load(), unreadable: 0);
+          : (entries: await load(), unreadable: 0, damaged: <String>{});
       final entries = catalog.entries;
       if (!mounted || generation != _archiveGeneration) {
         for (final entry in entries) {
@@ -1191,14 +1191,27 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         }
         return;
       }
+      _navigation.discardDamagedArchives = catalog.damaged.isEmpty
+          ? null
+          : () async {
+              await const AccountRegistry().discardDamagedBackups(
+                catalog.damaged,
+              );
+              await _refreshArchives();
+            };
       setState(
         () => _navigation.updateArchives(
           entries,
-          error: catalog.unreadable == 0 ? null : 'Some older archives could not be read. Check secure storage and retry.',
+          error: catalog.damaged.isNotEmpty
+              ? 'Some removed sign-ins have unreadable credential backups. Their encrypted history is still on this device.'
+              : catalog.unreadable == 0
+              ? null
+              : 'Some older archives could not be read. Check secure storage and retry.',
         ),
       );
     } catch (_) {
       if (mounted && generation == _archiveGeneration) {
+        _navigation.discardDamagedArchives = null;
         setState(
           () => _navigation.updateArchives(
             null,
@@ -1230,18 +1243,30 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
           (controller.backend as SignOutIntentBackend).markSignOutIntent,
         );
       }
-      await controller.flushLocalStateChecked();
-      if (controller.backend is SessionPersistenceBackend) {
-        await (controller.backend as SessionPersistenceBackend)
-            .flushSessionChecked();
+      try {
+        await controller.flushLocalStateChecked();
+        if (controller.backend is SessionPersistenceBackend) {
+          await (controller.backend as SessionPersistenceBackend)
+              .flushSessionChecked();
+        }
+        await _pushAccounts[id]?.prepareLogout();
+      } catch (_) {
+        if (controller.backend is SignOutIntentBackend) {
+          throw const PendingSignOutFailure();
+        }
+        rethrow;
       }
-      await _pushAccounts[id]?.prepareLogout();
       LogoutCleanupFailure? cleanupFailure;
       try {
         await controller.backend.logout();
       } on LogoutCleanupFailure catch (error) {
         // Revocation succeeded. Detach this owner before retrying local work.
         cleanupFailure = error;
+      } catch (_) {
+        if (controller.backend is SignOutIntentBackend) {
+          throw const PendingSignOutFailure();
+        }
+        rethrow;
       }
       await _refreshArchives();
       if (_activeId == id) _unbindAttachmentDrops();
@@ -1428,8 +1453,8 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       recentRoomsFirst: _navigation.recentRoomsFirst,
       // The first ready chat is provisional while the saved choice opens.
       selectedAccountId: keepPreferred ? preferred : _activeId,
-      selectedSpaceAccountId: _navigation.selectedSpace?.accountId,
-      selectedSpaceId: _navigation.selectedSpace?.spaceId,
+      selectedSpaceAccountId: _navigation.preferredSpace?.accountId,
+      selectedSpaceId: _navigation.preferredSpace?.spaceId,
     );
     _preferences = next;
     if (!_persistPreferences) return;
@@ -1606,7 +1631,15 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       _accountCleanups.remove(id);
       _accountErrors.remove(id);
       _notificationRouterAccountIds.remove(id);
-      await _notificationRouter.remove(id, logout: true);
+      try {
+        await _mobilePush?.clear(id);
+      } catch (_) {
+        throw const ChatFailure(
+          'The saved sign-in was removed. Its delivered alerts could not be cleared from Notification Center.',
+        );
+      } finally {
+        await _notificationRouter.remove(id, logout: true);
+      }
     } finally {
       _signingOut.remove(id);
       if (mounted) setState(_syncViews);

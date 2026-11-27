@@ -43,6 +43,7 @@ class NativeBackend
     implements
         ChatBackend,
         AccountBackend,
+        DeviceVerificationUpdates,
         UserVerificationBackend,
         SessionPersistenceBackend,
         CheckedShutdownBackend,
@@ -546,6 +547,10 @@ class NativeBackend
       coreCall(() => _session.nextCachedSearchPage(searchId));
 
   @override
+  Stream<bool> watchDeviceVerification() =>
+      mapCoreErrors(_session.watchDeviceVerification());
+
+  @override
   Future<SecurityInfo> securityStatus() =>
       coreCall(() async => toSecurityInfo(await _session.securityStatus()));
   @override
@@ -950,23 +955,21 @@ class NativeBackend
     // Record the user's decision before Keychain or network work can stall.
     // Restart may finish revocation, but must never reopen chat automatically.
     await markSignOutIntent();
-    await _vault.preserveStoreKey(_account);
     _loggingOut = true;
     try {
+      await _vault.preserveStoreKey(_account);
       await _persistence.flushChecked();
       await _session.logout();
-    } catch (error) {
+    } catch (_) {
       _loggingOut = false;
       // A refresh may have rotated tokens while logout was in flight. Retain the
       // live session on failure; the original stream is still subscribed.
-      _saveRecord(await _session.sessionRecord());
-      if (error is matrix.CoreError) {
-        throw const ChatFailure(
-          'Could not finish signing out. Bloat will retry sign-out on the next launch.',
-          retryable: true,
-        );
+      try {
+        _saveRecord(await _session.sessionRecord());
+      } catch (_) {
+        // The token stream remains subscribed if its current snapshot is unavailable.
       }
-      rethrow;
+      throw const PendingSignOutFailure();
     }
     // Native logout cancels the owner. Awaiting this stream first would wait
     // indefinitely when no token update arrives.
@@ -1078,7 +1081,12 @@ class BrowserLoginAttempt {
   Future<NativeBackend> start({
     required String homeserver,
     String? clientId,
+    bool privateBrowser = false,
   }) async => NativeBackend._adopt(
-    await _attempt.start(homeserver: homeserver, clientId: clientId),
+    await _attempt.start(
+      homeserver: homeserver,
+      clientId: clientId,
+      privateBrowser: privateBrowser,
+    ),
   );
 }

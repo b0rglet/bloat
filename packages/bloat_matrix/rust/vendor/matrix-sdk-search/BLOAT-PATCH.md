@@ -39,3 +39,7 @@ snapshots. The upstream experimental room-search lifecycle is not enabled.
 `tool/sdk_patches.dart` verifies this package against the hash-checked published
 archive plus the corresponding private patch. No repository publication is
 implied by this maintenance note.
+
+Authenticated metadata read failures preserve their corruption classification
+through the directory interface. This lets the event store rebuild derived
+data from source history while surfacing ordinary filesystem access errors.

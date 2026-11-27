@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
 
 import '../core/models.dart';
 import 'desktop_services.dart';
@@ -34,13 +37,24 @@ class StoredAccountInfo {
   };
 }
 
+typedef _RetiredPusher = ({
+  String userId,
+  String server,
+  String appId,
+  String key,
+});
+
 typedef ArchivedAccountInfo = ({
   String storeId,
   String userId,
   String deviceId,
 });
 
-typedef ArchiveCatalog<T> = ({List<T> entries, int unreadable});
+typedef ArchiveCatalog<T> = ({
+  List<T> entries,
+  int unreadable,
+  Set<String> damaged,
+});
 
 class DamagedAccountRecord extends ChatFailure {
   const DamagedAccountRecord()
@@ -62,8 +76,12 @@ class DuplicateAccountFailure extends ChatFailure {
 /// The journal is also OS-protected: a failed write may have committed, so
 /// recover it before publishing the catalog or performing another mutation.
 class AccountRegistry {
-  const AccountRegistry({this.namespace = 'bloat', SecureAppStorage? storage})
-    : _providedStorage = storage;
+  const AccountRegistry({
+    this.namespace = 'bloat',
+    SecureAppStorage? storage,
+    this._iosInstallation,
+  }) : _providedStorage = storage;
+  final Directory? _iosInstallation;
   final String namespace;
   final SecureAppStorage? _providedStorage;
   SecureAppStorage get storage =>
@@ -82,6 +100,7 @@ class AccountRegistry {
   }
 
   Future<void> checkAvailable() => _transaction(() async {
+    await _prepareInstallation();
     final probe = secureRandomHex(16),
         key = '$namespace.storage-check.${secureRandomHex(16)}';
     await _storage.write(key, probe);
@@ -195,20 +214,130 @@ class AccountRegistry {
     if (archives.remove(id) != null) await _writeArchives(archives);
   });
 
+  String _damagedRecord(String id) => '$namespace.damaged-account.$id.v1';
+  String get _damagedIndex => '$namespace.damaged-accounts.v1';
+
+  Future<Map<String, String?>> _damagedOwners() async {
+    final encoded = await _storage.read(_damagedIndex);
+    if (encoded == null) return {};
+    final owners = Map<String, String?>.from(jsonDecode(encoded) as Map);
+    owners.keys.forEach(_validateStoreId);
+    return owners;
+  }
+
+  Future<void> _markDamaged(
+    String id,
+    bool present, {
+    String? expectedUser,
+  }) async {
+    final owners = await _damagedOwners();
+    if (present) {
+      if (owners.containsKey(id) &&
+          (expectedUser == null || owners[id] == expectedUser)) {
+        return;
+      }
+      owners[id] = expectedUser;
+    } else {
+      if (!owners.containsKey(id)) return;
+      owners.remove(id);
+    }
+    if (owners.isEmpty) {
+      await _deletePresent(_damagedIndex);
+    } else {
+      await _storage.write(_damagedIndex, jsonEncode(owners));
+    }
+  }
+
+  /// Read the archive fields independently of the sign-in envelope version and token.
+  /// Reject mismatched identities and retain unrecognized records for an explicit decision.
+  Future<bool> _recoverDamagedKey(
+    String id,
+    String raw, {
+    String? expectedUser,
+  }) async {
+    final vault = vaultForAccount(id);
+    try {
+      final archive = await vault.readArchivedKey(id);
+      if (archive != null) {
+        return expectedUser == null || archive.info.userId == expectedUser;
+      }
+    } on FormatException {
+      // The damaged account may still contain a valid replacement archive key.
+    }
+    dynamic value;
+    try {
+      value = jsonDecode(raw);
+    } on FormatException {
+      return false;
+    }
+    if (value
+        case {
+          'storeId': final String storeId,
+          'storeSecret': final String secret,
+          'userId': final String user,
+          'deviceId': final String device,
+        }
+        when storeId == id &&
+            secret.isNotEmpty &&
+            user.startsWith('@') &&
+            (expectedUser == null || expectedUser == user) &&
+            device.isNotEmpty) {
+      await _storage.write(
+        '$namespace.archived-store.$id',
+        jsonEncode({
+          'storeId': id,
+          'storeSecret': secret,
+          'userId': user,
+          'deviceId': device,
+        }),
+      );
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> discardDamagedBackups(Set<String> ids) => _transaction(() async {
+    final active = (await _catalog()).map((e) => e.storeId).toSet();
+    final owners = await _damagedOwners();
+    for (final id in ids.difference(active)) {
+      _validateStoreId(id);
+      final raw = await _storage.read(_damagedRecord(id));
+      if (raw != null) {
+        // A repaired record can appear while the confirmation is open.
+        await _recoverDamagedKey(id, raw, expectedUser: owners[id]);
+        await _storage.delete(_damagedRecord(id));
+      }
+      await _markDamaged(id, false);
+    }
+  });
+
   /// Older sign-outs left a protected record keyed by their local directory ID.
   /// Import descriptors only. The secret is read again on demand by the reader.
   Future<ArchiveCatalog<ArchivedAccountInfo>> listArchives(
     Iterable<String> localStores,
   ) => _transaction(() async {
+    await _prepareInstallation();
     final active = (await _catalog()).map((a) => a.storeId).toSet();
     final legacy = await _storage.read(_legacyKey);
     if (legacy != null) active.add(StoredAccount.decode(legacy).storeId);
     final archives = await _archiveCatalog();
     var imported = false, unreadable = 0;
-    for (final id in localStores.toSet().difference(active)) {
+    final damaged = <String>{};
+    final owners = await _damagedOwners();
+    for (final id in {...localStores, ...owners.keys}.difference(active)) {
       _validateStoreId(id);
-      if (archives.containsKey(id)) continue;
       try {
+        final backup = await _storage.read(_damagedRecord(id));
+        if (backup != null) {
+          if (await _recoverDamagedKey(id, backup, expectedUser: owners[id])) {
+            await _storage.delete(_damagedRecord(id));
+            await _markDamaged(id, false);
+          } else {
+            damaged.add(id);
+            await _markDamaged(id, true);
+          }
+        }
+        if (archives.containsKey(id)) continue;
         final record = await vaultForAccount(id).readArchivedKey(id);
         if (record == null) continue;
         archives[id] = record.info;
@@ -225,6 +354,7 @@ class AccountRegistry {
           if (!active.contains(a.storeId)) a,
       ],
       unreadable: unreadable,
+      damaged: damaged,
     );
   });
 
@@ -285,10 +415,22 @@ class AccountRegistry {
 
   Future<void> _finishRemove(String id) async {
     _validateStoreId(id);
+    final entries = await _catalog();
+    final owner = entries.where((entry) => entry.storeId == id).firstOrNull;
+    final binding = await _readBinding(id);
+    if (binding != null && owner != null) {
+      final retired = await _retiredPushers();
+      retired.add((
+        userId: owner.userId,
+        server: owner.homeserver,
+        appId: binding.appId,
+        key: binding.key,
+      ));
+      await _writeRetiredPushers(retired);
+    }
+    await _deletePresent('$namespace.apns.$id.v1');
     await _deletePresent(_accountKey(id));
     await _deletePresent(_preferencesKey(id));
-    await _deletePresent('$namespace.apns.$id.v1');
-    final entries = await _catalog();
     if (entries.any((e) => e.storeId == id)) {
       await _writeCatalog(entries.where((e) => e.storeId != id).toList());
     }
@@ -333,7 +475,48 @@ class AccountRegistry {
     await _recover();
   }
 
+  Future<void> _prepareInstallation() async {
+    var support = _iosInstallation;
+    if (support == null) {
+      if (!Platform.isIOS || namespace != 'bloat' || _providedStorage != null) {
+        return;
+      }
+      support = await getApplicationSupportDirectory();
+    }
+    final marker = File('${support.path}/account-install.v1');
+    if (await marker.exists()) return;
+    // A legacy upgrade or an offloaded app retains its accounts directory.
+    // Enumerate the sandbox so a protected-data error cannot masquerade as an uninstall.
+    final contents = await support.list(followLinks: false).toList();
+    if (!contents.any(
+      (entry) =>
+          entry.uri.pathSegments.where((s) => s.isNotEmpty).last == 'accounts',
+    )) {
+      await _migrate();
+      for (final account in await _catalog()) {
+        await _finishRemove(account.storeId);
+      }
+      final archives = await _archiveCatalog();
+      for (final id in {...archives.keys, ...(await _damagedOwners()).keys}) {
+        await _deletePresent('$namespace.archived-store.$id');
+        await _deletePresent(_damagedRecord(id));
+      }
+      await _deletePresent(_damagedIndex);
+      if (archives.isNotEmpty) await _writeArchives({});
+      final legacy = RegExp(
+        '^${RegExp.escape(namespace)}'
+        r'\.(archived-store\.[a-f0-9]{32}|'
+        r'(account|damaged-account|apns|notifications)\.[a-f0-9]{32}\.v1)$',
+      );
+      for (final key in await _storage.iosCredentialNames()) {
+        if (legacy.hasMatch(key)) await _storage.delete(key);
+      }
+    }
+    await marker.create();
+  }
+
   Future<List<StoredAccountInfo>> list() => _transaction(() async {
+    await _prepareInstallation();
     await _migrate();
     return List.unmodifiable(await _catalog());
   });
@@ -343,6 +526,7 @@ class AccountRegistry {
     void Function()? onPersisting,
   }) => _transaction(() async {
     _validateStoreId(account.storeId);
+    await _prepareInstallation();
     await _migrate();
     final entries = await _catalog();
     if (entries.any((e) => e.userId == account.userId)) {
@@ -422,14 +606,25 @@ class AccountRegistry {
       } on DamagedAccountRecord {
         if (raw != null) {
           // A damaged record can still contain the only copy of the store key.
-          final backup = '$namespace.damaged-account.$id.v1';
+          final backup = _damagedRecord(id);
           final saved = await _storage.read(backup);
           if (saved != null && saved != raw) {
             throw const ChatFailure(
               'A different damaged record is already preserved.',
             );
           }
-          if (saved == null) await _storage.write(backup, raw);
+          if (await _recoverDamagedKey(id, raw, expectedUser: info.userId)) {
+            final record = (await vaultForAccount(id).readArchivedKey(id))!;
+            final archives = await _archiveCatalog();
+            archives[id] = record.info;
+            await _writeArchives(archives);
+            if (saved != null) await _storage.delete(backup);
+            await _markDamaged(id, false);
+          } else {
+            // Preserve only until the owner can inspect the archive warning or discard it.
+            await _markDamaged(id, true, expectedUser: info.userId);
+            if (saved == null) await _storage.write(backup, raw);
+          }
         }
       }
     }
@@ -469,14 +664,74 @@ class AccountRegistry {
     );
   }
 
+  Future<({String appId, String key})?> _readBinding(String id) async {
+    final saved = await _storage.read('$namespace.apns.$id.v1');
+    if (saved == null) return null;
+    final data = jsonDecode(saved) as Map;
+    return (appId: data['appId'] as String, key: data['key'] as String);
+  }
+
   Future<({String appId, String key})?> readPushBinding(String id) =>
-      _transaction(() async {
+      _transaction(() {
         _validateStoreId(id);
-        final saved = await _storage.read('$namespace.apns.$id.v1');
-        if (saved == null) return null;
-        final data = jsonDecode(saved) as Map;
-        return (appId: data['appId'] as String, key: data['key'] as String);
+        return _readBinding(id);
       });
+
+  Future<Set<_RetiredPusher>> _retiredPushers() async {
+    final encoded = await _storage.read('$namespace.retired-pushers.v1');
+    return {
+      if (encoded != null)
+        for (final row in jsonDecode(encoded) as List)
+          (
+            userId: row['userId'] as String,
+            server: row['server'] as String,
+            appId: row['appId'] as String,
+            key: row['key'] as String,
+          ),
+    };
+  }
+
+  Future<void> _writeRetiredPushers(Set<_RetiredPusher> entries) =>
+      entries.isEmpty
+      ? _deletePresent('$namespace.retired-pushers.v1')
+      : _storage.write(
+          '$namespace.retired-pushers.v1',
+          jsonEncode([
+            for (final e in entries)
+              {
+                'userId': e.userId,
+                'server': e.server,
+                'appId': e.appId,
+                'key': e.key,
+              },
+          ]),
+        );
+
+  /// Removed sign-ins retain only the pusher identity. On reauthentication,
+  /// this account can withdraw an offline registration before registering its new token.
+  Future<void> retirePushers(
+    String id,
+    Future<void> Function(String, String) remove,
+  ) async {
+    final pending = await _transaction(() async {
+      final account = (await _catalog())
+          .where((entry) => entry.storeId == id)
+          .firstOrNull;
+      return (await _retiredPushers())
+          .where(
+            (e) =>
+                e.userId == account?.userId && e.server == account?.homeserver,
+          )
+          .toList();
+    });
+    for (final entry in pending) {
+      await remove(entry.appId, entry.key);
+      await _transaction(() async {
+        final all = await _retiredPushers();
+        if (all.remove(entry)) await _writeRetiredPushers(all);
+      });
+    }
+  }
 
   Future<void> writePushBinding(
     String id,

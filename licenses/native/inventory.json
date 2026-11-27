@@ -12,18 +12,10 @@
     "x86_64-unknown-linux-gnu"
   ],
   "scope": "target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
-  "cargo_lock_sha256": "bf8a6653f2c8bc9c5c6189ed2feb74b44e7da91921e4e56fa324107e55fd0088",
+  "cargo_lock_sha256": "49bb8504ae92edd06b5ab3b4ca9f5c6923a5a93077bcafda93ae477b7baef35e",
   "checkout_inputs_sha256": {
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
     "apps/bloat/assets/emoji/emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
-    "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
-    "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
-    "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
-    "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png": "416efd77cde932d42ef34168da24dd428a495b1f4f34bbbd125a18d2add186a2",
-    "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png": "ae8c4458e41f1e28b1e851ed87d3268d4a0351ceea427fa2a84cc94ddfb6d4c5",
-    "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png": "0a91c6c1bf242e54ee179e34629e9ef3e8a6d286c0fce01e302280a8be9277e6",
-    "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png": "6ad229623498e5f1277800db3ab7cb11faf85eb2569e1213f7d8e55003c07b42",
-    "apps/bloat/windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8",
     "licenses/native/supplement-provenance.json": "2ed7221548fc1404d4f332453d17411d680ecf1ac529b4272c51738b3b7c96b0",
     "licenses/native/supplements.json": "bdfaaf89bd1ce897cdac510f7b0eb752cd111902448041f1f7c9e74321b20238",
     "licenses/native/supplements/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
@@ -38,10 +30,10 @@
     "licenses/native/supplements/tantivy-LICENSE.txt": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
     "licenses/source-assets/flutter-sdk-template-assets.txt": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
     "licenses/source-assets/flutter-template-images.txt": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
-    "licenses/source-assets/manifest.json": "9646080b221dd7d847a0e4a756455af9cf60b4e2f6ab32f146cad95ff6bca779",
+    "licenses/source-assets/manifest.json": "04b2494ce3057c3561d40861fe02600a8090645d37a713efe18dd417acbc309f",
     "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
     "licenses/source-assets/unicode-emoji.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
-    "packages/bloat_matrix/rust/Cargo.toml": "55dc5a359f9a60cbb461fefa45ec728d5a93c5bbcf6e1ff729b808154b3ee97d",
+    "packages/bloat_matrix/rust/Cargo.toml": "abc3e066b2e4c38b202c57a9d4ff26bb153b999357fdd38f44c11f141a6efee1",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",
@@ -5102,6 +5094,35 @@
       ]
     },
     {
+      "name": "imagesize",
+      "version": "0.15.0",
+      "targets": [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "license_expression": "MIT",
+      "repository": "https://github.com/Roughsketch/imagesize",
+      "source": {
+        "kind": "crates.io",
+        "archive_sha256": "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a",
+        "url": "https://static.crates.io/crates/imagesize/imagesize-0.15.0.crate"
+      },
+      "notices": [
+        {
+          "path": "LICENSE",
+          "sha256": "fa0d694967d5c279e70a5c7b7e4b9929e4c1c8c1b8506998e66fc2f1547b200a",
+          "origin": "package"
+        }
+      ]
+    },
+    {
       "name": "imbl-sized-chunks",
       "version": "0.2.0",
       "targets": [
@@ -6012,7 +6033,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-common",
         "upstream_archive_sha256": "457c2b3c8995cb0f20b882ece41f5a31f07e4e556bafbe37c2c8f3f2d02f638f",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-common/matrix-sdk-common-0.19.1.crate",
-        "source_tree_sha256": "988d17d09348666211d7bd1fe945bc598926cab42d0e8af9648dbb03b1afab2e"
+        "source_tree_sha256": "d8a21accf1964bad615b81bb35db8e79f062c2f96d060b6956ae507af093d582"
       },
       "notices": [
         {
@@ -6073,7 +6094,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-search",
         "upstream_archive_sha256": "2c19e7636e14fd01ce07856e3ed1bd116a00fa05661ea4b9b88f8970bb4b291d",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-search/matrix-sdk-search-0.19.1.crate",
-        "source_tree_sha256": "111bd7e7ae5a4c8e4d9b6821a67a2f769262e96315ccc780687bb920288ee9bc"
+        "source_tree_sha256": "bf3d5ab1c092cdd63e39b0e899134a7191d8514f931b837bfa19293fe5cc70c0"
       },
       "notices": [
         {
@@ -6104,7 +6125,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite",
         "upstream_archive_sha256": "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-sqlite/matrix-sdk-sqlite-0.19.1.crate",
-        "source_tree_sha256": "2e7a0a7c5b1927dbdde11e7a4880e9d31c5cad28b2d234ac775359f1fcf9cca4"
+        "source_tree_sha256": "6148c1f1377e2517f4f73549aa59e7938ad482f711a8bd4c409437a6d5020ce1"
       },
       "notices": [
         {
@@ -6165,7 +6186,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-ui",
         "upstream_archive_sha256": "e43a190b56df060b5a901d0e783e04002612981d1fef9562a44bf69330bb5257",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-ui/matrix-sdk-ui-0.19.1.crate",
-        "source_tree_sha256": "2d5287ee85fda17a5d0956c442169e2cded12a046b0e246567dcc0bd61f66429"
+        "source_tree_sha256": "4269667bf076e9682d25ad11e997041e89878508c89393b6c2af9ed888868e72"
       },
       "notices": [
         {
@@ -6196,7 +6217,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "53b6947a63d81ce822c14b28cc18d0c6dc89225a624eeb285e73bac26ee081be"
+        "source_tree_sha256": "036cb4bb2beb51b4a0c29a14b9d261a5c3fa3253a4be8a9939eb5bde3f10b0de"
       },
       "notices": [
         {
@@ -8324,7 +8345,7 @@
         "path": "packages/bloat_matrix/rust/vendor/ruma-common",
         "upstream_archive_sha256": "5b496f80bc1cca375294fba5170bfb5d00f0de0ed655675dc72fa782643f54ea",
         "upstream_url": "https://static.crates.io/crates/ruma-common/ruma-common-0.20.2.crate",
-        "source_tree_sha256": "ffa190bb930a08079515cc050898e045dd7001c2a82bbfdf1ed565f98fb2ff71"
+        "source_tree_sha256": "9d8b2b594b691a1f47699de95c7e7a17b283a8ba261ec09d33143785d53dda61"
       },
       "notices": [
         {
@@ -12037,33 +12058,6 @@
         "kind": "crates.io",
         "archive_sha256": "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5",
         "url": "https://static.crates.io/crates/windows-link/windows-link-0.2.1.crate"
-      },
-      "notices": [
-        {
-          "path": "license-apache-2.0",
-          "sha256": "c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b",
-          "origin": "package"
-        },
-        {
-          "path": "license-mit",
-          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-          "origin": "package"
-        }
-      ]
-    },
-    {
-      "name": "windows-sys",
-      "version": "0.52.0",
-      "targets": [
-        "aarch64-pc-windows-msvc",
-        "x86_64-pc-windows-msvc"
-      ],
-      "license_expression": "MIT OR Apache-2.0",
-      "repository": "https://github.com/microsoft/windows-rs",
-      "source": {
-        "kind": "crates.io",
-        "archive_sha256": "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d",
-        "url": "https://static.crates.io/crates/windows-sys/windows-sys-0.52.0.crate"
       },
       "notices": [
         {

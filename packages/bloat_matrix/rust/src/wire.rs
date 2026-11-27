@@ -357,3 +357,57 @@ mod tests {
         );
     }
 }
+record!(
+    RoomPolicy,
+    join,
+    history,
+    edit_join,
+    edit_history,
+    edit_levels,
+    notify_room,
+    manage_children,
+    pin,
+    levels,
+    allowed_rooms
+);
+record!(
+    AccountProfile,
+    display_name,
+    device_name,
+    has_avatar,
+    managed_account
+);
+record!(HistoryProgress, pages, events, reached_start, finished);
+record!(HistoryMessage, event_id, sender_id, body, timestamp_ms);
+record!(
+    HistoryExportBatch,
+    messages,
+    scanned_events,
+    finished,
+    limited
+);
+record!(
+    MemberActions,
+    own,
+    ignored,
+    membership,
+    power_level,
+    own_power_level,
+    can_kick,
+    can_ban,
+    can_unban,
+    can_set_power
+);
+record!(
+    DiscoveredRoom,
+    id,
+    name,
+    alias,
+    topic,
+    members,
+    joined,
+    is_space,
+    join_rule,
+    join_target
+);
+record!(RoomDiscoveryPage, rooms, next_batch);

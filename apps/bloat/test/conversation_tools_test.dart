@@ -181,7 +181,7 @@ class _Backend extends ControlledBackend
         notifyRoom: true,
         manageChildren: manageChildren,
         pin: true,
-        levels: {},
+        levels: {RoomPermission.invite: 0},
       );
   @override
   Future<void> changeRoomPolicy(
@@ -207,6 +207,47 @@ class _Backend extends ControlledBackend
 }
 
 void main() {
+  testWidgets(
+    'saving an invite power level names the permission before writing',
+    (tester) async {
+      final backend = _Backend();
+      final controller = ChatController(backend)..start();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Builder(
+            builder: (context) => BloatButton(
+              onPressed: () => showConversationTool(
+                context,
+                controller,
+                firstRoom,
+                RoomTool.policy,
+              ),
+              child: const Text('Room access'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Room access'));
+      await tester.pumpAndSettle();
+      final choice = find.text('Invite people · 0');
+      await tester.ensureVisible(choice);
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText).last, '25');
+      await tester.pumpAndSettle();
+      final save = find.text('Save permission');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Change required power level for “Invite people”?'),
+        findsOneWidget,
+      );
+      expect(backend.policyWrites, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    },
+  );
   test('a sent sticker exposes forwarding while a pending sticker waits for its event ID', () async {
     final controller = ChatController(_Backend());
     addTearDown(controller.dispose);
@@ -290,6 +331,24 @@ void main() {
         if (restricted) {
           expect(find.text('Who can join · restricted'), findsOneWidget);
           expect(find.text('public'), findsNothing);
+          await tester.tap(find.text('Add allowed room…'));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(EditableText), '!space:localhost');
+          await tester.pump();
+          await tester.ensureVisible(find.text('Save access rule'));
+          await tester.tap(find.text('Save access rule'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Allow members of this room to join?'),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('Change'));
+          await tester.pumpAndSettle();
+          expect(backend.policyWrites.removeLast(), (
+            'add_allowed_room',
+            'restricted',
+            '!space:localhost',
+          ));
         }
         final choice = find.text(restricted ? 'world readable' : 'public');
         await tester.ensureVisible(choice);

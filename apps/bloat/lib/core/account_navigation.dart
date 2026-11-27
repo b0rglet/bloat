@@ -48,6 +48,7 @@ class AccountNavigation extends ChangeNotifier {
   Map<String, ArchivedHistoryBackend> get archives => _archives;
   String? archiveError;
   Future<void> Function()? retryArchives;
+  Future<void> Function()? discardDamagedArchives;
   void updateArchives(List<ArchivedHistoryBackend>? entries, {String? error}) {
     archiveError = error;
     if (entries != null) {
@@ -79,7 +80,18 @@ class AccountNavigation extends ChangeNotifier {
   late bool _grouped;
   bool get grouped => _grouped;
   ScopedSpace? _selectedSpace;
-  ScopedSpace? get selectedSpace => _selectedSpace;
+  ScopedSpace? get preferredSpace => _selectedSpace;
+  ScopedSpace? get selectedSpace {
+    final selected = _selectedSpace;
+    if (selected == null) return null;
+    final owner = account(selected.accountId);
+    return owner?.controller == null &&
+            owner?.error != null &&
+            !owner!.restoring
+        ? null
+        : selected;
+  }
+
   final _listeners = <Listenable, VoidCallback>{};
   List<AccountRoomEntry> _allRooms = const [];
   List<AccountRoomEntry> get allRooms => _allRooms;
@@ -164,10 +176,7 @@ class AccountNavigation extends ChangeNotifier {
     if (selected == null) return;
     final owner = account(selected.accountId);
     final controller = owner?.controller;
-    if (controller == null) {
-      if (owner?.error != null && !owner!.restoring) _selectedSpace = null;
-      return;
-    }
+    if (controller == null) return;
     if (controller.connection.value == ConnectionStatus.online &&
         !controller.rooms.value.any(
           (room) => room.isSpace && room.id == selected.spaceId,
@@ -177,7 +186,7 @@ class AccountNavigation extends ChangeNotifier {
   }
 
   List<AccountRoomEntry> get visibleRooms {
-    final selected = _selectedSpace;
+    final selected = selectedSpace;
     if (selected == null) return _allRooms;
     final owner = account(selected.accountId);
     return [
@@ -189,7 +198,7 @@ class AccountNavigation extends ChangeNotifier {
 
   List<AccountInvitationEntry> get invitations => [
     for (final value in _accounts)
-      if (_selectedSpace == null || _selectedSpace!.accountId == value.id)
+      if (selectedSpace == null || selectedSpace!.accountId == value.id)
         for (final invitation
             in value.controller?.invitations.value ?? <RoomInvitation>[])
           AccountInvitationEntry(value, invitation),

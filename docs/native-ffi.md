@@ -120,8 +120,9 @@ itself validate the Flutter engine, display server or OS credential service.
 
 Account requests and the bounded media downloader share the user agent,
 minimum TLS policy, HTTPS requirement outside loopback and validated extra roots.
-The opt-in loopback fixture CA reaches both clients without changing OS trust
-or disabling certificate/hostname checks. Account requests follow same-origin
+Production builds use system trust. The test executable and the separately
+compiled fixture-diagnostics variant can load a loopback fixture CA for
+account and media tests. Both retain certificate and hostname checks. Account requests follow same-origin
 redirects; media refuses redirects. The exact timeouts, concurrency and byte
 limits are defined in [client setup](../packages/bloat_matrix/rust/src/api/client_setup.rs)
 and [media transport](../packages/bloat_matrix/rust/src/api/media.rs).
@@ -304,7 +305,8 @@ Request arguments have no version prefix.
 Integers are little endian. Boolean and enum tags are u32. Strings are u32 UTF-8
 byte length followed by bytes; lists are u32 element count followed by elements;
 options are u32 tag 0/1 and an optional value. Request/resource IDs are u64;
-update sequences and subscription IDs are u32; timestamps are i64; verification
+update sequences and subscription IDs are u32. Message timestamps are i64. Room highlight timestamps and optional room latest-activity and reader-receipt
+timestamps are u64. Verification
 decimals are u16. Record field order is
 explicit in `rust/src/wire.rs` and `lib/src/ffi/wire.dart`. Readers reject invalid
 tags, truncated data, oversized lists, malformed UTF-8, and trailing bytes.
@@ -348,12 +350,17 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 37 appends the membership room IDs to room-policy replies and adds a
+cancellable stream of the local SDK device verification state (operation 222).
+It emits the current state and subsequent updates.
+
 ABI 36 combines the thread-scoped search and failed-send lookup from ABI 34
 with the sticker operations from ABI 35. Operation 80 takes an optional thread
 root after the order flag. A scoped search requires a room and includes both
-the root and its replies. The encrypted v4 search index rebuilds from the
-retained SDK event cache on first use. The encrypted v3 directory remains
-available for rollback and can temporarily increase disk usage.
+the root and its replies. The current encrypted v5 search index rebuilds from retained SDK events.
+Under the writer lock, startup removes superseded v3/v4 and damaged index
+directories. SQLite records pending work for the current index separately
+from older releases so one consumer cannot acknowledge another’s work.
 
 Operation 218 takes a joined room ID on the account session and returns an
 optional `PendingChange` for a failed request in the SDK's durable queue.

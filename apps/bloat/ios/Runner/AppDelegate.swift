@@ -1,5 +1,6 @@
 import CoreText
 import Flutter
+import Security
 import UIKit
 import UserNotifications
 
@@ -18,6 +19,25 @@ import UserNotifications
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
+    FlutterMethodChannel(name: "dev.slopbot.bloat/ios-keychain", binaryMessenger: messenger)
+      .setMethodCallHandler { call, reply in
+        guard call.method == "names", let service = call.arguments as? String else {
+          reply(FlutterMethodNotImplemented)
+          return
+        }
+        DispatchQueue.global(qos: .utility).async {
+          let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
+            kSecReturnAttributes: true, kSecMatchLimit: kSecMatchLimitAll]
+          var result: CFTypeRef?
+          let status = SecItemCopyMatching(query as CFDictionary, &result)
+          let names = (result as? [[String: Any]])?.compactMap { $0[kSecAttrAccount as String] as? String }
+          DispatchQueue.main.async {
+            if status == errSecItemNotFound { reply([String]()) }
+            else if status == errSecSuccess, let names { reply(names) }
+            else { reply(FlutterError(code: "keychain", message: "Could not inspect saved account keys.", details: nil)) }
+          }
+        }
+      }
     push.bind(messenger)
     FlutterMethodChannel(name: "dev.slopbot.bloat/emoji", binaryMessenger: messenger)
       .setMethodCallHandler { call, reply in
@@ -75,20 +95,14 @@ final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
         guard let account = call.arguments as? String else { reply([]); return }
         UNUserNotificationCenter.current().getDeliveredNotifications { alerts in
           let targets = alerts.compactMap { alert -> [String: String]? in
-            Self.deliveredTarget(alert.request.content.userInfo, account: account, id: alert.request.identifier)
+            MobilePushAlerts.deliveredTarget(alert.request.content.userInfo, account: account, id: alert.request.identifier)
           }
           DispatchQueue.main.async { reply(targets) }
         }
       case "clearDelivered":
         guard let args = call.arguments as? [String: Any], let account = args["account"] as? String,
           let requested = args["ids"] as? [String] else { reply(nil); return }
-        let identifiers = Set(requested)
-        let center = UNUserNotificationCenter.current()
-        center.getDeliveredNotifications { alerts in
-          let owned = alerts.compactMap {
-            Self.readAlertID($0.request, account: account, identifiers: identifiers)
-          }
-          center.removeDeliveredNotifications(withIdentifiers: owned)
+        MobilePushAlerts.clearDelivered(account: account, identifiers: Set(requested)) {
           DispatchQueue.main.async { reply(nil) }
         }
       case "clear":
@@ -110,14 +124,6 @@ final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
       default: reply(FlutterMethodNotImplemented)
       }
     }
-  }
-
-  static func readAlertID(
-    _ request: UNNotificationRequest, account: String, identifiers: Set<String>
-  ) -> String? {
-    guard identifiers.contains(request.identifier),
-      target(request.content.userInfo)?["account"] == account else { return nil }
-    return request.identifier
   }
 
   func registered(_ data: Data?) {
@@ -166,24 +172,9 @@ final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
-  static func target(_ info: [AnyHashable: Any]) -> [String: String]? {
-    guard let account = info["bloat_account"] as? String, account.utf8.count == 32,
-      account.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-      let room = info["room_id"] as? String, room.hasPrefix("!"), room.utf8.count <= 255,
-      let event = info["event_id"] as? String, event.hasPrefix("$"), event.utf8.count <= 255
-    else { return nil }
-    return ["account": account, "room": room, "event": event]
-  }
-
-  static func deliveredTarget(_ info: [AnyHashable: Any], account: String, id: String) -> [String: String]? {
-    guard var target = target(info), target["account"] == account else { return nil }
-    target["id"] = id
-    return target
-  }
-
   func opened(_ response: UNNotificationResponse) {
     guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-      let target = Self.target(response.notification.request.content.userInfo),
+      let target = MobilePushAlerts.target(response.notification.request.content.userInfo),
       lastResponse != response.notification.request.identifier
     else { return }
     lastResponse = response.notification.request.identifier

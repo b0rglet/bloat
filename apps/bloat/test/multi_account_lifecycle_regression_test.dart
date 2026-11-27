@@ -199,6 +199,7 @@ void main() {
       _prepare(tester);
       final first = _Backend('@a:test');
       final actions = <String>[];
+      var preparationFails = true;
       await tester.pumpWidget(
         BloatApp(
           loadAccounts: () async => [
@@ -212,6 +213,12 @@ void main() {
               userId: '@b:test',
               restore: () async => throw LogoutCleanupFailure(
                 retryCleanup: () async => actions.add('retry server'),
+                prepareLocalRemoval: () async {
+                  actions.add('prepare');
+                  if (preparationFails) {
+                    throw const ChatFailure('Unlock secure storage');
+                  }
+                },
               ),
               removeSavedSignIn: () async => actions.add('remove locally'),
             ),
@@ -227,7 +234,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove saved sign-in'));
       await tester.pumpAndSettle();
-      expect(actions, ['remove locally']);
+      expect(actions, ['prepare']);
+      expect(_shell(tester).navigation!.account('inactive'), isNotNull);
+      preparationFails = false;
+      await tester.tap(
+        find.byKey(const ValueKey(('account-menu', 'inactive'))),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Remove saved sign-in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove saved sign-in'));
+      await tester.pumpAndSettle();
+      expect(actions, ['prepare', 'prepare', 'remove locally']);
       expect(_shell(tester).navigation!.account('inactive'), isNull);
       await tester.pumpWidget(const SizedBox());
     },

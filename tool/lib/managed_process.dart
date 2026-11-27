@@ -327,7 +327,7 @@ final class ManagedProcess {
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
     if (_stopped) return false;
     var sent = false;
-    if (isolated && !_groupRetired) {
+    if (isolated && code == null && !_groupRetired) {
       sent = _kill(-process.pid, signal.signalNumber) == 0;
     }
     if (code == null) sent = process.kill(signal) || sent;
@@ -341,6 +341,8 @@ final class ManagedProcess {
     Object? inspectionFailure;
     final groups = <int, int>{if (isolated) process.pid: 0};
     final direct = <int, (_ProcessRow, int)>{};
+    final members = <int, Map<int, _ProcessRow>>{};
+    final retired = <int>{};
     Future<Map<int, _ProcessRow>?> inspect() async {
       try {
         return await _processTable();
@@ -404,6 +406,7 @@ final class ManagedProcess {
             final row = table[entry.key];
             if (row == null || row.pid == pid) continue;
             if (row.group != _ownGroup && row.group > 0) {
+              (members[row.group] ??= {})[row.pid] = row;
               final previous = groups[row.group];
               if (previous == null || entry.value < previous) {
                 groups[row.group] = entry.value;
@@ -430,28 +433,65 @@ final class ManagedProcess {
         }
       }
 
+      // A group number can be reused while waiting for another group to
+      // stop. Retain membership only while an original process identity
+      // survives or the original wrapper is still the group's live leader.
+      bool groupOwned(Map<int, _ProcessRow> now, int group) {
+        if (retired.contains(group) || group == process.pid && _groupRetired) {
+          return false;
+        }
+        final leader = now[group];
+        final liveWrapper = group == process.pid && code == null;
+        final prior = members[group] ??= {};
+        final hasWitness = prior.values.any(
+          (row) => row.same(now[row.pid]) && now[row.pid]!.running,
+        );
+        if (!hasWitness && !(liveWrapper && leader?.group == group)) {
+          // The living wrapper may still be about to call setsid().
+          if (!liveWrapper) retired.add(group);
+          return false;
+        }
+        if (!liveWrapper &&
+            leader?.running == true &&
+            !leader!.same(prior[group])) {
+          retired.add(group);
+          return false;
+        }
+        for (final row in now.values.where(
+          (r) => r.group == group && r.running,
+        )) {
+          prior[row.pid] = row;
+        }
+        return true;
+      }
+
+      Future<void> signalGroup(int group, ProcessSignal signal) async {
+        final now = await inspect();
+        if (now != null && groupOwned(now, group)) {
+          _kill(-group, signal.signalNumber);
+        }
+      }
+
       Future<bool> remaining({int? group, bool includeLeader = true}) async {
         if (Platform.isWindows) return code == null;
         final now = await inspect();
-        if (now == null) {
-          return (includeLeader && code == null) ||
-              (group == null ? groups.keys : [group]).any(
-                (id) => _kill(-id, 0) == 0,
-              );
+        if (now == null) return includeLeader && code == null;
+        if ((group == null ? groups.keys : [group]).any(
+          (id) => groupOwned(now, id),
+        )) {
+          return true;
         }
-        return now.values.any(
-          (row) =>
-              row.running &&
-              ((group == null
-                      ? groups.containsKey(row.group)
-                      : row.group == group) ||
-                  (group == null && direct[row.pid]?.$1.same(row) == true) ||
-                  (includeLeader && code == null && row.pid == process.pid)),
-        );
+        return group == null &&
+            (includeLeader && code == null ||
+                direct.values.any(
+                  (item) =>
+                      item.$1.same(now[item.$1.pid]) &&
+                      now[item.$1.pid]!.running,
+                ));
       }
 
       for (final group in orderedGroups) {
-        _kill(-group, ProcessSignal.sigterm.signalNumber);
+        await signalGroup(group, ProcessSignal.sigterm);
       }
       await signalDirect(ProcessSignal.sigterm);
       if (code == null) process.kill(ProcessSignal.sigterm);
@@ -464,7 +504,7 @@ final class ManagedProcess {
       // lock. All waits share one escalation deadline and ignore exited zombies.
       final killedBy = DateTime.now().add(const Duration(seconds: 3));
       for (final group in orderedGroups) {
-        _kill(-group, ProcessSignal.sigkill.signalNumber);
+        await signalGroup(group, ProcessSignal.sigkill);
         while (await remaining(group: group, includeLeader: false) &&
             DateTime.now().isBefore(killedBy)) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -476,7 +516,7 @@ final class ManagedProcess {
       // Cancellation can beat setsid(). After reaping the wrapper it cannot
       // create another group or descendant behind these final signals.
       for (final group in orderedGroups) {
-        _kill(-group, ProcessSignal.sigkill.signalNumber);
+        await signalGroup(group, ProcessSignal.sigkill);
       }
       while (await remaining(includeLeader: false) &&
           DateTime.now().isBefore(killedBy)) {
@@ -491,8 +531,7 @@ final class ManagedProcess {
         );
       }
     } finally {
-      // Even failed inspection must first execute the known group/leader kill
-      // path above. Never silently release ownership before attempting cleanup.
+      // A failed inspection is reported after attempting direct child cleanup.
       _stopped = true;
       for (final owner in _scope.ancestors) {
         owner.processes.remove(this);

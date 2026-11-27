@@ -1,3 +1,4 @@
+// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
 // Copyright 2026 The Matrix.org Foundation C.I.C.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -19,10 +20,11 @@ use matrix_sdk_base::{
     sync::Timeline,
 };
 use ruma::{
-    OwnedEventId,
+    OwnedEventId, OwnedUserId,
+    EventId, UserId,
     events::{
         AnySyncEphemeralRoomEvent,
-        receipt::{ReceiptEventContent, ReceiptThread, Receipts},
+        receipt::{Receipt, ReceiptEventContent, ReceiptThread, ReceiptType},
         relation::RelationType,
     },
     room_version_rules::RedactionRules,
@@ -39,17 +41,13 @@ pub fn aggregate_timeline_and_read_receipts_for_room(
     timeline: &Timeline,
     ephemeral: &[AnySyncEphemeralRoomEvent],
 ) -> (Timeline, MaybeReceiptEventContent) {
-    (
-        timeline.clone(),
-        filter_read_receipts_and_group_by(ephemeral, |receipt_thread| match receipt_thread {
-            ReceiptThread::Main | ReceiptThread::Unthreaded => Some(()),
-            _ => None,
-        })
-        .map(|(_receipt_thread, (event_id, event_receipts))| {
-            (event_id.clone(), event_receipts.clone())
-        })
-        .collect(),
-    )
+    let mut receipts = MaybeReceiptEventContent::none();
+    for (event, ty, user, receipt) in receipt_entries(ephemeral) {
+        if matches!(receipt.thread, ReceiptThread::Main | ReceiptThread::Unthreaded) {
+            append_receipt(&mut receipts, event, ty, user, receipt.clone());
+        }
+    }
+    (timeline.clone(), receipts)
 }
 
 pub async fn aggregate_timeline_and_read_receipts_for_threads<'sync, 'state>(
@@ -181,21 +179,11 @@ pub async fn aggregate_timeline_and_read_receipts_for_threads<'sync, 'state>(
         }
     }
 
-    for (thread_root, (read_receipt_event_id, read_receipt_event)) in
-        filter_read_receipts_and_group_by(ephemeral, |receipt_thread| match receipt_thread {
-            ReceiptThread::Thread(thread_id) => Some(thread_id),
-            _ => None,
-        })
-    {
-        // 1. Create an empty `Timeline` if it doesn't exist so that it triggers the
-        //    update for this thread in `Caches`. This is done by `default_entry`.
-        // 2. Accumulate the read receipt event.
-        new_events_by_thread
-            .entry(thread_root.to_owned())
-            .or_insert_with(default_entry)
-            .1
-            .get_or_insert_with(|| ReceiptEventContent(BTreeMap::new()))
-            .insert(read_receipt_event_id.clone(), read_receipt_event.clone());
+    for (event, ty, user, receipt) in receipt_entries(ephemeral) {
+        if let ReceiptThread::Thread(root) = &receipt.thread {
+            let entry = new_events_by_thread.entry(root.clone()).or_insert_with(default_entry);
+            append_receipt(&mut entry.1, event, ty, user, receipt.clone());
+        }
     }
 
     Ok(new_events_by_thread)
@@ -255,37 +243,46 @@ pub fn aggregate_timeline_for_pinned_events(
     new_timeline
 }
 
-/// Filter (deserialised) ephemeral events to only keep the read receipts
-/// matching a particular predicate.
-///
-/// Read receipts have a deep structure (an entanglement of `BTreeMap`). The
-/// returned iterator returns the tuple `(OwnedEventId, Receipts)`, which is the
-/// second level. However, the `predicate` is applied on the fourth level,
-/// directly on the leaf of the read receipts.
-///
-/// The predicate is used with [`Iterator::filter_map`], and thus can return a
-/// group key (it can be anything). This group key is associated to the tuple
-/// mentioned earlier, and should be used to “group” read receipts. This is
-/// useful when one wants to group read receipts by their `ReceiptThread` for
-/// example.
-fn filter_read_receipts_and_group_by<'e, F, G>(
-    events: &'e [AnySyncEphemeralRoomEvent],
-    predicate: F,
-) -> impl Iterator<Item = (G, (&'e OwnedEventId, &'e Receipts))>
-where
-    F: Fn(&'e ReceiptThread) -> Option<G>,
-{
-    events
-        .iter()
-        .filter_map(|ephemeral| match ephemeral {
-            AnySyncEphemeralRoomEvent::Receipt(receipt_event) => Some(receipt_event),
-            _ => None,
-        })
-        .flat_map(|receipt_event| receipt_event.content.iter())
-        .filter_map(move |(event_id, event_receipts)| {
-            Some((
-                predicate(&event_receipts.first_key_value()?.1.first_key_value()?.1.thread)?,
-                (event_id, event_receipts),
-            ))
-        })
+// Modified by Bloat: each receipt in a sync event has its own user and
+// scope. A single event can carry both room and thread receipts.
+fn receipt_entries(events: &[AnySyncEphemeralRoomEvent])
+    -> impl Iterator<Item = (&OwnedEventId, &ReceiptType, &OwnedUserId, &Receipt)> {
+    events.iter().filter_map(|event| match event {
+        AnySyncEphemeralRoomEvent::Receipt(receipt) => Some(&receipt.content),
+        _ => None,
+    }).flat_map(|content| content.iter()).flat_map(|(event, types)| {
+        types.iter().flat_map(move |(ty, users)| users.iter().map(move |(user, receipt)| (event, ty, user, receipt)))
+    })
+}
+
+fn append_receipt(receipts: &mut MaybeReceiptEventContent, event: &EventId, ty: &ReceiptType, user: &UserId, receipt: Receipt) {
+    receipts.get_or_insert_with(|| ReceiptEventContent(BTreeMap::new())).0
+        .entry(event.to_owned()).or_default().entry(ty.clone()).or_default().insert(user.to_owned(), receipt);
+}
+
+#[cfg(feature = "sqlite")]
+pub(super) async fn project_unthreaded_receipts(
+    room: &crate::Room,
+    ephemeral: &[AnySyncEphemeralRoomEvent],
+    threads: &mut HashMap<OwnedEventId, (Timeline, MaybeReceiptEventContent)>,
+) -> Result<()> {
+    use matrix_sdk_base::event_cache::store::EventCacheStoreError;
+    let client = room.client();
+    let Some(store) = client.local_thread_store() else { return Ok(()) };
+    // Only the signed-in user's room-wide receipts affect local unread counts.
+    for (anchor, ty, user, receipt) in receipt_entries(ephemeral).filter(|(_, ty, user, receipt)| {
+        user.as_str() == room.own_user_id().as_str() && matches!(ty, ReceiptType::Read | ReceiptType::ReadPrivate)
+            && receipt.thread == ReceiptThread::Unthreaded
+    }) {
+        let mut roots = threads.keys().cloned().collect::<std::collections::HashSet<_>>();
+        roots.extend(store.unread_threads(room.room_id()).await.map_err(EventCacheStoreError::from)?.into_iter().map(|(root, _)| root));
+        let positions = store.thread_positions_at_room_receipt(room.room_id(), anchor, roots.into_iter().collect()).await.map_err(EventCacheStoreError::from)?;
+        for (root, end) in positions {
+            let mut projected = receipt.clone();
+            projected.thread = ReceiptThread::Thread(root.clone());
+            let entry = threads.entry(root).or_insert_with(|| (Timeline::default(), MaybeReceiptEventContent::none()));
+            append_receipt(&mut entry.1, &end, ty, user, projected);
+        }
+    }
+    Ok(())
 }

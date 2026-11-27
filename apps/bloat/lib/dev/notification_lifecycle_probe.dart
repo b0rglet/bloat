@@ -115,7 +115,7 @@ Future<void> main() async {
       config = jsonDecode(saved) as Map<String, dynamic>;
     }
     if (!RegExp(r'^[a-f0-9]{16}$').hasMatch(config['run'] as String) ||
-        !(config['server'] as String).startsWith('http://127.0.0.1:')) {
+        !validFixtureServer(config['server'] as String)) {
       throw StateError(
         'This entry point only accepts an isolated local fixture.',
       );

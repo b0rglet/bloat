@@ -12,10 +12,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'thread_read_coordinator_test.dart' show ThreadReadsFixture;
 
+const _pendingRoom = ChatRoom(id: '!pending:test', name: 'Pending receipts');
+
 Map<String, ThreadReadPosition> pendingReads() => {
   for (var i = 0; i < maxThreadReads; i++)
-    conversationKey('!pending:test', '\$root$i'): ThreadReadPosition(
-      '!pending:test',
+    conversationKey(_pendingRoom.id, '\$root$i'): ThreadReadPosition(
+      _pendingRoom.id,
       '\$root$i',
       '\$seen$i',
     ),
@@ -69,7 +71,7 @@ class _VisibleFixture {
     );
     fixture.backend.roomStream.add(
       RoomListUpdate(
-        rooms: [fixture.backend.current],
+        rooms: [fixture.backend.current, _pendingRoom],
         status: ConnectionStatus.online,
       ),
     );
@@ -487,7 +489,7 @@ void main() {
       await tester.runAsync(() async {
         backend.roomStream.add(
           RoomListUpdate(
-            rooms: [backend.current],
+            rooms: [backend.current, _pendingRoom],
             status: ConnectionStatus.online,
           ),
         );

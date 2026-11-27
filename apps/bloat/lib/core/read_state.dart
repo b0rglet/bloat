@@ -446,11 +446,16 @@ class ReadTracker extends ChangeNotifier {
       window.read ?? persistableTimelineIdentity(raw.readEventId),
     );
     return RoomReadProgress(
-      fullyRead:
-          window.fullyRead ??
-          persistableTimelineIdentity(raw.fullyReadEventId) ??
-          window.read ??
-          persistableTimelineIdentity(raw.readEventId),
+      // A fresh device may have a seen receipt before it has m.fully_read.
+      // The native timeline supplies room creation as a conservative anchor
+      // in that case. An already placed SDK read boundary takes precedence over
+      // that seed; otherwise opening recovered history makes all old rows unread.
+      fullyRead: raw.fullyReadEventId == null && sdkRead >= 0
+          ? window.items[sdkRead].id
+          : window.fullyRead ??
+                persistableTimelineIdentity(raw.fullyReadEventId) ??
+                window.read ??
+                persistableTimelineIdentity(raw.readEventId),
       viewed: sdkRead < 0 ? const [] : [window.items[sdkRead].id],
     );
   }
@@ -586,6 +591,15 @@ class ReadTracker extends ChangeNotifier {
     var full = w.index(p.fullyRead) < 0 && w.index(remoteFull) >= 0
         ? remoteFull
         : _later(w, p.fullyRead, remoteFull);
+    // The first receipt can sync just after the first timeline snapshot during
+    // recovery. Apply the same initialization rule until this device actually
+    // views a message or an authoritative fully-read marker arrives.
+    if (rawFull == null &&
+        p.seen == null &&
+        p.fullyRead == w.fullyRead &&
+        w.index(rawRead) >= 0) {
+      full = _later(w, rawRead, p.fullyRead);
+    }
     if (rawFull != null &&
         rawFull == raw?.latestEventId &&
         w.index(rawFull) < 0) {

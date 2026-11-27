@@ -101,13 +101,13 @@ struct RunnerTests {
     let valid: [String: String] = [
       "bloat_account": id, "room_id": "!r:example", "event_id": "$reply",
     ]
-    #expect(MobilePush.target(valid) == ["account": id, "room": "!r:example", "event": "$reply"])
-    #expect(MobilePush.deliveredTarget(valid, account: id, id: "request")?["id"] == "request")
-    #expect(MobilePush.deliveredTarget(valid, account: String(repeating: "b", count: 32), id: "other") == nil)
+    #expect(MobilePushAlerts.target(valid) == ["account": id, "room": "!r:example", "event": "$reply"])
+    #expect(MobilePushAlerts.deliveredTarget(valid, account: id, id: "request")?["id"] == "request")
+    #expect(MobilePushAlerts.deliveredTarget(valid, account: String(repeating: "b", count: 32), id: "other") == nil)
     for field in valid.keys {
       var bad = valid
       bad[field] = ""
-      #expect(MobilePush.target(bad) == nil)
+      #expect(MobilePushAlerts.target(bad) == nil)
     }
   }
 
@@ -135,7 +135,7 @@ struct RunnerTests {
     ]
     let requested: Set<String> = ["read", "foreign", "malformed", "missing"]
     let removed = requests.compactMap {
-      MobilePush.readAlertID($0, account: account, identifiers: requested)
+      MobilePushAlerts.readAlertID($0, account: account, identifiers: requested)
     }
     #expect(removed == ["read"])
   }

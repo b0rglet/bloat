@@ -43,9 +43,9 @@ void main() {
     tester,
   ) async {
     expect(kProfileMode, isTrue);
-    final config = await fixtureEnvironment();
+    final config = await fixtureEnvironment(profileFixture: true);
     final server = config['BLOAT_TEST_SERVER']!;
-    expect(server.startsWith('http://127.0.0.1:'), isTrue);
+    expect(validFixtureServer(server), isTrue);
     final run = config['BLOAT_TEST_RUN']!;
     final preparing = config['BLOAT_PROFILE_STAGE'] == 'prepare';
     final profileRoot = Directory(

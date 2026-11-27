@@ -72,7 +72,31 @@ fn main() -> io::Result<()> {
     RoomUpdate {
         sequence: 11,
         status: SyncStatus::Reconnecting,
-        rooms: vec![],
+        rooms: vec![RoomSummary {
+            id: "!summary:test".into(),
+            name: "Summary".into(),
+            topic: "Topic of the room".into(),
+            encrypted: true,
+            unread_count: 29,
+            notification_count: 17,
+            mention_count: 3,
+            unread_threads: vec![UnreadThread {
+                root: "$unread-root".into(),
+                unread: 11,
+                notifications: 7,
+                mentions: 2,
+            }],
+            marked_unread: false,
+            latest_event_id: Some("$latest".into()),
+            latest_activity_ms: Some(8_000_000_001),
+            avatar: Some("mxc://test/avatar".into()),
+            read_event_id: Some("$read".into()),
+            fully_read_event_id: Some("$fully-read".into()),
+            is_space: true,
+            space_children: vec!["!child-a:test".into(), "!child-b:test".into()],
+            notification_mode: Some(RoomNotificationMode::Muted),
+            favourite: false,
+        }],
         invitations: vec![RoomInvitation {
             id: "!invite:test".into(),
             name: "Invitation".into(),
@@ -197,6 +221,79 @@ fn main() -> io::Result<()> {
         pending_name: None,
         send_failed: true,
         error: Some("offline".into()),
+    }
+    .write(&mut bytes);
+    AccountProfile {
+        display_name: "Ali".into(),
+        device_name: "Tablet".into(),
+        has_avatar: true,
+        managed_account: false,
+    }
+    .write(&mut bytes);
+    MemberActions {
+        own: false,
+        ignored: true,
+        membership: "join".into(),
+        power_level: "10".into(),
+        own_power_level: "50".into(),
+        can_kick: true,
+        can_ban: false,
+        can_unban: false,
+        can_set_power: true,
+    }
+    .write(&mut bytes);
+    RoomDiscoveryPage {
+        rooms: vec![DiscoveredRoom {
+            id: "!d:test".into(),
+            name: "Garden".into(),
+            alias: "#garden:test".into(),
+            topic: "Plants".into(),
+            members: 51,
+            joined: false,
+            is_space: true,
+            join_rule: "restricted".into(),
+            join_target: "!d:test?via=test".into(),
+        }],
+        next_batch: Some("page 2".into()),
+    }
+    .write(&mut bytes);
+    RoomPolicy {
+        join: "restricted".into(),
+        history: "shared".into(),
+        edit_join: true,
+        edit_history: false,
+        edit_levels: true,
+        notify_room: false,
+        manage_children: true,
+        pin: false,
+        levels: vec!["50".into(), "100".into()],
+        allowed_rooms: vec!["!space:test".into()],
+    }
+    .write(&mut bytes);
+    HistoryProgress {
+        pages: 3,
+        events: 52,
+        reached_start: true,
+        finished: false,
+    }
+    .write(&mut bytes);
+    HistoryExportBatch {
+        messages: vec![HistoryMessage {
+            event_id: "$history".into(),
+            sender_id: "@h:test".into(),
+            body: "Snow".into(),
+            timestamp_ms: -4100,
+        }],
+        scanned_events: 9,
+        finished: false,
+        limited: true,
+    }
+    .write(&mut bytes);
+    PendingChange {
+        transaction_id: "txn-135".into(),
+        kind: "edit".into(),
+        failed: true,
+        can_retry: false,
     }
     .write(&mut bytes);
     io::stdout().lock().write_all(&bytes)

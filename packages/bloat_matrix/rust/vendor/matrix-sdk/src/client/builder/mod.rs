@@ -684,6 +684,8 @@ impl ClientBuilder {
         let mut local_search_store = None;
         #[cfg(feature = "sqlite")]
         let mut local_media_store = None;
+        #[cfg(feature = "sqlite")]
+        let mut local_state_store = None;
         let base_client = if let Some(base_client) = self.base_client {
             base_client
         } else {
@@ -696,6 +698,8 @@ impl ClientBuilder {
                     &mut local_search_store,
                     #[cfg(feature = "sqlite")]
                     &mut local_media_store,
+                    #[cfg(feature = "sqlite")]
+                    &mut local_state_store,
                 )
                 .await?,
                 self.threading_support,
@@ -794,6 +798,8 @@ impl ClientBuilder {
             local_search_store,
             #[cfg(feature = "sqlite")]
             local_media_store,
+            #[cfg(feature = "sqlite")]
+            local_state_store,
             supported_versions,
             well_known,
             self.respect_login_well_known,
@@ -840,6 +846,7 @@ async fn build_store_config(
         matrix_sdk_sqlite::SqliteEventCacheStore,
     >,
     #[cfg(feature = "sqlite")] local_media_store: &mut Option<matrix_sdk_sqlite::SqliteMediaStore>,
+    #[cfg(feature = "sqlite")] local_state_store: &mut Option<matrix_sdk_sqlite::SqliteStateStore>,
 ) -> Result<StoreConfig, ClientBuildError> {
     #[allow(clippy::infallible_destructuring_match)]
     let store_config = match builder_config {
@@ -877,6 +884,7 @@ async fn build_store_config(
             }
             *local_search_store = Some(event_cache_store.clone());
             *local_media_store = Some(media_store.clone());
+            *local_state_store = Some(state_store.clone());
             let store_config = StoreConfig::new(cross_process_store_config.clone())
                 .state_store(state_store)
                 .event_cache_store(event_cache_store)

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bloat/core/mobile_push.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/core/read_state.dart';
@@ -12,8 +14,9 @@ class _Push extends MobilePushService {
   _Push({super.gateway = 'https://push.example/_matrix/push/v1/notify'});
   var state = <Object?, Object?>{'permission': 'allowed', 'token': 'first'};
   final requests = <bool>[];
+  final clears = <String>[];
   @override
-  Future<void> clear(String id) async {}
+  Future<void> clear(String id) async => clears.add(id);
   @override
   Future<Map<Object?, Object?>> registration(bool request) async {
     requests.add(request);
@@ -116,8 +119,9 @@ void main() {
     expect(accounts, [id, id]);
   });
 
+  late Map<String, String> data;
   setUp(() async {
-    final data = <String, String>{};
+    data = <String, String>{};
     registry = AccountRegistry(
       storage: CallbackSecureAppStorage((method, key, value) {
         if (method == 'write') data[key] = value!;
@@ -173,6 +177,57 @@ void main() {
       expect(backend.calls.last, ('first', null));
       expect((await registry.readNotificationPreferences(id)).enabled, isFalse);
       expect(service.requests, [false]);
+    },
+  );
+
+  test('reauthentication removes a retired pusher before registering the current one', () async {
+    final vault = registry.vaultForAccount(id);
+    final saved = (await vault.read())!;
+    await account.refresh();
+    await vault.delete();
+    await registry.register(saved);
+    account.dispose();
+    account = MobilePushAccount(id, backend, service, registry: registry);
+    await account.refresh();
+    expect(backend.calls, [
+      ('first', service.gateway),
+      ('first', null),
+      ('first', service.gateway),
+    ]);
+  });
+
+  void retire(String key) {
+    data['bloat.retired-pushers.v1'] = jsonEncode([
+      {
+        'userId': '@a:example',
+        'server': 'https://matrix.example',
+        'appId': service.appId,
+        'key': key,
+      },
+    ]);
+  }
+
+  test('withdrawing an older sign-in with the current token renews the active registration', () async {
+    await account.refresh();
+    retire('first');
+    await account.refresh();
+    await account.refresh();
+    expect(backend.calls, [
+      ('first', service.gateway),
+      ('first', null),
+      ('first', service.gateway),
+    ]);
+  });
+
+  test(
+    'an offline retirement preserves opt-out and clears local alerts',
+    () async {
+      await account.refresh();
+      retire('older');
+      backend.fail = true;
+      await account.refresh(enable: false);
+      expect((await registry.readNotificationPreferences(id)).enabled, isFalse);
+      expect(service.clears, [id]);
     },
   );
 

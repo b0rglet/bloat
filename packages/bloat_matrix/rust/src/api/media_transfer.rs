@@ -33,6 +33,26 @@ use super::{
 };
 
 pub const CHUNK_BYTES: usize = 256 * 1024;
+// A single protected-cache chunk is enough for ordinary image headers.
+// Unknown formats and headers beyond this boundary keep their original file.
+pub(super) fn image_upload_info(size: UInt, bytes: &[u8]) -> BaseImageInfo {
+    let dimensions = imagesize::blob_size(&bytes[..bytes.len().min(CHUNK_BYTES)])
+        .ok()
+        .and_then(|image| {
+            Some((
+                u32::try_from(image.width).ok()?,
+                u32::try_from(image.height).ok()?,
+            ))
+        })
+        .filter(|(width, height)| *width != 0 && *height != 0);
+    BaseImageInfo {
+        size: Some(size),
+        width: dimensions.map(|(width, _)| width.into()),
+        height: dimensions.map(|(_, height)| height.into()),
+        ..Default::default()
+    }
+}
+
 static DOWNLOAD_SLOTS: Semaphore = Semaphore::const_new(2);
 
 pub(super) fn transfer_error(error: matrix_sdk::Error) -> CoreError {
@@ -147,10 +167,7 @@ impl AttachmentTransfer {
             .map_err(transfer_error)?;
         let size = UInt::new(size).ok_or_else(|| CoreError::invalid("Invalid attachment size."))?;
         let info = if value.mime.type_() == mime::IMAGE {
-            AttachmentInfo::Image(BaseImageInfo {
-                size: Some(size),
-                ..Default::default()
-            })
+            AttachmentInfo::Image(self.staged_image_info(size).await?)
         } else if value.mime.type_() == mime::AUDIO {
             AttachmentInfo::Audio(BaseAudioInfo {
                 size: Some(size),
@@ -203,6 +220,33 @@ impl AttachmentTransfer {
             })?;
         Ok(())
     }
+    async fn staged_image_info(&self, size: UInt) -> Result<BaseImageInfo, CoreError> {
+        let limit = self.size().min(CHUNK_BYTES as u64) as usize;
+        let mut prefix = Zeroizing::new(Vec::new());
+        let mut probe_at = 12;
+        // Small stream chunks can split a header. Bound both store operations
+        // and bytes; metadata is optional for unrecognized or oversized headers.
+        for _ in 0..32 {
+            let offset = prefix.len();
+            if offset >= limit {
+                break;
+            }
+            let chunk = Zeroizing::new(self.read(offset as u64, (limit - offset) as u32).await?);
+            if chunk.is_empty() {
+                break;
+            }
+            prefix.extend_from_slice(&chunk);
+            if prefix.len() >= probe_at {
+                let info = image_upload_info(size, &prefix);
+                if info.width.is_some() {
+                    return Ok(info);
+                }
+                probe_at = prefix.len() * 2;
+            }
+        }
+        Ok(image_upload_info(size, &prefix))
+    }
+
     pub async fn read(&self, offset: u64, length: u32) -> Result<Vec<u8>, CoreError> {
         self.ensure_open()?;
         if length == 0 || length as usize > CHUNK_BYTES || offset >= self.size() {

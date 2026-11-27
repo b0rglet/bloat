@@ -101,3 +101,12 @@ and reports a storage error if a reader outlives the five-second drain deadline.
 A later close or reopen finishes draining the same pool.
 
 The event cache projects nonzero thread receipt counters from its encrypted thread metadata. It hydrates the projection on first use, updates it on SDK writes, and wakes the account room publisher when counts change.
+
+Event-cache schema v22 gives the v5 search index its own persistent dirty queue.
+The legacy queue remains available to older builds. An acknowledgement in either
+generation leaves the other generation's pending work intact. The index writer
+retires superseded and damaged directories after taking their writer locks.
+Snapshot shutdown releases pinned readers before the store is reopened.
+
+Each SQLite media send persists its runnable upload and its dependent send in
+one state-store transaction. A failed insert rolls back both records.

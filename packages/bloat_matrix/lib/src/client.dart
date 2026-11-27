@@ -5,6 +5,7 @@ import 'ffi/transport.dart';
 import 'ffi/wire.dart';
 import 'models.dart';
 import 'room_features.dart';
+import 'room_feature_wire.dart';
 
 part 'account_profile.dart';
 part 'client_room_features.dart';
@@ -278,6 +279,9 @@ class ChatSession extends NativeHandle {
   );
 
   Future<SessionRecord> sessionRecord() => _call(3, null, readSessionRecord);
+
+  Stream<bool> watchDeviceVerification() =>
+      _watch(222, null, (r) => r.boolean());
 
   Stream<List<VerificationOffer>> watchVerificationOffers() =>
       _watch(72, null, (r) => r.list(() => readVerificationOffer(r)));

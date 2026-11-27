@@ -1,34 +1,5 @@
 part of 'client.dart';
 
-MemberActions _readMemberActions(WireReader r) => MemberActions(
-  own: r.boolean(),
-  ignored: r.boolean(),
-  membership: r.string(),
-  powerLevel: r.string(),
-  ownPowerLevel: r.string(),
-  canKick: r.boolean(),
-  canBan: r.boolean(),
-  canUnban: r.boolean(),
-  canSetPower: r.boolean(),
-);
-
-DiscoveredRoom _readDiscoveredRoom(WireReader r) => DiscoveredRoom(
-  id: r.string(),
-  name: r.string(),
-  alias: r.string(),
-  topic: r.string(),
-  members: r.u32(),
-  joined: r.boolean(),
-  isSpace: r.boolean(),
-  joinRule: r.string(),
-  joinTarget: r.string(),
-);
-
-RoomDiscoveryPage _readRoomDiscoveryPage(WireReader r) => RoomDiscoveryPage(
-  rooms: r.list(() => _readDiscoveredRoom(r)),
-  nextBatch: r.optional(r.string),
-);
-
 extension RoomFeatures on ChatSession {
   Future<List<bool>> notificationDefaults() =>
       _call(204, null, (r) => r.list(r.boolean));
@@ -46,7 +17,7 @@ extension RoomFeatures on ChatSession {
     WireWriter()
       ..string(roomId)
       ..string(userId),
-    _readMemberActions,
+    readMemberActionsRecord,
   );
 
   Future<void> moderateMember(
@@ -105,7 +76,7 @@ extension RoomFeatures on ChatSession {
       ..string(query)
       ..optionalString(server)
       ..optionalString(from),
-    _readRoomDiscoveryPage,
+    readRoomDiscoveryRecord,
   );
 
   Future<RoomDiscoveryPage> spaceHierarchy(String spaceId, {String? from}) =>
@@ -114,7 +85,7 @@ extension RoomFeatures on ChatSession {
         WireWriter()
           ..string(spaceId)
           ..optionalString(from),
-        _readRoomDiscoveryPage,
+        readRoomDiscoveryRecord,
       );
   Future<String> roomNotificationOverride(String room) =>
       _call(190, WireWriter()..string(room), (r) => r.string());
@@ -171,7 +142,7 @@ extension RoomFeatures on ChatSession {
     (r) => readRoomChange(r),
   );
   Future<RoomPolicy> roomPolicy(String room) =>
-      _call(198, WireWriter()..string(room), (r) => _readPolicy(r));
+      _call(198, WireWriter()..string(room), readRoomPolicyRecord);
   Future<void> changeRoomPolicy(
     String room,
     String field,
@@ -261,17 +232,6 @@ extension RoomFeatures on ChatSession {
       _call(203, WireWriter()..string(url), (r) => _readPreview(r));
 }
 
-RoomPolicy _readPolicy(WireReader r) => RoomPolicy(
-  r.string(),
-  r.string(),
-  r.boolean(),
-  r.boolean(),
-  r.boolean(),
-  r.boolean(),
-  r.boolean(),
-  r.boolean(),
-  r.list(r.string),
-);
 LinkPreview _readPreview(WireReader r) {
   final fields = r.list(r.string);
   if (fields.length != 2) throw const FormatException('Invalid link preview.');

@@ -4,6 +4,7 @@ import '../platform/session_vault.dart';
 import 'fixture_credentials.dart';
 
 enum FixtureStore {
+  browser('browser-integration', 'bloat.oauth.integration'),
   idle('idle-probe', 'bloat.idle'),
   retention('retention-probe', 'bloat.retention'),
   sleep('sleep-probe', 'bloat.sleep'),

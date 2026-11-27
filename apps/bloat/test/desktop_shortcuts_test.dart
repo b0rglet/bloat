@@ -125,6 +125,17 @@ void main() {
       await tester.enterText(input, '@you:local.preview');
       await tester.pump();
       expect(find.text('No matching conversations'), findsOneWidget);
+      await tester.enterText(input, 'local.preview');
+      await tester.pump();
+      expect(find.text('No matching conversations'), findsOneWidget);
+      for (final query in ['view-25', '!preview-25:local.preview']) {
+        await tester.enterText(input, query);
+        await tester.pump();
+        expect(
+          find.descendant(of: switcher, matching: find.text('Conversation 26')),
+          findsOneWidget,
+        );
+      }
       await tester.enterText(input, 'no such room');
       await tester.pump();
       expect(find.text('No matching conversations'), findsOneWidget);

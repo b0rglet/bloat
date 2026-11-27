@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v36; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v37; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Replies end with optional image attachment metadata. 216 takes room, target event,
  * and image revision and returns optional thumbnail bytes.
  * Room summaries end with an optional activity timestamp (u64 ms), optional room avatar key, and unread thread records.
@@ -18,7 +18,10 @@ extern "C" {
  * 212 fetches the current room avatar thumbnail (room, expected key) -> optional bytes.
  * 213 lists highlighted events (room, cached, optional cursor) -> events and optional next cursor.
  * 208 opens a local archive (path, key, user, device) -> archive handle.
- * 209 streams cached search batches (query, optional room, oldest first); 210 requests its next page (u32).
+ * 80 streams live-account search (query, optional room, oldest first, optional thread root).
+ * 209 streams archive search (query, optional room, oldest first); 210 requests its next page (u32).
+ * 217 registers or removes a mobile pusher (app ID, push key, scope, optional gateway).
+ * 218 reads an optional failed send for a room; 222 streams local device verification state.
  * 211 returns local context (room, event, optional thread) -> list of cached results.
  * Operation 207: session with empty input -> streaming u32 search index state.
  * Operation 97: session + one user-ID string -> owned Verification resource.

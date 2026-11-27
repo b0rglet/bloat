@@ -17,6 +17,15 @@ export 'package:desktop_services/desktop_services.dart'
         DesktopFocusChanged,
         NotificationActionsAvailable;
 
+String fileFailureMessage(Object error, String fallback) {
+  final detail = switch (error) {
+    os.DesktopException(:final message) => message,
+    PlatformException(:final message) => message,
+    _ => null,
+  };
+  return detail == null || detail.trim().isEmpty ? fallback : detail.trim();
+}
+
 class NotificationPreferences {
   const NotificationPreferences({
     this.enabled = true,
@@ -417,6 +426,7 @@ class DesktopServices {
           value = (await _platform.authentication.authenticate(
             url: Uri.parse(a['url'] as String),
             callback: Uri.parse('dev.slopbot.bloat:/auth/callback'),
+            ephemeral: a['privateBrowser'] == true,
           )).toString();
         case 'cancelAuthentication':
           await _platform.authentication.cancel();
@@ -510,8 +520,11 @@ class DesktopServices {
         false;
   }
 
-  Future<String> authenticate(String url) async {
-    final callback = await invoke<String>('authenticate', {'url': url});
+  Future<String> authenticate(String url, {bool privateBrowser = false}) async {
+    final callback = await invoke<String>('authenticate', {
+      'url': url,
+      if (privateBrowser) 'privateBrowser': true,
+    });
     if (callback == null) {
       throw PlatformException(
         code: 'unavailable',

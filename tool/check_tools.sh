@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 exec dart test --reporter expanded \
   tool/test_alpha_install.dart \
   tool/test_fixture_credentials.dart \
+  tool/test_native_fixture.dart \
   tool/test_tool_runtime.dart \
   tool/test_build_tools.dart \
   tool/test_process_ownership.dart \

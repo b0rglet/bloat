@@ -24,6 +24,24 @@ use super::{session::ChatSession, types::*};
 use crate::ffi::StreamSink;
 
 impl ChatSession {
+    pub async fn watch_device_verification(&self, sink: StreamSink<bool>) -> Result<(), CoreError> {
+        self.ensure_open()?;
+        let mut changes = self.client.encryption().verification_state();
+        loop {
+            let state = tokio::select! {
+                _ = self.stop.cancelled() => return Ok(()),
+                next = changes.next() => match next { Some(state) => state, None => return Ok(()) },
+            };
+            if sink
+                .add(state == VerificationState::Verified)
+                .await
+                .is_err()
+            {
+                return Ok(());
+            }
+        }
+    }
+
     pub async fn security_status(&self) -> Result<AccountSecurity, CoreError> {
         let encryption = self.client.encryption();
         // A cancelled first setup can leave locally generated keys before

@@ -267,6 +267,36 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
+  testWidgets('mixed image and text in ordinary compose pastes the text', (
+    tester,
+  ) async {
+    nativePaste = () async => [
+      {'name': 'Preview.png', 'mime': 'image/png', 'bytes': Uint8List(1)},
+    ];
+    await open(tester);
+    await paste(tester);
+    expect(text(tester), clipboardText);
+    expect(find.byKey(const ValueKey('staged-files')), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('an unavailable text flavor still stages the clipboard image', (
+    tester,
+  ) async {
+    nativePaste = () async => [
+      {'name': 'Preview.png', 'mime': 'image/png', 'bytes': Uint8List(1)},
+    ];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') {
+        throw PlatformException(code: 'unavailable');
+      }
+      return null;
+    });
+    await open(tester);
+    await paste(tester);
+    expect(find.text('Preview.png'), findsOneWidget);
+    expect(text(tester), isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   for (final edit in [false, true]) {
     testWidgets(
       'a mixed clipboard pastes text into an active ${edit ? "edit" : "reply"}',

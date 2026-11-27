@@ -1004,18 +1004,14 @@ class ChatController {
             _saveWorkspace();
           }
           final joined = _rawRooms.map((room) => room.id).toSet();
+          if (threadReads.value.values.any((p) => !joined.contains(p.roomId))) {
+            threadReads.value = Map.unmodifiable(
+              Map.of(threadReads.value)
+                ..removeWhere((_, p) => !joined.contains(p.roomId)),
+            );
+            _saveWorkspace();
+          }
           if (!setEquals(_cacheMembership, joined)) {
-            final departed = _cacheMembership.difference(joined);
-            if (threadReads.value.values.any(
-              (position) => departed.contains(position.roomId),
-            )) {
-              threadReads.value = Map.unmodifiable(
-                Map.of(threadReads.value)..removeWhere(
-                  (_, position) => departed.contains(position.roomId),
-                ),
-              );
-              _saveWorkspace();
-            }
             conversationCache.retainRooms(_cacheOwner, joined);
             _cacheMembership = joined;
           }

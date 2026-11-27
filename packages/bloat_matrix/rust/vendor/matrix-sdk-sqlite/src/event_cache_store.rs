@@ -65,6 +65,7 @@ use crate::{
 
 /// Bounded context and navigation over the SDK's persisted linked chunks.
 pub mod local_context;
+mod receipt_projection;
 /// Encrypted, resumable local message search owned by this event store.
 pub mod search;
 
@@ -557,6 +558,12 @@ impl SqliteEventCacheStore {
         guard.closed = true;
         if guard.writer.is_some() {
             let _ = tokio::task::spawn_blocking(move || {
+                // A page may already be running on another blocking worker. Wait
+                // for that page, then release its segment mappings even if the
+                // consumer holds an idle snapshot across account shutdown.
+                for snapshot in guard.snapshots.drain(..).filter_map(|reader| reader.upgrade()) {
+                    snapshot.lock().unwrap_or_else(|error| error.into_inner()).take();
+                }
                 if let Some(writer) = guard.writer.take() {
                     writer.finish();
                 }
@@ -944,6 +951,12 @@ async fn run_migrations(conn: &SqliteAsyncConn, version: u8) -> Result<()> {
         conn.with_transaction(|txn| {
             txn.execute_batch(include_str!("../migrations/event_cache_store/021_scoped_search_relations.sql"))?;
             txn.set_db_version(21)
+        }).await?;
+    }
+    if version < 22 {
+        conn.with_transaction(|txn| {
+            txn.execute_batch(include_str!("../migrations/event_cache_store/022_search_generation.sql"))?;
+            txn.set_db_version(22)
         }).await?;
     }
     Ok(())

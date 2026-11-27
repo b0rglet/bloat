@@ -9,6 +9,7 @@ class LogoutIntent {
   Future<bool> get exists => file.exists();
 
   Future<void> begin() async {
+    if (await exists) return;
     await file.parent.create(recursive: true);
     await file.writeAsString('pending\n', flush: true);
   }

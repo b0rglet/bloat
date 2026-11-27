@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'lib/matrix_probe.dart';
+import 'lib/native_fixture.dart';
 import 'lib/tool_runtime.dart';
 import 'matrix_fixture.dart';
 import 'lib/matrix_worker.dart';
@@ -92,6 +93,7 @@ Future<void> main() => toolMain(
           environment.remove(key);
         }
       }
+      final compiled = await nativeFixtureCheckout();
       String? uploadedEvent;
       for (final mode in ['untrusted', 'hostname_mismatch', 'transfer']) {
         final server = mode == 'hostname_mismatch'
@@ -125,6 +127,7 @@ Future<void> main() => toolMain(
             'recovery': fixture.clients.recovery['alice'],
           },
           recordKey: 'media_transport',
+          directory: Directory('${compiled.path}/packages/bloat_matrix'),
           environment: {
             ...environment,
             if (mode != 'untrusted') 'BLOAT_MATRIX_TEST_CA': tls.ca.path,

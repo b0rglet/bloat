@@ -79,6 +79,25 @@ void main() {
     },
   );
   testWidgets(
+    'long flat lists preserve styling and a spoiler remains revealable',
+    (tester) async {
+      final items = '<li>ordinary</li>' * 130;
+      await showMessage(
+        tester,
+        body: 'ordinary and surprise',
+        html: '<span data-mx-spoiler>surprise</span><ul>$items</ul>',
+      );
+      expect(find.text('[Spoiler — reveal]'), findsOneWidget);
+      expect(paragraph(tester).text.toPlainText(), contains('ordinary'));
+      expect(paragraph(tester).text.toPlainText(), isNot(contains('surprise')));
+      await tester.ensureVisible(find.text('[Spoiler — reveal]'));
+      await tester.tap(find.text('[Spoiler — reveal]'));
+      await tester.pump();
+      expect(paragraph(tester).text.toPlainText(), contains('surprise'));
+    },
+  );
+
+  testWidgets(
     'forward separators disappear without altering links or literal slashes',
     (tester) async {
       const link = 'https://example.org/one/two';

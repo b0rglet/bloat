@@ -1,3 +1,4 @@
+// Modified for Bloat from ruma-common 0.20.2. See BLOAT-PATCH.md.
 //! Common types for the [push notifications module][push].
 //!
 //! [push]: https://spec.matrix.org/v1.19/client-server-api/#push-notifications
@@ -327,7 +328,16 @@ impl Ruleset {
         context: &PushConditionRoomCtx,
     ) -> Option<AnyPushRuleRef<'_>> {
         // Raw events can carry JSON outside the push evaluator’s supported range.
-        let event = FlattenedJson::try_from_raw(event).ok()?;
+        self.match_flattened(FlattenedJson::try_from_raw(event), context)
+            .await
+    }
+
+    async fn match_flattened(
+        &self,
+        event: serde_json::Result<FlattenedJson>,
+        context: &PushConditionRoomCtx,
+    ) -> Option<AnyPushRuleRef<'_>> {
+        let event = event.ok()?;
 
         if event.get_str("sender").is_some_and(|sender| sender == context.user_id) {
             // no need to look at the rules if the event was by the user themselves
@@ -1783,6 +1793,13 @@ mod tests {
                 ],
             },
         ]);
+
+        let unavailable = serde_json::Error::io(std::io::ErrorKind::InvalidData.into());
+        assert!(
+            set.match_flattened(Err(unavailable), &CONTEXT_PUBLIC_ROOM)
+                .await
+                .is_none()
+        );
 
         let message = serde_json::from_str::<Raw<JsonValue>>(
             r#"{

@@ -41,29 +41,9 @@ extension HistoryOperations on ChatSession {
         WireWriter()
           ..string(roomId)
           ..u32(pageLimit),
-        (r) => HistoryProgress(
-          pages: r.u32(),
-          events: r.u32(),
-          reachedStart: r.boolean(),
-          finished: r.boolean(),
-        ),
+        readHistoryProgressRecord,
       );
 
-  Stream<HistoryExportBatch> exportCachedHistory(String roomId) => _watch(
-    161,
-    WireWriter()..string(roomId),
-    (r) => HistoryExportBatch(
-      messages: r.list(
-        () => HistoryMessage(
-          eventId: r.string(),
-          senderId: r.string(),
-          body: r.string(),
-          timestampMs: r.i64(),
-        ),
-      ),
-      scannedEvents: r.u32(),
-      finished: r.boolean(),
-      limited: r.boolean(),
-    ),
-  );
+  Stream<HistoryExportBatch> exportCachedHistory(String roomId) =>
+      _watch(161, WireWriter()..string(roomId), readHistoryExportBatchRecord);
 }

@@ -114,6 +114,7 @@ mixin NativeRoomFeatures
     }
     return ConversationPolicy(
       join: p.join,
+      allowedRooms: p.allowedRooms,
       history: p.history,
       editJoin: p.editJoin,
       editHistory: p.editHistory,

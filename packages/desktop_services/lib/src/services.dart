@@ -392,7 +392,11 @@ class DesktopDisplayPreferences {
 class DesktopAuthentication {
   const DesktopAuthentication._(this._viewId);
   final int? _viewId;
-  Future<Uri> authenticate({required Uri url, required Uri callback}) async {
+  Future<Uri> authenticate({
+    required Uri url,
+    required Uri callback,
+    bool ephemeral = false,
+  }) async {
     if (!(url.scheme == 'https' ||
             url.scheme == 'http' &&
                 const ['localhost', '127.0.0.1', '::1'].contains(url.host)) ||
@@ -406,6 +410,7 @@ class DesktopAuthentication {
       (await _invokeForView<String>(_viewId, 'authentication.start', {
         'url': url.toString(),
         'callback': callback.toString(),
+        if (ephemeral) 'ephemeral': true,
       }))!,
     );
     if (result.scheme != callback.scheme ||

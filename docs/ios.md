@@ -61,12 +61,14 @@ local document, check that closing the handle releases access, and deliver a lat
 document cancellation while Photos is open. Only cancelling the active Photos
 picker should finish that request. The suite also checks notification tap
 payloads and loads the bundled Matrix framework. Run it from `apps/bloat` on a
-booted simulator.
+booted simulator. Give XCTest its own directory under the physical checkout
+path so Flutter's cleanup can distinguish its framework outputs from earlier
+integration builds, including in a symlinked checkout.
 
 ```sh
 xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Debug \
   -destination 'platform=iOS Simulator,id=SIMULATOR_ID' -parallel-testing-enabled NO \
-  -only-testing:RunnerTests "SYMROOT=$PWD/build/ios" FLUTTER_TARGET=lib/main.dart DART_DEFINES= test
+  -only-testing:RunnerTests "SYMROOT=$(pwd -P)/build/ios-runner-tests" FLUTTER_TARGET=lib/main.dart DART_DEFINES= test
 ```
 
 The mobile widget tests exercise compact navigation, sending, iPad window sizes and synthetic Duo fold and camera layouts. Actual folds require a Duo simulator or physical device. The native lock distinguishes ARM64 iOS devices from ARM64 and x86-64 simulators. [Native build verification](native-ffi.md)
@@ -166,11 +168,23 @@ fvm flutter build ios --release \
   --dart-define=BLOAT_IOS_PUSH_APP_ID=dev.slopbot.bloat
 ```
 
+To check read-alert withdrawal locally, run
+`tool/test_ios_notification_center.sh BOOTED_SIMULATOR_UDID` on a Mac.
+Its disposable simulator app posts three local alerts, exercises Bloat’s native
+withdrawal code, and checks which identifiers remain in Notification Center.
+
 With a gateway configured, Bloat requests permission from iOS. Notifications
 default to on per account. Each enabled account registers the device token
 through its own homeserver. **Account → Background
 notifications** shows registration status and lets you disable alerts for that
 account. An unconfigured build shows that status and skips the system prompt.
+Removing a saved sign-in clears its delivered alerts. If the homeserver could
+not be reached, Bloat keeps the pusher identifier in Keychain. Signing back
+into the same account withdraws that registration before registering the
+current token. Until then the homeserver may still send alerts. After an app
+reinstall, Bloat removes saved sign-ins whose installation data was erased.
+An ordinary update or offload preserves accounts and their local history.
+
 The gateway receives an event-ID-only notification and sends a generic “New
 message” alert. The homeserver applies the account’s push rules, including room
 mutes. Opening the alert uses the local account, room and event to resolve the

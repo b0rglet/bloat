@@ -1,8 +1,10 @@
 import 'dart:io';
 
 import 'package:bloat/dev/fixture_store.dart';
+import 'package:bloat/dev/fixture_credentials.dart';
 import 'package:bloat/platform/session_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 
 class _Vault extends SessionVault {
   _Vault(this.calls, String scope) : super(namespace: scope);
@@ -15,6 +17,60 @@ class _Vault extends SessionVault {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'macOS probes refuse the running product bundle before fixture setup',
+    () async {
+      const channel = MethodChannel('dev.slopbot.bloat/desktop');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var id = 'dev.slopbot.bloat';
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'bundleIdentifier');
+        return id;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await expectLater(
+        fixtureEnvironment(profileFixture: true),
+        throwsStateError,
+      );
+      id = 'dev.slopbot.bloat.profile-fixture';
+      await fixtureEnvironment(profileFixture: true);
+    },
+    skip: !Platform.isMacOS,
+  );
+
+  test(
+    'browser fixture accepts an explicit local server and owns its store',
+    () async {
+      expect(validFixtureServer('http://127.0.0.1:8080'), isTrue);
+      expect(validFixtureServer('http://127.0.0.1:8888/'), isTrue);
+      for (final other in [
+        'https://example.invalid:8080',
+        'http://127.0.0.1',
+        'http://127.0.0.1:8080/room',
+      ]) {
+        expect(validFixtureServer(other), isFalse);
+      }
+      final support = await Directory.systemTemp.createTemp(
+        'bloat-browser-store-',
+      );
+      addTearDown(() => support.delete(recursive: true));
+      final existing = await Directory(
+        '${support.path}/${FixtureStore.browser.directory}/existing',
+      ).create(recursive: true);
+      final sentinel = await File('${existing.path}/keep')
+          .writeAsString('existing data');
+      await expectLater(
+        FixtureStore.browser.prepare(support, 'existing'),
+        throwsStateError,
+      );
+      expect(await sentinel.readAsString(), 'existing data');
+      final owned = await FixtureStore.browser.prepare(support, 'example-run');
+      expect(await FixtureStore.browser.prepare(support, 'example-run'), owned);
+    },
+  );
+
   test(
     'the next fixture run retires abandoned owned keys and stores only',
     () async {

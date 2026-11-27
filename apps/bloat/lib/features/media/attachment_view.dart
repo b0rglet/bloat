@@ -307,7 +307,10 @@ class _AttachmentViewState extends State<AttachmentView> {
                     error.code == 'unsupported'
               ? 'Saving attachments is unavailable on this platform.'
               : saving
-              ? 'Could not save the attachment. Try again.'
+              ? fileFailureMessage(
+                  error,
+                  'Could not save the attachment. Try again.',
+                )
               : preview
               ? 'Could not load the attachment. It may be unavailable or exceed the preview limits.'
               : playback
@@ -460,12 +463,15 @@ class _AttachmentViewState extends State<AttachmentView> {
       if (mounted && generation == _contentGeneration) {
         setState(() => _saved = notice);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && generation == _contentGeneration) {
         setState(
-          () => _error = choice == 'copy'
-              ? 'Could not copy the image. Try again.'
-              : 'Could not save the image. Try again.',
+          () => _error = fileFailureMessage(
+            error,
+            choice == 'copy'
+                ? 'Could not copy the image. Try again.'
+                : 'Could not save the image. Try again.',
+          ),
         );
       }
     } finally {

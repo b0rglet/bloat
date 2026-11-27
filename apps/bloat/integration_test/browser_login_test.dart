@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:bloat/dev/fixture_credentials.dart';
+import 'package:bloat/dev/fixture_store.dart';
+
 import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/app/desktop_shell.dart';
 import 'package:bloat/app/glass_widgets.dart';
@@ -26,9 +29,14 @@ class ObservedBrowserAttempt extends BrowserLoginAttempt {
   Future<NativeBackend> start({
     required String homeserver,
     String? clientId,
+    bool privateBrowser = false,
   }) async {
     try {
-      return await super.start(homeserver: homeserver, clientId: clientId);
+      return await super.start(
+        homeserver: homeserver,
+        clientId: clientId,
+        privateBrowser: privateBrowser,
+      );
     } catch (error) {
       failed(
         error is ChatFailure ? error.message : error.runtimeType.toString(),
@@ -45,18 +53,22 @@ void main() {
     (tester) async {
       final env = Platform.environment;
       final server = env['BLOAT_OAUTH_SERVER'];
-      if (server == null) {
+      final run = env['BLOAT_OAUTH_RUN'];
+      if (server == null ||
+          !validFixtureServer(server) ||
+          run == null ||
+          !validFixtureRun(run)) {
         throw StateError(
           'Use tool/test_bloat_browser.dart with the disposable OAuth fixture.',
         );
       }
-      final vault = SessionVault(
-        namespace: 'bloat.oauth.integration.${env['BLOAT_OAUTH_RUN']}',
-      );
+      final vault = SessionVault(namespace: 'bloat.oauth.integration.$run');
       final root = Directory(
-        '${(await getApplicationSupportDirectory()).path}/browser-integration/${env['BLOAT_OAUTH_RUN']}',
+        await FixtureStore.browser.prepare(
+          await getApplicationSupportDirectory(),
+          run,
+        ),
       );
-      await root.create(recursive: true);
       String? lastFailure;
       NativeBackend? backend;
       Future<void> Function()? closeController;
