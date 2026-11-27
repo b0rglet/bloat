@@ -22,7 +22,7 @@ import '../../core/room_directory_backend.dart';
 import '../media/attachment_view.dart';
 import 'mention_query.dart';
 import 'poll_dialog.dart';
-import 'sticker_picker.dart';
+import 'expression_picker.dart';
 import 'markdown_editing.dart';
 import '../../platform/desktop_services.dart';
 import '../../platform/desktop_shortcuts.dart';
@@ -264,24 +264,55 @@ class _MessageComposerState extends State<MessageComposer> {
 
   DesktopFile? _transferringAttachment;
 
-  Future<void> _openStickers() async {
+  ExpressionTab _expressionTab = ExpressionTab.emoji;
+
+  Future<void> _openExpressions() async {
     final owner = widget.controller;
-    if (!owner.acceptingSends) {
-      showBloatNotice(
-        context,
-        'Stickers are unavailable in this conversation.',
-      );
-      return;
-    }
-    await showStickerPicker(
+    final draftKey = _draftKey;
+    // Stickers are separate events: they cannot be edits, and replying with
+    // one is not supported yet. Emoji are text and work in every mode.
+    final String? stickersUnavailable = !owner.canUseStickers
+        ? null
+        : !owner.acceptingSends
+        ? 'Stickers are unavailable in this conversation.'
+        : _composition?.kind == CompositionKind.edit
+        ? 'Stickers cannot replace the text of a message you are editing.'
+        : _composition != null
+        ? 'Stickers cannot be sent as replies yet. Cancel the reply to send one.'
+        : null;
+    await showExpressionPicker(
       context,
       owner,
       widget.room.id,
       threadRootId: widget.threadRootId,
+      initialTab: _expressionTab,
+      stickersUnavailable: stickersUnavailable,
+      onTabChanged: (tab) => _expressionTab = tab,
+      onEmoji: (glyph) {
+        if (!mounted || draftKey != _draftKey || widget.controller != owner) {
+          return false;
+        }
+        _insertText(glyph);
+        return true;
+      },
     );
     if (mounted && widget.active && widget.controller == owner) {
       _focus.requestFocus();
     }
+  }
+
+  /// Replace the selection, or append when the field never had one.
+  void _insertText(String text) {
+    final value = _text.value;
+    final range = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    _text.value = value
+        .replaced(range, text)
+        .copyWith(
+          selection: TextSelection.collapsed(offset: range.start + text.length),
+          composing: TextRange.empty,
+        );
   }
 
   Future<void> _pick({bool paste = false}) async {
@@ -769,7 +800,8 @@ class _MessageComposerState extends State<MessageComposer> {
             autoPreview: theme.preferences.showInlineImages,
           )
         : null;
-    Widget composerBar(List<Widget> controls) {
+    // Formatting leads the bar so its "Aa" never reads as part of the text.
+    Widget composerBar(Widget format, List<Widget> controls) {
       final attach = _canAttach
           ? BloatIconButton(
               tooltip: 'Attach files',
@@ -781,17 +813,14 @@ class _MessageComposerState extends State<MessageComposer> {
                   : const BloatSymbolIcon(BloatSymbol.attach, size: 17),
             )
           : null;
-      // Stickers cannot be edits, and replying with one is not supported yet.
-      final sticker = widget.controller.canUseStickers
-          ? BloatIconButton(
-              key: const ValueKey('composer-stickers'),
-              tooltip: 'Send a sticker',
-              onPressed: blocked || _composition != null
-                  ? null
-                  : () => unawaited(_openStickers()),
-              icon: Icon(CupertinoIcons.smiley, size: touch ? 21 : 17),
-            )
-          : null;
+      final expressions = BloatIconButton(
+        key: const ValueKey('composer-stickers'),
+        tooltip: widget.controller.canUseStickers
+            ? 'Emoji and stickers'
+            : 'Emoji',
+        onPressed: blocked ? null : () => unawaited(_openExpressions()),
+        icon: Icon(CupertinoIcons.smiley, size: touch ? 21 : 17),
+      );
       final field = GlassSurface(
         key: const ValueKey('composer-glass'),
         material: touch ? GlassMaterial.clear : GlassMaterial.regular,
@@ -808,18 +837,18 @@ class _MessageComposerState extends State<MessageComposer> {
                 ? CrossAxisAlignment.center
                 : CrossAxisAlignment.end,
             children: [
+              format,
               if (!touch && attach != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
                   child: attach,
                 ),
-              if (sticker != null)
-                Padding(
-                  padding: touch
-                      ? EdgeInsets.zero
-                      : const EdgeInsets.only(bottom: 2),
-                  child: sticker,
-                ),
+              Padding(
+                padding: touch
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.only(bottom: 2),
+                child: expressions,
+              ),
               ...controls,
             ],
           ),
@@ -1033,12 +1062,13 @@ class _MessageComposerState extends State<MessageComposer> {
                 ],
               ),
             ),
-          composerBar([
+          composerBar(
             Padding(
               padding: touch
                   ? EdgeInsets.zero
                   : const EdgeInsets.only(bottom: 2),
               child: BloatMenuButton<MessageFormat>(
+                key: const ValueKey('composer-format'),
                 tooltip: 'Format message (Markdown)',
                 icon: const Icon(CupertinoIcons.textformat, size: 17),
                 itemBuilder: (_) => [
@@ -1062,167 +1092,156 @@ class _MessageComposerState extends State<MessageComposer> {
                 },
               ),
             ),
-            Expanded(
-              child: Focus(
-                onFocusChange: (focused) {
-                  if (!focused) _dismissMentions();
-                },
-                onKeyEvent: (_, event) {
-                  if (_mentionKey(event) == KeyEventResult.handled) {
-                    return KeyEventResult.handled;
-                  }
-                  final keyboard = HardwareKeyboard.instance;
-                  if (event is KeyDownEvent &&
-                      event.logicalKey == LogicalKeyboardKey.arrowUp &&
-                      !keyboard.isShiftPressed &&
-                      !keyboard.isControlPressed &&
-                      !keyboard.isAltPressed &&
-                      !keyboard.isMetaPressed &&
-                      !blocked &&
-                      widget.active &&
-                      !_isComposing &&
-                      !_sending &&
-                      _text.text.isEmpty &&
-                      _attachments.isEmpty &&
-                      _composition == null &&
-                      widget.controller.canActOnMessages) {
-                    unawaited(_editLast());
-                    return KeyEventResult.handled;
-                  }
-                  if (event is KeyDownEvent &&
-                      desktopShortcut(
-                        LogicalKeyboardKey.keyV,
-                        shift: true,
-                      ).accepts(event, HardwareKeyboard.instance) &&
-                      !_isComposing &&
-                      _canAttach &&
-                      widget.desktop.filesAvailable) {
-                    unawaited(_pick(paste: true));
-                    return KeyEventResult.handled;
-                  }
-                  if (event is KeyDownEvent &&
-                      event.logicalKey == LogicalKeyboardKey.escape &&
-                      !_isComposing &&
-                      _composition != null) {
-                    widget.controller.cancelComposition(_draftKey);
-                    return KeyEventResult.handled;
-                  }
-                  if (event is KeyDownEvent &&
-                      event.logicalKey == LogicalKeyboardKey.enter &&
-                      !HardwareKeyboard.instance.isShiftPressed &&
-                      !HardwareKeyboard.instance.isAltPressed &&
-                      (usesCommandKey ||
-                          !HardwareKeyboard.instance.isMetaPressed) &&
-                      (theme.preferences.sendKey == SendKey.enter ||
-                          HardwareKeyboard.instance.isMetaPressed ||
-                          HardwareKeyboard.instance.isControlPressed) &&
-                      !_isComposing) {
-                    unawaited(_send());
-                    return KeyEventResult.handled;
-                  }
-                  return KeyEventResult.ignored;
-                },
-                child: Actions(
-                  actions: <Type, Action<Intent>>{
-                    if (_canAttach && widget.desktop.filesAvailable)
-                      PasteTextIntent: _AttachmentPasteAction(
-                        desktop: widget.desktop,
-                        onInvoked: widget.controller.recordComposerInteraction,
-                        stage: _stage,
-                        insertText: (text) {
-                          final value = _text.value;
-                          final range = value.selection.isValid
-                              ? value.selection
-                              : TextSelection.collapsed(
-                                  offset: value.text.length,
-                                );
-                          _text.value = value
-                              .replaced(range, text)
-                              .copyWith(
-                                selection: TextSelection.collapsed(
-                                  offset: range.start + text.length,
-                                ),
-                                composing: TextRange.empty,
-                              );
-                        },
-                        alive: () =>
-                            mounted && widget.active && draftKey == _draftKey,
-                        onError: () =>
-                            _attachmentError('Could not paste the attachment.'),
-                      ),
+            [
+              Expanded(
+                child: Focus(
+                  onFocusChange: (focused) {
+                    if (!focused) _dismissMentions();
                   },
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => BloatTextField(
-                      key: const ValueKey('message-input'),
-                      leading: _hasFiles
-                          ? _fileChips(constraints.maxWidth / 2)
-                          : null,
-                      controller: _text,
-                      enabled: !blocked,
-                      focusNode: _focus,
-                      minLines: 1,
-                      maxLines: 7,
-                      keyboardType: TextInputType.multiline,
-                      textCapitalization: TextCapitalization.sentences,
-                      placeholder: _hasFiles
-                          ? (_attachments.length == 1
-                                ? 'Add a caption…'
-                                : 'Caption for ${_attachments.last.name}…')
-                          : widget.threadRootId == null
-                          ? 'Message ${widget.room.name}'
-                          : 'Reply in thread',
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      chrome: false,
-                      style: inputStyle,
-                      placeholderStyle: touch
-                          ? inputStyle.copyWith(color: colors.secondaryText)
-                          : null,
+                  onKeyEvent: (_, event) {
+                    if (_mentionKey(event) == KeyEventResult.handled) {
+                      return KeyEventResult.handled;
+                    }
+                    final keyboard = HardwareKeyboard.instance;
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.arrowUp &&
+                        !keyboard.isShiftPressed &&
+                        !keyboard.isControlPressed &&
+                        !keyboard.isAltPressed &&
+                        !keyboard.isMetaPressed &&
+                        !blocked &&
+                        widget.active &&
+                        !_isComposing &&
+                        !_sending &&
+                        _text.text.isEmpty &&
+                        _attachments.isEmpty &&
+                        _composition == null &&
+                        widget.controller.canActOnMessages) {
+                      unawaited(_editLast());
+                      return KeyEventResult.handled;
+                    }
+                    if (event is KeyDownEvent &&
+                        desktopShortcut(
+                          LogicalKeyboardKey.keyV,
+                          shift: true,
+                        ).accepts(event, HardwareKeyboard.instance) &&
+                        !_isComposing &&
+                        _canAttach &&
+                        widget.desktop.filesAvailable) {
+                      unawaited(_pick(paste: true));
+                      return KeyEventResult.handled;
+                    }
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.escape &&
+                        !_isComposing &&
+                        _composition != null) {
+                      widget.controller.cancelComposition(_draftKey);
+                      return KeyEventResult.handled;
+                    }
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.enter &&
+                        !HardwareKeyboard.instance.isShiftPressed &&
+                        !HardwareKeyboard.instance.isAltPressed &&
+                        (usesCommandKey ||
+                            !HardwareKeyboard.instance.isMetaPressed) &&
+                        (theme.preferences.sendKey == SendKey.enter ||
+                            HardwareKeyboard.instance.isMetaPressed ||
+                            HardwareKeyboard.instance.isControlPressed) &&
+                        !_isComposing) {
+                      unawaited(_send());
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: Actions(
+                    actions: <Type, Action<Intent>>{
+                      if (_canAttach && widget.desktop.filesAvailable)
+                        PasteTextIntent: _AttachmentPasteAction(
+                          desktop: widget.desktop,
+                          onInvoked:
+                              widget.controller.recordComposerInteraction,
+                          stage: _stage,
+                          insertText: _insertText,
+                          alive: () =>
+                              mounted && widget.active && draftKey == _draftKey,
+                          onError: () => _attachmentError(
+                            'Could not paste the attachment.',
+                          ),
+                        ),
+                    },
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => BloatTextField(
+                        key: const ValueKey('message-input'),
+                        leading: _hasFiles
+                            ? _fileChips(constraints.maxWidth / 2)
+                            : null,
+                        controller: _text,
+                        enabled: !blocked,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 7,
+                        keyboardType: TextInputType.multiline,
+                        textCapitalization: TextCapitalization.sentences,
+                        placeholder: _hasFiles
+                            ? (_attachments.length == 1
+                                  ? 'Add a caption…'
+                                  : 'Caption for ${_attachments.last.name}…')
+                            : widget.threadRootId == null
+                            ? 'Message ${widget.room.name}'
+                            : 'Reply in thread',
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        chrome: false,
+                        style: inputStyle,
+                        placeholderStyle: touch
+                            ? inputStyle.copyWith(color: colors.secondaryText)
+                            : null,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (!touch || _hasContent || _sending)
-              Padding(
-                padding: touch
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.only(bottom: 2),
-                child: ConstrainedBox(
-                  constraints: touch
-                      ? const BoxConstraints(minWidth: 44, minHeight: 44)
-                      : const BoxConstraints(),
-                  child: BloatIconButton.filled(
-                    key: const ValueKey('send-message'),
-                    borderRadius: touch ? BorderRadius.circular(22) : null,
-                    tooltip: _composition?.kind == CompositionKind.edit
-                        ? 'Save edit'
-                        : _hasFiles
-                        ? 'Send attachments and caption'
-                        : touch
-                        ? 'Send message'
-                        : theme.preferences.sendKey == SendKey.enter
-                        ? 'Send message (Enter)'
-                        : 'Send message (${desktopShortcutLabel('Enter')})',
-                    onPressed:
-                        blocked || _sending || _invalidTarget || !_hasContent
-                        ? null
-                        : _send,
+              if (!touch || _hasContent || _sending)
+                Padding(
+                  padding: touch
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.only(bottom: 2),
+                  child: ConstrainedBox(
+                    constraints: touch
+                        ? const BoxConstraints(minWidth: 44, minHeight: 44)
+                        : const BoxConstraints(),
+                    child: BloatIconButton.filled(
+                      key: const ValueKey('send-message'),
+                      borderRadius: touch ? BorderRadius.circular(22) : null,
+                      tooltip: _composition?.kind == CompositionKind.edit
+                          ? 'Save edit'
+                          : _hasFiles
+                          ? 'Send attachments and caption'
+                          : touch
+                          ? 'Send message'
+                          : theme.preferences.sendKey == SendKey.enter
+                          ? 'Send message (Enter)'
+                          : 'Send message (${desktopShortcutLabel('Enter')})',
+                      onPressed:
+                          blocked || _sending || _invalidTarget || !_hasContent
+                          ? null
+                          : _send,
 
-                    icon: _sending
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: BloatActivityIndicator(),
-                          )
-                        : Icon(
-                            _composition?.kind == CompositionKind.edit
-                                ? CupertinoIcons.checkmark
-                                : CupertinoIcons.arrow_up,
-                            size: 17,
-                          ),
+                      icon: _sending
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: BloatActivityIndicator(),
+                            )
+                          : Icon(
+                              _composition?.kind == CompositionKind.edit
+                                  ? CupertinoIcons.checkmark
+                                  : CupertinoIcons.arrow_up,
+                              size: 17,
+                            ),
+                    ),
                   ),
                 ),
-              ),
-          ]),
+            ],
+          ),
         ],
       ),
     );

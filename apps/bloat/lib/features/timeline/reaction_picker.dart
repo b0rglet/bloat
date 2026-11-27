@@ -71,6 +71,36 @@ Future<List<ReactionEmoji>> loadReactionEmoji(AssetBundle bundle) =>
       return entries;
     });
 
+const _emojiFont = MethodChannel('dev.slopbot.bloat/emoji');
+Set<int>? _missingBases;
+
+// The Unicode catalog can include emoji newer than the installed iOS font.
+// Check the base symbols once, including the bases of skin-tone variants.
+Future<Set<int>> _missingGlyphs(List<ReactionEmoji> entries) async {
+  final bases = {for (final emoji in entries) emoji.glyph.runes.first}
+      .where((base) => base >= 0x1f000 && base <= 0x1faff)
+      .toList();
+  try {
+    return (await _emojiFont.invokeListMethod<int>(
+      'missingBases',
+      bases,
+    ))!.toSet();
+  } on MissingPluginException {
+    return {};
+  }
+}
+
+/// The emoji catalog, without emoji the iOS font cannot draw when [checkFont].
+Future<List<ReactionEmoji>> loadShownEmoji(
+  AssetBundle bundle, {
+  required bool checkFont,
+}) async {
+  final entries = await loadReactionEmoji(bundle);
+  if (!checkFont) return entries;
+  final missing = _missingBases ??= await _missingGlyphs(entries);
+  return entries.where((e) => !missing.contains(e.glyph.runes.first)).toList();
+}
+
 class ReactionPicker extends StatefulWidget {
   const ReactionPicker({super.key, required this.selected, this.sheet = false});
   final Set<String> selected;
@@ -80,8 +110,6 @@ class ReactionPicker extends StatefulWidget {
 }
 
 class _ReactionPickerState extends State<ReactionPicker> {
-  static const _emoji = MethodChannel('dev.slopbot.bloat/emoji');
-  static Set<int>? _missingBases;
   AssetBundle? _bundle;
   late Future<List<ReactionEmoji>> _catalog;
   final _search = TextEditingController();
@@ -99,31 +127,8 @@ class _ReactionPickerState extends State<ReactionPicker> {
     }
   }
 
-  // The Unicode catalog can include emoji newer than the installed iOS font.
-  // Check the base symbols once, including the bases of skin-tone variants.
-  static Future<Set<int>> _missingGlyphs(List<ReactionEmoji> entries) async {
-    final bases = {for (final emoji in entries) emoji.glyph.runes.first}
-        .where((base) => base >= 0x1f000 && base <= 0x1faff)
-        .toList();
-    try {
-      return (await _emoji.invokeListMethod<int>(
-        'missingBases',
-        bases,
-      ))!.toSet();
-    } on MissingPluginException {
-      return {};
-    }
-  }
-
-  Future<List<ReactionEmoji>> _loadCatalog(AssetBundle bundle) async {
-    final sheet = widget.sheet;
-    final entries = await loadReactionEmoji(bundle);
-    if (!sheet) return entries;
-    final missing = _missingBases ??= await _missingGlyphs(entries);
-    return entries
-        .where((e) => !missing.contains(e.glyph.runes.first))
-        .toList();
-  }
+  Future<List<ReactionEmoji>> _loadCatalog(AssetBundle bundle) =>
+      loadShownEmoji(bundle, checkFont: widget.sheet);
 
   @override
   void dispose() {
