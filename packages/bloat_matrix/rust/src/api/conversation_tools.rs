@@ -382,6 +382,27 @@ impl ChatSession {
         let _guard = self.lock_room(&destination).await?;
         let room = self.room(&destination)?;
         let (_, item) = self.message_target(&source, &row).await?;
+        if let Some(sticker) = item
+            .content()
+            .as_sticker()
+            .filter(|_| item.event_id().is_some())
+        {
+            // Forward the sticker's media reference without its relations.
+            let value = sticker.content();
+            let content = matrix_sdk::ruma::events::sticker::StickerEventContent::with_source(
+                value.body.clone(),
+                value.info.clone(),
+                value.source.clone(),
+            );
+            room.send_queue().send(content.into()).await.map_err(|_| {
+                CoreError::new(
+                    CoreErrorKind::Storage,
+                    "Could not queue the forwarded sticker.",
+                    true,
+                )
+            })?;
+            return Ok(());
+        }
         let msg = item
             .content()
             .as_message()

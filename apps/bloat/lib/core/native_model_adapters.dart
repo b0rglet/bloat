@@ -409,6 +409,7 @@ MessageKind _messageKind(matrix.MessageKind value) => switch (value) {
   matrix.MessageKind.missingKeys => MessageKind.missingKeys,
   matrix.MessageKind.redacted => MessageKind.redacted,
   matrix.MessageKind.unsupported => MessageKind.unsupported,
+  matrix.MessageKind.sticker => MessageKind.sticker,
 };
 
 SendStatus? _sendStatus(matrix.MessageStatus? value) => switch (value) {
