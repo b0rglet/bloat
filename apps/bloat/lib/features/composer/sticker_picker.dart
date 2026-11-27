@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import '../../app/native_widgets.dart';
+import '../../core/avatar_image.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/picker_recents.dart';
@@ -378,10 +379,11 @@ class _StickerTile extends StatelessWidget {
             builder: (context, snapshot) {
               final bytes = snapshot.data;
               if (bytes != null) {
-                return Image.memory(
-                  bytes,
+                // Pack entries are room state. Check encoded dimensions before
+                // decoding, and fit both sides so a tall strip stays small.
+                return Image(
+                  image: BoundedImage(bytes, width: 160, height: 160),
                   fit: BoxFit.contain,
-                  cacheWidth: 160,
                   gaplessPlayback: true,
                   excludeFromSemantics: true,
                   errorBuilder: (_, _, _) =>
