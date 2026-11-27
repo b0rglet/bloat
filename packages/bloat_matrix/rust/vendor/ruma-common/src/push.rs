@@ -328,16 +328,7 @@ impl Ruleset {
         context: &PushConditionRoomCtx,
     ) -> Option<AnyPushRuleRef<'_>> {
         // Raw events can carry JSON outside the push evaluator’s supported range.
-        self.match_flattened(FlattenedJson::try_from_raw(event), context)
-            .await
-    }
-
-    async fn match_flattened(
-        &self,
-        event: serde_json::Result<FlattenedJson>,
-        context: &PushConditionRoomCtx,
-    ) -> Option<AnyPushRuleRef<'_>> {
-        let event = event.ok()?;
+        let event = FlattenedJson::try_from_raw(event).ok()?;
 
         if event.get_str("sender").is_some_and(|sender| sender == context.user_id) {
             // no need to look at the rules if the event was by the user themselves
@@ -1794,13 +1785,6 @@ mod tests {
             },
         ]);
 
-        let unavailable = serde_json::Error::io(std::io::ErrorKind::InvalidData.into());
-        assert!(
-            set.match_flattened(Err(unavailable), &CONTEXT_PUBLIC_ROOM)
-                .await
-                .is_none()
-        );
-
         let message = serde_json::from_str::<Raw<JsonValue>>(
             r#"{
                 "content": {
@@ -1895,6 +1879,50 @@ mod tests {
             set.get_match(&message, &CONTEXT_PUBLIC_ROOM).await.map(|rule| rule.rule_id()),
             None
         );
+    }
+
+    // A room member can send an event that serde_json keeps as raw JSON but
+    // cannot build as a value: nested deeper than its recursion limit, or
+    // holding a number such as 1e999. Evaluating it must not panic, and it
+    // matches no rule, not even one without conditions.
+    #[apply(test!)]
+    async fn events_serde_json_cannot_build_match_no_rule() {
+        let mut set = Ruleset::server_default(user_id!("@jj:server.name"));
+        set.override_.insert(ConditionalPushRule {
+            actions: vec![Action::Notify],
+            default: false,
+            enabled: true,
+            rule_id: "every.event".into(),
+            conditions: vec![],
+        });
+        let message = |extra: &str| {
+            Raw::<JsonValue>::from_json(
+                RawJsonValue::from_string(format!(
+                    r#"{{"type":"m.room.message","sender":"@rantanplan:server.name","content":{{"msgtype":"m.text","body":"Hello"{extra}}}}}"#
+                ))
+                .unwrap(),
+            )
+        };
+
+        let readable = message(r#","n":1e3,"x":{"a":{}}"#);
+        assert_eq!(
+            set.get_match(&readable, &CONTEXT_PUBLIC_ROOM).await.map(|rule| rule.rule_id()),
+            Some("every.event")
+        );
+
+        let nested = format!("{}{{}}{}", r#"{"a":"#.repeat(200), "}".repeat(200));
+        for (case, extra) in
+            [("nested", format!(r#","x":{nested}"#)), ("1e999", r#","n":1e999"#.to_owned())]
+        {
+            let event = message(&extra);
+            assert!(serde_json::to_value(&event).is_err(), "{case}");
+            assert_eq!(
+                set.get_match(&event, &CONTEXT_PUBLIC_ROOM).await.map(|rule| rule.rule_id()),
+                None,
+                "{case}"
+            );
+            assert!(set.get_actions(&event, &CONTEXT_PUBLIC_ROOM).await.is_empty(), "{case}");
+        }
     }
 
     #[apply(test!)]
