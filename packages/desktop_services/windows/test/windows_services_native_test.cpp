@@ -330,15 +330,34 @@ void Exports() {
             "an export into a deep folder is not marked as downloaded");
     std::filesystem::remove_all(root / deep.lexically_relative(root).begin()->wstring());
 
-    // A stream other than the download mark is data this export would lose.
+    // A stream other than the download mark (a sync tool's or another
+    // program's data) is kept on the replacement instead of refusing it.
     const auto stream = std::filesystem::path(target.wstring() + L":fixture");
     SavedBytes(mark_of(target), zone);
     SavedBytes(stream, {4, 2});
-    const auto result = WindowsFilesTestAccess::Save(target, replacement, alive);
-    failed(result);
-    Require(result.error.find("additional file streams") != std::string::npos &&
+    success(WindowsFilesTestAccess::Save(target, original, alive, {}, {}, {},
+                                         true));
+    Require(SavedBytes(target) == original &&
+                SavedBytes(stream) == StoreBytes({4, 2}) &&
+                SavedBytes(mark_of(target)) == zone,
+            "saving over a file with another stream lost it or its data");
+    {
+      // A stream that cannot be read fails the save and changes nothing.
+      FixtureHandle locked{CreateFileW(stream.c_str(), GENERIC_READ, 0,
+                                       nullptr, OPEN_EXISTING, 0, nullptr)};
+      Require(locked.value != INVALID_HANDLE_VALUE,
+              "stream lock fixture failed");
+      const auto result = WindowsFilesTestAccess::Save(target, replacement,
+                                                       alive, {}, {}, {}, true);
+      failed(result);
+      Require(result.error.find("could not be kept") != std::string::npos,
+              "an unreadable stream gave an unclear failure");
+    }
+    Require(SavedBytes(target) == original &&
                 SavedBytes(stream) == StoreBytes({4, 2}),
-            "export lost an alternate stream or gave an unclear refusal");
+            "a failed stream copy changed the destination");
+    // Without the extra stream the next save behaves as before.
+    Require(DeleteFileW(stream.c_str()), "stream fixture cleanup failed");
     // A volume that reports neither named streams nor ACLs (FAT, exFAT, some
     // shares) is not inspected for either and gets no mark.
     std::vector<void*> probed;

@@ -841,6 +841,9 @@ struct ExportWriter {
   Handle destination{INVALID_HANDLE_VALUE};
   ExportStage stage;
   std::wstring path, staging;
+  // Named streams of the file being replaced, other than its download mark,
+  // as ":name:$DATA". They are copied onto the replacement at commit.
+  std::vector<std::wstring> streams;
   FILE_BASIC_INFO metadata{};
   bool replacing = false;
   bool failed = false;
@@ -917,6 +920,43 @@ void MarkDownloaded(HANDLE stage, const std::wstring& staging,
     throw FileFailure{
         "The file could not be marked as downloaded from the Internet, so it "
         "was not saved. Choose another folder."};
+}
+// Copies the replaced file's other named streams onto the staging file, so
+// that replacing it does not destroy another program's data. Any failure
+// fails the save and leaves the destination as it was.
+void KeepStreams(const ExportWriter& writer) {
+  for (const auto& name : writer.streams) {
+    // Both the destination and the staging handle hold delete access to their
+    // whole file, so these opens of another stream must share deletion.
+    const Handle source{CreateFileW(
+        (ExtendedPath(writer.path) + name).c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+    const Handle target{CreateFileW(
+        (ExtendedPath(writer.staging) + name).c_str(), GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, nullptr)};
+    bool copied = source.value != INVALID_HANDLE_VALUE &&
+                  target.value != INVALID_HANDLE_VALUE;
+    std::vector<unsigned char> buffer(64 * 1024);
+    while (copied) {
+      DWORD read = 0, written = 0;
+      if (!ReadFile(source.value, buffer.data(),
+                    static_cast<DWORD>(buffer.size()), &read, nullptr)) {
+        copied = false;
+      } else if (read == 0) {
+        break;
+      } else if (!WriteFile(target.value, buffer.data(), read, &written,
+                            nullptr) ||
+                 written != read) {
+        copied = false;
+      }
+    }
+    if (!copied)
+      throw FileFailure{
+          "This destination has additional file streams that could not be "
+          "kept, so it was not replaced. Choose another filename."};
+  }
 }
 // Renames the staging file over the destination through the staging handle.
 bool RenameOver(HANDLE stage, const std::wstring& path, bool posix) {
@@ -997,11 +1037,11 @@ std::shared_ptr<ExportWriter> OpenExport(const std::wstring& path,
         do {
           // A download mark belongs to the file being replaced, and every
           // browser download has one. The replacement gets its own mark at
-          // commit. Any other stream holds data this export would destroy.
+          // commit. Any other stream (a sync tool's or another program's
+          // metadata) is copied onto the replacement before it is published.
           if (std::wstring(stream.cStreamName) != L"::$DATA" &&
               _wcsicmp(stream.cStreamName, kZoneStream) != 0)
-            throw FileFailure{
-                "This destination has additional file streams. Choose another filename."};
+            writer->streams.emplace_back(stream.cStreamName);
         } while (FindNextStreamW(streams.value, &stream));
         if (GetLastError() != ERROR_HANDLE_EOF)
           throw FileFailure{"The destination's file streams could not be inspected."};
@@ -1075,6 +1115,7 @@ void CommitExport(
     throw FileFailure{"The selected destination could not be fully saved."};
   if (mark.value_or(DownloadMarksAllowed()))
     MarkDownloaded(writer.stage.value, writer.staging, probe);
+  KeepStreams(writer);
   if (writer.replacing &&
       !SetFileInformationByHandle(writer.stage.value, FileBasicInfo,
                                   &writer.metadata, sizeof(writer.metadata)))
