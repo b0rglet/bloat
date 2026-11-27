@@ -475,12 +475,14 @@ class _AttachmentViewState extends State<AttachmentView> {
     } catch (error) {
       if (mounted && generation == _contentGeneration) {
         setState(
-          () => _error = fileFailureMessage(
-            error,
-            choice == 'copy'
-                ? 'Could not copy the image. Try again.'
-                : 'Could not save the image. Try again.',
-          ),
+          () => _error = error is ChatFailure
+              ? error.message
+              : fileFailureMessage(
+                  error,
+                  choice == 'copy'
+                      ? 'Could not copy the image. Try again.'
+                      : 'Could not save the image. Try again.',
+                ),
         );
       }
     } finally {
@@ -531,13 +533,23 @@ class _AttachmentViewState extends State<AttachmentView> {
     } else {
       child = const Center(child: BloatActivityIndicator());
     }
+    final sticker = SizedBox(
+      width: _stickerSize,
+      height: _stickerSize,
+      child: Align(alignment: Alignment.centerLeft, child: child),
+    );
+    // A displayed sticker reports its menu's Save and Copy below it, as an
+    // image row does. Without an image, the retry button carries the error.
+    final feedback = image == null ? null : _feedback(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: SizedBox(
-        width: _stickerSize,
-        height: _stickerSize,
-        child: Align(alignment: Alignment.centerLeft, child: child),
-      ),
+      child: feedback == null
+          ? sticker
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [sticker, feedback],
+            ),
     );
   }
 

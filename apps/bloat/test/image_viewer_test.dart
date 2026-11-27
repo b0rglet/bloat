@@ -31,7 +31,7 @@ class _Desktop extends DesktopServices {
   }
 
   final saved = <(String, Uint8List, int?)>[];
-  Object? beginSaveError;
+  Object? saveError, beginSaveError;
   final beganSaves = <String>[];
   @override
   bool get filesAvailable => true;
@@ -41,6 +41,7 @@ class _Desktop extends DesktopServices {
     Uint8List bytes, {
     int? viewId,
   }) async {
+    if (saveError case final error?) throw error;
     saved.add((name, bytes, viewId));
     return true;
   }
@@ -250,6 +251,109 @@ void main() {
       expect(find.byType(ImageViewer), findsNothing);
     },
   );
+
+  Future<void> settlePreview(WidgetTester tester) async {
+    // ImageDescriptor.encoded completes on the engine's real async clock.
+    for (var i = 0; i < 100 && find.byType(Image).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> chooseFromMenu(WidgetTester tester, String action) async {
+    await tester.tap(find.byType(Image), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(action));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a sticker reports its menu Save and Copy below it', (
+    tester,
+  ) async {
+    final desktop = _Desktop()
+      ..saveError = PlatformException(
+        code: 'attachment',
+        message: _streamsReason,
+      );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: AttachmentView(
+            sticker: true,
+            desktop: desktop,
+            status: SendStatus.sent,
+            attachment: Attachment(
+              name: 'Sticker.png',
+              mime: 'image/png',
+              size: bytes.length,
+              image: true,
+              encrypted: false,
+            ),
+            load: () async => bytes,
+          ),
+        ),
+      ),
+    );
+    await settlePreview(tester);
+    await chooseFromMenu(tester, 'Save image…');
+    expect(find.text(_streamsReason), findsOneWidget);
+    expect(find.textContaining('Try again'), findsNothing);
+    expect(desktop.saved, isEmpty);
+    // An unknown failure keeps the generic text.
+    desktop.saveError = StateError('unavailable');
+    await chooseFromMenu(tester, 'Save image…');
+    expect(find.text('Could not save the image. Try again.'), findsOneWidget);
+    desktop.saveError = null;
+    await chooseFromMenu(tester, 'Save image…');
+    expect(find.text('Image saved.'), findsOneWidget);
+    expect(find.textContaining('Could not save'), findsNothing);
+    expect(desktop.saved.single.$1, 'Sticker.png');
+    await chooseFromMenu(tester, 'Copy image');
+    expect(find.text('Image copied.'), findsOneWidget);
+    expect(desktop.copied, same(bytes));
+    expect(find.byType(ImageViewer), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a large sticker reports a failed menu Save below it', (
+    tester,
+  ) async {
+    final desktop = _Desktop()
+      ..beginSaveError = const DesktopException(
+        DesktopErrorCode.failed,
+        _markReason,
+      );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: AttachmentView(
+            sticker: true,
+            desktop: desktop,
+            status: SendStatus.sent,
+            attachment: const Attachment(
+              name: 'Sticker.png',
+              mime: 'image/png',
+              size: 17 * 1024 * 1024,
+              image: true,
+              encrypted: false,
+            ),
+            loadThumbnail: () async => bytes,
+            load: () async => throw StateError('original must not load'),
+            stream: () => Stream.value(Uint8List(1)),
+          ),
+        ),
+      ),
+    );
+    await settlePreview(tester);
+    await chooseFromMenu(tester, 'Save image…');
+    expect(desktop.beganSaves, ['Sticker.png']);
+    expect(find.text(_markReason), findsOneWidget);
+    expect(find.textContaining('Try again'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('zoom controls respect bounds and zooming out clears pan', (
     tester,
