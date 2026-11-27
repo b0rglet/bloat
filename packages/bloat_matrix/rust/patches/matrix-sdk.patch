@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,156 @@
 +# Private room-cache publication ordering patch
 +
 +The local echo snapshot also omits requests with a persisted cancellation
@@ -126,6 +126,38 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +A focused-event cache can request context from the homeserver when the local
 +lookup fails. The receipt filter excludes non-thread relations to the root from
 +thread unread counts. Explicit thread replies still advance those counts.
++
++Disk back-pagination in the room and thread caches publishes its timeline
++diffs from `load_more_events_backwards`, while that function still holds the
++cache's state write guard. Upstream published them later, from
++`conclude_backwards_pagination_from_disk`, after the guard was released, the
++same race the sync path fix above removes.
++
++Upload progress for a streamed attachment takes its total from the size the
++protected chunk store recorded when the upload was sealed
++(`Media::chunked_media_size`). Buffered media still uses the length of its
++content in the media store.
++
++When a streamed upload cannot read its protected chunks (a missing chunk or a
++decode failure), `upload_chunked_media` returns that local error instead of
++the failed HTTP request it causes. It is not retried as a network failure; the
++send queue treats it as unrecoverable and marks the request wedged with that
++reason, as the buffered path does for missing content. A reader that stops
++only because the HTTP body was dropped still follows the HTTP retry policy.
++
++A reaction, edit or reference whose target is a cached thread root, which has
++no `m.thread` relation itself, is also routed to that thread's cache, so an
++open thread timeline sees relations on its root.
++
++Receipts in a sync event are grouped per receipt rather than by the scope of
++the first receipt under each event, so one event can carry both room and
++thread receipts. With the SQLite store, the signed-in user's own unthreaded
++`m.read` and `m.read.private` receipts are also projected onto threads:
++`aggregator::project_unthreaded_receipts` asks matrix-sdk-sqlite's
++`thread_positions_at_room_receipt` (`receipt_projection.rs`) for the last
++reply or root at or before the receipt in stored room order, for each thread
++in the sync update or with unread messages, and adds a thread receipt on that
++event. A room-wide read therefore clears the thread replies it covers.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -4480,7 +4512,12 @@ diff -ruN a/src/event_cache/caches/event_focused/mod.rs b/src/event_cache/caches
 diff -ruN a/src/event_cache/caches/mod.rs b/src/event_cache/caches/mod.rs
 --- a/src/event_cache/caches/mod.rs
 +++ b/src/event_cache/caches/mod.rs
-@@ -358,6 +358,14 @@
+@@ -1,3 +1,4 @@
++// Modified for Bloat from matrix-sdk 0.19.1. See BLOAT-PATCH.md.
+ // Copyright 2026 The Matrix.org Foundation C.I.C.
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -358,6 +359,14 @@
                  .await?
              };
  
