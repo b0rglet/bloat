@@ -227,6 +227,16 @@ Future<void> main() async {
         );
       }
       final failedStores = Directory('$root/accounts');
+      if (Platform.isWindows) {
+        // A store Windows still holds open is removed in the background,
+        // retried after 1, 2, 4 and 8 seconds, so that the sharing violation
+        // cannot stall or replace the sign-in error (as in remediation_test).
+        final waited = Stopwatch()..start();
+        while ((await failedStores.list().toList()).isNotEmpty &&
+            waited.elapsed < const Duration(seconds: 20)) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
       expect(
         await failedStores.list().toList(),
         isEmpty,

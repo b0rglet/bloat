@@ -151,7 +151,8 @@ void main() {
         }
         final intent = await root
             .list(recursive: true)
-            .where((p) => p.path.endsWith('/logout.intent.v1'))
+            // Windows lists paths with '\'; compare the name alone.
+            .where((p) => p.uri.pathSegments.last == 'logout.intent.v1')
             .single;
         expect(await File(intent.path).readAsString(), 'pending\n');
         expect(await vault.read(), isNotNull);
