@@ -6,11 +6,20 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/features/media/attachment_view.dart';
 import 'package:bloat/features/media/image_viewer.dart';
 import 'package:bloat/platform/desktop_services.dart';
+import 'package:desktop_services/desktop_services.dart'
+    show DesktopErrorCode, DesktopException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/glass_finders.dart';
+
+const _streamsReason =
+    'This destination has additional file streams that could not be kept, '
+    'so it was not replaced. Choose another filename.';
+const _markReason =
+    'The file could not be marked as downloaded from the Internet, '
+    'so it was not saved. Choose another folder.';
 
 class _Desktop extends DesktopServices {
   bool fileAccessAvailable = true;
@@ -78,11 +87,18 @@ void main() {
       );
       await tester.tap(find.text('Save…'));
       await tester.pumpAndSettle();
+      // A failure without a reason keeps the safe generic text.
       expect(
         find.text('Could not save the attachment. Try again.'),
         findsOneWidget,
       );
       expect(find.textContaining('Could not load'), findsNothing);
+      desktop.save = () async =>
+          throw PlatformException(code: 'attachment', message: _streamsReason);
+      await tester.tap(find.text('Save…'));
+      await tester.pumpAndSettle();
+      expect(find.text(_streamsReason), findsOneWidget);
+      expect(find.textContaining('Try again'), findsNothing);
       desktop.save = () async => false;
       await tester.tap(find.text('Save…'));
       await tester.pumpAndSettle();
@@ -204,6 +220,33 @@ void main() {
       },
     );
   }
+
+  testWidgets('stream save failures show the platform reason', (tester) async {
+    final desktop = _Desktop();
+    desktop.destination.commitError = const DesktopException(
+      DesktopErrorCode.failed,
+      _markReason,
+    );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: AttachmentView(
+          attachment: _file,
+          status: SendStatus.sent,
+          desktop: desktop,
+          load: () async => throw StateError('legacy load must not run'),
+          stream: () => Stream.value(Uint8List(100)),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Save…'));
+    await tester.pumpAndSettle();
+    expect(find.text(_markReason), findsOneWidget);
+    expect(find.textContaining('Try again'), findsNothing);
+    expect(find.text('Attachment saved.'), findsNothing);
+    expect(desktop.destination.commits, 1);
+    expect(desktop.destination.cancels, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'a save finishing after attachment replacement has no stale feedback',
