@@ -1,12 +1,12 @@
 # macOS verification of the review branch
 
-Review baseline `dcadb2555d62baeb1afb25cc8ca43fd611ea1ff5`. The branch includes `master` through `47eee780734f61efeae6ea4a7e904feb2147335c`. Baseline app reproductions used a separate checkout of that master revision. The reviewed implementation is `4b9cf6bb2a8a325786224efe2e9c849b5327bae6`.
+Review baseline `dcadb2555d62baeb1afb25cc8ca43fd611ea1ff5`. The branch includes `master` through `47eee780734f61efeae6ea4a7e904feb2147335c`. Baseline app reproductions used a separate checkout of that master revision. The reviewed implementation is `d470185d96737b35bdf250f0369efe807c8337a8`.
 
 | Tracker status | Count |
 | --- | ---: |
-| fixed | 98 |
+| fixed | 99 |
 | invalid | 3 |
-| open | 42 |
+| open | 41 |
 
 | Verification method | Count |
 | --- | ---: |
@@ -14,11 +14,10 @@ Review baseline `dcadb2555d62baeb1afb25cc8ca43fd611ea1ff5`. The branch includes 
 | Fix by inspection | 12 |
 | Hardening | 11 |
 | Host handoff | 20 |
-| In verification | 1 |
 | Open | 2 |
 | Partly addressed or unconfirmed | 6 |
 | Previously fixed | 1 |
-| Regression exercised | 62 |
+| Regression exercised | 63 |
 | Regression test passed | 6 |
 | Withdrawn | 3 |
 
@@ -55,9 +54,19 @@ The [timeline lag fixture](repro-timeline-lag.patch) exercises F017 and F037 thr
 
 ### Native release verification
 
-**Review checkpoint.** Both macOS targets and all three iOS targets matched independent source builds. The four Windows and Linux entries in `packages/bloat_matrix/dnix.lock` still come from master at `47eee780`. The updated Windows and Linux libraries and the complete nine-target lock are pending under F128. A release build on either desktop may report a hash mismatch at this revision.
+Release `a2e67f22a359`. The Apple checks compiled again in fresh source and target directories. The Windows and Linux checks ran Nix with `--rebuild`. All nine binary headers matched their target, including the Apple device and simulator build platforms, and all ten public C ABI functions were exported. Each independently built library was then hashed against the final [native lock](../packages/bloat_matrix/dnix.lock).
 
-Windows reviewers can run `dart tool/test_windows_native.dart` now. Linux reviewers can run `dart tool/test_linux_native.dart --nix` now. Both commands run from the repository root and exercise native desktop services independently of the Matrix release lock. Use the subsequent verified-lock commit for packaged Bloat and Matrix-backed acceptance tests.
+| Target | SHA-256 of the verified library |
+| --- | --- |
+| `aarch64-apple-darwin` | `4f0ef88f057450188e351b4670877cf57f598c1f55b045e3dbd89f784fc50fbd` |
+| `aarch64-apple-ios-sim` | `a565cc6d34a1a63e2afb3d1f570fb8cde98e26e44a1dd8c8d01fa3ae302b6b99` |
+| `aarch64-apple-ios` | `8f43fb244eef1533ca56ac071c26736f5d0dc3bd7a28527113aa190bb9cdcdbd` |
+| `aarch64-pc-windows-msvc` | `08df1257b7adc5d189da2e5e5c5570e35f179ca55422a16c7f90ff19f09968f8` |
+| `aarch64-unknown-linux-gnu` | `b3d2af22f1d431dc410359360b4c3a90c1d773860196c8a0a4916322046905f4` |
+| `x86_64-apple-darwin` | `1aae1979521a0f51c534c1fa63fbd6156b90e274102246a5c1e42de7fdda4230` |
+| `x86_64-apple-ios` | `e610baf321d16b718fd1334bd4d85d6c78c74be63529b0382f088e2859fef76d` |
+| `x86_64-pc-windows-msvc` | `65ac9d485e6fe4831b0223df5ae9131211ca353bec590955cc3a1166a23c5bcb` |
+| `x86_64-unknown-linux-gnu` | `5dd4f16900de988fdc386bda3516fc4a71f57ff10d2933f0900f0e9ebf449b3e` |
 
 ## Findings
 
@@ -190,7 +199,7 @@ Windows reviewers can run `dart tool/test_windows_native.dart` now. Linux review
 | F125 | [tantivy directory sync is a no-op on Windows](../packages/bloat_matrix/rust/vendor/matrix-sdk-search/BLOAT-PATCH.md#L25) | fixed · Documentation corrected | The SDK search patch notes distinguish directory durability on Unix and the Windows no-op. The citation concerned a documentation guarantee. Windows power-loss durability has not been established. |
 | F126 | [verify_native may not recompile on Apple targets](../packages/bloat_matrix/tool/native_build.dart#L261) | invalid · Withdrawn | The Apple builder creates a new temporary Cargo source and target directory for each invocation. Release logs for separate Apple invocations show compilation in distinct directories, so the verification path does not just reread the previous dylib. |
 | F127 | [Rows written by an earlier build that the SDK cannot read back still break loads and indexing](../packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs#L427) | fixed · Hardening | The stored timeline envelope now preserves the raw event value across decoding. The derived search reader handles earlier incompatible rows independently of new writes. The Rust retained-history and batch-read regression fixtures passed. |
-| F128 | [Native lock entries are stale for seven targets after the F002 fix](../packages/bloat_matrix/dnix.lock#L1) | open · In verification | The original review lock changed two Windows entries after the native patch. Both macOS targets and all three iOS targets now match independent builds of the combined source. The four Linux and Windows entries at this checkpoint are inherited from master at 47eee780. Reference builds and independent hash checks for those two CPUs on each OS are pending. See Native release verification above for host tests that can run immediately. |
+| F128 | [Native lock entries are stale for seven targets after the F002 fix](../packages/bloat_matrix/dnix.lock#L1) | fixed · Regression exercised | The original review lock changed two Windows entries after the SDK patch and left seven entries untouched. Rebuilt all nine target libraries from the combined source and updated release a2e67f22a359. Independent source builds and SHA-256 comparison against the final lock passed for every target. The Windows and Linux artifacts were cross-built on Apple Silicon. Application runtime checks on those desktops remain with their host reviewers. |
 | F129 | [A crafted formatted body overflows the stack in the SDK's HTML sanitizer and kills the app](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/event_item/content/message.rs#L55) | open · Hardening | SDK timeline and notification rendering now check a markup complexity budget before sanitization. Regular rich-message regression tests ran. A stack-overflow input was not run. |
 | F130 | [A crafted formatted body makes the SDK's HTML sanitizer run for tens of seconds](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/event_item/content/message.rs#L55) | open · Hardening | The same pre-sanitization guard limits synchronous sanitizer work on long or complex formatting. No adversarial timing measurement was made, so the original timing claim is not independently verified. |
 | F131 | [Formatted-body HTML is parsed on the UI thread with no budget on the parse](../apps/bloat/lib/features/timeline/message_text.dart#L430) | fixed · Hardening | Flutter now guards rich markup before parsing on the UI isolate. Ordinary formatted-message tests exercise the renderer. No worst-case frame time is claimed. |

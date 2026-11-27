@@ -45,7 +45,7 @@
     }
   },
   "review": {
-    "reviewed_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+    "reviewed_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
     "date": "2026-11-26",
     "host": "Apple Silicon macOS 27.2.1 with an iPhone 18 Pro simulator running iOS 27.0. The prior Windows review is preserved in previous_review.",
     "where_lines": "where gives current source locations relative to where_commit. When code was removed the reference points to its replacement or the adjacent line. The earlier locations and verification are retained in review_branch_where and review_branch_verification.",
@@ -54,7 +54,7 @@
       "Second pass at 245c100: independent re-check of every first-pass finding, and first review of the update 76b4944..245c100, the vendored SDK patch deltas, tooling, tests and documentation.",
       "Third pass at the verification commit: every entry F001 to F128 was re-checked by a reviewer told to refute it; the result is in \"verification\". Entries from F129 on were found during that pass and have been checked once, unless their evidence says reproduced.",
       "Merge re-check at bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1: master commit 72600da801025e24319c7e0b4adf20316d77e4b1 was merged into the review branch. The 15 entries whose code it touched were re-checked against the merged tree (their \"verification.commit\" is the merge) and the commit itself was reviewed, which added 1 entry. The commit fixed no tracked finding. Every other entry keeps its earlier verification; its line numbers still hold because the merge did not change those files. On the merged tree dart analyze, the app tests (1,537) and the bloat_matrix Dart tests passed on Windows; the merge changed no Rust or native build input, so those checks were not repeated.",
-      "Apple Silicon review of all 143 findings, source 4b9cf6bb2a8a325786224efe2e9c849b5327bae6. See macos-verification.md for the host, reproduction methods, checks and outstanding work."
+      "Apple Silicon review of all 143 findings, source d470185d96737b35bdf250f0369efe807c8337a8. See macos-verification.md for the host, reproduction methods, checks and outstanding work."
     ],
     "not_covered": [
       "Execution of Bloat, its installer and the desktop services on native Windows or Linux.",
@@ -74,12 +74,12 @@
     },
     "latest_verification": {
       "date": "2026-11-26",
-      "source_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "source_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "host": "Apple Silicon macOS 27.2.1",
       "notes": "macos-verification.md",
       "counts": {
-        "fixed": 98,
-        "open": 42,
+        "fixed": 99,
+        "open": 41,
         "invalid": 3
       }
     }
@@ -111,7 +111,7 @@
       "evidence": "reproduced",
       "evidence_note": "Timed twice in the Dart VM with the regex source copied verbatim; not timed in a Flutter release build. Ordinary long messages were fast.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Previously fixed",
@@ -130,7 +130,7 @@
         "apps/bloat/test/matrix_links_test.dart:11",
         "apps/bloat/test/formatted_messages_test.dart:444"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -163,7 +163,7 @@
       "evidence": "reproduced",
       "evidence_note": "Write failure reproduced by an earlier reviewer against the real patched store with a throwaway Rust test: the batch returned 'recursion limit exceeded' and the ordinary neighbour was not stored; the same batch without the event stored fine. Parser limits confirmed with serde_json 1.0.154 and the build's feature set (default, raw_value, std). Third pass, by reading only: the exact limit (the 128th level fails), the surrogate class (ignore_escape versus parse_unicode_escape), the megolm decryption parse and the sync processor (an event reaches the store without push-rule evaluation only when its typed parse fails). The sync-level consequences are from reading the SDK; relay by a homeserver was not tested.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Hardening",
@@ -182,7 +182,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-common/src/deserialized_responses.rs:878",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:654"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -215,7 +215,7 @@
       "evidence": "read",
       "evidence_note": "Traced end to end including the vendored SDK, twice independently. Not run. No test covers it; fake backends do not model the SDK clearing the flag.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -233,7 +233,7 @@
         "packages/bloat_matrix/rust/src/api/read_state.rs:190",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/mod.rs:955"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -266,7 +266,7 @@
       "evidence": "read",
       "evidence_note": "Traced twice independently. No test covers Remove with a pending revocation.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -284,7 +284,7 @@
         "apps/bloat/lib/core/native_account_opening.dart:167",
         "packages/bloat_matrix/rust/src/api/session.rs:650"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -317,7 +317,7 @@
       "evidence": "read",
       "evidence_note": "Traced twice independently including the vendored send queue. No Rust test calls update_thread_name_send.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -335,7 +335,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/send_queue/mod.rs:735",
         "apps/bloat/lib/features/threads/thread_name_widgets.dart:247"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -367,7 +367,7 @@
       "evidence": "read",
       "evidence_note": "Dart and all three native paths read, twice independently. Which applications publish both flavours was not checked. iOS is unaffected: the paste override is installed only when file services are available.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -385,7 +385,7 @@
         "packages/desktop_services/windows/windows_files.cpp:687",
         "packages/desktop_services/linux/linux_files.cpp:647"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -415,7 +415,7 @@
       "evidence": "read",
       "evidence_note": "No Zone.Identifier, IAttachmentExecute or quarantine code exists in the repository. macOS is sandboxed and is expected to quarantine files the app creates (not checked at runtime); Linux has no equivalent. An existing native test forbids overwriting a destination that has an alternate stream (windows_services_native_test.cpp:227), so a fix that writes Zone.Identifier must account for that rule.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -438,7 +438,7 @@
         "packages/bloat_matrix/rust/src/api/media.rs:285",
         "packages/desktop_services/windows/test/windows_services_native_test.cpp:227"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -467,7 +467,7 @@
       "evidence": "reproduced",
       "evidence_note": "A standalone probe replayed the same Win32 call, SetFileInformationByHandle(FileRenameInfoEx) with FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS on the staging handle while the destination handle stays open: it succeeds on NTFS (re-run in the third pass with the code's access and share modes) and failed with error 87 on the WSL share (9P) for every flag combination, while the classic FileRenameInfo worked there when the destination was not held open. exFAT, FAT and SMB were not available to test. Only the rename was replayed: OpenExport, which runs before CommitExport, also enumerates streams and compares DACLs and may refuse first with a different message on some shares, so the end-to-end result on 9P is not established.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -489,7 +489,7 @@
         "packages/desktop_services/windows/test/windows_services_native_test.cpp:147",
         "apps/bloat/lib/features/media/attachment_view.dart:297"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -520,7 +520,7 @@
       "evidence": "read",
       "evidence_note": "Dart and Rust paths read by two reviewers. Not exercised against a server. No test covers a restricted room.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "partly-fixed",
         "method": "Regression exercised",
@@ -536,7 +536,7 @@
         "packages/bloat_matrix/rust/src/api/conversation_tools.rs:158",
         "packages/bloat_matrix/rust/src/api/conversation_tools.rs:209"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -566,7 +566,7 @@
       "evidence": "reproduced",
       "evidence_note": "A throwaway widget test with a picker that stays open across a frame left the avatar unset on the macOS, Windows and Linux variants. The existing test passes only because its mocked picker resolves before the first rebuild. iOS does not build the button.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -582,7 +582,7 @@
         "apps/bloat/lib/features/account/profile_settings.dart:153",
         "apps/bloat/lib/features/account/account_panel.dart:440"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -612,7 +612,7 @@
       "evidence": "read",
       "evidence_note": "Predates the update (carried over from the old inline switcher). The existing shortcut test only types 'Conversation' and 'no such room'.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -628,7 +628,7 @@
         "apps/bloat/lib/features/rooms/room_switcher.dart:132",
         "apps/bloat/lib/app/desktop_shell.dart:140"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -655,7 +655,7 @@
       "evidence": "read",
       "evidence_note": "Regression introduced in 76b4944..245c100; the old name now appears only in this predicate. No test covers a tap while Settings is open.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -670,7 +670,7 @@
         "apps/bloat/lib/app/bloat_app.dart:130",
         "apps/bloat/lib/app/bloat_app.dart:399"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -701,7 +701,7 @@
       "evidence": "read",
       "evidence_note": "Full path read again in the third pass (bloat_app restore, AccountNavigation, mobile_spaces, mobile_shell, spaces_rail). Nothing run; no test found for this state.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -719,7 +719,7 @@
         "apps/bloat/lib/core/account_navigation.dart:103",
         "apps/bloat/lib/app/mobile_shell.dart:739"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -750,7 +750,7 @@
       "evidence": "reproduced",
       "evidence_note": "The SQL step was reproduced with the real migration file against system SQLite by one reviewer; the trigger and query were read again by a second. The Tantivy delete step is by reading only.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -766,7 +766,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:374",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:412"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -799,7 +799,7 @@
       "evidence": "read",
       "evidence_note": "Chain read from SDK to adapter to Dart by two reviewers. The only progress assertion in tooling uses the buffered path the app does not use.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -817,7 +817,7 @@
         "packages/bloat_matrix/rust/src/api/media.rs:290",
         "apps/bloat/lib/features/media/attachment_view.dart:706"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -850,7 +850,7 @@
       "evidence": "read",
       "evidence_note": "Third pass, whole path read: chat_controller.dart backendForMessage and _threadMessages, polls.rs end_poll, message_actions.rs message_target, threads.rs open_thread_timeline (Thread focus unless opened at an event), Timeline::send, the patched early return, aggregator.rs routing, the room task's focus check and init_with_thread_root. Not run against a server.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -868,7 +868,7 @@
         "packages/bloat_matrix/rust/src/api/polls.rs:173",
         "apps/bloat/lib/core/chat_controller.dart:308"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -899,7 +899,7 @@
       "evidence": "read",
       "evidence_note": "Third pass: read the subscribe-then-build order in builder.rs, the Lagged branch, replace_with_initial_remote_events, should_add_event_item for each focus and the 32-slot room channel. The overflow was not reproduced.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -915,7 +915,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/builder.rs:183",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/controller/mod.rs:753"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -947,7 +947,7 @@
       "evidence": "read",
       "evidence_note": "Third pass: read start_from_local, paginate_local, fetch_local_page, load_page's forward end and the adapter's load_newer; compared with the upstream fetch_thread_forwards path. Not run; the only test in that file exercises Room mode.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -964,7 +964,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/local_context.rs:305",
         "packages/bloat_matrix/rust/src/api/session.rs:577"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -995,7 +995,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer read the patch and Tantivy 0.26.2. Not reproduced; merge duration not measured.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Fix by inspection",
@@ -1010,7 +1010,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store.rs:543",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:355"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1039,7 +1039,7 @@
       "evidence": "read",
       "evidence_note": "Read by three reviewers across both passes; unchanged by the update.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -1056,7 +1056,7 @@
         "apps/bloat/lib/app/desktop_shell.dart:531",
         "apps/bloat/lib/app/settings_panel.dart:217"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1086,7 +1086,7 @@
       "evidence": "read",
       "evidence_note": "CMake target list read and all tests grepped for the symbols by one reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -1109,7 +1109,7 @@
         "apps/bloat/lib/core/native_account_opening.dart:529",
         "packages/desktop_services/windows/test/CMakeLists.txt:26"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1138,7 +1138,7 @@
       "evidence": "read",
       "evidence_note": "Third pass enumerated the 37 method names in WindowsDesktopServices::Impl::Call against every messenger.Call in windows_runner_native_test.cpp. The earlier figure of 28 counted the post-dispose capabilities call and the event channel's listen/cancel as covered handlers. The Dart tests of the plugin mock the channel, and validate_windows.dart never starts Bloat, so nothing else reaches these handlers.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -1160,7 +1160,7 @@
         "packages/desktop_services/windows/desktop_services_windows.cpp:182",
         "packages/desktop_services/windows/desktop_services_windows.cpp:205"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1190,7 +1190,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer. macOS has an automated pasteboard round trip; Linux covers it only in a manual mode.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -1213,7 +1213,7 @@
         "packages/desktop_services/windows/desktop_services_windows.cpp:62",
         "packages/desktop_services/windows/test/windows_services_native_test.cpp:441"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1244,7 +1244,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; whether the loopback fixtures outside check.sh cover every type was not checked. The two codecs were compared field by field in this review and agree at 245c100.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression test passed",
@@ -1260,7 +1260,7 @@
         "packages/bloat_matrix/rust/src/wire.rs:341",
         "packages/bloat_matrix/test/native_transport_test.dart:37"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1292,7 +1292,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. Save is desktop only. Cancel removes the staging object.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Hardening",
@@ -1310,7 +1310,7 @@
         "packages/bloat_matrix/rust/src/api/media.rs:59",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/media_store/chunked.rs:84"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1341,7 +1341,7 @@
       "evidence": "read",
       "evidence_note": "Inbox logic read three times, including the guards (addressed to us, joined sender, tracked device, 600 s expiry). The third pass also read VerificationMachine::insert_request in the pinned matrix-sdk-crypto 0.19.1 (registry copy, not vendored), which limits one sender to one live request. Not exercised.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Hardening",
@@ -1357,7 +1357,7 @@
         "packages/bloat_matrix/rust/src/api/verification_inbox.rs:290",
         "packages/bloat_matrix/rust/src/api/verification_inbox.rs:259"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1389,7 +1389,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. A unit test pins classification by relation alone (thread_names.rs:481).",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression test passed",
@@ -1406,7 +1406,7 @@
         "packages/bloat_matrix/rust/src/api/notifications.rs:26",
         "packages/bloat_matrix/rust/src/api/thread_names.rs:481"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1439,7 +1439,7 @@
       "evidence": "read",
       "evidence_note": "Code facts confirmed twice; the cross-client effect depends on the Matrix spec and other clients and was not tested. A Rust test pins /read_markers with no thread scope.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "inconclusive",
         "method": "Partly addressed or unconfirmed",
@@ -1457,7 +1457,7 @@
         "packages/bloat_matrix/rust/src/api/threads.rs:87",
         "packages/bloat_matrix/rust/src/api/session/read_state_tests.rs:244"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1488,7 +1488,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. Not exercised against a rate-limiting server.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -1504,7 +1504,7 @@
         "packages/bloat_matrix/rust/src/api/session.rs:721",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/send_queue/mod.rs:1076"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1537,7 +1537,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; reachable only from the message menu, not the member list.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Fix by inspection",
@@ -1555,7 +1555,7 @@
         "apps/bloat/lib/features/timeline/message_actions.dart:269",
         "apps/bloat/lib/features/account/user_verification.dart:338"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -1586,7 +1586,7 @@
       "evidence": "read",
       "evidence_note": "Bypass read by two reviewers; the race was not exercised. Experimental setting only.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Fix by inspection",
@@ -1602,7 +1602,7 @@
         "packages/bloat_matrix/rust/src/api/session.rs:709",
         "packages/bloat_matrix/rust/src/api/session.rs:779"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1635,7 +1635,7 @@
       "evidence": "read",
       "evidence_note": "Re-read independently in the third pass, including matrix_sdk::sync::State (the state section, not timeline state events) and the Dart controller (one stream per room and root). Request counts are derived from the code, not measured. Experimental setting only.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -1653,7 +1653,7 @@
         "packages/bloat_matrix/rust/src/api/thread_names.rs:176",
         "apps/bloat/lib/core/thread_names.dart:68"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1686,7 +1686,7 @@
       "evidence": "read",
       "evidence_note": "First-pass reviewer only; not independently re-checked before the third pass. Experimental setting only.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -1704,7 +1704,7 @@
         "packages/bloat_matrix/rust/src/api/thread_names.rs:297",
         "apps/bloat/lib/features/threads/thread_name_widgets.dart:163"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1738,7 +1738,7 @@
       "evidence": "read",
       "evidence_note": "Read by two reviewers and by the lead. The packagers' fixture-marker scan does not cover these names. Whether the SDK's OAuth layer separately refuses non-HTTPS issuer endpoints was not checked.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "inconclusive",
         "method": "Partly addressed or unconfirmed",
@@ -1756,7 +1756,7 @@
         "packages/bloat_matrix/rust/src/api/session.rs:328",
         "packages/bloat_matrix/rust/src/api/types.rs:39"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1790,7 +1790,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; dialog rendering not checked.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -1808,7 +1808,7 @@
         "packages/desktop_services/windows/windows_files.cpp:77",
         "apps/bloat/lib/features/media/attachment_view.dart:192"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -1839,7 +1839,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer read all call sites. No test covers a present-but-unreadable key.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -1855,7 +1855,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:347",
         "packages/bloat_matrix/rust/src/api/search.rs:154"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1885,7 +1885,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; needs lag plus a store error, not reproduced.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -1900,7 +1900,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/tasks.rs:173",
         "packages/bloat_matrix/rust/src/api/timeline_cache.rs:95"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1931,7 +1931,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; looks deliberate for offline use.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "partly-fixed",
         "method": "Regression exercised",
@@ -1947,7 +1947,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/event_cache/caches/event_focused/local.rs:19",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/local_context.rs:152"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -1978,7 +1978,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; the window has no await point and was not reproduced.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Fix by inspection",
@@ -1994,7 +1994,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/event_cache/caches/room/pagination.rs:306",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/event_cache/caches/thread/pagination.rs:102"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2025,7 +2025,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2041,7 +2041,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/media/chunked.rs:351",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/send_queue/mod.rs:1056"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2071,7 +2071,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; upstream's buffered path has the same non-atomic enqueue.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2086,7 +2086,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/send_queue/upload.rs:276",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/send_queue/mod.rs:1862"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2116,7 +2116,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; marked latent.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2131,7 +2131,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:374",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/room/mod.rs:3819"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2161,7 +2161,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; growth not measured.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2176,7 +2176,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search_merge_policy.rs:49",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search_merge_policy.rs:21"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2209,7 +2209,7 @@
       "evidence": "traced",
       "evidence_note": "Third pass read the Rust fallback, the timeline's one-time anchor and the Dart caller (read_coordinator.dart _roomRequest, read_state.dart _initialProgress). The per-call recomputation is as described; reaching it needs the no-anchor precondition plus a second call inside the echo window, which was not reproduced. Only an ignored loopback test calls advance_read_state without a marker, once.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "inconclusive",
         "method": "Partly addressed or unconfirmed",
@@ -2227,7 +2227,7 @@
         "apps/bloat/lib/core/read_coordinator.dart:376",
         "apps/bloat/lib/core/read_state.dart:446"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2260,7 +2260,7 @@
       "evidence": "read",
       "evidence_note": "First-pass reviewer only; the transport's own cleanup calls close_timeline for the subscription after the job ends, which may cover this.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "refuted",
         "method": "Withdrawn",
@@ -2279,7 +2279,7 @@
         "packages/bloat_matrix/rust/src/api/session.rs:422",
         "packages/bloat_matrix/rust/src/api/session.rs:586"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2312,7 +2312,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; downgraded from P2 because a second entry point is needed.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2330,7 +2330,7 @@
         "apps/bloat/lib/core/chat_controller.dart:2667",
         "apps/bloat/lib/core/chat_controller.dart:562"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -2362,7 +2362,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. Retaining the intent after a failed revocation is documented design (docs/development.md) and pinned by account_lifecycle_test.dart; the defect is the contradictory message and the lack of a way to withdraw the intent.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2379,7 +2379,7 @@
         "apps/bloat/lib/core/native_account_opening.dart:166",
         "packages/bloat_matrix/rust/src/api/session.rs:656"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2412,7 +2412,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; whether the body holds the hidden text depends on the sending client.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2430,7 +2430,7 @@
         "apps/bloat/lib/features/search/cached_search_dialog.dart:1382",
         "packages/bloat_matrix/rust/src/api/notifications.rs:34"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2461,7 +2461,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. Buttons need the required power level and the write is compare-and-set.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2477,7 +2477,7 @@
         "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:301",
         "apps/bloat/lib/features/rooms/conversation_tools_dialog.dart:261"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -2507,7 +2507,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; likelihood low. The sign-out intent marker is already written, so the next launch runs pending-logout recovery.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -2530,7 +2530,7 @@
         "packages/bloat_matrix/rust/src/api/session.rs:660",
         "apps/bloat/lib/app/bloat_app.dart:1225"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2563,7 +2563,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. No test covers a remote leave with pending thread reads.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "partly-fixed",
         "method": "Regression exercised",
@@ -2580,7 +2580,7 @@
         "apps/bloat/lib/core/read_coordinator.dart:434",
         "packages/bloat_matrix/rust/src/api/session.rs:926"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -2612,7 +2612,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. The 1 s throttle is deliberate and tested; the concern is trigger scope and cost.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2629,7 +2629,7 @@
         "apps/bloat/lib/core/thread_overview.dart:157",
         "packages/bloat_matrix/rust/src/api/threads.rs:59"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2660,7 +2660,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; needs external damage to OS credential storage.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2676,7 +2676,7 @@
         "apps/bloat/lib/platform/account_registry.dart:361",
         "apps/bloat/lib/platform/account_registry.dart:341"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2707,7 +2707,7 @@
       "evidence": "read",
       "evidence_note": "Read through _finishQuitCleanup, NotificationRouter.remove/_publishScopes/attach/resumeAfterQuit and QuitCoordinator.finishCleanup. Reopen after a committed quit is sent only by the macOS and Linux runners, so Windows and iOS cannot reach it. Likelihood is low: the removal throws only when a native scope update is actually attempted and fails. Not run.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2725,7 +2725,7 @@
         "apps/bloat/lib/core/notification_router.dart:139",
         "apps/bloat/lib/core/notification_router.dart:360"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2757,7 +2757,7 @@
       "evidence": "read",
       "evidence_note": "Gap confirmed twice; exploitability not verified (bytes are capped at 1 MiB and come from the thumbnail endpoint).",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Hardening",
@@ -2774,7 +2774,7 @@
         "apps/bloat/lib/features/media/attachment_view.dart:316",
         "packages/bloat_matrix/rust/src/api/rooms.rs:224"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -2806,7 +2806,7 @@
       "evidence": "read",
       "evidence_note": "Checked against Flutter 3.50.1 painting/image_provider.dart (ResizeImagePolicy.exact) and matrix-sdk-base 0.19.1 MediaThumbnailSettings::new (Method::Scale); not rendered. Which thumbnail size a given homeserver returns was not checked.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2823,7 +2823,7 @@
         "packages/bloat_matrix/rust/src/api/rooms.rs:219",
         "packages/bloat_matrix/rust/src/api/rooms.rs:165"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2854,7 +2854,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; hardening, the join confirmation is always shown.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2870,7 +2870,7 @@
         "apps/bloat/lib/features/rooms/message_link_dialog.dart:156",
         "apps/bloat/lib/core/chat_controller.dart:1905"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -2901,7 +2901,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; request volume not measured.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2917,7 +2917,7 @@
         "packages/bloat_matrix/rust/src/api/security.rs:43",
         "packages/bloat_matrix/rust/src/api/account_profile.rs:221"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2946,7 +2946,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer reproduced the output shape with a scratch probe; editor rendering not tested.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -2961,7 +2961,7 @@
         "apps/bloat/lib/core/history_export.dart:84",
         "packages/bloat_matrix/rust/src/api/history.rs:221"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -2992,7 +2992,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; the visible effect was not verified against a server.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3008,7 +3008,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/room/mod.rs:227",
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/room/mod.rs:2112"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3040,7 +3040,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3057,7 +3057,7 @@
         "apps/bloat/lib/features/threads/thread_name_widgets.dart:283",
         "apps/bloat/lib/features/threads/thread_sidebar.dart:80"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3086,7 +3086,7 @@
       "evidence": "read",
       "evidence_note": "Widget configuration read, then followed through Flutter 3.50.1 editable_text.dart (_inferAutocorrect), cupertino_ui 1.1.7 text_field.dart and the iOS FlutterTextInputPlugin.mm to see how the flag reaches UIKit. Keyboard behaviour not checked on a device.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3102,7 +3102,7 @@
         "apps/bloat/lib/app/native_fields.dart:287",
         "apps/bloat/lib/app/native_fields.dart:192"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3132,7 +3132,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer. Only the mobile thread header passes a thread root.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3150,7 +3150,7 @@
         "apps/bloat/lib/app/mobile_shell.dart:505",
         "packages/bloat_matrix/rust/src/api/search.rs:35"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3180,7 +3180,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; Keychain survival across uninstall is platform behaviour, not tested on a device.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "inconclusive",
         "method": "Open",
@@ -3198,7 +3198,7 @@
         "apps/bloat/lib/platform/account_registry.dart:341",
         "packages/bloat_matrix/rust/src/api/client_setup.rs:12"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3226,7 +3226,7 @@
       "evidence": "read",
       "evidence_note": "Code facts confirmed by three reviewers; the effect depends on the gateway payload. Push delivery is unvalidated per docs/ios-todo.md.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Fix by inspection",
@@ -3242,7 +3242,7 @@
         "packages/bloat_matrix/rust/src/api/notifications.rs:434",
         "apps/bloat/ios/Runner/AppDelegate.swift:173"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3270,7 +3270,7 @@
       "evidence": "read",
       "evidence_note": "Three reviewers across both passes; unchanged by the update.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "partly-fixed",
         "method": "Regression exercised",
@@ -3286,7 +3286,7 @@
         "apps/bloat/lib/core/mobile_push.dart:135",
         "apps/bloat/lib/core/mobile_push.dart:191"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3315,7 +3315,7 @@
       "evidence": "read",
       "evidence_note": "Checked against the Flutter 3.50.1 sources: NavigatorState._updatePages treats a popping entry as a phantom (canUpdateFrom requires willBePresent) and creates a new route for the same page key; ModalRoute ignores pointers on the exiting route and its barrier, so the page below takes taps; Element._retakeInactiveElement moves the keyed subtree and BuildOwner.finalizeTree reports the old parent in debug. Not run; the existing tests pumpAndSettle after Back.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3332,7 +3332,7 @@
         "apps/bloat/lib/app/mobile_shell.dart:396",
         "apps/bloat/lib/app/mobile_settings.dart:204"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3360,7 +3360,7 @@
       "evidence": "read",
       "evidence_note": "Three reviewers. A design choice consistent with Windows and Linux, which launch the default browser.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "inconclusive",
         "method": "Partly addressed or unconfirmed",
@@ -3375,7 +3375,7 @@
         "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift:622",
         "packages/desktop_services/ios/desktop_services/Sources/desktop_services/MobileServicesPlugin.swift:146"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3405,7 +3405,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; latency not measured. Publication is atomic and an unchanged value skips the write. A native test counts on at least two publications per post.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -3428,7 +3428,7 @@
         "packages/desktop_services/windows/windows_store.cpp:327",
         "packages/desktop_services/windows/test/windows_runner_native_test.cpp:231"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3458,7 +3458,7 @@
       "evidence": "read",
       "evidence_note": "Three reviewers across both passes. Secondary launches forward and exit first. Whether 'latest copy wins' is intended is a design question.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -3481,7 +3481,7 @@
         "apps/bloat/windows/runner/main.cpp:63",
         "apps/bloat/lib/platform/secure_app_storage.dart:28"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3511,7 +3511,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. The installer tests cover only a transient failure.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -3534,7 +3534,7 @@
         "packages/desktop_services/windows/windows_shell.cpp:330",
         "apps/bloat/windows/runner/startup_host.cpp:57"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3563,7 +3563,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. The one-at-a-time ordering is documented for Linux; tests pin it on both platforms.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -3579,7 +3579,7 @@
         "packages/desktop_services/linux/linux_files.cpp:513",
         "packages/desktop_services/windows/file_operation_queue.h:26"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3611,7 +3611,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads; needs a homeserver that allows such names.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3629,7 +3629,7 @@
         "apps/bloat/lib/platform/desktop_services.dart:351",
         "packages/bloat_matrix/rust/src/api/notifications.rs:158"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3657,7 +3657,7 @@
       "evidence": "traced",
       "evidence_note": "Code path read in three passes; not run. Whether NSOpenPanel, a Finder drag or the pasteboard hands a FIFO URL to the sandboxed app, and whether the sandbox lets it be opened, was not checked, so the hang is likely but unconfirmed.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3673,7 +3673,7 @@
         "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopFiles.swift:91",
         "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopFiles.swift:12"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3703,7 +3703,7 @@
       "evidence": "read",
       "evidence_note": "Plugin and Dart paths read. The scroll case was checked against the Flutter 3.50.1 macOS embedder (FlutterCompositor.mm, PresentPlatformViews removes obsolete mutator views) and agrees with the comment in DesktopCredentialsView.swift; the timeline is a SliverList with the default cache extent. Nothing was run on macOS. packages/desktop_services/test/native_media.swift pins dispose-on-detach.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3721,7 +3721,7 @@
         "packages/desktop_services/lib/src/media_player.dart:83",
         "packages/desktop_services/test/native_media.swift:121"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3749,7 +3749,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads. Windows keeps the same pairs inside the DPAPI vault; Linux does not persist them.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3765,7 +3765,7 @@
         "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift:548",
         "packages/desktop_services/macos/desktop_services/Sources/desktop_services/NotificationGate.swift:152"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3796,7 +3796,7 @@
       "evidence": "read",
       "evidence_note": "Absence confirmed by grep, twice.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -3814,7 +3814,7 @@
         "apps/bloat/lib/core/workspace.dart:284",
         "packages/desktop_services/linux/linux_files.cpp:442"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3844,7 +3844,7 @@
       "evidence": "read",
       "evidence_note": "Two independent reads.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -3861,7 +3861,7 @@
         "packages/desktop_services/linux/instance_lease.cc:43",
         "apps/bloat/windows/runner/main.cpp:107"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3890,7 +3890,7 @@
       "evidence": "read",
       "evidence_note": "Code path read twice; which filesystems lack both is not verified.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -3906,7 +3906,7 @@
         "packages/desktop_services/linux/linux_files.cpp:369",
         "packages/desktop_services/linux/linux_files.cpp:296"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3935,7 +3935,7 @@
       "evidence": "read",
       "evidence_note": "Three reviewers across both passes.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -3951,7 +3951,7 @@
         "tool/linux/uninstall.sh:43",
         "tool/package_linux.dart:220"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -3979,7 +3979,7 @@
       "evidence": "reproduced",
       "evidence_note": "Two hook builds during this review each left a 93 MB wsl-* directory; the main checkout held eight more. No test covers cleanup.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -3999,7 +3999,7 @@
         "packages/bloat_matrix/tool/native_build.dart:246",
         "packages/bloat_matrix/tool/native_build.dart:258"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4028,7 +4028,7 @@
       "evidence": "reproduced",
       "evidence_note": "One reviewer reproduced it with a scratch probe driving the repo's job wrapper. The path is the developer's own.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -4049,7 +4049,7 @@
         "tool/lib/windows_job.dart:410",
         "tool/lib/managed_process.dart:222"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4076,7 +4076,7 @@
       "evidence": "reproduced",
       "evidence_note": "Two independent reads against archive 4.0.9 in the pub cache: ArchiveFile.lastModTime is a late field that defaults to DateTime.now(), and ZipEncoder.add converts it with DateTime.fromMillisecondsSinceEpoch (local time) unless encode() is given 'modified'. Third pass ran a scratch Dart script against the repository's package config that builds entries the way createWindowsPackage does and encodes them twice three seconds apart: the SHA-256 hashes differed, and were identical once lastModTime and 'modified' were pinned. The real packager was not run.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4096,7 +4096,7 @@
         "tool/package_windows.dart:396",
         "tool/package_windows.dart:412"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4129,7 +4129,7 @@
       "evidence": "read",
       "evidence_note": "Flags read twice; the Nix semantics are from its documentation and were not run. A WSL build test pins the flag.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4147,7 +4147,7 @@
         "packages/bloat_matrix/tool/update_native_lock.dart:21",
         "packages/bloat_matrix/flake.nix:3"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4180,7 +4180,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer. Dart's recursive delete of <support>/idle-probe/.. and <support>/idle-probe/../accounts was run on Windows in a scratch directory (again in the third pass): both delete outside the probe folder. Not run on macOS or Linux, and no probe was launched. The host tools always generate a random run ID.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Hardening",
@@ -4198,7 +4198,7 @@
         "apps/bloat/integration_test/local_matrix_test.dart:73",
         "apps/bloat/integration_test/browser_login_test.dart:57"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -4228,7 +4228,7 @@
       "evidence": "traced",
       "evidence_note": "One reviewer, rated plausible. The umask call, its inheritance by the build child and the absence of any mode change in the packaging path were read. Not built on a Mac: whether Xcode's products come out 0700/0600 under umask 077 is unconfirmed, and products left by an earlier bare flutter build keep their modes.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4245,7 +4245,7 @@
         "tool/lib/tool_runtime.dart:230",
         "tool/package_alpha.dart:248"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4276,7 +4276,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer. The script, the scheme and the finalizer were read; tool/run.sh's own comment calls Xcode post-action failures advisory. How often the post-action fails and whether a stale seal blocks launch were not verified (nothing was run on a Mac).",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4294,7 +4294,7 @@
         "tool/run.sh:13",
         "docs/releases.md:40"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4324,7 +4324,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; hardening.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4341,7 +4341,7 @@
         "apps/bloat/macos/Runner/Release.entitlements:11",
         "tool/test_release_signing.dart:147"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4373,7 +4373,7 @@
       "evidence": "traced",
       "evidence_note": "One reviewer. The signal list, the setsid wrapper and the close-on-exec lock were read. Not exercised: that the detached children survive a terminal hangup is inferred.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4391,7 +4391,7 @@
         "tool/desktop_build.dart:13",
         "tool/run.sh:25"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4422,7 +4422,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer, rated plausible.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "inconclusive",
         "method": "Open",
@@ -4439,7 +4439,7 @@
         "tool/lib/managed_process.dart:412",
         "tool/lib/managed_process.dart:299"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4469,7 +4469,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; not run on such a host.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4485,7 +4485,7 @@
         "tool/lib/managed_process.dart:433",
         "tool/lib/tool_runtime.dart:113"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4515,7 +4515,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4532,7 +4532,7 @@
         "tool/alpha_install.dart:27",
         "tool/test_release_signing.dart:553"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4563,7 +4563,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; the browser cross-origin variant was not verified.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4580,7 +4580,7 @@
         "tool/matrix_server.dart:120",
         "tool/matrix_fixture.dart:257"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4612,7 +4612,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; no test covers the tool.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -4630,7 +4630,7 @@
         "tool/matrix_server.dart:68",
         "tool/lib/tool_runtime.dart:284"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4661,7 +4661,7 @@
       "evidence": "read",
       "evidence_note": "Two reviewers. Fixture namespaces never equal the real one, so real credentials are not overwritten.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "inconclusive",
         "method": "Partly addressed or unconfirmed",
@@ -4679,7 +4679,7 @@
         "apps/bloat/integration_test/notification_acceptance_test.dart:36",
         "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopServicesPlugin.swift:472"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4707,7 +4707,7 @@
       "evidence": "traced",
       "evidence_note": "One reviewer read the Dart path in full. secret-tool's exit statuses (1 for no value, including a dismissed unlock prompt; 2 for errors) come from recollection of libsecret's source and were not run; no Linux host was available.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -4722,7 +4722,7 @@
         "tool/lib/fixture_keychain.dart:208",
         "tool/matrix_server.dart:136"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4752,7 +4752,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Fix by inspection",
@@ -4769,7 +4769,7 @@
         "apps/bloat/lib/dev/alpha_upgrade_probe.dart:226",
         "apps/bloat/lib/dev/growth_workload.dart:415"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4802,7 +4802,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; cargo's exit status for an empty filter is from general knowledge.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Fix by inspection",
@@ -4820,7 +4820,7 @@
         "tool/test_fixture_credentials.dart:120",
         "tool/fixture_credentials.dart:33"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4850,7 +4850,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer read both sides.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Fix by inspection",
@@ -4867,7 +4867,7 @@
         "tool/notification_acceptance.dart:278",
         "tool/lib/desktop_acceptance.dart:249"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4894,7 +4894,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer, rated plausible; no Linux host.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -4909,7 +4909,7 @@
         "apps/bloat/integration_test/linux_locked_keyring_test.dart:20",
         "tool/linux_private_session.dart:232"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4940,7 +4940,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "inconclusive",
         "method": "Partly addressed or unconfirmed",
@@ -4958,7 +4958,7 @@
         "apps/bloat/integration_test/performance_test.dart:32",
         "apps/bloat/test_driver/performance.dart:74"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -4988,7 +4988,7 @@
       "evidence": "reproduced",
       "evidence_note": "Failed once on this Windows host while fifteen reviewers and other suites were running; passed 3 of 3 alone.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Fix by inspection",
@@ -5004,7 +5004,7 @@
         "tool/test_build_tools.dart:120",
         "tool/test_build_tools.dart:242"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5038,7 +5038,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer read both scripts.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5056,7 +5056,7 @@
         "apps/bloat/test/desktop_shell_test.dart:94",
         "packages/bloat_matrix/rust/src/api/session/tests.rs:793"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5084,7 +5084,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer. Third pass: native_build_test.dart has no link case, so the skipped cases are the only tests of rejectLink. A scratch Dart probe on this Windows host showed Link.createSync succeeds here for file and directory targets and that typeSync and listSync with followLinks: false report symlinks and junctions as links, so the cases could run on a host with Developer Mode and the directory case could use a junction on any host. Git-tracked symlinks are separately rejected by the index-mode check on every host.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -5105,7 +5105,7 @@
         "packages/bloat_matrix/tool/native_build.dart:249",
         "packages/bloat_matrix/tool/native_build.dart:62"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5135,7 +5135,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer, rated plausible; not observed in this review's runs.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "refuted",
         "method": "Withdrawn",
@@ -5152,7 +5152,7 @@
         "apps/bloat/test/image_viewer_test.dart:110",
         "apps/bloat/test/media_test.dart:704"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -5181,7 +5181,7 @@
       "evidence": "reproduced",
       "evidence_note": "Third pass: a standalone Dart script mirroring the test's un-awaited writes and the sorted awaited reads read the first input (dnix.json) short once in 3000 rounds on this Windows host under load. The test itself was not run and no failure of it has been observed.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Fix by inspection",
@@ -5196,7 +5196,7 @@
         "packages/bloat_matrix/test/native_build_test.dart:78",
         "packages/bloat_matrix/tool/native_build.dart:318"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5227,7 +5227,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression test passed",
@@ -5244,7 +5244,7 @@
         "packages/bloat_matrix/lib/src/ffi/transport.dart:78",
         "packages/bloat_matrix/lib/src/ffi/transport.dart:103"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5272,7 +5272,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression test passed",
@@ -5292,7 +5292,7 @@
         "apps/bloat/test/session_vault_test.dart:294",
         "apps/bloat/lib/platform/secure_app_storage.dart:28"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5323,7 +5323,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer, confirmed against the code.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5341,7 +5341,7 @@
         "apps/bloat/lib/platform/desktop_services.dart:143",
         "packages/desktop_services/linux/desktop_services_plugin.cc:630"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5372,7 +5372,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer plus the lead.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5395,7 +5395,7 @@
         "apps/bloat/lib/app/bloat_app.dart:521",
         "apps/bloat/windows/runner/flutter_window.cpp:153"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5423,7 +5423,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer plus the lead.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5443,7 +5443,7 @@
         "docs/windows-support.md:193",
         "tool/cross_windows_native.dart:141"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5474,7 +5474,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; the count of ten was observed when the native tests were run here.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5497,7 +5497,7 @@
         "tool/validate_windows.dart:79",
         "docs/windows-support.md:277"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5528,7 +5528,7 @@
       "evidence": "read",
       "evidence_note": "Compared the guide with the two dated review records at HEAD; no code is involved. A search of every Markdown file finds no link to windows-review-20261121.md or windows-review-20261122.md outside those two files.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5551,7 +5551,7 @@
         "docs/windows-review-20261121.md:36",
         "docs/windows-review-20261122.md:118"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5585,7 +5585,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; consistent with the lead's field-by-field codec comparison.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5603,7 +5603,7 @@
         "packages/bloat_matrix/rust/src/wire.rs:98",
         "packages/bloat_matrix/rust/src/ffi.rs:1198"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5634,7 +5634,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5657,7 +5657,7 @@
         "tool/matrix_fixture.dart:229",
         "tool/fixture_credentials.dart:33"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5686,7 +5686,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5701,7 +5701,7 @@
         "docs/development.md:1188",
         "tool/matrix_process_tests.dart:17"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5730,7 +5730,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5746,7 +5746,7 @@
         "packages/desktop_services/macos/desktop_services/Sources/desktop_services/DesktopWindowMaterial.swift:25",
         "apps/bloat/lib/platform/macos_app_windows.dart:139"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5779,7 +5779,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer. No library source imports Material.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5796,7 +5796,7 @@
         "packages/glass/README.md:61",
         "packages/glass/pubspec.yaml:12"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5828,7 +5828,7 @@
       "evidence": "read",
       "evidence_note": "Read the assessment, both linking passages and docs/README.md at HEAD. A search of every Markdown file finds exactly those two inbound links.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5846,7 +5846,7 @@
         "docs/desktop-services-assessment.md:25",
         "docs/desktop-services-assessment.md:132"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5878,7 +5878,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5894,7 +5894,7 @@
         "docs/native-ffi.md:476",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-search/BLOAT-PATCH.md:1"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5927,7 +5927,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5944,7 +5944,7 @@
         "apps/bloat/lib/platform/secure_app_storage.dart:34",
         "pubspec.yaml:9"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -5972,7 +5972,7 @@
       "evidence": "read",
       "evidence_note": "Read the pinned SDK's Linux embedder outside the repository: fvm/versions/3.50.1/engine/src/flutter/shell/platform/linux/fl_engine.cc:808-815 sets custom_task_runners.ui_task_runner to the platform runner for FL_UI_THREAD_POLICY_DEFAULT, and no file in this repository calls fl_dart_project_set_ui_thread_policy. Nothing was run.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -5987,7 +5987,7 @@
         "docs/linux-support.md:17",
         ".fvmrc:2"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6018,7 +6018,7 @@
       "evidence": "read",
       "evidence_note": "Three reviewers across both passes.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -6036,7 +6036,7 @@
         "tool/linux/install.sh:1",
         "docs/linux-support.md:201"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6066,7 +6066,7 @@
       "evidence": "read",
       "evidence_note": "Three reviewers across both passes. packages/desktop_services/README.md describes it correctly.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -6088,7 +6088,7 @@
         "packages/desktop_services/windows/windows_files.cpp:860",
         "packages/desktop_services/windows/windows_files.cpp:934"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6116,7 +6116,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer, from the Tantivy source in the cargo registry.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -6137,7 +6137,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-search/src/encrypted/encrypted_dir.rs:621",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-search/src/encrypted/encrypted_dir.rs:498"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6165,7 +6165,7 @@
       "evidence": "read",
       "evidence_note": "Refuted on the second pass: dnix-apple-build copies sources into a fresh temporary directory, builds with its own target directory and deletes it, and buildVerified(rebuild: true) skips the Dart cache, so verification always compiles in full. Evidence came from the pinned dnix checkout in the local pub cache.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "refuted",
         "method": "Withdrawn",
@@ -6182,7 +6182,7 @@
         "packages/bloat_matrix/tool/native_build.dart:333",
         "packages/bloat_matrix/tool/verify_native.dart:23"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6213,7 +6213,7 @@
       "evidence": "read",
       "evidence_note": "Follow-on found while fixing F002; the read failure of an unreadable stored event was observed in a throwaway test (find_event returned 'recursion limit exceeded'). Third pass, by reading: Update::Clear keeps events rows, the catch-up batch order, and the depth window the pre-fix build could write. Whether any real store holds such a row is unknown.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Hardening",
@@ -6229,7 +6229,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/event_cache/caches/room/state.rs:158",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store.rs:1344"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6261,15 +6261,15 @@
       "evidence": "read",
       "evidence_note": "Follows from the documented rule that shared Rust input changes require every target to be rebuilt and verified. Third pass: read native_build.dart, wsl_build.dart, update_native_lock.dart and the build hook, and compared the working-tree lock with HEAD: only the two Windows hashes changed, and both differ from their previous values.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
-        "verdict": "inconclusive",
-        "method": "In verification",
-        "note": "The original review lock changed two Windows entries after the native patch. Both macOS targets and all three iOS targets now match independent builds of the combined source. The four Linux and Windows entries at this checkpoint are inherited from master at 47eee780. Reference builds and independent hash checks for those two CPUs on each OS are pending. See Native release verification above for host tests that can run immediately."
+        "verdict": "fixed",
+        "method": "Regression exercised",
+        "note": "The original review lock changed two Windows entries after the SDK patch and left seven entries untouched. Rebuilt all nine target libraries from the combined source and updated release a2e67f22a359. Independent source builds and SHA-256 comparison against the final lock passed for every target. The Windows and Linux artifacts were cross-built on Apple Silicon. Application runtime checks on those desktops remain with their host reviewers."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "The original review lock changed two Windows entries after the native patch. Both macOS targets and all three iOS targets now match independent builds of the combined source. The four Linux and Windows entries at this checkpoint are inherited from master at 47eee780. Reference builds and independent hash checks for those two CPUs on each OS are pending. See Native release verification above for host tests that can run immediately.",
+      "status": "fixed",
+      "fixed_in": "d470185d96737b35bdf250f0369efe807c8337a8",
+      "resolution": "The original review lock changed two Windows entries after the SDK patch and left seven entries untouched. Rebuilt all nine target libraries from the combined source and updated release a2e67f22a359. Independent source builds and SHA-256 comparison against the final lock passed for every target. The Windows and Linux artifacts were cross-built on Apple Silicon. Application runtime checks on those desktops remain with their host reviewers.",
       "updated": "2026-11-26",
       "separate_windows_review": {
         "commit": "3f09a541a1295948573682774df9ad2a996f4974",
@@ -6285,7 +6285,7 @@
         "packages/bloat_matrix/tool/wsl_build.dart:32",
         "packages/bloat_matrix/tool/native_build.dart:346"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6317,7 +6317,7 @@
       "evidence": "reproduced",
       "evidence_note": "Reproduced at the sanitizer level only: a standalone release-mode program calling ruma-html 0.9.0 (parse, sanitize_with compat + remove_reply_fallback, to_string) on a 2 MiB thread aborts with 'has overflowed its stack' for 20,000 nested <i>, and completes for 5,000. A debug build overflows earlier (about 3,000 nested <b>). Not run through the app or against a homeserver. Upstream SDK behaviour, not part of the Bloat patches.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Hardening",
@@ -6334,7 +6334,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/notification_client.rs:1174",
         "packages/bloat_matrix/rust/src/ffi.rs:64"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6364,7 +6364,7 @@
       "evidence": "reproduced",
       "evidence_note": "Timed with the same standalone release-mode program as F129: 1,000 pairs 0.95 s, 2,000 pairs 3.3 s, 3,000 pairs 10.4 s, 5,200 pairs 40.8 s; an ordinary 60 KB body takes 29 ms. Not run through the app.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Hardening",
@@ -6379,7 +6379,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/timeline/event_item/content/message.rs:54",
         "packages/bloat_matrix/rust/src/api/presentation.rs:322"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6409,7 +6409,7 @@
       "evidence": "traced",
       "evidence_note": "The Dart parse cost was measured with a standalone script by one reviewer (2.2 s at 64k, 1.8 s at 48k, 0.7 s at 16k). That the SDK sanitizer emits such a body is from reading ruma-html, not run. Found during the third pass.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Hardening",
@@ -6424,7 +6424,7 @@
         "apps/bloat/lib/features/timeline/message_text.dart:425",
         "packages/bloat_matrix/rust/src/api/presentation.rs:322"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6455,7 +6455,7 @@
       "evidence": "reproduced",
       "evidence_note": "Reproduced twice. (1) A standalone program against ruma-common 0.20.2: FlattenedJson::from_raw panics for a 130-level event and for 1e999. (2) A throwaway Rust test through the real SDK: client.sync_once() against the project test fixture, with one 130-level org.example.custom event added to the room timeline, panicked on a Tokio worker at flattened_json.rs:22 (\"recursion limit exceeded\"), and panicked identically on the second attempt. Not run through the Dart app or a real homeserver; the pagination path is from reading. The panicking code is upstream, in the cargo registry outside the repository.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Hardening",
@@ -6471,7 +6471,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/room/mod.rs:617",
         "packages/bloat_matrix/rust/src/ffi.rs:1357"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6502,7 +6502,7 @@
       "evidence": "traced",
       "evidence_note": "One reviewer, by reading only; found during the third pass. Not reproduced. Upstream SDK behaviour.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Hardening",
@@ -6518,7 +6518,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/latest_events/latest_event/mod.rs:279",
         "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/state_store.rs:1873"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6549,7 +6549,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer, by reading; found during the third pass. Not exercised.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -6565,7 +6565,7 @@
         "packages/bloat_matrix/rust/vendor/matrix-sdk/src/send_queue/mod.rs:1638",
         "apps/bloat/lib/core/thread_names.dart:122"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6595,7 +6595,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer, by reading; found during the third pass.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -6610,7 +6610,7 @@
         "packages/bloat_matrix/rust/src/api/thread_names.rs:297",
         "apps/bloat/lib/features/threads/thread_name_widgets.dart:163"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6640,7 +6640,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer, by reading; found during the third pass. Not run. Interacts with F007: a fix that writes Zone.Identifier must exempt that stream here.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -6662,7 +6662,7 @@
         "apps/bloat/lib/features/media/attachment_view.dart:436",
         "apps/bloat/lib/features/search/history_export_dialog.dart:143"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
@@ -6689,7 +6689,7 @@
       "evidence": "traced",
       "evidence_note": "One reviewer, unverified: checking it needs the live clipboard. This is the arithmetic F023 records as untested.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "not-rechecked",
         "method": "Host handoff",
@@ -6709,7 +6709,7 @@
         "packages/desktop_services/windows/windows_files.cpp:264",
         "packages/desktop_services/windows/windows_files.cpp:426"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6738,7 +6738,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; found during the third pass.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression test passed",
@@ -6759,7 +6759,7 @@
         "packages/desktop_services/windows/test/CMakeLists.txt:22",
         "tool/validate_windows.dart:85"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6787,7 +6787,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; found during the third pass.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Fix by inspection",
@@ -6807,7 +6807,7 @@
         "tool/local_matrix_probe.dart:386",
         "docs/development.md:1357"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6834,7 +6834,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; found during the third pass.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Documentation corrected",
@@ -6849,7 +6849,7 @@
         "docs/development.md:148",
         ".fvmrc:1"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6878,7 +6878,7 @@
       "evidence": "read",
       "evidence_note": "One reviewer; found during the third pass.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression exercised",
@@ -6892,7 +6892,7 @@
       "review_branch_where": [
         "tool/check.sh:51"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6920,7 +6920,7 @@
       "evidence": "reproduced",
       "evidence_note": "Failed once in a full app-suite run on this Windows host while two native library builds were running (the accounts directory still held one store); passed 3 of 3 alone and in the other full runs.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fix-unverified",
         "method": "Fix by inspection",
@@ -6940,7 +6940,7 @@
         "apps/bloat/test/remediation_test.dart:89",
         "apps/bloat/lib/core/native_account_opening.dart:511"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "522b3ff1c60d746c01f6888854cc49bc22f3c4cd",
         "date": "2026-11-25",
@@ -6973,7 +6973,7 @@
       "evidence": "read",
       "evidence_note": "Searched apps/bloat/test and apps/bloat/integration_test for onForward, canForwardMessage and the Forward menu label: only image_viewer_test.dart (stub callback on a bare AttachmentView) and conversation_tools_test.dart (message menu through MessageActions) match. media_revision_test.dart opens the image menu inside a ConversationView but with a backend that cannot forward, and asserts only Copy and Save. The wiring itself traced correctly today for main-pane rows, thread-pane rows and a thread root that came from the parent pane. Tests were not run. Introduced by 72600da, which added the callback and its only caller.",
       "verification": {
-        "commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+        "commit": "d470185d96737b35bdf250f0369efe807c8337a8",
         "date": "2026-11-26",
         "verdict": "fixed",
         "method": "Regression test passed",
@@ -6990,7 +6990,7 @@
         "apps/bloat/lib/core/chat_controller.dart:315",
         "apps/bloat/test/image_viewer_test.dart:129"
       ],
-      "where_commit": "4b9cf6bb2a8a325786224efe2e9c849b5327bae6",
+      "where_commit": "d470185d96737b35bdf250f0369efe807c8337a8",
       "review_branch_verification": {
         "commit": "bc149a68a7cf1d6acbcd1a4aaa792312ec5426e1",
         "date": "2026-11-25",
