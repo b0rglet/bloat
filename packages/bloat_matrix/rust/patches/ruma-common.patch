@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,11 @@
 +# Fallible push-rule evaluation
 +
 +The source is ruma-common 0.20.2. The Cargo archive SHA-256 is
@@ -10,7 +10,9 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +A raw Matrix event may exceed the JSON representation used by the push-rule
 +evaluator. Returning no matching rule for that event allows the rest of sync
 +to finish. Ordinary evaluation and the existing public constructor retain their
-+interfaces.
++interfaces. The `events_serde_json_cannot_build_match_no_rule` test passes
++events nested beyond serde_json's recursion limit or holding `1e999` through
++`get_match` and `get_actions`.
 diff -ruN a/src/push/condition/flattened_json.rs b/src/push/condition/flattened_json.rs
 --- a/src/push/condition/flattened_json.rs
 +++ b/src/push/condition/flattened_json.rs
@@ -40,37 +42,64 @@ diff -ruN a/src/push.rs b/src/push.rs
  //! Common types for the [push notifications module][push].
  //!
  //! [push]: https://spec.matrix.org/v1.19/client-server-api/#push-notifications
-@@ -326,8 +327,18 @@
+@@ -326,7 +327,8 @@
          event: &Raw<T>,
          context: &PushConditionRoomCtx,
      ) -> Option<AnyPushRuleRef<'_>> {
 -        let event = FlattenedJson::from_raw(event);
 +        // Raw events can carry JSON outside the push evaluator’s supported range.
-+        self.match_flattened(FlattenedJson::try_from_raw(event), context)
-+            .await
-+    }
++        let event = FlattenedJson::try_from_raw(event).ok()?;
  
-+    async fn match_flattened(
-+        &self,
-+        event: serde_json::Result<FlattenedJson>,
-+        context: &PushConditionRoomCtx,
-+    ) -> Option<AnyPushRuleRef<'_>> {
-+        let event = event.ok()?;
-+
          if event.get_str("sender").is_some_and(|sender| sender == context.user_id) {
              // no need to look at the rules if the event was by the user themselves
-             return None;
-@@ -1782,6 +1793,13 @@
-                 ],
-             },
-         ]);
-+
-+        let unavailable = serde_json::Error::io(std::io::ErrorKind::InvalidData.into());
-+        assert!(
-+            set.match_flattened(Err(unavailable), &CONTEXT_PUBLIC_ROOM)
-+                .await
-+                .is_none()
-+        );
+@@ -1879,6 +1881,50 @@
+         );
+     }
  
-         let message = serde_json::from_str::<Raw<JsonValue>>(
-             r#"{
++    // A room member can send an event that serde_json keeps as raw JSON but
++    // cannot build as a value: nested deeper than its recursion limit, or
++    // holding a number such as 1e999. Evaluating it must not panic, and it
++    // matches no rule, not even one without conditions.
++    #[apply(test!)]
++    async fn events_serde_json_cannot_build_match_no_rule() {
++        let mut set = Ruleset::server_default(user_id!("@jj:server.name"));
++        set.override_.insert(ConditionalPushRule {
++            actions: vec![Action::Notify],
++            default: false,
++            enabled: true,
++            rule_id: "every.event".into(),
++            conditions: vec![],
++        });
++        let message = |extra: &str| {
++            Raw::<JsonValue>::from_json(
++                RawJsonValue::from_string(format!(
++                    r#"{{"type":"m.room.message","sender":"@rantanplan:server.name","content":{{"msgtype":"m.text","body":"Hello"{extra}}}}}"#
++                ))
++                .unwrap(),
++            )
++        };
++
++        let readable = message(r#","n":1e3,"x":{"a":{}}"#);
++        assert_eq!(
++            set.get_match(&readable, &CONTEXT_PUBLIC_ROOM).await.map(|rule| rule.rule_id()),
++            Some("every.event")
++        );
++
++        let nested = format!("{}{{}}{}", r#"{"a":"#.repeat(200), "}".repeat(200));
++        for (case, extra) in
++            [("nested", format!(r#","x":{nested}"#)), ("1e999", r#","n":1e999"#.to_owned())]
++        {
++            let event = message(&extra);
++            assert!(serde_json::to_value(&event).is_err(), "{case}");
++            assert_eq!(
++                set.get_match(&event, &CONTEXT_PUBLIC_ROOM).await.map(|rule| rule.rule_id()),
++                None,
++                "{case}"
++            );
++            assert!(set.get_actions(&event, &CONTEXT_PUBLIC_ROOM).await.is_empty(), "{case}");
++        }
++    }
++
+     #[apply(test!)]
+     async fn intentional_mentions_apply() {
+         let set = Ruleset::server_default(user_id!("@jolly_jumper:server.name"));

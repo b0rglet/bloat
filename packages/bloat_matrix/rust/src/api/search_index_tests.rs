@@ -382,6 +382,55 @@ async fn thread_scope_is_applied_before_result_pagination() {
     assert!(!page.has_more);
 }
 
+// The backlog makes a search publish a progress batch during catch-up, so a
+// rejected request that offers nothing to its sink did no index work.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn thread_search_rejects_missing_room_and_invalid_root_before_catch_up() {
+    let fixture = Fixture::new(30, 40);
+    let directory = tempfile::tempdir().unwrap();
+    let client = client(&fixture, directory.path(), true).await;
+    seed(&client, 1200).await;
+    let session = ChatSession::from_client(client).await.unwrap();
+    for (scope, root, message) in [
+        (None, "$scoped-root", "Thread search requires a room."),
+        (None, "not-an-event-id", "Thread search requires a room."),
+        (Some(room()), "not-an-event-id", "Invalid thread root."),
+        (Some(room()), "", "Invalid thread root."),
+    ] {
+        let (sink, offered) = crate::ffi::refusing_sink();
+        let error = session
+            .search_cached_messages(
+                "commonneedle".into(),
+                scope.map(|id| id.to_string()),
+                false,
+                Some(root.into()),
+                sink,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (error.kind, error.message.as_str(), error.retryable),
+            (CoreErrorKind::InvalidInput, message, false),
+            "{root:?}"
+        );
+        assert!(!offered.is_cancelled(), "{root:?} published a batch");
+    }
+    // The same backlog does publish progress for a valid thread request.
+    let (sink, offered) = crate::ffi::refusing_sink();
+    session
+        .search_cached_messages(
+            "commonneedle".into(),
+            Some(room().to_string()),
+            false,
+            Some("$scoped-root".into()),
+            sink,
+        )
+        .await
+        .unwrap();
+    assert!(offered.is_cancelled());
+    session.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn threads_malformed_edits_redactions_and_disk_only_decryption_are_indexed() {
     let fixture = Fixture::new(30, 40);

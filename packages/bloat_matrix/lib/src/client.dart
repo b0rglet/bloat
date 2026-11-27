@@ -301,7 +301,7 @@ class ChatSession extends NativeHandle {
 
   /// Current background indexing status, followed by changes for this account.
   Stream<SearchIndexStatus> watchSearchIndex() =>
-      _watch(207, null, (r) => SearchIndexStatus.values[r.u32()]);
+      _watch(207, null, readSearchIndexStatus);
 
   Stream<RoomUpdate> watchRooms() => _watch(4, null, readRoomUpdate);
 
@@ -353,16 +353,12 @@ class ChatSession extends NativeHandle {
       ..string(roomId)
       ..optionalString(threadRoot)
       ..optionalString(from),
-    (r) => (eventId: r.optional(r.string), next: r.optional(r.string)),
+    readLatestEditPage,
   );
 
   Future<MessageLocation> resolveMessageLink(String link) {
     final w = WireWriter()..string(link);
-    return _call(
-      44,
-      w,
-      (r) => MessageLocation(roomId: r.string(), eventId: r.optional(r.string)),
-    );
+    return _call(44, w, readMessageLocation);
   }
 
   Future<void> sendText({required String roomId, required String body}) {

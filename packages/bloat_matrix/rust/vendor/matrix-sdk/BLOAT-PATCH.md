@@ -122,3 +122,35 @@ The client exposes its existing local event store for unread thread snapshots an
 A focused-event cache can request context from the homeserver when the local
 lookup fails. The receipt filter excludes non-thread relations to the root from
 thread unread counts. Explicit thread replies still advance those counts.
+
+Disk back-pagination in the room and thread caches publishes its timeline
+diffs from `load_more_events_backwards`, while that function still holds the
+cache's state write guard. Upstream published them later, from
+`conclude_backwards_pagination_from_disk`, after the guard was released, the
+same race the sync path fix above removes.
+
+Upload progress for a streamed attachment takes its total from the size the
+protected chunk store recorded when the upload was sealed
+(`Media::chunked_media_size`). Buffered media still uses the length of its
+content in the media store.
+
+When a streamed upload cannot read its protected chunks (a missing chunk or a
+decode failure), `upload_chunked_media` returns that local error instead of
+the failed HTTP request it causes. It is not retried as a network failure; the
+send queue treats it as unrecoverable and marks the request wedged with that
+reason, as the buffered path does for missing content. A reader that stops
+only because the HTTP body was dropped still follows the HTTP retry policy.
+
+A reaction, edit or reference whose target is a cached thread root, which has
+no `m.thread` relation itself, is also routed to that thread's cache, so an
+open thread timeline sees relations on its root.
+
+Receipts in a sync event are grouped per receipt rather than by the scope of
+the first receipt under each event, so one event can carry both room and
+thread receipts. With the SQLite store, the signed-in user's own unthreaded
+`m.read` and `m.read.private` receipts are also projected onto threads:
+`aggregator::project_unthreaded_receipts` asks matrix-sdk-sqlite's
+`thread_positions_at_room_receipt` (`receipt_projection.rs`) for the last
+reply or root at or before the receipt in stored room order, for each thread
+in the sync update or with unread messages, and adds a thread receipt on that
+event. A room-wide read therefore clears the thread replies it covers.

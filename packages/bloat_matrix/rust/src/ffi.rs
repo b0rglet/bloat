@@ -356,6 +356,23 @@ impl<T: Wire + Send> StreamSink<T> {
             .ok_or(SinkClosed)
     }
 }
+/// A sink for crate tests whose port refuses every post. The returned token is
+/// cancelled as soon as anything is offered to the sink.
+#[cfg(test)]
+pub(crate) fn refusing_sink<T: Wire + Send>() -> (StreamSink<T>, CancellationToken) {
+    unsafe extern "C" fn closed_port(_: i64, _: *mut CObject) -> bool {
+        false
+    }
+    let cancel = CancellationToken::new();
+    let flow = Arc::new(Flow {
+        id: 1,
+        port: 1,
+        post: closed_port,
+        cancel: cancel.clone(),
+        capacity: Arc::new(Semaphore::new(1)),
+    });
+    (flow.sink(), cancel)
+}
 struct Reader {
     bytes: Vec<u8>,
     offset: usize,
