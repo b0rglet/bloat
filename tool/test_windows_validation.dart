@@ -139,6 +139,7 @@ void main() {
       () async {
         final tools = FixtureTools(root: root, machine: arm ? 0xaa64 : 0x8664);
         final output = await validateWindows(
+          releaseCheckoutLimit: 4096,
           tools: tools,
           host: host(arm: arm),
         );
@@ -170,6 +171,12 @@ void main() {
           isTrue,
         );
         expect(
+          tools.commands.any(
+            (value) => value.contains('tool/test_wire_interop.dart'),
+          ),
+          isTrue,
+        );
+        expect(
           tools.commands.expand((value) => value),
           isNot(contains('--target-platform')),
         );
@@ -189,6 +196,7 @@ void main() {
       for (final abi in [Abi.macosArm64, Abi.windowsX64]) {
         await expectLater(
           validateWindows(
+            releaseCheckoutLimit: 4096,
             tools: tools,
             host: WindowsValidationHost(
               abi: abi,
@@ -207,7 +215,7 @@ void main() {
   test('missing WSL records a failed preflight and starts no build', () async {
     final tools = FixtureTools(root: root)..missingWsl = true;
     await expectLater(
-      validateWindows(tools: tools, host: host()),
+      validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
       throwsA(isA<ToolFailure>()),
     );
     final value = await report();
@@ -220,7 +228,7 @@ void main() {
       final tools = FixtureTools(root: root)..badFixture = fault;
       if (fault == 'wrong-cpu') tools.wrongMachine = 0xaa64;
       await expectLater(
-        validateWindows(tools: tools, host: host()),
+        validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
         throwsA(isA<ToolFailure>()),
       );
       final value = await report();
@@ -235,7 +243,7 @@ void main() {
     );
     final tools = FixtureTools(root: root)..failStage = 'wsl-rebuild';
     await expectLater(
-      validateWindows(tools: tools, host: host()),
+      validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
       throwsA(isA<ToolFailure>()),
     );
     expect(tools.commands.last.sublist(tools.commands.last.length - 2), [
@@ -246,11 +254,41 @@ void main() {
     expect(value['wsl_source_rebuild_verified'], isFalse);
     expect(value['flutter_release_built'], isFalse);
   });
-  for (final failure in ['installer-tests', 'release-build', 'package']) {
+  test(
+    'a checkout too long for MSBuild fails the Release build clearly',
+    () async {
+      final tools = FixtureTools(root: root);
+      await expectLater(
+        validateWindows(tools: tools, host: host(), releaseCheckoutLimit: 10),
+        throwsA(
+          isA<ToolFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('characters or fewer'),
+          ),
+        ),
+      );
+      final value = await report();
+      expect((value['checks'] as Map)['release-build']['status'], 'failed');
+      expect(value['flutter_release_built'], isFalse);
+      expect(
+        tools.commands.any(
+          (value) => value.contains('build') && value.contains('--release'),
+        ),
+        isFalse,
+      );
+    },
+  );
+  for (final failure in [
+    'installer-tests',
+    'wire-interop',
+    'release-build',
+    'package',
+  ]) {
     test('$failure failure leaves an incomplete acceptance report', () async {
       final tools = FixtureTools(root: root)..failStage = failure;
       await expectLater(
-        validateWindows(tools: tools, host: host()),
+        validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
         throwsA(isA<ToolFailure>()),
       );
       final value = await report();
@@ -265,7 +303,11 @@ void main() {
       'hooks:\n  user_defines:\n    bloat_matrix:\n      wsl_distribution: "Fixture Linux"\n',
     );
     final tools = FixtureTools(root: root);
-    await validateWindows(tools: tools, host: host());
+    await validateWindows(
+      releaseCheckoutLimit: 4096,
+      tools: tools,
+      host: host(),
+    );
     final package = tools.commands.singleWhere(
       (value) => value.contains('tool/package_windows.dart'),
     );
@@ -281,7 +323,7 @@ void main() {
         ..corruptArchive = fault == 'corrupt archive'
         ..corruptSetup = fault == 'corrupt setup';
       await expectLater(
-        validateWindows(tools: tools, host: host()),
+        validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
         throwsA(isA<ToolFailure>()),
       );
       final value = await report();

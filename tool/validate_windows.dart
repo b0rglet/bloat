@@ -180,9 +180,15 @@ Future<List<Map<String, Object>>> _fixtures(
   ];
 }
 
+/// MSBuild cannot write past Windows' 260-character path limit, and the
+/// deepest C++ build files sit about 195 characters inside the checkout
+/// (the same limit as build_windows_release.sh).
+const windowsReleaseCheckoutLimit = 60;
+
 Future<Directory> validateWindows({
   required BuildTools tools,
   required WindowsValidationHost host,
+  int releaseCheckoutLimit = windowsReleaseCheckoutLimit,
 }) async {
   final architecture = host.architecture;
   final cpu = architecture == 'arm64' ? 'arm64' : 'x64';
@@ -356,6 +362,12 @@ Future<Directory> validateWindows({
         host.dartExecutable,
         'test',
       ], cwd: Directory('${tools.root.path}/packages/bloat_matrix'));
+      // Compiles the shipping Rust encoders with rustc and decodes their
+      // samples with the Dart codec; `dart test` does not include tool/.
+      await command('wire-interop', [
+        host.dartExecutable,
+        'tool/test_wire_interop.dart',
+      ], cwd: Directory('${tools.root.path}/packages/bloat_matrix'));
       for (final package in ['packages/glass', 'packages/glass/example']) {
         await command(
           package.endsWith('example') ? 'glass-showcase-tests' : 'glass-tests',
@@ -363,13 +375,22 @@ Future<Directory> validateWindows({
           cwd: Directory('${tools.root.path}/$package'),
         );
       }
-      await command('release-build', [
-        flutter,
-        '--suppress-analytics',
-        'build',
-        'windows',
-        '--release',
-      ], cwd: app);
+      await stage('release-build', () async {
+        final checkout = p.normalize(p.absolute(tools.root.path));
+        if (checkout.length > releaseCheckoutLimit) {
+          throw ToolFailure(
+            'The Release build needs a checkout path of $releaseCheckoutLimit '
+            'characters or fewer; $checkout has ${checkout.length}. MSBuild '
+            "cannot write past Windows' 260-character path limit. Use a "
+            r'shorter checkout, such as C:\src\bloat, or a subst drive letter.',
+          );
+        }
+        await tools.logged(
+          [flutter, '--suppress-analytics', 'build', 'windows', '--release'],
+          File('${output.path}/release-build.log'),
+          cwd: app,
+        );
+      });
       report['flutter_release_built'] = true;
       await command('package', [
         host.dartExecutable,
