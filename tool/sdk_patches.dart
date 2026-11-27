@@ -52,6 +52,35 @@ Directory? defaultCargoHome({
 
 String _sha(List<int> bytes) => sha256.convert(bytes).toString();
 
+/// `diff` or `patch`. Git for Windows ships both in its usr\bin, which is not
+/// on PATH by default; other hosts use the tools on PATH. Patches generated
+/// on Windows reconstruct the same sources but can split hunks differently,
+/// so regenerate committed patches on macOS or Linux.
+Future<String> posixTool(String name) async {
+  if (!Platform.isWindows) return name;
+  if ((await Process.run('where.exe', [name])).exitCode == 0) return name;
+  final exec = await Process.run('git', ['--exec-path']);
+  if (exec.exitCode == 0) {
+    // <Git>\<mingw64|ucrt64|...>\libexec\git-core -> <Git>\usr\bin
+    final tool = p.normalize(
+      p.join(
+        (exec.stdout as String).trim(),
+        '..',
+        '..',
+        '..',
+        'usr',
+        'bin',
+        '$name.exe',
+      ),
+    );
+    if (File(tool).existsSync()) return tool;
+  }
+  throw ToolFailure(
+    '$name is required. Install Git for Windows, whose usr\\bin provides it, '
+    'or put a $name on PATH.',
+  );
+}
+
 Future<Map<String, String>> sdkFiles(Directory directory) async {
   final result = <String, String>{};
   Future<void> visit(Directory current) async {
@@ -229,7 +258,7 @@ Future<void> checkSdkPatches({
       if (generate) {
         await _copySdkTree(vendor, Directory('${temporary.path}/b'));
         final result = await Process.run(
-          'diff',
+          await posixTool('diff'),
           ['-ruN', 'a', 'b'],
           workingDirectory: temporary.path,
           stdoutEncoding: utf8,
@@ -250,7 +279,7 @@ Future<void> checkSdkPatches({
       try {
         await tools.run(
           [
-            'patch',
+            await posixTool('patch'),
             '--batch',
             '--forward',
             '-E',

@@ -55,7 +55,7 @@
     "packages/glass/example/web/icons/Icon-maskable-192.png": "d2c842e22a9f4ec9d996b23373a905c88d9a203b220c5c151885ad621f974b5c",
     "packages/glass/example/web/icons/Icon-maskable-512.png": "6aee06cdcab6b2aef74b1734c4778f4421d2da100b0ff9e52b21b55240202929",
     "packages/glass/example/windows/runner/resources/app_icon.ico": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8",
-    "tool/sdk_patches.dart": "6c9921a2883a3f6ff9a8f62968454df5362b2c973da19abd352414d88f224bbe"
+    "tool/sdk_patches.dart": "20c708b7cce3768d5895c35e2ae36298006684265ac06007ce4f05d2c108f1a8"
   },
   "supplement_provenance": {
     "schema": 1,
