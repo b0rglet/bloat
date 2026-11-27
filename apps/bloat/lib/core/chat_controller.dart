@@ -735,9 +735,13 @@ class ChatController {
       );
     }
     final generation = _generation;
-    await _stickerBackend(
-      backend,
-    ).sendSticker(room, pack.id, sticker.shortcode, threadRootId: threadRootId);
+    await _stickerBackend(backend).sendSticker(
+      room,
+      pack.id,
+      sticker.shortcode,
+      expectedUrl: sticker.url,
+      threadRootId: threadRootId,
+    );
     (_parent ?? this).useSticker(pack, sticker);
     await revealQueuedMessages(room, generation: generation);
   }, isSend: true);

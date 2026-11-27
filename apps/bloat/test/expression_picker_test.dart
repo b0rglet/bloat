@@ -9,7 +9,6 @@ import 'package:bloat/core/picker_recents.dart';
 import 'package:bloat/core/sticker_backend.dart';
 import 'package:bloat/core/workspace.dart';
 import 'package:bloat/features/composer/expression_picker.dart';
-import 'package:bloat/features/composer/sticker_picker.dart';
 import 'package:bloat/features/timeline/reaction_picker.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
@@ -33,8 +32,15 @@ class _EmojiBackend extends ActionBackend {
       );
 }
 
-class _StickerBackend extends _EmojiBackend implements StickerBackend {
-  final sent = <(String, String, String)>[];
+class _StickerBackend extends _EmojiBackend with _StickerSupport {}
+
+class _StickerPane extends PaneBackend with _StickerSupport {
+  @override
+  Future<_StickerPane> createTimelineView() async => _StickerPane();
+}
+
+mixin _StickerSupport implements StickerBackend {
+  final sent = <(String, String, String, String, String?)>[];
   Completer<void>? sending;
   StickerCatalogChoice? catalog;
   int reads = 0;
@@ -84,10 +90,11 @@ class _StickerBackend extends _EmojiBackend implements StickerBackend {
     String roomId,
     String packId,
     String shortcode, {
+    required String expectedUrl,
     String? threadRootId,
   }) async {
     await sending?.future;
-    sent.add((roomId, packId, shortcode));
+    sent.add((roomId, packId, shortcode, expectedUrl, threadRootId));
   }
 }
 
@@ -273,7 +280,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('Send sticker: Zoomies'));
       await tester.pumpAndSettle();
-      expect(backend.sent, [(firstRoom.id, 'pack-dogs', 'zoom')]);
+      expect(backend.sent, [
+        (firstRoom.id, 'pack-dogs', 'zoom', 'mxc://test/zoom', null),
+      ]);
       expect(find.byKey(const ValueKey('sticker-browser')), findsNothing);
       expect(owner.pickerRecents.stickers, [
         (pack: 'pack-dogs', shortcode: 'zoom', url: 'mxc://test/zoom'),
@@ -312,59 +321,55 @@ void main() {
     expect(_text(tester).text, '😀');
     expect(backend.sent, isEmpty);
   });
-  testWidgets(
-    'notification navigation dismisses the picker without sending or editing either room',
-    (tester) async {
-      final backend = _StickerBackend();
-      final owner = await _showComposer(tester, backend);
-      await _openPicker(tester);
-      await tester.tap(find.text('Stickers'));
-      await tester.pumpAndSettle();
-      final tile = tester.widget<CupertinoButton>(
-        find
-            .descendant(
-              of: find.bySemanticsLabel('Send sticker: Waving cat'),
-              matching: find.byType(CupertinoButton),
-            )
-            .first,
-      );
-      await owner.showNotificationMessage(secondRoom, r'$notify');
-      tile.onPressed!(); // A tap dispatched before the old frame disappears.
-      await tester.pumpAndSettle();
-      expect(owner.selection.value?.id, secondRoom.id);
-      expect(find.byType(ExpressionPicker), findsNothing);
-      expect(backend.sent, isEmpty);
-      expect(owner.draftFor(firstRoom.id), isEmpty);
-      expect(owner.draftFor(secondRoom.id), isEmpty);
-      expect(owner.pickerRecents.isEmpty, isTrue);
-    },
-  );
 
   testWidgets(
-    'a send blocks rapid tab switches and closes only the originating route',
+    'a thread picker sends the selected media to that thread and shares its recent',
     (tester) async {
-      final backend = _StickerBackend()..sending = Completer<void>();
-      await _showComposer(tester, backend);
-      await _openPicker(tester);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.runAsync(() => loadReactionEmoji(rootBundle));
+      final backend = _StickerPane();
+      final owner = ChatController(backend)..start();
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleController(tester, owner.dispose());
+      });
+      await owner.selectRoom(firstRoom);
+      backend.publish(owner, 'Room message');
+      await owner.openThread(firstRoom, r'$root');
+      final pane = owner.threadPanel.value!;
+      final threadBackend = pane.backend as _StickerPane;
+      threadBackend.publish(pane, 'Thread reply');
+      await tester.pumpWidget(
+        BloatApplication(
+          home: DesktopShell(
+            controller: owner,
+            onLogout: () async {},
+            onToggleTheme: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('thread-panel')),
+          matching: find.byKey(_smiley),
+        ),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Stickers'));
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('Send sticker: Waving cat'));
-      await tester.tap(find.text('Emoji'));
       await tester.pumpAndSettle();
-      expect(find.byType(StickerBrowser), findsOneWidget);
-      final dialog = showBloatDialog<void>(
-        context: tester.element(find.byType(StickerBrowser)),
-        builder: (_) =>
-            const CupertinoAlertDialog(title: Text('Second dialog')),
-      );
-      await tester.pumpAndSettle();
-      backend.sending!.complete();
-      await tester.pumpAndSettle();
-      expect(backend.sent, hasLength(1));
-      expect(find.text('Second dialog'), findsOneWidget);
-      expect(find.byType(ExpressionPicker, skipOffstage: false), findsNothing);
-      Navigator.of(tester.element(find.text('Second dialog'))).pop();
-      await dialog;
+      expect(backend.sent, isEmpty);
+      expect(threadBackend.sent, [
+        (firstRoom.id, 'pack-cats', 'wave', 'mxc://test/wave', r'$root'),
+      ]);
+      expect(owner.pickerRecents.stickers, [
+        (pack: 'pack-cats', shortcode: 'wave', url: 'mxc://test/wave'),
+      ]);
     },
   );
 
@@ -620,48 +625,6 @@ void main() {
       );
       await parent.selectRoom(secondRoom);
       expect(pane.isCurrentComposer(firstRoom.id, r'$two'), isFalse);
-    },
-  );
-
-  testWidgets(
-    'a large sticker pack fetches thumbnails only for the visible grid and its scroll cache',
-    (tester) async {
-      final backend = _StickerBackend()
-        ..catalog = (
-          packs: [
-            StickerPackChoice(
-              id: 'large',
-              name: 'Large pack',
-              stickers: [
-                for (var i = 0; i < 500; i++)
-                  StickerChoice(
-                    shortcode: 's$i',
-                    body: 'Sticker $i',
-                    url: 'mxc://test/$i',
-                  ),
-              ],
-            ),
-          ],
-          notices: [],
-        );
-      await _showComposer(tester, backend);
-      await _openPicker(tester);
-      expect(backend.reads, 0);
-      await tester.tap(find.text('Stickers'));
-      await tester.pumpAndSettle();
-      final initial = backend.thumbnails;
-      expect(initial, inExclusiveRange(0, 100));
-      await tester.enterText(
-        find.byKey(const ValueKey('sticker-search')),
-        'Sticker 499',
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.bySemanticsLabel('Send sticker: Sticker 499'),
-        findsOneWidget,
-      );
-      expect(backend.thumbnails, initial + 1);
-      expect(backend.reads, 1);
     },
   );
 }

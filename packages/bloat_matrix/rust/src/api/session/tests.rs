@@ -727,7 +727,7 @@ async fn side_view_shares_sdk_ownership_and_has_independent_cancellation() {
         assert!(!view.allows_operation(op), "side view accepted {op}");
     }
     for op in [
-        5, 6, 7, 10, 26, 37, 43, 70, 71, 81, 180, 184, 194, 218, 219, 220,
+        5, 6, 7, 10, 26, 37, 43, 70, 71, 81, 180, 184, 194, 219, 220, 221,
     ] {
         assert!(view.allows_operation(op));
     }

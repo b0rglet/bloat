@@ -822,6 +822,75 @@ async fn stickers_outside_the_timeline_project_and_download_as_images() {
     session.shutdown().await;
 }
 
+#[tokio::test]
+async fn sticker_send_rejects_replaced_media_and_accepts_a_fresh_selection() {
+    use matrix_sdk::send_queue::LocalEchoContent;
+    let fixture = Fixture::new(&[], &[]);
+    let session = fixture.session().await;
+    session.client.send_queue().set_enabled(false).await;
+    let pack_event = "im.ponies.user_emotes";
+    let replace_pack = |animal: &'static str| {
+        let session = &session;
+        async move {
+            let mut changes = matrix_sdk::StateChanges::default();
+            let event = json!({
+                "type": pack_event,
+                "content": {"images":{"wave":{"url": format!("mxc://localhost/{animal}"), "body": animal}}}
+            });
+            changes
+                .account_data
+                .insert(pack_event.into(), serde_json::from_value(event).unwrap());
+            session
+                .client
+                .state_store()
+                .save_changes(&changes)
+                .await
+                .unwrap();
+        }
+    };
+    replace_pack("Cat").await;
+    let catalog = session.sticker_packs(ROOM.into()).await.unwrap();
+    let pack = &catalog.packs[0];
+    let chosen = &pack.stickers[0];
+    assert_eq!(chosen.body, "Cat");
+    replace_pack("Dog").await;
+    let send = |pack: &StickerPack, item: &StickerItem| {
+        session.send_sticker(
+            ROOM.into(),
+            pack.id.clone(),
+            item.shortcode.clone(),
+            item.url.clone(),
+            None,
+        )
+    };
+    let queue = session.room(ROOM).unwrap().send_queue();
+    assert_eq!(
+        send(pack, chosen).await.unwrap_err().kind,
+        CoreErrorKind::InvalidInput
+    );
+    assert!(queue.subscribe().await.unwrap().0.is_empty());
+    let refreshed = session.sticker_packs(ROOM.into()).await.unwrap();
+    let current = &refreshed.packs[0];
+    send(current, &current.stickers[0]).await.unwrap();
+    let (echoes, _) = queue.subscribe().await.unwrap();
+    let event = echoes
+        .iter()
+        .find_map(|echo| {
+            let LocalEchoContent::Event {
+                serialized_event, ..
+            } = &echo.content
+            else {
+                return None;
+            };
+            let (raw, kind) = serialized_event.raw();
+            (kind == "m.sticker").then(|| serde_json::from_str::<Value>(raw.json().get()).unwrap())
+        })
+        .expect("queued m.sticker");
+    assert_eq!(event["body"], "Dog");
+    assert_eq!(event["url"], "mxc://localhost/Dog");
+    session.shutdown().await;
+}
+
 #[test]
 fn sticker_file_names_never_contain_path_separators() {
     assert_eq!(

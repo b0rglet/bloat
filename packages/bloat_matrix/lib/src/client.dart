@@ -505,11 +505,11 @@ class ChatSession extends NativeHandle {
   /// Sticker packs offered in [roomId]: image packs from synced account data
   /// and state, plus packs published by the user's Element sticker widget.
   Future<StickerCatalog> stickerPacks(String roomId) =>
-      _call(218, WireWriter()..string(roomId), readStickerCatalog);
+      _call(219, WireWriter()..string(roomId), readStickerCatalog);
 
   /// A bounded preview of a sticker that one of [roomId]'s packs offers.
   Future<Uint8List?> stickerThumbnail(String roomId, String url) => _call(
-    219,
+    220,
     WireWriter()
       ..string(roomId)
       ..string(url),
@@ -517,18 +517,20 @@ class ChatSession extends NativeHandle {
   );
 
   /// Queues the sticker named by [packId] and [shortcode]. The core resolves
-  /// both again from synced state.
+  /// the selection again and verifies its media URI before queuing the event.
   Future<void> sendSticker({
     required String roomId,
     required String packId,
     required String shortcode,
+    required String expectedUrl,
     String? threadRootId,
   }) => _call(
-    220,
+    221,
     WireWriter()
       ..string(roomId)
       ..string(packId)
       ..string(shortcode)
+      ..string(expectedUrl)
       ..optionalString(threadRootId),
     (r) {},
   );

@@ -441,6 +441,7 @@ impl ChatSession {
         room_id: String,
         pack_id: String,
         shortcode: String,
+        expected_url: String,
         thread_root: Option<String>,
     ) -> Result<(), CoreError> {
         self.ensure_open()?;
@@ -459,7 +460,7 @@ impl ChatSession {
             .and_then(|p| {
                 p.stickers
                     .into_iter()
-                    .find(|s| s.item.shortcode == shortcode)
+                    .find(|s| s.item.shortcode == shortcode && s.item.url == expected_url)
             })
             .ok_or_else(|| {
                 CoreError::invalid(

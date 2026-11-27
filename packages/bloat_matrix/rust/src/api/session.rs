@@ -902,7 +902,7 @@ impl ChatSession {
 
     pub(crate) fn allows_operation(&self, op: u32) -> bool {
         !self.view_only
-            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=45 | 70..=71 | 81 | 88 | 94..=96 | 180 | 184 | 194 | 218..=220)
+            || matches!(op, 5..=10 | 26..=29 | 34..=37 | 43..=45 | 70..=71 | 81 | 88 | 94..=96 | 180 | 184 | 194 | 219..=221)
     }
 
     pub(super) fn ensure_open(&self) -> Result<(), CoreError> {
