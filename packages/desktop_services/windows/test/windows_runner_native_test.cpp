@@ -221,11 +221,14 @@ class NotificationShell final : public WindowsShell {
   explicit NotificationShell(WindowsIdentity id)
       : WindowsShell(std::move(id), nullptr) {}
   std::map<std::string, NotificationPost> visible;
+  std::string last_title, last_body;
   bool fail_prepare = false, fail_show = false, fail_remove = false;
   std::optional<bool> NotificationsAllowed() override { return true; }
-  bool Post(const NotificationPost& post, const std::string&,
-            const std::string&, bool,
+  bool Post(const NotificationPost& post, const std::string& title,
+            const std::string& body, bool,
             const std::function<bool()>& before_submit) override {
+    last_title = title;
+    last_body = body;
     if (fail_prepare) throw StoreFailure(StoreError::kUnavailable);
     if (!before_submit()) return false;
     if (fail_show) throw StoreFailure(StoreError::kUnavailable);
@@ -394,6 +397,66 @@ void RetiredScopeMarkers() {
                  M{{V("scope"), flutter::EncodableValue()}});
   Check(!has(seen(), "event-b") && !has(seen(), "event-b2"),
         "clearing the single scope kept its markers");
+  registration.Remove();
+}
+// A title or body over the toast budget, such as a long room name with the
+// router's " - <user id>" suffix, is shortened and delivered, not refused.
+void LongNotificationText() {
+  Registration registration;
+  MemoryBackend backend;
+  ProtectedStore store(backend);
+  NotificationGate gate;
+  StartupRouter router(gate, true);
+  NotificationShell shell(registration.identity);
+  WindowState state;
+  ProbeWindow window(state);
+  Check(window.Create(L"Long text fixture", {0, 0}, {100, 100}),
+        "create failed");
+  Messenger messenger;
+  WindowsDesktopServices services(&messenger, window.GetHandle(),
+                                  window.GetHandle(), store, gate, router,
+                                  shell);
+  using M = flutter::EncodableMap;
+  messenger.Call(kMethods, "notifications.scope", true,
+                 M{{V("scope"), V("scope")}});
+  messenger.Call(kMethods, "notifications.configure", true,
+                 M{{V("enabled"), V(true)},
+                   {V("sound"), V(false)},
+                   {V("badge"), V(false)},
+                   {V("clearDelivered"), V(false)}});
+  const std::string ellipsis = "\xe2\x80\xa6";
+  const auto title = std::string(8180, 'r') + " \xe2\x80\x94 @user:example.org";
+  const auto body = std::string(9000, 'b');
+  messenger.Call(kMethods, "notifications.post", true,
+                 M{{V("identifier"), V("card")},
+                   {V("scope"), V("scope")},
+                   {V("target"), V("room")},
+                   {V("visibilityTarget"), V("room")},
+                   {V("marker"), V("event")},
+                   {V("title"), V(title)},
+                   {V("body"), V(body)},
+                   {V("sound"), V(false)},
+                   {V("configuration"),
+                    V(static_cast<std::int64_t>(gate.configuration()))}});
+  Check(shell.visible.count("card") == 1, "a long title was not delivered");
+  Check(shell.last_title.size() <= 8192 && shell.last_body.size() <= 8192,
+        "long notification text was not shortened");
+  Check(shell.last_title.compare(0, 8180, title, 0, 8180) == 0 &&
+            shell.last_title.compare(shell.last_title.size() - 3, 3,
+                                     ellipsis) == 0,
+        "a shortened title lost its start or its ellipsis");
+  // Far larger input is still refused as invalid.
+  messenger.Call(kMethods, "notifications.post", false,
+                 M{{V("identifier"), V("card")},
+                   {V("scope"), V("scope")},
+                   {V("target"), V("room")},
+                   {V("visibilityTarget"), V("room")},
+                   {V("marker"), V("event-2")},
+                   {V("title"), V(std::string(1024 * 1024 + 1, 't'))},
+                   {V("body"), V("b")},
+                   {V("sound"), V(false)},
+                   {V("configuration"),
+                    V(static_cast<std::int64_t>(gate.configuration()))}});
   registration.Remove();
 }
 void Channels() {
@@ -822,6 +885,7 @@ int main() {
     Channels();
     NotificationFailures();
     RetiredScopeMarkers();
+    LongNotificationText();
     Handlers();
     ForeignShortcut();
   } catch (const std::exception& error) {

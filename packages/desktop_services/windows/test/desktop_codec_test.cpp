@@ -60,6 +60,28 @@ int main() {
     failed = error.code() == StoreError::kLimit;
   }
   assert(failed);
+  // Notification text over the toast budget is shortened at a character
+  // boundary with an ellipsis instead of being refused (F073).
+  const std::string ellipsis = "\xe2\x80\xa6";
+  assert(ClipUtf8("short", 8192) == "short");
+  assert(ClipUtf8(std::string(8192, 'x'), 8192) == std::string(8192, 'x'));
+  assert(ClipUtf8(std::string(8193, 'x'), 8192) ==
+         std::string(8189, 'x') + ellipsis);
+  for (std::size_t pad = 0; pad < 4; ++pad) {
+    // A four-byte emoji straddling every possible cut position.
+    std::string text = std::string(8186 + pad, 'a');
+    for (int i = 0; i < 4; ++i) text += "\xf0\x9f\x9a\x80";
+    const auto clipped = ClipUtf8(text, 8192);
+    assert(clipped.size() <= 8192);
+    assert(clipped.size() >= 3 &&
+           clipped.compare(clipped.size() - 3, 3, ellipsis) == 0);
+    const auto kept = clipped.substr(0, clipped.size() - 3);
+    assert(text.compare(0, kept.size(), kept) == 0);
+    const auto next = static_cast<unsigned char>(text[kept.size()]);
+    assert((next & 0xc0) != 0x80);
+    assert(XmlText(clipped).size() >= clipped.size());
+  }
+  assert(ClipUtf8("abcdef", 2).empty());
   Activation action{
       ActivationKind::kNotification, "scope", "target", "marker", {}};
   auto parsed = ParseActivationArgument(ActivationArgument(action));

@@ -32,6 +32,13 @@ std::string Text(const M& map, const char* key, std::size_t maximum = 4096,
   Wide(*value);
   return *value;
 }
+// Toast titles and bodies carry user text such as room and display names. Text
+// over the toast budget is shortened at a character boundary instead of being
+// refused, so one long name cannot stop every notification from that room or
+// sender. A far larger value is still invalid input.
+std::string NotificationText(const M& map, const char* key) {
+  return ClipUtf8(Text(map, key, 1024 * 1024, true), 8192);
+}
 bool Bool(const M& map, const char* key) {
   return std::get<bool>(Field(map, key));
 }
@@ -291,8 +298,8 @@ struct WindowsDesktopServices::Impl {
         NotificationPost post{Text(a, "identifier"), Text(a, "scope"),
                               Text(a, "target"), Text(a, "marker"),
                               Text(a, "visibilityTarget")};
-        auto title = Text(a, "title", 8192, true),
-             body = Text(a, "body", 8192, true);
+        auto title = NotificationText(a, "title"),
+             body = NotificationText(a, "body");
         const auto configuration = Number(a, "configuration");
         if (configuration < 0) throw StoreFailure(StoreError::kInvalid);
         const auto ticket = gate.Begin(
