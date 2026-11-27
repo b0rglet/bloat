@@ -57,6 +57,9 @@ Its old “next” tasks and milestone statuses are not a current backlog.
 [Linux multi-window status](linux-multi-window.md) explains why Linux Bloat has
 one window and lists the Flutter checks required before adding Linux windows.
 
+[Android support plan](android-plan.md) describes how to add an Android client
+and records the decisions taken for it. Nothing in it is implemented yet.
+
 [Historical checkpoints](history/), dated performance/security reviews and
 [benchmark records](benchmarks/) preserve what was observed for a particular
 revision, platform and fixture. A passing record does not establish that every

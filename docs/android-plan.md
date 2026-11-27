@@ -1,0 +1,255 @@
+# Android support plan
+
+A proposal for adding an Android client, written on 2026-11-27 on branch
+`slop/android-support` (cut from the review branch at `3046ed1`). Nothing in
+it is implemented yet. Facts were checked against that tree, the pinned dnix
+source and the Windows build host; anything not checked is marked
+**unverified**. The owner accepted every recommended decision at the end on
+2026-11-27.
+
+## Goal
+
+Bloat on Android phones and tablets as a second touch client, sharing the
+Matrix engine, the touch shell and the account policy with iOS. The existing
+rules carry over unchanged: Cupertino/Glass widgets with no Material import,
+credentials and store secrets only in OS-protected storage with no plaintext
+fallback, a source-built native library checked against
+[`dnix.lock`](../packages/bloat_matrix/dnix.lock), OS mechanics in
+`packages/desktop_services` and policy in the app, and unsupported services
+that fail explicitly until their native implementation passes tests.
+
+The iOS client is the template: it was delivered as a runner plus touch
+layout and native targets first, then OS services and optional push, then a
+merge that rebuilt every native target ([iOS guide](ios.md),
+[iOS TODO](ios-todo.md)).
+
+## Where things stand
+
+### Native library
+
+- **dnix already builds Android.** The pinned dnix (`2fd2ed7`,
+  [`flake.nix`](../packages/bloat_matrix/flake.nix)) accepts
+  `aarch64-linux-android`, `x86_64-linux-android`, `armv7-linux-androideabi`
+  and `i686-linux-android`. It pins NDK 28.2.13676358 (r28c) by hash, builds
+  inside the Nix sandbox with the NDK's clang, and supports a
+  `floors.android` API level (default 24). Per its documentation it builds
+  Android on x86_64 Linux (including WSL2) and Apple Silicon macOS, not on
+  aarch64 Linux. No flake or dnix pin change should be needed.
+- **Bloat does not map Android yet.** `nativeTarget` throws for every
+  `android/*` pair
+  ([`native_build.dart:22-35`](../packages/bloat_matrix/tool/native_build.dart)),
+  and [`dnix.json`](../packages/bloat_matrix/dnix.json) lists only the nine
+  current targets. `libraryName` already returns `libbloat_core.so` for
+  Android triples.
+- **64-bit only.** The C ABI refuses 32-bit targets at compile time
+  ([`ffi.rs:24-25`](../packages/bloat_matrix/rust/src/ffi.rs)), so Android
+  means `arm64-v8a` and `x86_64` (emulator). Flutter's default multi-ABI
+  build would also ask the hook for `arm` and fail; release builds must name
+  `--target-platform android-arm64,android-x64` and Gradle should filter to
+  those ABIs (**unverified** how Flutter 3.50 behaves without it).
+- **The Windows host cannot build Android yet.** On Windows the build goes
+  through WSL, but [`wsl_build.dart`](../packages/bloat_matrix/tool/wsl_build.dart)
+  accepts only the two Windows triples and copies a fixed `bloat_core.dll`.
+  The `bloat_nix` distribution is x86_64 Linux, so it could build Android
+  once that script is generalised.
+- **TLS needs Android initialisation.** reqwest 0.13.5 with `rustls` uses
+  `rustls-platform-verifier`, which is already in
+  [`Cargo.lock`](../packages/bloat_matrix/rust/Cargo.lock) with its `jni` and
+  `rustls-platform-verifier-android` dependencies. According to upstream
+  documentation (**unverified** here), on Android it must be initialised with
+  a JNI environment and application context, and its Kotlin component must be
+  on the Gradle classpath, or certificate checks fail at runtime. This is the
+  largest native risk and needs a small Android-only entry point next to the
+  manual C ABI.
+- **Hard-coded Apple and desktop names.** The pusher payload is APNs-shaped
+  and named "Bloat for iOS"
+  ([`notifications.rs:449-456`](../packages/bloat_matrix/rust/src/api/notifications.rs));
+  new devices are named "Bloat desktop" (`auth.rs:273`, `session.rs:142`).
+- **Lock and licences.** Android adds two lock entries and new crates to the
+  licence inventory for review (at least `jni`, `jni-sys`,
+  `rustls-platform-verifier-android`), regenerated with
+  `tool/native_licenses.dart`. dnix accepts Google's Android SDK licence for
+  the NDK inside the Nix build (`android_sdk.accept_license` in its
+  `nix/lib.nix`); the owner should know that this licence is part of the
+  build.
+- **Packaging could change the library.** Gradle may strip the `.so` after
+  the hook has checked its hash, and Play requires 16 KB page alignment for
+  Android 15 devices. NDK r28 is believed to align to 16 KB by default
+  (**unverified**). Both need a check of the library as it sits in the APK.
+- **Process-wide Rust state.** The runtime and handle table are static
+  ([`ffi.rs:61-79`](../packages/bloat_matrix/rust/src/ffi.rs)). That is fine
+  for one Flutter engine; a second engine for background push would share
+  them.
+
+### App
+
+- **No Android project.** `apps/bloat`, `desktop_services` and `duo_ui` have
+  no `android/` directory.
+- **Touch means iOS.** About 40 checks of
+  `defaultTargetPlatform == TargetPlatform.iOS` decide the touch UI, so
+  Android falls into desktop branches. The ones that matter most:
+  - It gets `DesktopShell` instead of `MobileShell`
+    ([`bloat_app.dart:1823`](../apps/bloat/lib/app/bloat_app.dart)), while
+    Glass already sizes its controls for touch on any platform other than
+    macOS, Windows and Linux
+    ([`glass_theme.dart:190-192`](../packages/glass/lib/src/glass_theme.dart)).
+  - It scrolls with macOS physics
+    ([`scroll_behavior.dart:16`](../apps/bloat/lib/app/scroll_behavior.dart)).
+  - **Read markers would never be sent.** Only iOS follows app lifecycle
+    for read focus; everything else waits for desktop window-focus events
+    ([`read_coordinator.dart:130-159`](../apps/bloat/lib/core/read_coordinator.dart)),
+    which Android never delivers.
+  - The desktop notification coordinator starts and silently reports
+    "unavailable" instead of failing explicitly (`bloat_app.dart:757,815`).
+  - Credentials fall through to the `flutter_secure_storage` branch written
+    for iOS, with default Android options
+    ([`secure_app_storage.dart:29-56`](../apps/bloat/lib/platform/secure_app_storage.dart)).
+    It is not plaintext, but it is an unreviewed implicit path.
+  - Browser sign-in is offered only on iOS, macOS, Windows and Linux
+    ([`login_screen.dart:68-73`](../apps/bloat/lib/features/auth/login_screen.dart)),
+    so servers that only offer OAuth would be unusable.
+  - The composer and pickers autofocus as on desktop, which opens the
+    keyboard unasked.
+- **`desktop_services` has no Android implementation.** Its tests pin that
+  Android has no native services
+  ([`desktop_services_test.dart:796`](../packages/desktop_services/test/desktop_services_test.dart)).
+  An Android implementation is a Kotlin plugin on the existing
+  `dev.slopbot.desktop_services/methods` and `/events` channels, registered
+  in its `pubspec.yaml`.
+- **Reusable as is.** The touch shell and layout (back navigation already
+  goes through `PopScope`), `duo_ui` (it reports an empty layout off iOS),
+  the Dart push policy (its keys are named `apns`), and account data under
+  the application support directory.
+- **Backups.** Android Auto Backup would restore the encrypted account store
+  without the Keystore key that unlocks it, so backup must be off or exclude
+  it.
+
+### This Windows host
+
+Android Studio, SDK platforms 36 and 37, build-tools 36, NDK 28.2.13676358,
+the emulator and an x86_64 API 37 Play image with one virtual device are
+installed. Flutter 3.50.1 defaults to compile and target SDK 36, minimum SDK
+24, the same NDK, Gradle 9.5.0 and AGP 9.3.1. `flutter doctor` reports the SDK
+`cmdline-tools` as missing and the SDK licences as not accepted; installing
+the tools and accepting the licences is the owner's step. The only JDK is
+Android Studio's bundled JDK 25 (**unverified** with this Gradle). No
+physical device is connected.
+
+## Proposed phases
+
+### Phase 1: native library for Android
+
+1. Add `aarch64-linux-android` and `x86_64-linux-android` to `dnix.json`,
+   with `floors.android` set to 29.
+2. Map `android/arm64` and `android/x64` in `nativeTarget`, refuse an NDK API
+   level below the floor as dnix's own hook does, and extend
+   `native_build_test.dart`.
+3. Generalise `wsl_build.dart` so the Windows host can build and verify the
+   Android triples.
+4. Add the Android TLS initialisation entry point and make the pusher payload
+   and device names platform-aware. The initialisation and the verifier's
+   Kotlin component belong to `bloat_matrix`, so the app still never touches
+   the library directly; validate it like any other ABI change. These are
+   shared Rust changes, so every existing lock entry has to be rebuilt on its
+   own host.
+5. Build the Android entries with `update_native_lock.dart`, verify them
+   independently on a second host (Linux, WSL or an Apple Silicon Mac),
+   regenerate the licence files, and update
+   [`native-ffi.md`](native-ffi.md).
+
+Done when a debug APK for the emulator loads the verified library and passes
+the ABI check in the transport constructor.
+
+### Phase 2: Android project and touch form factor
+
+1. Create `apps/bloat/android` (Kotlin), with application ID
+   `dev.slopbot.bloat` (as on iOS), minimum SDK 29, ABI filters for
+   `arm64-v8a` and `x86_64`, backup off, and the sign-in callback
+   `dev.slopbot.bloat:/auth/callback` as an intent filter.
+2. Add one touch form-factor helper (iOS or Android) and use it in place of
+   the iOS checks that mean "touch". Keep the checks that really mean iOS
+   (APNs, Keychain names, Duo).
+3. Fix the fall-throughs above: lifecycle read focus, mobile scroll physics,
+   no desktop notification coordinator, no autofocus, and an explicit Android
+   credential branch that uses the store from step 4.
+4. Start the Android `desktop_services` plugin with credential storage:
+   `storage.read`, `write` and `delete` encrypted with AES-GCM under a
+   non-exportable Android Keystore key, with the same scope handling as the
+   desktop stores. Sign-in and account restore need it, so it comes before
+   the other services.
+5. Every other `desktop_services` service keeps reporting Android as
+   unsupported until phase 3; only the tests that change behaviour move.
+
+Done when the emulator runs the mobile shell, signs in with a password to the
+disposable test server, sends and receives an encrypted message, sends read
+markers, and restores the account after a restart.
+
+### Phase 3: Android services in `desktop_services`
+
+1. Browser sign-in through Custom Tabs, returning through the intent filter.
+2. File and photo picking (`files.pick`, `files.read`) through the system
+   document and photo pickers.
+3. Save, paste and media playback stay hidden as on iOS.
+
+Each service is added to the Dart allowlist only together with its Kotlin
+implementation and tests.
+
+### Phase 4: notifications
+
+None in the first release, as in iOS's default build: the app catches up
+when opened. Then UnifiedPush behind the existing
+`dev.slopbot.bloat/mobile_push` channel, with local notification display and
+the Android 13 notification permission.
+
+### Phase 5: validation, packaging and documentation
+
+- An emulator integration test modelled on `tool/test_ios_chat.dart`
+  against the disposable loopback homeserver (the emulator reaches the host
+  at 10.0.2.2; **unverified** with the server running in WSL).
+- Signed hardware runs on an arm64 phone, recorded separately as for other
+  platforms.
+- A packaging audit like the Windows one: check the `.so` inside the APK or
+  bundle against `dnix.lock`, its 16 KB alignment, and the absence of fixture
+  entry points.
+- New `docs/android.md` and `docs/android-todo.md`, rows in
+  [`docs/README.md`](README.md), the platform list in the repository README
+  and [`architecture.md`](architecture.md), and `android` as a platform value
+  in `reviews-and-progress/findings.json`.
+
+## Decisions
+
+The owner accepted each of these recommendations on 2026-11-27. The reasons
+and the alternatives that were turned down are kept for later review.
+
+1. **CPU types:** `arm64-v8a` for devices and `x86_64` for the emulator, no
+   32-bit. The ABI is 64-bit only, and supporting 32-bit would mean ABI work
+   in Rust and Dart.
+2. **Minimum Android version:** API 29 (Android 10), where all file access
+   goes through the system pickers and there is no legacy storage path to
+   test. Flutter and dnix default to API 24 (Android 7), which reaches more
+   devices at the cost of more versions to test.
+3. **Push:** none for the first release, then UnifiedPush (no Google
+   dependency). FCM reaches more devices out of the box but needs Google
+   Play services, a Firebase project and a push gateway set up for it.
+4. **Credential storage:** a `storage.*` implementation in
+   `desktop_services` with a non-exportable Android Keystore key, matching
+   how the desktop platforms keep secrets in the plugin. The faster
+   alternative was `flutter_secure_storage` with explicit Android options, as
+   iOS uses it.
+5. **Browser sign-in in the first release:** yes, since password-only
+   sign-in shuts out servers that only offer OAuth.
+6. **Tablets and foldables:** the mobile shell everywhere, as on iPad,
+   revisited after hardware testing.
+7. **Distribution and signing:** local release APKs first, with the signing
+   key and its password kept in OS credential storage and never in the
+   repository. Play or F-Droid is decided later; Play also requires an app
+   bundle and its own signing setup.
+8. **Look:** the same Cupertino/Glass look as on other platforms, per
+   AGENTS.md, rather than an Android-specific design.
+
+## Not covered by this plan
+
+Background sync without push, Android Auto, wearables, widgets, share
+targets, multiple windows on Android, and any change to the desktop or iOS
+clients beyond the form-factor helper and the shared Rust changes listed in
+phase 1.
