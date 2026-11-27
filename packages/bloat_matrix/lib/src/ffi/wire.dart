@@ -188,7 +188,7 @@ RoomSummary readRoomSummary(WireReader r) => RoomSummary(
   notificationMode: r.optional(() => RoomNotificationMode.values[r.u32()]),
   favourite: r.boolean(),
   latestActivityMs: r.optional(r.u64),
-  spaceAvatar: r.optional(r.string),
+  avatar: r.optional(r.string),
   unreadThreads: r.list(
     () => (
       root: r.string(),

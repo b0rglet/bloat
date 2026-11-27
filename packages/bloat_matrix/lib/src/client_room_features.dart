@@ -194,7 +194,7 @@ extension RoomFeatures on ChatSession {
       ..boolean(add),
     (_) {},
   );
-  Future<Uint8List?> spaceThumbnail(String room, String avatar) => _call(
+  Future<Uint8List?> roomThumbnail(String room, String avatar) => _call(
     212,
     WireWriter()
       ..string(room)

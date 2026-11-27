@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../../core/read_state.dart';
 import '../../core/room_directory_backend.dart';
+import 'room_avatar.dart';
 import 'room_dialogs.dart';
 import 'room_directory_dialog.dart';
 
@@ -660,18 +661,50 @@ class _RoomSidebarState extends State<RoomSidebar> {
                   final stacked =
                       indicators.isNotEmpty &&
                       indicatorWidth + 6 > (constraints.maxWidth - 49) * .45;
+                  final symbolColor =
+                      selected &&
+                          (!BloatChromeScope.isMacOSOf(context) ||
+                              BloatChromeScope.activeOf(context))
+                      ? colors.accent
+                      : colors.secondaryText;
+                  final symbol = BloatSymbolIcon(
+                    room.encrypted ? BloatSymbol.lock : BloatSymbol.channel,
+                    size: 16,
+                    color: symbolColor,
+                  );
                   return Row(
                     children: [
-                      BloatSymbolIcon(
-                        room.encrypted ? BloatSymbol.lock : BloatSymbol.channel,
-                        size: 16,
-                        color:
-                            selected &&
-                                (!BloatChromeScope.isMacOSOf(context) ||
-                                    BloatChromeScope.activeOf(context))
-                            ? colors.accent
-                            : colors.secondaryText,
-                      ),
+                      if (room.avatar == null)
+                        symbol
+                      else
+                        SizedBox.square(
+                          key: ValueKey('room-avatar-${room.id}'),
+                          dimension: 20,
+                          child: roomAvatar(
+                            owner,
+                            room,
+                            size: 20,
+                            fallback: Center(child: symbol),
+                            badge: room.encrypted
+                                ? Positioned(
+                                    right: -4,
+                                    bottom: -4,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(1.5),
+                                      decoration: BoxDecoration(
+                                        color: colors.surface,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: BloatSymbolIcon(
+                                        BloatSymbol.lock,
+                                        size: 8,
+                                        color: symbolColor,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ),
                       const SizedBox(width: 9),
                       Expanded(
                         child: Column(

@@ -11,6 +11,10 @@ import 'store_fixture.dart';
 const _room = '!read:localhost';
 const _user = '@fixture:localhost';
 const _event = r'$read-event';
+const _avatarUri = 'mxc://localhost/room-picture';
+final _thumbnail = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZGL+DwABFAEG1rmmRQAAAABJRU5ErkJggg==',
+);
 
 enum _Operation { room, thread, unread }
 
@@ -19,6 +23,7 @@ class _Fixture {
   final HttpServer server;
   final Directory directory;
   late final ChatSession session;
+  late final RoomSummary room;
   final stopped = Completer<void>();
   final sentSticker = Completer<Map<String, dynamic>>();
   final writes = <({String path, Map<String, dynamic> body})>[];
@@ -42,10 +47,11 @@ class _Fixture {
         storeSecret: 'synthetic-read-store-secret-at-least-32-bytes',
       ).timeout(const Duration(seconds: 10));
       createdSession = true;
-      await fixture.session
+      final update = await fixture.session
           .watchRooms()
           .firstWhere((update) => update.rooms.any((room) => room.id == _room))
           .timeout(const Duration(seconds: 10));
+      fixture.room = update.rooms.firstWhere((room) => room.id == _room);
       await fixture.session
           .watchTimeline(roomId: _room, subscriptionId: 1)
           .firstWhere(
@@ -107,6 +113,14 @@ class _Fixture {
                       },
                     },
                     {
+                      'type': 'm.room.avatar',
+                      'state_key': '',
+                      'sender': _user,
+                      'event_id': r'$room-avatar',
+                      'origin_server_ts': 4,
+                      'content': {'url': _avatarUri},
+                    },
+                    {
                       'type': 'm.room.create',
                       'state_key': '',
                       'sender': _user,
@@ -142,6 +156,11 @@ class _Fixture {
             },
           },
         };
+      } else if (path.endsWith('/thumbnail/localhost/room-picture')) {
+        request.response.headers.contentType = ContentType('image', 'png');
+        request.response.add(_thumbnail);
+        await request.response.close();
+        return;
       } else if (path.endsWith('/keys/upload')) {
         await request.drain<void>();
         responseStatus = HttpStatus.ok;
@@ -244,6 +263,23 @@ void main() {
     fixture = await _Fixture.open();
     addTearDown(fixture.close);
   });
+
+  test(
+    'a regular room exposes its current avatar through the native ABI',
+    () async {
+      final room = fixture.room;
+      expect(room.isSpace, isFalse);
+      expect(room.avatar, _avatarUri);
+      expect(
+        await fixture.session.roomThumbnail(room.id, room.avatar!),
+        _thumbnail,
+      );
+      expect(
+        await fixture.session.roomThumbnail(room.id, 'mxc://localhost/stale'),
+        isNull,
+      );
+    },
+  );
 
   test('a side timeline sends the selected sticker to its thread through the native ABI', () async {
     final view = await fixture.session.createTimelineView();

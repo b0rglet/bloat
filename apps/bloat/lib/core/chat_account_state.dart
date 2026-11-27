@@ -6,13 +6,14 @@ import 'attachment_drop_state.dart';
 import 'composer_state.dart';
 import 'models.dart';
 import 'room_management_backend.dart';
+import 'room_avatar_cache.dart';
 import 'thread_backend.dart';
 import 'workspace.dart';
 import 'typing_activity.dart';
 
 /// One account's shared state and persistence boundary, independent of panes.
 class ChatAccountState {
-  ChatAccountState({WorkspaceBackend? persistence})
+  ChatAccountState({WorkspaceBackend? persistence, this.roomAvatars})
     : _persistence = persistence,
       _workspace = persistence?.initialWorkspace ?? const WorkspaceSnapshot() {
     composer = ComposerState(
@@ -28,8 +29,14 @@ class ChatAccountState {
     _writer = WorkspaceWriter((value) async {
       await _persistence?.saveWorkspace(value);
     });
+    connection.addListener(_connectionChanged);
     attachmentComposer.addListener(_attachmentDropChanged);
     conversationObscured.addListener(_attachmentDropChanged);
+  }
+
+  final RoomAvatarCache? roomAvatars;
+  void _connectionChanged() {
+    if (connection.value == ConnectionStatus.online) roomAvatars?.reconnected();
   }
 
   final WorkspaceBackend? _persistence;
@@ -211,6 +218,8 @@ class ChatAccountState {
     if (_disposed) return;
     _disposed = true;
     _workspaceFrozen = true;
+    connection.removeListener(_connectionChanged);
+    roomAvatars?.dispose();
     attachmentComposer.removeListener(_attachmentDropChanged);
     conversationObscured.removeListener(_attachmentDropChanged);
     attachmentDrops.dispose();

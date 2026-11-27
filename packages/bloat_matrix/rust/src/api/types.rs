@@ -89,7 +89,7 @@ pub struct RoomSummary {
     pub marked_unread: bool,
     pub latest_event_id: Option<String>,
     pub latest_activity_ms: Option<u64>,
-    pub space_avatar: Option<String>,
+    pub avatar: Option<String>,
     pub read_event_id: Option<String>,
     pub fully_read_event_id: Option<String>,
     pub is_space: bool,

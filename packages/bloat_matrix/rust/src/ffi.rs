@@ -582,7 +582,7 @@ async fn dispatch(
         212 => {
             let room = r.string()?;
             let avatar = r.string()?;
-            reply!(session(handle)?.space_thumbnail(room, avatar).await?);
+            reply!(session(handle)?.room_thumbnail(room, avatar).await?);
         }
         217 => {
             let app_id = r.string()?;

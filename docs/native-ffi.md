@@ -368,6 +368,12 @@ media URI and resolves the sticker again from its room, pack ID and key before
 queuing an `m.sticker` event.
 On a side timeline the send requires the active thread root.
 
+Room summaries reuse the avatar field introduced for Spaces in ABI 27. It
+holds the room's `m.room.avatar` URI. For a one-to-one direct chat without a
+room picture, it holds the peer's avatar URI from the local room profile when
+available. Operation 212 takes the room ID and expected URI and returns the
+current thumbnail, or no bytes if the URI is stale.
+
 ABI 33 adds operation 217 on an owner session. It takes the pusher app ID,
 push key, opaque local account scope and optional HTTPS gateway URL and returns
 an empty success reply. Omitting the URL removes the pusher. The SDK owns the

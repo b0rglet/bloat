@@ -213,7 +213,7 @@ ChatRoom toChatRoom(matrix.RoomSummary value) => ChatRoom(
   markedUnread: value.markedUnread,
   latestEventId: value.latestEventId,
   latestActivityMs: value.latestActivityMs,
-  spaceAvatar: value.spaceAvatar,
+  avatar: value.avatar,
   readEventId: value.readEventId,
   fullyReadEventId: value.fullyReadEventId,
   isSpace: value.isSpace,

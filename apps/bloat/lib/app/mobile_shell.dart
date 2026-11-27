@@ -11,6 +11,7 @@ import '../core/read_state.dart';
 import '../core/room_directory_backend.dart';
 import '../core/room_list_filter.dart';
 import '../features/rooms/mobile_spaces.dart';
+import '../features/rooms/room_avatar.dart';
 import '../features/search/mobile_search_button.dart';
 import 'settings_panel.dart';
 import '../features/account/device_verification_notice.dart';
@@ -775,25 +776,31 @@ class _MobileShellState extends State<MobileShell> {
                       leadingSize: 36,
                       leadingToTitle: 10,
                       leading: ExcludeSemantics(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: BloatTheme.of(context).colors.accent
-                                .withValues(alpha: .24),
-                          ),
-                          child: Center(
-                            child: Text(
-                              room.name
-                                      .trim()
-                                      .characters
-                                      .firstOrNull
-                                      ?.toUpperCase() ??
-                                  '#',
-                              textScaler: TextScaler.noScaling,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: BloatTheme.of(context).colors.text,
+                        child: roomAvatar(
+                          entry.account.controller ?? widget.controller,
+                          room,
+                          size: 36,
+                          radius: 18,
+                          fallback: DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: BloatTheme.of(context).colors.accent
+                                  .withValues(alpha: .24),
+                            ),
+                            child: Center(
+                              child: Text(
+                                room.name
+                                        .trim()
+                                        .characters
+                                        .firstOrNull
+                                        ?.toUpperCase() ??
+                                    '#',
+                                textScaler: TextScaler.noScaling,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: BloatTheme.of(context).colors.text,
+                                ),
                               ),
                             ),
                           ),

@@ -3,7 +3,7 @@ import 'package:flutter/gestures.dart' show DragStartBehavior;
 import '../../app/native_widgets.dart';
 import '../../core/account_navigation.dart';
 import '../../core/models.dart';
-import 'space_avatar.dart';
+import 'room_avatar.dart';
 
 List<AccountRoomEntry> _spaces(AccountNavigation navigation) => [
   for (final account in navigation.accounts)

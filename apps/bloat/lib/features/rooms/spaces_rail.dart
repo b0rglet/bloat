@@ -4,7 +4,7 @@ import '../../app/native_widgets.dart';
 import '../../app/chrome.dart';
 import '../../core/chat_controller.dart';
 import '../../core/account_navigation.dart';
-import 'space_avatar.dart';
+import 'room_avatar.dart';
 
 /// Joined Matrix Spaces are organizational groups, not separate accounts.
 class SpacesRail extends StatelessWidget {

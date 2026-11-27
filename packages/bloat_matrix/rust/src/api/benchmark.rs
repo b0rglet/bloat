@@ -79,7 +79,7 @@ pub(crate) fn rooms(rows: u32) -> Vec<RoomSummary> {
             marked_unread: false,
             latest_event_id: None,
             latest_activity_ms: Some(u64::from(i)),
-            space_avatar: None,
+            avatar: None,
             read_event_id: None,
             fully_read_event_id: None,
         })

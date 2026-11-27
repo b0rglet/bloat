@@ -185,7 +185,7 @@ class RoomSummary {
     this.markedUnread = false,
     this.latestEventId,
     this.latestActivityMs,
-    this.spaceAvatar,
+    this.avatar,
     this.readEventId,
     this.fullyReadEventId,
     this.isSpace = false,
@@ -205,7 +205,7 @@ class RoomSummary {
   final bool markedUnread;
   final String? latestEventId, readEventId, fullyReadEventId;
   final int? latestActivityMs;
-  final String? spaceAvatar;
+  final String? avatar;
   final RoomNotificationMode? notificationMode;
   final bool favourite;
 }
