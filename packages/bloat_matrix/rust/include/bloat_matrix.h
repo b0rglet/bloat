@@ -22,6 +22,9 @@ extern "C" {
  * 209 streams archive search (query, optional room, oldest first); 210 requests its next page (u32).
  * 217 registers or removes a mobile pusher (app ID, push key, scope, optional gateway).
  * 218 reads an optional failed send for a room; 222 streams local device verification state.
+ * 219 reads a room's sticker catalog (room) -> packs and readable notices; 220 fetches a
+ * sticker preview offered by that catalog (room, media URI) -> optional bytes; 221 sends a
+ * sticker (room, pack ID, key, expected media URI, optional thread root).
  * 211 returns local context (room, event, optional thread) -> list of cached results.
  * Operation 207: session with empty input -> streaming u32 search index state.
  * Operation 97: session + one user-ID string -> owned Verification resource.

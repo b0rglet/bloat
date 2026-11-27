@@ -264,7 +264,7 @@ composition, committed composition ranges and text-paste fallback. Scrolling
 continues to use the existing platform behavior.
 
 The native test
-command executes six portable suites on macOS/Linux. On Windows it additionally
+command executes seven portable suites on macOS/Linux. On Windows it additionally
 executes the DPAPI/ACL/migration, separate-process handoff, shell/OLE lifetime,
 and runner/channel lifecycle fixtures. The runner fixture exercises real Win32
 creation, failed setup, recreation, close and destruction, and the actual
@@ -285,7 +285,7 @@ Other fixtures use synthetic data and private directories; none access Bloat
 credentials. The native tests need CMake, C++20 and matching Flutter source
 headers. Use Flutter's Dart or set `BLOAT_FLUTTER_SOURCE` to that checkout.
 Cross-checking resolves the SDK, CRT, Zig/Clang, LLD and LLVM from the pinned dnix
-derivation. It links ten test executables for each CPU and
+derivation. It links eleven test executables for each CPU and
 compiles the runner/service adapter against real Flutter source headers. PE/COFF
 architecture, hashes and logs are recorded under `.tools/windows-cross`. Icon,
 version and application manifest resources also compile to each CPU's COFF
@@ -354,7 +354,7 @@ dart tool/validate_windows.dart
 ```
 
 Use CMake/CTest 3.21 or later for the JUnit report. This command checks the actual
-Windows CPU with `IsWow64Process2`, records the toolchain, executes all ten
+Windows CPU with `IsWow64Process2`, records the toolchain, executes all eleven
 native fixtures, checks their PE architectures, independently rebuilds the
 pinned Matrix source through WSL and verifies `dnix.lock`, runs analysis and
 Flutter/tool tests and the disposable installer transactions under Windows
@@ -494,7 +494,7 @@ records. That covers the fixture run and the WSL handoff in item 1 on x64. The
 interruption-recovery and clean-machine parts of item 1 and the interactive
 items 2 to 7 are not recorded for x64, and no item has a native ARM64 run:
 
-1. Execute all ten native fixtures and the actual Windows-to-WSL handoff.
+1. Execute all eleven native fixtures and the actual Windows-to-WSL handoff.
    Confirm mandatory hash checks, interruption recovery and DLL loading on a
    clean machine with no developer tools or WSL installed for runtime use.
 2. Sign in, restore the same device, rotate tokens, restart, sign out, retain an

@@ -176,7 +176,17 @@ fn damaged_index(error: &tantivy::TantivyError) -> bool {
     }
 }
 
-fn retire_index(path: &Path) -> Result<()> {
+// Whether a rename failed because something inside the directory is still
+// open. Windows refuses to rename a directory while any file in it is open.
+#[cfg(windows)]
+fn directory_in_use(error: &std::io::Error) -> bool {
+    // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
+    matches!(error.raw_os_error(), Some(5 | 32))
+}
+
+/// Detaches an index directory and removes it. Returns false, leaving the
+/// directory for a later attempt, while another writer still uses it.
+fn retire_index(path: &Path) -> Result<bool> {
     // Legacy releases and other readers may still own their writer. Never
     // remove a live index or follow a link out of the account directory.
     if !std::fs::symlink_metadata(path)
@@ -189,7 +199,7 @@ fn retire_index(path: &Path) -> Result<()> {
     let writer = match directory.acquire_lock(&tantivy::directory::INDEX_WRITER_LOCK) {
         Ok(writer) => writer,
         // An older owner can finish indexing with its own durable outbox.
-        Err(tantivy::directory::error::LockError::LockBusy) => return Ok(()),
+        Err(tantivy::directory::error::LockError::LockBusy) => return Ok(false),
         Err(error) => return Err(index_error(error)),
     };
     let stamp = std::time::SystemTime::now()
@@ -197,12 +207,37 @@ fn retire_index(path: &Path) -> Result<()> {
         .map_err(index_error)?
         .as_nanos();
     let retired = path.with_extension(format!("damaged-{stamp}"));
-    std::fs::rename(path, &retired).map_err(index_error)?;
-    drop(writer);
-    drop(directory);
-    std::fs::remove_dir_all(retired).map_err(index_error)
+    // Elsewhere the writer lock is held across the rename so that no other
+    // writer can start in between. Windows refuses to rename a directory
+    // while a file inside it, including this lock, is open: release it first.
+    // A writer that opens the index in the meantime keeps its files open,
+    // which makes the rename fail, so the index is then left for later.
+    #[cfg(windows)]
+    {
+        drop(writer);
+        drop(directory);
+        match std::fs::rename(path, &retired) {
+            Ok(()) => {}
+            Err(error) if directory_in_use(&error) => return Ok(false),
+            Err(error) => return Err(index_error(error)),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::rename(path, &retired).map_err(index_error)?;
+        drop(writer);
+        drop(directory);
+    }
+    // The index is detached now. A removal that fails here is retried by
+    // cleanup_obsolete_indexes, which also removes leftover damaged copies.
+    if let Err(error) = std::fs::remove_dir_all(&retired) {
+        tracing::warn!(kind = ?error.kind(), "Could not remove a retired local search index yet");
+    }
+    Ok(true)
 }
 
+// Best effort: an obsolete or damaged copy that cannot be removed now is
+// retried on the next open and never prevents the current index from opening.
 fn cleanup_obsolete_indexes(account: &Path) -> Result<()> {
     for entry in std::fs::read_dir(account).map_err(index_error)? {
         let entry = entry.map_err(index_error)?;
@@ -220,8 +255,11 @@ fn cleanup_obsolete_indexes(account: &Path) -> Result<()> {
                 ) && !suffix.is_empty()
                     && suffix.bytes().all(|b| b.is_ascii_digit())
             });
-        if (obsolete || damaged) && entry.file_type().map_err(index_error)?.is_dir() {
-            retire_index(&entry.path())?;
+        if (obsolete || damaged)
+            && entry.file_type().map_err(index_error)?.is_dir()
+            && let Err(error) = retire_index(&entry.path())
+        {
+            tracing::warn!(?error, "Could not retire an obsolete local search index");
         }
     }
     Ok(())
@@ -495,15 +533,32 @@ impl LocalSearchIndex {
                         return Err(index_error(error));
                     }
                 };
-                index.tokenizers().register(
-                    "substring",
-                    NgramTokenizer::new(2, 3, false).map_err(index_error)?,
-                );
-                let writer = index
-                    .writer_with_num_threads(1, 32_000_000)
-                    .map_err(index_error)?;
-                writer.set_merge_policy(Box::new(merge_policy::BoundedMergePolicy::new(path)));
-                let reader = index.reader().map_err(index_error)?;
+                // Segment files are read when the writer and reader open. A
+                // damaged segment is retired like damaged metadata, so the
+                // next attempt rebuilds from the SDK's retained events.
+                let parts = (|| -> tantivy::Result<_> {
+                    index
+                        .tokenizers()
+                        .register("substring", NgramTokenizer::new(2, 3, false)?);
+                    let writer = index.writer_with_num_threads(1, 32_000_000)?;
+                    writer.set_merge_policy(Box::new(merge_policy::BoundedMergePolicy::new(
+                        path.clone(),
+                    )));
+                    let reader = index.reader()?;
+                    Ok((writer, reader))
+                })();
+                let (writer, reader) = match parts {
+                    Ok(parts) => parts,
+                    Err(error) => {
+                        // The failed writer released its lock when it was
+                        // dropped; release the index before retiring it.
+                        drop(index);
+                        if damaged_index(&error) {
+                            retire_index(&path)?;
+                        }
+                        return Err(index_error(error));
+                    }
+                };
                 guard.writer = Some(SearchWriter {
                     writer,
                     reader,
@@ -1233,6 +1288,25 @@ mod generation_tests {
         cleanup_obsolete_indexes(account.path()).unwrap();
         assert!(!older.exists() && !damaged.exists());
         assert!(other.is_dir() && future.is_dir());
+    }
+
+    // Windows refuses to rename a directory while a file inside it is open.
+    // Such an index is left for a later open instead of failing the cleanup.
+    #[cfg(windows)]
+    #[test]
+    fn local_search_retirement_waits_for_files_open_in_an_old_index() {
+        let account = tempfile::tempdir().unwrap();
+        let older = account.path().join("local-message-search-v4");
+        std::fs::create_dir(&older).unwrap();
+        std::fs::write(older.join("segment.idx"), b"data").unwrap();
+        let open = std::fs::File::open(older.join("segment.idx")).unwrap();
+        assert!(!retire_index(&older).unwrap());
+        cleanup_obsolete_indexes(account.path()).unwrap();
+        assert!(older.is_dir());
+        drop(open);
+        cleanup_obsolete_indexes(account.path()).unwrap();
+        assert!(!older.exists());
+        assert!(std::fs::read_dir(account.path()).unwrap().next().is_none());
     }
 
     #[test]

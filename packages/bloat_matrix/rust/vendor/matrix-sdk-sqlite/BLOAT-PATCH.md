@@ -106,6 +106,12 @@ Event-cache schema v22 gives the v5 search index its own persistent dirty queue.
 The legacy queue remains available to older builds. An acknowledgement in either
 generation leaves the other generation's pending work intact. The index writer
 retires superseded and damaged directories after taking their writer locks.
+On Windows, which refuses to rename a directory while a file inside it is open,
+the lock is released just before the rename, and a directory another writer
+still uses is left for a later open. Cleanup is best effort, so a directory that
+cannot be retired never stops the current index from opening. A segment that
+fails to open in the writer or reader is treated like damaged metadata, and the
+index is retired and rebuilt from retained events.
 Snapshot shutdown releases pinned readers before the store is reopened.
 
 Each SQLite media send persists its runnable upload and its dependent send in

@@ -545,7 +545,14 @@ async fn threads_malformed_edits_redactions_and_disk_only_decryption_are_indexed
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn damaged_metadata_and_keys_rebuild_from_retained_history() {
-    for file in ["seshat-index.key", "meta.json", ".managed.json"] {
+    // "*.ext" damages a segment file, whose name is generated.
+    for file in [
+        "seshat-index.key",
+        "meta.json",
+        ".managed.json",
+        "*.store",
+        "*.idx",
+    ] {
         check_damaged_index(file).await;
     }
 }
@@ -602,7 +609,15 @@ async fn check_damaged_index(file: &str) {
     let session = ChatSession::from_client(first).await.unwrap();
     session.shutdown().await;
     drop(session);
-    let key = directory.path().join("local-message-search-v5").join(file);
+    let index_directory = directory.path().join("local-message-search-v5");
+    let key = match file.strip_prefix('*') {
+        Some(extension) => std::fs::read_dir(&index_directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.to_string_lossy().ends_with(extension))
+            .unwrap_or_else(|| panic!("no {extension} segment file")),
+        None => index_directory.join(file),
+    };
     assert!(key.is_file());
     std::fs::write(key, []).unwrap();
     let restored = client(&fixture, directory.path(), false).await;
