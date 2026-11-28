@@ -681,7 +681,11 @@ See [search validation](performance.md) for the measured large-history costs.
 
 For a signed-in room, entering a query automatically fetches older history.
 The first local matches appear immediately. The SDK pages back to the beginning
-of accessible history, and search includes each completed batch. Closing search,
+of accessible history, and search includes each completed batch. The results
+and your scroll position stay in place while it does. When a batch's edits,
+redactions or late decryptions invalidate the shown matches, the dialog
+refreshes behind them; those rows cannot be opened until the refreshed results
+replace them, and a failed refresh removes them. Closing search,
 switching scope, or cancelling stops the fetch. The encrypted store retains
 completed work for future queries. Read receipts keep their current position.
 All-room, all-account and archived queries use locally indexed history.

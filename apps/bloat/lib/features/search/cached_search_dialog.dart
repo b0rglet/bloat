@@ -167,6 +167,10 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   List<CachedMessageMatch>? _singlePageRows;
   String? _error;
   bool _allRooms = false, _searching = false;
+  // The index changed under the visible rows (an edit, redaction or late
+  // decryption). They stay in place until the refresh replaces them, but
+  // cannot be opened.
+  bool _stale = false;
   double _previousViewportHeight = 0;
   int _generation = 0;
   bool _allAccounts = false;
@@ -547,7 +551,10 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     _loadingMore = false;
     final generation = ++_generation;
     setState(() {
-      if (!preserve) _snapshot = null;
+      if (!preserve) {
+        _snapshot = null;
+        _stale = false;
+      }
       _error = null;
       _searching = query.runes.length >= 2;
     });
@@ -582,7 +589,10 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
               _historyMessage =
                   'Older history will continue when the search is retried.';
             }
-            if (_snapshot?.complete != true) _snapshot = null;
+            if (_snapshot?.complete != true || _stale) {
+              _snapshot = null;
+              _stale = false;
+            }
             _loadingMore = false;
             _error = error is ChatFailure
                 ? error.message
@@ -613,7 +623,12 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
               if (mounted && generation == _generation) {
                 if (snapshot.invalidated) {
                   if (_canLoadRoomHistory) {
-                    _changed(_input.text);
+                    // Loading older history stores edits and decrypts old
+                    // messages, so this repeats while it runs. Clearing the
+                    // list and scrolling to the top each time made results
+                    // flicker; refresh behind the current rows instead.
+                    _stale = _snapshot != null;
+                    _changed(_input.text, immediate: true, preserve: true);
                   } else {
                     _invalidateResults();
                   }
@@ -632,6 +647,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                           page.complete ||
                           _snapshot?.complete != true)) {
                     _snapshot = page;
+                    if (page.complete) _stale = false;
                   }
                   _searching = !snapshot.complete;
                   _loadingMore = false;
@@ -849,6 +865,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
     _singlePageRows = null;
     setState(() {
       _snapshot = null;
+      _stale = false;
       _loadingMore = false;
       _searching = false;
       _error =
@@ -1279,7 +1296,11 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                               child: const Text('Retry archives'),
                             ),
                         ],
-                        if (_searching) const BloatProgress(),
+                        // Only before there are results to show: a row
+                        // inserted above them made the list jump on every
+                        // refresh while older history loaded.
+                        if (_searching && _snapshot?.complete != true)
+                          const BloatProgress(),
                         if (_error != null)
                           Semantics(
                             liveRegion: true,
@@ -1361,6 +1382,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
                           style: GlassButtonStyle.plain,
                           padding: sheet ? EdgeInsets.zero : null,
                           onPressed: () {
+                            if (_stale) return;
                             final source = _owners[accountId];
                             if (source is ArchivedHistoryBackend) {
                               showBloatDialog<void>(
