@@ -1732,13 +1732,16 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                 _signingOut.contains(entry.id))
               const BloatActivityIndicator()
             else
-              Row(
+              // Wraps on a phone or with large text instead of overflowing.
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   BloatButton(
                     onPressed: () => _retryAccount(entry.id),
                     child: const Text('Retry'),
                   ),
-                  const SizedBox(width: 12),
                   BloatTextButton(
                     onPressed: () => _confirmRemoveAccount(entry),
                     child: const Text('Remove saved sign-in'),
