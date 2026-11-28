@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:desktop_services/desktop_services.dart' as os;
 import 'package:desktop_services/testing.dart' as os_test;
 
+import 'mobile_platform.dart';
+
 export 'package:desktop_services/desktop_services.dart'
     show
         DesktopDropContext,
@@ -150,9 +152,7 @@ class DesktopServices {
   /// File dialogs, attachment clipboard access and drops have native providers
   /// on macOS, Windows and Linux.
   bool get filesAvailable => available;
-  bool get pickerAvailable =>
-      filesAvailable ||
-      (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
+  bool get pickerAvailable => filesAvailable || mobilePlatform;
 
   void _requireFiles() {
     if (!filesAvailable) {
@@ -267,8 +267,7 @@ class DesktopServices {
 
   Future<T?> invoke<T>(String method, [Map<String, dynamic>? args]) async {
     final mobileAuthentication =
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.iOS &&
+        mobilePlatform &&
         (method == 'authenticate' || method == 'cancelAuthentication');
     if (!available && !mobileAuthentication) return null;
     try {

@@ -272,6 +272,36 @@ filter, which moves to phase 3 with the browser sign-in that uses it.
 Each service is added to the Dart allowlist only together with its Kotlin
 implementation and tests.
 
+Status on 2026-11-28 (Android 17 x86_64 emulator with Chrome): phase 3 is
+done.
+- Browser sign-in opens a Custom Tab through the Custom Tabs session extra,
+  without the AndroidX browser library. The app's activity is single-task and
+  declares `dev.slopbot.bloat` as a browsable scheme; the plugin accepts only
+  the exact callback route while an attempt is open, and returning to the
+  activity without it reports `cancelled`. Flutter's own deep linking is off,
+  as on iOS, so the callback is not also pushed as a route. Private sessions
+  are refused as `unsupported` and the private-session switch stays
+  Apple-only, since Android browsers do not offer apps a private session.
+- Files come from the system document picker. Photos and videos come from
+  the system photo picker where it exists (Android 13, or 11 and 12 with SDK
+  extension 2) and otherwise from the document picker limited to those types.
+  Each selection stays open until Dart closes it; a stream that cannot seek
+  is copied into the app's cache and deleted on close or at the next start.
+- `integration_test/android_services_test.dart` passed on the emulator,
+  serving its own pages on the device's loopback interface: the callback
+  returned through a Custom Tab, with the redirect delivered to the existing
+  activity (no second instance); returning on another route and pressing Back
+  in the tab both reported `cancelled`; a private session and a plain-HTTP
+  page were refused. With the host driving the pickers, a 300 KiB document
+  streamed back intact across the 256 KiB chunk boundary, a photo from the
+  photo picker arrived at its exact size (named `37.png`: the photo picker
+  hides original names), and a cancelled picker returned nothing. Chrome's
+  first run was completed once by hand, signed out, with usage and crash
+  reporting turned off.
+- Not covered: Android 10's document-picker fallback for photos, a provider
+  that streams through a pipe, browsers other than Chrome, and a real
+  identity provider (the disposable homeserver has no OAuth).
+
 ### Phase 4: notifications
 
 None in the first release, as in iOS's default build: the app catches up

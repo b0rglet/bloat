@@ -9,9 +9,19 @@ The iOS implementation uses ASWebAuthenticationSession for browser callbacks
 and the system Photos and document pickers for streamed file intake. Bloat's
 iOS Runner owns APNs registration and notification routing.
 
-The Android implementation provides protected storage only. Every other
-service reports `unsupported` until its Kotlin implementation and tests exist;
-see the [Android plan](../../docs/android-plan.md).
+The Android implementation provides protected storage, browser sign-in and
+file intake. Sign-in opens a Custom Tab in the app's task through the Custom
+Tabs intent extra, with no AndroidX browser library; the app declares the
+callback scheme on a single-task activity, which receives the callback and
+closes the tab, and returning without it reports `cancelled`. Private
+sessions are refused as `unsupported`, since Android browsers do not offer
+them to apps. Files come from the system document picker and photos and
+videos from the system photo picker, or the document picker limited to those
+types where the photo picker is missing. Each selection stays open until
+Dart closes it; a provider stream that cannot seek is copied to the app's
+cache first. Every other service reports `unsupported` until its Kotlin
+implementation and tests exist; see the
+[Android plan](../../docs/android-plan.md).
 
 Linux implements GTK window focus/actions, asynchronous freedesktop
 notifications through GIO, Secret Service storage, launcher-entry badges and a

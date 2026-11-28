@@ -59,6 +59,13 @@ void main() {
       expect(input.hitTestable(), findsOneWidget);
       // Opening a room on a phone must not raise the keyboard by itself.
       expect(tester.testTextInput.isVisible, isFalse);
+      // Attachments offer the system photo picker and the document picker.
+      await tester.tap(find.byKey(const ValueKey('mobile-attach')));
+      await tester.pumpAndSettle();
+      expect(find.text('Photos and Videos'), findsOneWidget);
+      expect(find.text('Browse Files'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Cancel'));
+      await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },

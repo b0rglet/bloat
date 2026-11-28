@@ -40,40 +40,52 @@ void main() {
         : error.having((e) => e.message, 'message', message);
   }
 
-  test(
-    'iOS Photos and Files stage streamed handles and release them after use',
-    () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      expect(desktop.pickerAvailable, isTrue);
-      expect(desktop.filesAvailable, isFalse);
-      messenger.setMockMethodCallHandler(methods, (call) async {
-        calls.add(call.method);
-        return switch (call.method) {
-          'files.pickPhotos' => [
-            {
-              'id': 'photo',
-              'name': 'image.heic',
-              'mime': 'image/heic',
-              'size': 2,
-            },
-          ],
-          'files.read' => Uint8List.fromList([12, 34]),
-          'files.pick' => [],
-          _ => null,
-        };
-      });
-      final photo = (await desktop.pickPhotos()).single;
-      expect(await photo.openRead().single, [12, 34]);
-      await photo.close();
-      expect(await desktop.pickAttachments(), isEmpty);
-      expect(calls, [
-        'files.pickPhotos',
-        'files.read',
-        'files.closeRead',
-        'files.pick',
-      ]);
-    },
-  );
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    test(
+      '${platform.name} pickers stage streamed handles and release them after use',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        expect(desktop.pickerAvailable, isTrue);
+        expect(desktop.filesAvailable, isFalse);
+        await expectLater(
+          desktop.pickAttachments(paste: true),
+          throwsA(
+            isA<PlatformException>().having(
+              (e) => e.code,
+              'code',
+              'unsupported',
+            ),
+          ),
+        );
+        messenger.setMockMethodCallHandler(methods, (call) async {
+          calls.add(call.method);
+          return switch (call.method) {
+            'files.pickPhotos' => [
+              {
+                'id': 'photo',
+                'name': 'image.heic',
+                'mime': 'image/heic',
+                'size': 2,
+              },
+            ],
+            'files.read' => Uint8List.fromList([12, 34]),
+            'files.pick' => [],
+            _ => null,
+          };
+        });
+        final photo = (await desktop.pickPhotos()).single;
+        expect(await photo.openRead().single, [12, 34]);
+        await photo.close();
+        expect(await desktop.pickAttachments(), isEmpty);
+        expect(calls, [
+          'files.pickPhotos',
+          'files.read',
+          'files.closeRead',
+          'files.pick',
+        ]);
+      },
+    );
+  }
 
   test('file chooser targets the requesting macOS window', () async {
     final requestedViews = <int?>[];

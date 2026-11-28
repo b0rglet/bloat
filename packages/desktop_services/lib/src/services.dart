@@ -79,8 +79,14 @@ Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {
           'files.read',
           'files.closeRead',
         }.contains(method),
-        // Android implements protected storage only so far.
         TargetPlatform.android => const {
+          'capabilities',
+          'authentication.start',
+          'authentication.cancel',
+          'files.pick',
+          'files.pickPhotos',
+          'files.read',
+          'files.closeRead',
           'storage.read',
           'storage.write',
           'storage.delete',
@@ -149,7 +155,9 @@ class DesktopServices {
         );
   Future<DesktopCapabilities> capabilities() async {
     if (!_supported &&
-        (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)) {
+        (kIsWeb ||
+            defaultTargetPlatform != TargetPlatform.iOS &&
+                defaultTargetPlatform != TargetPlatform.android)) {
       return const DesktopCapabilities();
     }
     try {

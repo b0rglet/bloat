@@ -351,14 +351,16 @@ class _MessageComposerState extends State<MessageComposer> {
     owner.recordComposerInteraction();
     try {
       var photos = false;
-      if (!paste && defaultTargetPlatform == TargetPlatform.iOS) {
+      if (!paste && mobilePlatform) {
         final choice = await showBloatActionSheet<bool>(
           context: context,
           builder: (context) => MobileChoiceSheet(
             title: 'Add attachment',
             actions: [
               MobileSheetAction(
-                'Photo Library',
+                defaultTargetPlatform == TargetPlatform.android
+                    ? 'Photos and Videos'
+                    : 'Photo Library',
                 icon: CupertinoIcons.photo_on_rectangle,
                 onPressed: () => Navigator.pop(context, true),
               ),

@@ -248,6 +248,7 @@ void main() {
     variant: TargetPlatformVariant({
       TargetPlatform.windows,
       TargetPlatform.iOS,
+      TargetPlatform.android,
       TargetPlatform.macOS,
     }),
   );
@@ -286,6 +287,42 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
     variant: TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.macOS}),
+  );
+
+  genericTestWidgets(
+    'Android offers no private browser session it cannot guarantee',
+    (tester) async {
+      final attempt = GatedBrowserAttempt();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: LoginScreen(
+            signIn: ({
+              required homeserver,
+              required username,
+              required password,
+            }) async => LoginResult(),
+            browserAttempt: () => attempt,
+            onSignedIn: (_) {},
+          ),
+        ),
+      );
+      final advanced = findGlassTooltip('Advanced browser settings');
+      await tester.ensureVisible(advanced);
+      await tester.tap(advanced);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Registered OAuth client ID (optional)'),
+        findsOneWidget,
+      );
+      expect(find.byType(BloatSwitchTile), findsNothing);
+      await tester.ensureVisible(find.text('Continue in browser'));
+      await tester.tap(find.text('Continue in browser'));
+      await tester.pump();
+      expect(attempt.privateSession, isFalse);
+      await attempt.cancel();
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   genericTestWidgets(
@@ -328,6 +365,7 @@ void main() {
     variant: TargetPlatformVariant({
       TargetPlatform.windows,
       TargetPlatform.iOS,
+      TargetPlatform.android,
     }),
   );
 
@@ -366,6 +404,7 @@ void main() {
     variant: TargetPlatformVariant({
       TargetPlatform.windows,
       TargetPlatform.iOS,
+      TargetPlatform.android,
     }),
   );
 
