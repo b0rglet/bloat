@@ -249,7 +249,9 @@ class AccountNavigation extends ChangeNotifier {
   }
 
   void _revealRoom(String accountId, String? roomId) {
-    final selected = _selectedSpace;
+    // A filter suspended while its account cannot be restored hides nothing,
+    // so opening another account's room keeps it for the account's recovery.
+    final selected = selectedSpace;
     if (selected == null || roomId == null) return;
     if (selected.accountId != accountId ||
         !visibleRooms.any((entry) => entry.room.id == roomId)) {

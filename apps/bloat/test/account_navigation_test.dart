@@ -30,7 +30,7 @@ void main() {
 
   test(
     'a failed restore suspends its Space filter until the account recovers',
-    () {
+    () async {
       final selected = (accountId: 'b', spaceId: sharedSpace.id);
       navigation.selectSpace(selected);
       final active = AccountView(id: 'a', userId: a.userId, controller: first);
@@ -49,6 +49,12 @@ void main() {
         navigation.visibleRooms.any((entry) => entry.account.id == 'a'),
         isTrue,
       );
+      // Opening another account's room while the filter is suspended keeps it.
+      final room = navigation.visibleRooms.firstWhere(
+        (entry) => entry.account.id == 'a' && !entry.room.isSpace,
+      );
+      await navigation.openRoom((accountId: 'a', roomId: room.room.id));
+      expect(navigation.preferredSpace, selected);
       navigation.updateAccounts([
         active,
         AccountView(id: 'b', userId: b.userId, controller: second),
