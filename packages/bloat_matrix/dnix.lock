@@ -1,5 +1,5 @@
 {
-  "release": "541f1f49ee27",
+  "release": "63fcf527f417",
   "date": "2026-11-28",
   "files": {
     "aarch64-apple-darwin/libbloat_core.dylib": "2ebf8a599dfc2f93d20d7dbd3318f3aedca9325499a77b48c3311461a527dbf1",
@@ -12,6 +12,6 @@
     "aarch64-apple-ios/libbloat_core.dylib": "42aa917b8d5ccaa392d6812507934c71b1ed03dbde8749a24dc37211046ef47c",
     "x86_64-apple-ios/libbloat_core.dylib": "62b877384d27548cab69fb25f1d1c43d6c6d43e799c34ec80923cd6e2a363440",
     "aarch64-linux-android/libbloat_core.so": "95fbf573711a7304a6938f41c3b7f6580f64e5db7cc5473e83ba8a8c2a83e792",
-    "x86_64-linux-android/libbloat_core.so": "45f8f4455156505b051a233471412beb01431d03b80b7e0b962b8308f705d697"
+    "x86_64-linux-android/libbloat_core.so": "2d2c33037015c4b959f66cb6c552c49d95de66cf9437671da6989c62144252e2"
   }
 }

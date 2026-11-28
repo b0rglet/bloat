@@ -107,7 +107,12 @@ configuration. Android builds on Apple Silicon follow dnix's documentation
 and have not been run for Bloat. On Android the TLS verifier also needs its
 Kotlin component, which is vendored unchanged with provenance and
 verification steps in
-[`android/vendor`](../packages/bloat_matrix/android/vendor/README.md).
+[`android/vendor`](../packages/bloat_matrix/android/vendor/README.md), and the
+Java VM and application context. bloat_matrix's Android plugin class loads
+the library and calls its one JNI entry point, `initTls`
+([`src/android.rs`](../packages/bloat_matrix/rust/src/android.rs)), when
+Flutter attaches it, before Dart starts. That module compiles only for
+Android; everything else still goes through the C ABI.
 
 The custom Windows hook adapts dnix's source handoff and retains mandatory hash
 checks. Through WSL it builds the Windows and Android targets; Linux and Apple

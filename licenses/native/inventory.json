@@ -14,7 +14,7 @@
     "x86_64-unknown-linux-gnu"
   ],
   "scope": "target-union-normal-build-proc-macro-closure-excluding-dev-edges-including-build-tools",
-  "cargo_lock_sha256": "49bb8504ae92edd06b5ab3b4ca9f5c6923a5a93077bcafda93ae477b7baef35e",
+  "cargo_lock_sha256": "5bda84c9ace8dcf71435d0172430490a10ff472b69382451dc4f3b13412b85c9",
   "checkout_inputs_sha256": {
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
     "apps/bloat/assets/emoji/emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
@@ -37,7 +37,7 @@
     "licenses/source-assets/manifest.json": "04b2494ce3057c3561d40861fe02600a8090645d37a713efe18dd417acbc309f",
     "licenses/source-assets/one-dark-vivid.txt": "bf90c7f56ebcd13bcf382a75a742777e213f5d27d3ed06dbffc7e32373811d34",
     "licenses/source-assets/unicode-emoji.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
-    "packages/bloat_matrix/rust/Cargo.toml": "abc3e066b2e4c38b202c57a9d4ff26bb153b999357fdd38f44c11f141a6efee1",
+    "packages/bloat_matrix/rust/Cargo.toml": "021274f8f966c35ea35b557215a0a3f04674791893cb42f3870e85ce5d35f8ad",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400",
     "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0",

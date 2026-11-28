@@ -50,24 +50,32 @@ Then update the tree hash and commit above, the licence supplements in
 `licenses/native/supplements.json`, and review the Kotlin and resource
 changes.
 
-### Notes for the Gradle module that builds it
+### How Bloat builds it
 
-- Compile `src/main/java` in a library module whose namespace is
-  `org.rustls.platformverifier` and which defines
-  `buildConfigField "boolean", "TEST", "false"`. The class reads
-  `BuildConfig.TEST`; when it is true, test code can add mock root
-  certificates.
-- Do not use its `build.gradle`, which targets SDK 33 and adds ktlint and a
-  `cargo ndk` test task. Do not use `proguard-rules.pro` as consumer rules:
-  its `-dontobfuscate` would apply to the whole application. Keep
-  `org.rustls.platformverifier.**` with a rule in Bloat's own module.
-- `src/main/AndroidManifest.xml` adds the `INTERNET` permission and an
+`../build.gradle.kts`, the bloat_matrix Android module, compiles the vendored
+`src/main/java` and `src/main/res` together with Bloat's own sources:
+
+- `../src/main/kotlin/org/rustls/platformverifier/BuildConfig.kt` stands in for
+  the `BuildConfig` that upstream's Gradle module generates, with `TEST`
+  false. The class reads `BuildConfig.TEST`; when it is true, test code can add
+  mock root certificates.
+- The vendored `build.gradle` (SDK 33, ktlint and a `cargo ndk` test task) and
+  `proguard-rules.pro` are not used: its `-dontobfuscate` would apply to the
+  whole application. `../consumer-rules.pro` keeps
+  `org.rustls.platformverifier.**` instead.
+- The vendored `src/main/AndroidManifest.xml` is not merged. It would add an
   application-wide network security config,
-  `res/xml/network_security_config.xml`. That config forbids cleartext HTTP
-  except to 376 certificate revocation hosts, which Android's revocation check
-  may fetch over HTTP. It changes no trust anchors or pins. It applies to
-  Java, Kotlin and Dart HTTP clients, not to the Rust library's own sockets.
+  `res/xml/network_security_config.xml`, which forbids cleartext HTTP except
+  to 376 certificate revocation hosts that Android's revocation check may
+  fetch over HTTP, and changes no trust anchors or pins. That config would
+  apply to Java, Kotlin and Dart HTTP clients, not to the Rust library's own
+  sockets. Its resource is compiled, so the application can adopt it; it has
+  not yet. Without it, revocation checks that need cleartext HTTP fail softly.
 - `src/androidTest` needs a test build of the Rust crate and is not built.
+
+`../src/main/kotlin/dev/slopbot/bloat_matrix/BloatMatrixPlugin.kt` loads the
+library and calls its `initTls` entry point (`../../rust/src/android.rs`) once,
+when Flutter attaches the plugin and before Dart starts.
 
 ### Licence
 
