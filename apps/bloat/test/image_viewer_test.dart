@@ -545,6 +545,89 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a video sticker shows no playback notice', (tester) async {
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: AttachmentView(
+            sticker: true,
+            desktop: _Desktop(),
+            status: SendStatus.sent,
+            attachment: Attachment(
+              name: 'Sticker.webm',
+              mime: 'video/webm',
+              size: bytes.length,
+              image: true,
+              encrypted: false,
+            ),
+            loadThumbnail: () async => bytes,
+            load: () async => bytes,
+          ),
+        ),
+      ),
+    );
+    await settlePreview(tester);
+    expect(find.bySemanticsLabel('Sticker: Sticker.webm'), findsOneWidget);
+    expect(find.textContaining('Playback'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a large sticker that changes while its viewer is open says so', (
+    tester,
+  ) async {
+    final desktop = _Desktop();
+    Widget sticker(String revision) => BloatApplication(
+      home: Center(
+        child: AttachmentView(
+          sticker: true,
+          desktop: desktop,
+          status: SendStatus.sent,
+          attachment: Attachment(
+            name: 'Sticker.png',
+            mime: 'image/png',
+            size: 17 * 1024 * 1024,
+            image: true,
+            encrypted: false,
+            contentRevision: revision,
+          ),
+          loadThumbnail: () async => bytes,
+          load: () async => throw StateError('original must not load'),
+          stream: () => Stream.value(Uint8List(1)),
+        ),
+      ),
+    );
+    await tester.pumpWidget(sticker(''));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Sticker: Sticker.png'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewer), findsOneWidget);
+    // An edit replaces the sticker's media while the viewer stays open.
+    await tester.pumpWidget(sticker('edited'));
+    await tester.pump();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ImageViewer),
+        matching: find.text('Save…'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(desktop.beganSaves, isEmpty);
+    expect(
+      find.descendant(
+        of: find.byType(ImageViewer),
+        matching: find.text(
+          'This attachment changed while it was being saved. Try again.',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a replaced image resets zoom and ignores old save feedback', (
     tester,
   ) async {

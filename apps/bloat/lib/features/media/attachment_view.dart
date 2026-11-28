@@ -20,6 +20,9 @@ import 'image_viewer.dart';
 const _maxPreviewBytes = 16 * 1024 * 1024;
 
 /// Preview bytes belong only to a mounted, visible row. The SDK owns disk cache.
+const _changedWhileSaving =
+    'This attachment changed while it was being saved. Try again.';
+
 class AttachmentView extends StatefulWidget {
   const AttachmentView({
     super.key,
@@ -182,6 +185,14 @@ class _AttachmentViewState extends State<AttachmentView> {
     if (_busy ||
         widget.load == null ||
         !preview && !playback && !widget.desktop.filesAvailable) {
+      // Only a cancelled save dialog returns false to such a caller.
+      if (throwFailure) {
+        throw ChatFailure(
+          _busy
+              ? 'This attachment is still loading. Try again in a moment.'
+              : 'Could not save the attachment. Try again.',
+        );
+      }
       return false;
     }
     final generation = _previewGeneration,
@@ -209,21 +220,30 @@ class _AttachmentViewState extends State<AttachmentView> {
         if (destination == null) return false;
         var committed = false;
         StreamIterator<Uint8List>? iterator;
+        bool changed() {
+          if (throwFailure) throw const ChatFailure(_changedWhileSaving);
+          return false;
+        }
+
         try {
-          if (!mounted || contentGeneration != _contentGeneration) return false;
+          if (!mounted || contentGeneration != _contentGeneration) {
+            return changed();
+          }
           _saveDestination = destination;
           saving = false;
           iterator = StreamIterator(stream());
           _saveIterator = iterator;
           while (await iterator.moveNext()) {
             if (!mounted || contentGeneration != _contentGeneration) {
-              return false;
+              return changed();
             }
             saving = true;
             await destination.write(iterator.current);
             saving = false;
           }
-          if (!mounted || contentGeneration != _contentGeneration) return false;
+          if (!mounted || contentGeneration != _contentGeneration) {
+            return changed();
+          }
           saving = true;
           await destination.commit();
           committed = true;
@@ -391,11 +411,14 @@ class _AttachmentViewState extends State<AttachmentView> {
           save = () => desktop.saveImage(name, bytes, viewId: viewId);
         } else if (widget.stream != null) {
           // The row's download reports failures in the viewer as well, which
-          // covers this row while the dialog is open.
-          save = () async =>
-              mounted &&
-              generation == _contentGeneration &&
-              await _download(throwFailure: true);
+          // covers this row while the dialog is open. Only a cancelled save
+          // dialog returns false, which the viewer treats as no outcome.
+          save = () async {
+            if (!mounted || generation != _contentGeneration) {
+              throw const ChatFailure(_changedWhileSaving);
+            }
+            return _download(throwFailure: true);
+          };
         }
       }
       await showBloatDialog<void>(
@@ -576,8 +599,11 @@ class _AttachmentViewState extends State<AttachmentView> {
 
   Widget? _feedback(BuildContext context) {
     final theme = BloatTheme.of(context);
+    // A sticker is shown as an image and never offers a player.
     final unsupported =
-        _isPlayableKind && !DesktopMediaPlayer.supports(widget.attachment.mime);
+        !widget.sticker &&
+        _isPlayableKind &&
+        !DesktopMediaPlayer.supports(widget.attachment.mime);
     final text =
         _error ??
         _saved ??
