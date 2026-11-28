@@ -574,6 +574,14 @@ Enter or ⌘/Ctrl Enter to send. Message timestamps use the local timezone and
 include the date and seconds in 24-hour time by default. Appearance can hide
 the date or seconds and select 12-hour or System time.
 
+On macOS, Windows and Linux, **Appearance → Hover actions** turns on icon
+buttons for Reply, Reply in thread, React, Edit message, Copy text and Forward.
+They are all off by default. The chosen buttons appear left of the message
+actions button while the pointer is over a message, in that order, and only
+where the message's menu offers the same action. React opens the menu's
+reaction row. The buttons are pointer-only: each row keeps a single keyboard
+focus stop, and its menu still holds every action. iOS has no hover actions.
+
 ## App icon
 
 The icon is a rounded diamond in two pieces; the channel between them draws a
@@ -673,7 +681,11 @@ See [search validation](performance.md) for the measured large-history costs.
 
 For a signed-in room, entering a query automatically fetches older history.
 The first local matches appear immediately. The SDK pages back to the beginning
-of accessible history, and search includes each completed batch. Closing search,
+of accessible history, and search includes each completed batch. The results
+and your scroll position stay in place while it does. When a batch's edits,
+redactions or late decryptions invalidate the shown matches, the dialog
+refreshes behind them; those rows cannot be opened until the refreshed results
+replace them, and a failed refresh removes them. Closing search,
 switching scope, or cancelling stops the fetch. The encrypted store retains
 completed work for future queries. Read receipts keep their current position.
 All-room, all-account and archived queries use locally indexed history.
@@ -1013,7 +1025,10 @@ and drafts exist only in memory.
   operation the SDK does not provide.
   Action controls expose their semantics before pointer hover and support
   Enter/Space and context-menu shortcuts. Their quiet state avoids constructing
-  a hidden animated Material button in every row.
+  a hidden animated Material button in every row. Optional desktop hover
+  buttons run the same actions as their menu items, are built only for the row
+  under the pointer, and pause reads only for React and Forward, which open UI
+  over the conversation.
 - Reply/edit composition is scoped per room. Editing preserves the ordinary
   draft, Escape restores it, and enqueue completion cannot clear newer typing or
   a newer target. SDK edits retain reply relations and local-echo identity. Queued

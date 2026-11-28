@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:glass/glass.dart' show GlassTheme;
 
 import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
+import '../../core/appearance.dart';
 import '../../core/chat_controller.dart';
 import '../../core/conversation_tools_backend.dart';
 import '../../core/models.dart';
@@ -14,11 +16,14 @@ import '../rooms/conversation_tools_dialog.dart';
 import '../rooms/member_safety_dialog.dart';
 import 'mobile_message_menu.dart';
 import 'mobile_message_selection.dart';
+import 'message_action_icons.dart';
 import 'reaction_picker.dart';
 import '../../platform/mobile_platform.dart';
 
 /// Context actions stay outside the IRC columns. The button occupies the
 /// existing right gutter; pointer scrolling and text selection remain native.
+/// On desktop, the hover actions chosen in Appearance appear as icon buttons
+/// to its left while the pointer is over the message.
 class MessageActions extends StatefulWidget {
   const MessageActions({
     super.key,
@@ -39,6 +44,7 @@ class MessageActions extends StatefulWidget {
 
 class _MessageActionsState extends State<MessageActions> {
   bool _hover = false, _focus = false, _open = false, _selecting = false;
+  MessageHoverAction? _running;
   final _buttonKey = GlobalKey();
   final _actionFocus = FocusNode(debugLabel: 'Message actions');
 
@@ -46,6 +52,36 @@ class _MessageActionsState extends State<MessageActions> {
       !widget.controller.timeline.value.isThread &&
       widget.controller.canUseThreads &&
       widget.message.eventId != null;
+
+  /// Whether the menu offers [action] for this message. The hover buttons
+  /// use the same test, so a button never offers what its menu item would not.
+  bool _offers(MessageHoverAction action) {
+    final controller = widget.controller, message = widget.message;
+    final canAct = controller.canActOnMessages;
+    return switch (action) {
+      MessageHoverAction.reply => canAct && message.canReply,
+      MessageHoverAction.thread => _canOpenThread,
+      MessageHoverAction.react => canAct && message.canReact,
+      MessageHoverAction.edit => canAct && message.canEdit,
+      MessageHoverAction.copy => message.kind == MessageKind.text,
+      MessageHoverAction.forward =>
+        controller.rooms.value.any((room) => room.id == widget.roomId) &&
+            controller.canForwardMessage(message),
+    };
+  }
+
+  String _threadLabel() {
+    final message = widget.message;
+    final visibleReplies = widget.controller.timeline.value.messages
+        .where((m) => m.threadRootId == message.eventId)
+        .length;
+    final count = message.threadReplyCount > visibleReplies
+        ? message.threadReplyCount
+        : visibleReplies;
+    return message.threadRootId != null || count > 0
+        ? 'View thread ($count)'
+        : 'Reply in thread';
+  }
 
   @override
   void dispose() {
@@ -68,26 +104,35 @@ class _MessageActionsState extends State<MessageActions> {
     }
   }
 
-  Future<void> _menu([Offset? point]) async {
-    if (_open) return;
+  Future<void> _menu([Offset? point]) => _act(point: point);
+
+  /// A hover button runs its menu item's action directly. React still asks
+  /// which reaction, with the menu's reaction row below the button.
+  Future<void> _quick(MessageHoverAction action, Offset anchor) =>
+      _act(point: anchor, quick: action);
+
+  Future<void> _act({Offset? point, MessageHoverAction? quick}) async {
+    if (_open || quick != null && !_offers(quick)) return;
     _open = true;
-    final restore = widget.controller.obscureConversation();
+    if (quick != null) setState(() => _running = quick);
+    // Reads pause while a menu or dialog covers the conversation. Reply,
+    // thread, edit and copy hover buttons open nothing over it.
+    final restore =
+        quick == null ||
+            quick == MessageHoverAction.react ||
+            quick == MessageHoverAction.forward
+        ? widget.controller.obscureConversation()
+        : () {};
     final message = widget.message,
         controller = widget.controller,
         room = widget.roomId,
         draftKey = widget.draftKey ?? widget.roomId;
-    final visibleReplies = controller.timeline.value.messages
-        .where((m) => m.threadRootId == message.eventId)
-        .length;
-    final count = message.threadReplyCount > visibleReplies
-        ? message.threadReplyCount
-        : visibleReplies;
     final targetRoom = controller.rooms.value
         .where((r) => r.id == room)
         .firstOrNull;
     final mobile = mobilePlatform;
     final canAct = controller.canActOnMessages;
-    final canReact = canAct && message.canReact;
+    final canReact = _offers(MessageHoverAction.react);
     final sentEvent = targetRoom != null && message.eventId != null;
     final selected = {
       for (final reaction in message.reactions)
@@ -101,43 +146,33 @@ class _MessageActionsState extends State<MessageActions> {
     }
 
     addGroup([
-      if (canAct && message.canReply)
+      if (_offers(MessageHoverAction.reply))
         const BloatMenuItem(value: 'reply', child: Text('Reply')),
-      if (_canOpenThread)
-        BloatMenuItem(
-          value: 'thread',
-          child: Text(
-            message.threadRootId != null || count > 0
-                ? 'View thread ($count)'
-                : 'Reply in thread',
-          ),
-        ),
-      if (targetRoom != null && controller.canForwardMessage(message))
+      if (_offers(MessageHoverAction.thread))
+        BloatMenuItem(value: 'thread', child: Text(_threadLabel())),
+      if (_offers(MessageHoverAction.forward))
         const BloatMenuItem(value: 'forward', child: Text('Forward…')),
     ]);
-    if (!mobile && canReact) {
-      addGroup([
-        BloatMenuIconRow([
-          for (final entry in quickMessageReactions.entries)
-            BloatMenuIcon(
-              value: 'react:${entry.key}',
-              label:
-                  '${selected.contains(entry.key) ? "Remove" : "React with"} ${entry.value}',
-              toggled: selected.contains(entry.key),
-              child: Text(entry.key, style: const TextStyle(fontSize: 19)),
-            ),
-          const BloatMenuIcon(
-            value: 'custom',
-            label: 'Choose emoji…',
-            child: Icon(CupertinoIcons.plus_circle, size: 19),
-          ),
-        ]),
-      ]);
-    }
+    final reactions = BloatMenuIconRow<String>([
+      for (final entry in quickMessageReactions.entries)
+        BloatMenuIcon(
+          value: 'react:${entry.key}',
+          label:
+              '${selected.contains(entry.key) ? "Remove" : "React with"} ${entry.value}',
+          toggled: selected.contains(entry.key),
+          child: Text(entry.key, style: const TextStyle(fontSize: 19)),
+        ),
+      const BloatMenuIcon(
+        value: 'custom',
+        label: 'Choose emoji…',
+        child: Icon(CupertinoIcons.plus_circle, size: 19),
+      ),
+    ]);
+    if (!mobile && canReact) addGroup([reactions]);
     addGroup([
-      if (canAct && message.canEdit)
+      if (_offers(MessageHoverAction.edit))
         const BloatMenuItem(value: 'edit', child: Text('Edit message')),
-      if (message.kind == MessageKind.text)
+      if (_offers(MessageHoverAction.copy))
         const BloatMenuItem(value: 'copy', child: Text('Copy text')),
       if (mobile && message.kind == MessageKind.text && message.body.isNotEmpty)
         const BloatMenuItem(value: 'select', child: Text('Select text')),
@@ -208,7 +243,16 @@ class _MessageActionsState extends State<MessageActions> {
       final anchor =
           point ?? button!.localToGlobal(Offset(0, button.size.height));
       final String? choice;
-      if (mobile) {
+      if (quick == MessageHoverAction.react) {
+        choice = await showBloatMenu<String>(
+          context: context,
+          position: anchor,
+          items: [reactions],
+          maxWidth: 268,
+        );
+      } else if (quick != null) {
+        choice = quick.name;
+      } else if (mobile) {
         final route = MobileMessageMenu(
           touch: anchor,
           rowBounds: () {
@@ -380,6 +424,7 @@ class _MessageActionsState extends State<MessageActions> {
       // until that route actually closes, rather than releasing on row dispose.
       restore();
       _open = false;
+      _running = null;
       if (mounted) setState(() {});
     }
   }
@@ -404,6 +449,19 @@ class _MessageActionsState extends State<MessageActions> {
     if (!hasActions) {
       return widget.child;
     }
+    // Built only for the row under the pointer, and kept while one of its
+    // buttons is still running (React's reaction row covers the row).
+    final chosen =
+        (_hover || _running != null) &&
+            MessageHoverAction.supportedOn(defaultTargetPlatform)
+        ? BloatTheme.of(context).preferences.hoverActions
+        : const <MessageHoverAction>{};
+    final hover = chosen.isEmpty
+        ? const <MessageHoverAction>[]
+        : [
+            for (final action in MessageHoverAction.values)
+              if (chosen.contains(action) && _offers(action)) action,
+          ];
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -427,14 +485,98 @@ class _MessageActionsState extends State<MessageActions> {
               )
             else
               widget.child,
-            Positioned(top: 0, right: 0, child: _actionButton(context)),
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hover.isNotEmpty) _hoverButtons(context, hover),
+                  _actionButton(context, joined: hover.isNotEmpty),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _actionButton(BuildContext context) {
+  /// Pointer-only icon buttons; keyboard users reach every action through the
+  /// row's single focus stop and its menu.
+  Widget _hoverButtons(BuildContext context, List<MessageHoverAction> actions) {
+    final colors = BloatTheme.of(context).colors;
+    return DecoratedBox(
+      key: const ValueKey('message-hover-actions'),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: const BorderRadius.horizontal(left: Radius.circular(4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final action in actions)
+            _hoverButton(
+              action,
+              switch (action) {
+                MessageHoverAction.thread => _threadLabel(),
+                MessageHoverAction.forward => 'Forward…',
+                _ => action.label,
+              },
+              active: _running == action,
+              colors: colors,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _hoverButton(
+    MessageHoverAction action,
+    String label, {
+    required bool active,
+    required BloatColors colors,
+  }) => Builder(
+    key: ValueKey('message-hover-${action.name}'),
+    builder: (button) {
+      void activate() {
+        final box = button.findRenderObject() as RenderBox?;
+        if (box == null || !box.attached) return;
+        unawaited(
+          _quick(action, box.localToGlobal(Offset(0, box.size.height))),
+        );
+      }
+
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Semantics(
+          button: true,
+          label: label,
+          onTap: activate,
+          child: GlassTooltip(
+            message: label,
+            excludeFromSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: activate,
+              child: SizedBox(
+                width: 22,
+                height: 23,
+                child: Icon(
+                  messageActionIcon(action.name),
+                  size: 15,
+                  color: active ? colors.accent : colors.text,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _actionButton(BuildContext context, {bool joined = false}) {
     final colors = BloatTheme.of(context).colors;
     final visible = _hover || _focus || _open;
     void activate() => unawaited(_menu());
@@ -488,7 +630,11 @@ class _MessageActionsState extends State<MessageActions> {
                     ? DecoratedBox(
                         decoration: BoxDecoration(
                           color: colors.surface,
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: joined
+                              ? const BorderRadius.horizontal(
+                                  right: Radius.circular(4),
+                                )
+                              : BorderRadius.circular(4),
                           border: _focus
                               ? Border.all(color: colors.accent)
                               : null,

@@ -4,7 +4,7 @@ Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27
 
 | Disposition | Findings |
 | --- | ---: |
-| Fixed | 193 |
+| Fixed | 194 |
 | Open | 3 |
 | Withdrawn | 3 |
 | Accepted (will not fix) | 3 |
@@ -19,6 +19,16 @@ Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27
 - **Android:** both release APKs (`fcm` and `unifiedpush`, arm64 and x86_64) build, and the JVM tests pass (push parsing and UnifiedPush state, and the plugin's browser route, pickers and Keystore store). On the Android 17 x86_64 emulator against the disposable homeserver in WSL, `android_chat_test` (TLS checks, sign-in, encrypted send, restore from the Keystore store, history and a private read receipt) and `android_services_test` (Custom Tab sign-in, cancellation, refused private and plain-HTTP sessions) pass. The push test, which needs a person to press Home and tap the alert, was not run; the FCM flavour has no Firebase project here.
 - **F202, new (P2):** the build hook checks `libbloat_core.so` against `dnix.lock`, but Gradle strips it when packaging, so neither release APK contains the verified bytes (86.2 MB and 74.8 MB against the verified 121.7 MB and 117.6 MB). The Android plan says Gradle must not strip them; nothing keeps their symbols.
 - **F203, new:** since push, Bloat asks for the notification permission when it resumes, and in `android_chat_test` the system prompt covers the restored room, so no read receipt is sent. The test passed once the permission was granted by `adb` after `flutter test` installed the app, as the push test's procedure already does.
+- **With the hover actions from `slop/message-quick-actions`:** the two merged cleanly as text but not in meaning. The Android side had replaced `message_actions.dart`'s `defaultTargetPlatform` import with its mobile-platform check, which the hover actions still use, and the new hover tests in `message_actions_widget_test.dart` were plain `testWidgets` in a file that sets Fuchsia for its tests, so Flutter reported the platform override as left set (22 failures). The merge restores the import and declares those tests with `genericTestWidgets`, as the file's other tests are.
+
+## Room search fix on slop/message-quick-actions (2026-11-28)
+
+This branch adds optional desktop hover buttons for message actions (3e7890b) to the review branch at dcc2674, and fixes F200, a user report from macOS: while a room search loaded older history, its results flickered and jumped back to the top (39dd4cb). Batches that store edits, redactions or late decryptions invalidate the open native search, and the dialog used to restart it from an empty list; each finished history load also inserted a progress row above the results. The dialog now refreshes behind the current rows, keeping the scroll position, and shows that row only while no results are shown. A widget test that follows the native stream reproduced both effects frame by frame and passes with the fix; the app suite passed 1,678 tests.
+
+### Still to test on this branch
+
+- **F200, in the running app:** on macOS, sign in to a homeserver account in a room with thousands of messages, including edits, redactions and messages whose keys arrive late. Search it, scroll down the results while older history loads, and check that no batch empties the list, moves it or resets the scroll position, that the matches from older history appear, and that a row opens the right message. Repeat on Windows, Linux, iOS and Android, whose search dialog is the same code.
+- **Hover actions:** turn on each one under Appearance → Hover actions and use it in the running app on macOS, Windows and Linux: Reply, Reply in thread, React, Edit message, Copy text and Forward.
 
 ## Windows-host check of the Apple-host fix pass (c54e6d5)
 
@@ -413,6 +423,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F197 | Guides gave stale fixture counts, native lock coverage and packager usage | Fixed | The statements match the tools and the lock. |
 | F198 | master's native lock did not match its Rust source | Fixed | The review branch merged master and carries a lock rebuilt for the merged source; master is fixed when the review branch is merged into it. |
 | F199 | The markup budget's parse-time tests failed on slower or busier test runs | Fixed | The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. Both keep only a coarse 5 s bound against a parser that turns super-linear (Rust in e14008c, Dart in 3e7eaa2). Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests and the app suite passes in the validator on Windows. |
+| F200 | Room search results flicker and jump to the top while older history loads | Fixed | An invalidation while the dialog loads room history refreshes behind the current rows and keeps the scroll position; those rows cannot be opened until the refreshed results replace them, and a failed refresh removes them. The progress row appears only while no results are shown. cached_search_history_refresh_test checks every frame while batches are indexed. Still to test in the running app (see the section on slop/message-quick-actions). [cached_search_dialog.dart](../apps/bloat/lib/features/search/cached_search_dialog.dart#L624) |
 | F201 | The C header still described ABI 37 after ABI 38 | Fixed | The header says v38 and lists the device name and default_payload JSON object for operation 217. The core tests pass on Windows. |
 | F202 | Android release APKs ship stripped copies of the hash-verified native library | Open | Remaining: either keep the library's symbols in the APK (Gradle packaging keepDebugSymbols for libbloat_core.so) or strip it in the source build so that the locked bytes are the shipped bytes, and add a packaging check that the APK's libraries match dnix.lock. |
 | F203 | The Android chat test fails at its read receipt since Bloat asks for notification permission | Open | Remaining: grant the permission in the test's procedure (and say so in docs/android.md and the test), or keep the prompt out of the test's account, so that the test checks read receipts again. |
