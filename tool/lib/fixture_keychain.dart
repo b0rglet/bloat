@@ -195,24 +195,51 @@ class MacFixtureKeychain implements FixtureCredentialStore {
   }
 }
 
+typedef SecretToolRunner = Future<ProcessResult> Function(
+  List<String> arguments,
+);
+
 class SecretServiceFixtureKeychain implements FixtureCredentialStore {
+  SecretServiceFixtureKeychain({SecretToolRunner? secretTool})
+    : _secretTool = secretTool ?? _run;
+  final SecretToolRunner _secretTool;
+
+  static Future<ProcessResult> _run(List<String> arguments) =>
+      Process.run('secret-tool', arguments);
+
   @override
   Future<String?> getPassword(String service, String account) async {
-    final result = await Process.run('secret-tool', [
-      'lookup',
-      'service',
-      service,
-      'account',
-      account,
-    ]);
-    if (result.exitCode == 1) return null;
-    if (result.exitCode != 0) {
-      throw const ToolFailure(
-        'Could not read the local development Secret Service vault.',
-      );
+    final attributes = ['service', service, 'account', account];
+    final result = await _secretTool(['lookup', ...attributes]);
+    if (result.exitCode == 0) {
+      final value = result.stdout as String;
+      return value.endsWith('\n')
+          ? value.substring(0, value.length - 1)
+          : value;
     }
-    final value = result.stdout as String;
-    return value.endsWith('\n') ? value.substring(0, value.length - 1) : value;
+    // secret-tool lookup exits 1 without a value in three cases: no matching
+    // item; a locked item whose unlock prompt was dismissed (silently); and an
+    // error such as an unavailable Secret Service (with a message). Only the
+    // first may be treated as absent, or the caller replaces a retained
+    // credential. A search that does not unlock lists locked items too.
+    if (result.exitCode == 1 && (result.stderr as String).trim().isEmpty) {
+      final search = await _secretTool(['search', ...attributes]);
+      if (search.exitCode == 0) {
+        if ((search.stdout as String).trim().isEmpty &&
+            (search.stderr as String).trim().isEmpty) {
+          return null;
+        }
+        throw const ToolFailure(
+          'The local development credential is in a locked Secret Service '
+          'collection. Unlock the login keyring and retry; no credential was '
+          'replaced.',
+        );
+      }
+    }
+    throw const ToolFailure(
+      'Could not read the local development Secret Service vault. Check that '
+      'a Secret Service is running and unlocked; no credential was replaced.',
+    );
   }
 
   @override

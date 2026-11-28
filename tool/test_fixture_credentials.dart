@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'fixture_credentials.dart';
+import 'lib/fixture_keychain.dart';
 import 'lib/tool_runtime.dart';
 
 void main() {
@@ -149,4 +150,93 @@ Future<void> main() async {
       expect(activeFixtureCredentialWriters, 0);
     },
   );
+
+  group('Secret Service fixture vault', () {
+    const attributes = ['service', 'dev.example.fixture', 'account', 'alice'];
+    // Replies of `secret-tool lookup` and then `secret-tool search`.
+    Future<(String?, Object?, List<List<String>>)> read(
+      List<(int, String, String)> replies,
+    ) async {
+      final calls = <List<String>>[];
+      final keychain = SecretServiceFixtureKeychain(
+        secretTool: (arguments) async {
+          calls.add(arguments);
+          final (code, out, err) = replies[calls.length - 1];
+          return ProcessResult(0, code, out, err);
+        },
+      );
+      try {
+        return (
+          await keychain.getPassword('dev.example.fixture', 'alice'),
+          null,
+          calls,
+        );
+      } on ToolFailure catch (error) {
+        return (null, error, calls);
+      }
+    }
+
+    test('returns a found value without searching', () async {
+      final (value, error, calls) = await read([(0, 'retained\n', '')]);
+      expect(value, 'retained');
+      expect(error, isNull);
+      expect(calls, [
+        ['lookup', ...attributes],
+      ]);
+    });
+
+    test('is absent only when a search also finds no item', () async {
+      final (value, error, calls) = await read([(1, '', ''), (0, '', '')]);
+      expect(error, isNull);
+      expect(value, isNull);
+      expect(calls, [
+        ['lookup', ...attributes],
+        ['search', ...attributes],
+      ]);
+    });
+
+    test('a locked item whose unlock prompt was dismissed fails', () async {
+      final (value, error, calls) = await read([
+        (1, '', ''),
+        (
+          0,
+          '[/org/freedesktop/secrets/collection/login/1]\nlabel = Bloat\n',
+          'secret-tool: Cannot get secret of a locked object\n',
+        ),
+      ]);
+      expect(value, isNull);
+      expect(
+        error,
+        isA<ToolFailure>().having(
+          (e) => e.message,
+          'message',
+          contains('locked Secret Service collection'),
+        ),
+      );
+      expect(calls, hasLength(2));
+    });
+
+    test('an unavailable Secret Service fails', () async {
+      for (final replies in [
+        // The lookup reports its error; there is nothing to search.
+        [(1, '', 'secret-tool: Cannot autolaunch D-Bus without X11\n')],
+        // A failure without a message; the search then reports one.
+        [(1, '', ''), (1, '', 'secret-tool: The name is not activatable\n')],
+        // Usage errors and other statuses.
+        [(2, '', 'usage: secret-tool lookup attribute value ...\n')],
+      ]) {
+        final (value, error, calls) = await read(replies);
+        expect(value, isNull);
+        expect(
+          error,
+          isA<ToolFailure>().having(
+            (e) => e.message,
+            'message',
+            contains('Could not read the local development Secret Service'),
+          ),
+        );
+        expect(calls, hasLength(replies.length));
+      }
+    });
+  });
 }
