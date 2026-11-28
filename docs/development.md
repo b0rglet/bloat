@@ -911,7 +911,10 @@ and drafts exist only in memory.
   PKCE/state validation, or legacy SSO when offered. The callback is restricted to
   `dev.slopbot.bloat:/auth/callback`. No browser tokens are logged. OAuth client
   registration metadata has no invented public homepage; servers requiring a
-  registered client ID can use the advanced login field. Historical
+  registered client ID can use the advanced login field. The session is
+  private by default (`prefersEphemeralWebBrowserSession`), so the identity
+  provider cannot silently reuse the browser's last user; the advanced
+  settings can turn that off. Historical
   Keycloak/Synapse checks covered login, cancellation, rotation and expired-token
   restore; delegated MAS and native-host results are also historical. The
   Dart/Tuwunel replacements need separate validation, including Bloat's login UI.

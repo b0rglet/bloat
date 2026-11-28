@@ -135,8 +135,11 @@ On the sign-in screen enter the homeserver and tap **Continue in browser**.
 Bloat supports Matrix OAuth and legacy SSO. The iOS authentication session returns
 to `dev.slopbot.bloat:/auth/callback`. An administrator can register this exact
 redirect URI and provide a client ID when the issuer requires one. Enter it
-using the settings button beside **Continue in browser**. The Matrix SDK checks
-the callback and completes sign-in before Bloat saves the account in Keychain.
+using the settings button beside **Continue in browser**. The authentication
+session is private by default, so the identity provider cannot sign in silently
+as whoever used the browser last; the same settings can turn that off to reuse
+the browser's sign-in. The Matrix SDK checks the callback and completes sign-in
+before Bloat saves the account in Keychain.
 
 In a room or thread, tap **+** at the left of the message field, then **Photo Library** or **Browse Files**.
 Select up to four items, type a caption and send. With multiple attachments the
