@@ -1,9 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Background notifications; Android 13 asks the person first. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- No backups or device transfers: a restored account store would arrive
          without the Keystore key that unlocks it. -->
     <application
         android:label="Bloat"
-        android:name="${applicationName}"
+        android:name=".BloatApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:fullBackupContent="false"

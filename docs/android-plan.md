@@ -304,13 +304,72 @@ done.
 
 ### Phase 4: notifications
 
-None in the first release, as in iOS's default build: the app catches up
-when opened. Then UnifiedPush behind the existing
-`dev.slopbot.bloat/mobile_push` channel, with local notification display and
-the Android 13 notification permission. The pusher payload (APNs-shaped today)
-and the device names ("Bloat desktop", "Bloat for iOS") become platform-aware
-in the same shared Rust change, followed by a rebuild of every lock entry on
-its host.
+Two builds, as decision 3 describes. An unconfigured build behaves like iOS's
+default build: no prompt and no registration, and the app catches up when
+opened.
+
+1. **Shared Rust change (ABI 38).** Operation 217 takes the pusher's device
+   name and `default_payload` from the app instead of hard-coding Apple's
+   alert and "Bloat for iOS". The account scope is still added by the
+   library. A plain-HTTP gateway is accepted only on the homeserver's loopback
+   interface, for local tests. New sign-ins are named after the platform the
+   library was built for ("Bloat for Android", "Bloat for iOS", "Bloat
+   desktop"). Every lock entry is then rebuilt on its host, the Apple and
+   Linux ones included.
+2. **Shared Android notifications.** The app's Android module implements the
+   iOS Runner's `dev.slopbot.bloat/mobile_push` channel: the Android 13
+   notification permission, a generic "New message" alert on a Messages
+   channel (none while Bloat is in the foreground), opening the account, room
+   and event from a tapped alert, withdrawing read alerts, and clearing an
+   account's alerts when a count-only push reports nothing unread. Push
+   policy stays in Dart's `MobilePushAccount`. A Flutter plugin cannot vary
+   its dependencies by app flavour, so this lives in the app, as APNs does in
+   the iOS Runner, not in `desktop_services`.
+3. **`fcm` flavour.** Firebase Messaging from Google's Maven repository,
+   pinned with Gradle dependency verification and configured in code from
+   values kept out of the repository (no Google services Gradle plugin),
+   with automatic initialisation off. Sygnal's FCM data message reaches a
+   messaging service that posts the alert. The gateway and pusher app ID come
+   from `--dart-define`, as on iOS. Testing it end to end needs the owner's
+   Firebase project and gateway.
+4. **`unifiedpush` flavour.** The connector protocol, with the distributor's
+   Matrix gateway discovered from the endpoint's server; a server without one
+   is reported, never replaced by a public gateway. A small test distributor
+   built here (no downloaded distributor app) and a loopback gateway let the
+   emulator test the whole path: homeserver, gateway, distributor, alert.
+5. Packaging checks that the `unifiedpush` APK contains no Firebase or Play
+   services classes.
+
+Status on 2026-11-28: phase 4 is done except FCM's end-to-end run, which
+waits for the owner's Firebase project and gateway.
+- Step 1: ABI 38. The x86_64 Android and Windows x64 lock entries were
+  rebuilt once for it and not independently rebuilt. The arm64 Android,
+  Windows ARM64, Linux and Apple entries are stale until rebuilt on their
+  hosts. The live pusher test in `bloat_matrix` passed.
+- Step 4: `integration_test/android_push_test.dart` passed on the Android 17
+  x86_64 emulator. Bloat registered with the test distributor, found the
+  gateway on the endpoint's server and stored a pusher named "Bloat for
+  Android" with only the account scope in its payload. With Bloat in the
+  background, a message from the other account went homeserver, gateway,
+  distributor, Bloat (acknowledged) and showed a "New message" alert, and
+  tapping the alert opened its room. Opting out removed the pusher, and the
+  distributor saw the unregistration.
+- Step 3: both `fcm` APKs build with dependency verification on; Firebase
+  Messaging 26.0.2 (BoM 35.2.0) and its Play services libraries are pinned.
+  Firebase's registration, Sygnal's FCM delivery and a real device with
+  Play services are untested: there is no Firebase project yet.
+- Step 5: the `unifiedpush` release APK has no Firebase, Play services or
+  data-transport classes, and its runtime dependency tree has no such
+  library. Open-source Google libraries remain: AndroidX, and Tink, Gson and
+  JSR 305 through `flutter_secure_storage`, which is bundled on Android
+  although only iOS uses it.
+- Phase 2 named ABI filters but did not set them; plugins' 32-bit ARM
+  libraries reached the APK. The app now packages `arm64-v8a` and `x86_64`
+  only, replacing the list Flutter's Gradle plugin fills in.
+- Not covered: a real distributor (ntfy) and server, battery management on
+  real phones, an alert tapped after Android ended Bloat's process, the
+  count-only clearing push (the test homeserver sent none), and Android 10
+  to 12.
 
 ### Phase 5: validation, packaging and documentation
 
@@ -322,6 +381,10 @@ its host.
 - A packaging audit like the Windows one: check the `.so` inside the APK or
   bundle against `dnix.lock`, its 16 KB alignment, and the absence of fixture
   entry points.
+- Notices for the Android libraries inside the APK (the Flutter embedding's
+  AndroidX and Kotlin libraries, and in `fcm` builds Firebase and Google Play
+  services) in the app's licences screen, which lists only the Rust crates,
+  Dart packages and bundled assets today.
 - New `docs/android.md` and `docs/android-todo.md`, rows in
   [`docs/README.md`](README.md), the platform list in the repository README
   and [`architecture.md`](architecture.md), and `android` as a platform value
@@ -340,9 +403,20 @@ that were turned down are kept for later review.
    goes through the system pickers and there is no legacy storage path to
    test. Flutter and dnix default to API 24 (Android 7), which reaches more
    devices at the cost of more versions to test.
-3. **Push:** none for the first release, then UnifiedPush (no Google
-   dependency). FCM reaches more devices out of the box but needs Google
-   Play services, a Firebase project and a push gateway set up for it.
+3. **Push:** two Android builds, chosen with a Gradle flavour. `fcm` uses
+   Firebase Cloud Messaging through the operator's Matrix push gateway (such
+   as Sygnal), like iOS with APNs; `unifiedpush` uses UnifiedPush, where the
+   distributor's server is the Matrix gateway. *Revised on 2026-11-28:* the
+   first answer was no push, then UnifiedPush only, but UnifiedPush alone
+   misses notifications on phones whose battery management stops the
+   distributor's connection, while Google Play services is exempt. The owner
+   accepted Google's closed-source Firebase libraries in the `fcm` build only,
+   pinned by hash; the `unifiedpush` build must contain no Firebase or Google
+   Play services code. Both
+   builds keep `dev.slopbot.bloat` and one signing key, so one can update the
+   other; the app then withdraws the old registration. Bloat never falls back
+   to a public UnifiedPush gateway, which would learn which rooms get
+   notifications.
 4. **Credential storage:** a `storage.*` implementation in
    `desktop_services` with a non-exportable Android Keystore key, matching
    how the desktop platforms keep secrets in the plugin. The faster

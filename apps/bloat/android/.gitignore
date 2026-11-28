@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# The fcm flavour's Firebase project values (see app/build.gradle.kts).
+firebase.properties
