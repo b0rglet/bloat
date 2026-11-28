@@ -33,6 +33,8 @@ struct Pending {
     received: Instant,
     /// Sent in a direct-message room with its sender.
     direct: bool,
+    /// The user is accepting it, so a new request must not displace it.
+    accepting: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -73,6 +75,7 @@ fn has_offer_capacity(total: usize, remote: usize, self_verification: bool) -> b
 struct Slot {
     remote: bool,
     direct: bool,
+    accepting: bool,
     received: Instant,
 }
 
@@ -80,7 +83,8 @@ struct Slot {
 /// is full. Anyone who shares a group room with the user can send requests
 /// there, so seven such senders could otherwise keep every other request out.
 /// A direct-message room needs the user to accept its sender's invitation
-/// first: a request from one displaces the oldest offer from a group room.
+/// first: a request from one displaces the oldest offer from a group room
+/// that the user is not accepting.
 fn displaceable(slots: &[Slot], direct: bool) -> Option<usize> {
     if !direct {
         return None;
@@ -88,7 +92,7 @@ fn displaceable(slots: &[Slot], direct: bool) -> Option<usize> {
     slots
         .iter()
         .enumerate()
-        .filter(|(_, slot)| slot.remote && !slot.direct)
+        .filter(|(_, slot)| slot.remote && !slot.direct && !slot.accepting)
         .min_by_key(|(_, slot)| slot.received)
         .map(|(index, _)| index)
 }
@@ -313,6 +317,7 @@ impl VerificationInbox {
                 .map(|p| Slot {
                     remote: p.key.room.is_some(),
                     direct: p.direct,
+                    accepting: p.accepting,
                     received: p.received,
                 })
                 .collect();
@@ -337,6 +342,7 @@ impl VerificationInbox {
                 offer,
                 received: Instant::now(),
                 direct,
+                accepting: false,
             },
         );
         drop(pending);
@@ -388,16 +394,21 @@ impl ChatSession {
     ) -> Result<DeviceVerification, CoreError> {
         self.ensure_open()?;
         let _ = self.verification_inbox.offers().await;
-        let request = self
-            .verification_inbox
-            .pending
-            .lock()
-            .await
-            .get(&id)
-            .map(|pending| pending.request.clone())
-            .ok_or_else(unavailable)?;
-        if !request.is_self_verification() {
-            self.ensure_user_verification_ready().await?;
+        // Marked under the lock, so a request arriving during the checks
+        // below cannot displace and cancel the offer being accepted.
+        let request = {
+            let mut pending = self.verification_inbox.pending.lock().await;
+            let pending = pending.get_mut(&id).ok_or_else(unavailable)?;
+            pending.accepting = true;
+            pending.request.clone()
+        };
+        if !request.is_self_verification()
+            && let Err(error) = self.ensure_user_verification_ready().await
+        {
+            if let Some(pending) = self.verification_inbox.pending.lock().await.get_mut(&id) {
+                pending.accepting = false;
+            }
+            return Err(error);
         }
         if !valid_scope(&self.client, &request).await {
             self.verification_inbox.pending.lock().await.remove(&id);
@@ -473,16 +484,19 @@ mod tests {
         let group = |seconds| Slot {
             remote: true,
             direct: false,
+            accepting: false,
             received: at(seconds),
         };
         let direct = |seconds| Slot {
             remote: true,
             direct: true,
+            accepting: false,
             received: at(seconds),
         };
         let own = Slot {
             remote: false,
             direct: false,
+            accepting: false,
             received: start,
         };
         // Seven senders in a shared group room fill the remote places.
@@ -499,6 +513,19 @@ mod tests {
         assert_eq!(displaceable(&direct_only, true), None);
         let mixed = vec![own, direct(1), group(9), direct(2), group(3)];
         assert_eq!(displaceable(&mixed, true), Some(4));
+        // An offer the user is accepting stays; the next oldest goes instead.
+        let accepting = |slot: Slot| Slot {
+            accepting: true,
+            ..slot
+        };
+        let mut flooded = flooded;
+        flooded[2] = accepting(flooded[2]);
+        assert_eq!(displaceable(&flooded, true), Some(4));
+        let all_accepting: Vec<Slot> = [own]
+            .into_iter()
+            .chain((1..=7).map(|seconds| accepting(group(seconds))))
+            .collect();
+        assert_eq!(displaceable(&all_accepting, true), None);
     }
 
     use super::*;

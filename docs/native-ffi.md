@@ -164,8 +164,8 @@ identity and signing keys. Incoming offers carry opaque identifiers bound to
 the SDK request's sender, room and flow; acceptance rechecks their scope. The
 inbox holds eight offers and keeps one place for the user's own devices. When
 it is full, a request from a direct-message room with its sender displaces the
-oldest offer from a shared group room, which is cancelled; other requests are
-declined.
+oldest offer from a shared group room that the user is not accepting, which is
+cancelled; other requests are declined.
 Other-user completion requires SDK identity trust, not just matching device
 codes. These account operations are unavailable on timeline-only handles.
 The [user-verification validation record](benchmarks/user-verification-macos-arm64-20261111.json)
