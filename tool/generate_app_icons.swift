@@ -40,7 +40,7 @@ struct Palette {
   let ink: Colour
 }
 
-let light = Palette(background: Colour(0xF5F3EF), accent: Colour(0x7258B2), ink: Colour(0x262433))
+let light = Palette(background: Colour(0xF5F4F0), accent: Colour(0x7056B2), ink: Colour(0x242433))
 let dark = Palette(background: Colour(0x2F1535), accent: Colour(0xCA9DEA), ink: Colour(0xF1E8F8))
 
 // MARK: Geometry
