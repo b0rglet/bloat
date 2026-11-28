@@ -444,28 +444,42 @@ impl ChatSession {
                 128u32.into(),
             )),
         };
+        // A transient failure is reported, not cached as "no preview", so the
+        // picker asks again; only a lasting refusal means there is none.
+        let unavailable = || {
+            CoreError::new(
+                CoreErrorKind::Network,
+                "Could not load this sticker preview.",
+                true,
+            )
+        };
         let bytes = match media.get_media_content(&thumbnail, true).await {
             Ok(bytes) => bytes,
-            // Some servers cannot thumbnail animated or vector images. The
-            // original is read whole before its size is known, so only a file
-            // its pack declares small enough is fetched instead.
+            Err(error) if !super::media::lasting_media_failure(&error) => {
+                return Err(unavailable());
+            }
+            // Some servers cannot thumbnail animated or vector images. Only a
+            // file that its pack declares small enough is fetched instead, and
+            // never more than the preview limit, whatever the pack declared.
             Err(_) if !offer.whole_file_fits() => return Ok(None),
-            Err(_) => media
-                .get_media_content(
-                    &MediaRequestParameters {
-                        source,
-                        format: MediaFormat::File,
-                    },
-                    true,
-                )
-                .await
-                .map_err(|_| {
-                    CoreError::new(
-                        CoreErrorKind::Network,
-                        "Could not load this sticker preview.",
-                        true,
-                    )
-                })?,
+            Err(_) => match super::media::BoundedMediaFetcher::new(
+                &self.client.homeserver(),
+                super::client_setup::configured_test_certificates(&self.client.homeserver())?,
+            )?
+            .fetch(
+                &self.client,
+                &MediaRequestParameters {
+                    source,
+                    format: MediaFormat::File,
+                },
+                MAX_THUMBNAIL_BYTES,
+            )
+            .await
+            {
+                Ok(bytes) => bytes,
+                Err(error) if super::media::lasting_media_failure(&error) => return Ok(None),
+                Err(_) => return Err(unavailable()),
+            },
         };
         Ok((!bytes.is_empty() && bytes.len() <= MAX_THUMBNAIL_BYTES).then_some(bytes))
     }

@@ -33,6 +33,10 @@ fn sync_response() -> Value {
                 "small": {"url": "mxc://localhost/small", "info": {"size": 64}},
                 "large": {"url": "mxc://localhost/large", "info": {"size": 50_000_000}},
                 "unsized": {"url": "mxc://localhost/unsized"},
+                "flaky": {"url": "mxc://localhost/flaky"},
+                "flaky-small": {"url": "mxc://localhost/flaky-small", "info": {"size": 64}},
+                "gone-small": {"url": "mxc://localhost/gone-small", "info": {"size": 64}},
+                "understated": {"url": "mxc://localhost/understated", "info": {"size": 64}},
             }}
         }),
     ];
@@ -76,6 +80,11 @@ impl Server {
                     Err(error) => panic!("sticker fixture accept failed: {error}"),
                 };
                 socket.set_nonblocking(false).unwrap();
+                // A client that refuses an oversized response stops reading
+                // its body; never wait on it forever.
+                socket
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
                 let request = super::tests::receive_http_request(&mut socket);
                 let text = String::from_utf8_lossy(&request);
                 let path = text
@@ -94,6 +103,16 @@ impl Server {
                     "application/json",
                     br#"{"errcode":"M_UNKNOWN","error":"Cannot generate a thumbnail"}"#.to_vec(),
                 );
+                let unavailable = (
+                    503,
+                    "application/json",
+                    br#"{"errcode":"M_UNKNOWN","error":"Try again later"}"#.to_vec(),
+                );
+                let missing = (
+                    404,
+                    "application/json",
+                    br#"{"errcode":"M_NOT_FOUND"}"#.to_vec(),
+                );
                 let (status, kind, body): (u16, &str, Vec<u8>) = if path.ends_with("/sync") {
                     (
                         200,
@@ -102,18 +121,20 @@ impl Server {
                     )
                 } else if let Some((_, media)) = path.split_once("/media/thumbnail/") {
                     thumbnailed.lock().unwrap().push(media.to_owned());
-                    if media == "localhost/thumbed" {
-                        (200, "image/png", PNG.to_vec())
-                    } else {
-                        unthumbnailable
+                    match media {
+                        "localhost/thumbed" => (200, "image/png", PNG.to_vec()),
+                        "localhost/flaky" => unavailable,
+                        "localhost/gone-small" => missing,
+                        _ => unthumbnailable,
                     }
                 } else if let Some((_, media)) = path.split_once("/media/download/") {
                     downloaded.lock().unwrap().push(media.to_owned());
-                    if media == "localhost/small" {
-                        (200, "image/png", PNG.to_vec())
-                    } else {
+                    match media {
+                        "localhost/small" => (200, "image/png", PNG.to_vec()),
+                        "localhost/flaky-small" => unavailable,
+                        "localhost/gone-small" => missing,
                         // An undeclared or large original must never be read.
-                        (200, "application/octet-stream", vec![0; 2 * 1024 * 1024])
+                        _ => (200, "application/octet-stream", vec![0; 2 * 1024 * 1024]),
                     }
                 } else if path.ends_with("/keys/upload") {
                     (
@@ -152,9 +173,16 @@ impl Server {
     }
 
     async fn session(&self) -> ChatSession {
+        // The production media fetcher, which bounds every response.
+        let fetcher = crate::api::media::BoundedMediaFetcher::new(
+            &url::Url::parse(&self.origin).unwrap(),
+            None,
+        )
+        .unwrap();
         let client = Client::builder()
             .homeserver_url(&self.origin)
             .server_versions([MatrixVersion::V1_15])
+            .media_fetcher(fetcher)
             .request_config(
                 RequestConfig::new()
                     .retry_limit(0)
@@ -231,5 +259,41 @@ async fn previews_read_an_original_only_when_its_pack_declares_it_small() {
         ]
     );
     assert_eq!(*server.downloads.lock().unwrap(), ["localhost/small"]);
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_transient_failure_is_reported_and_a_lasting_one_means_no_preview() {
+    let server = Server::new();
+    let session = server.session().await;
+    let failure = |name: &'static str| {
+        let session = &session;
+        async move {
+            session
+                .sticker_thumbnail(ROOM.into(), format!("mxc://localhost/{name}"))
+                .await
+                .unwrap_err()
+        }
+    };
+    // A server error is not "this sticker has no preview": the picker must be
+    // able to ask again rather than keep an empty tile.
+    for name in ["flaky", "flaky-small"] {
+        let error = failure(name).await;
+        assert!(matches!(error.kind, CoreErrorKind::Network), "{name}");
+        assert!(error.retryable, "{name}");
+    }
+    // Media the server says it does not have has no preview.
+    assert_eq!(preview(&session, "gone-small").await, None);
+    // A pack that understates an original's size cannot make the picker read
+    // more than the preview limit.
+    assert_eq!(preview(&session, "understated").await, None);
+    assert_eq!(
+        *server.downloads.lock().unwrap(),
+        [
+            "localhost/flaky-small",
+            "localhost/gone-small",
+            "localhost/understated"
+        ]
+    );
     session.shutdown().await;
 }

@@ -38,6 +38,47 @@ fn media_error() -> Error {
     std::io::Error::other("Media is unavailable or exceeds the 16 MiB download limit.").into()
 }
 
+/// A media request that the homeserver answered with an error status, or
+/// whose response exceeded its size limit. Other media errors are transport
+/// failures.
+#[derive(Debug)]
+enum MediaRefusal {
+    Status(u16),
+    TooLarge,
+}
+impl std::fmt::Display for MediaRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Media is unavailable or exceeds the 16 MiB download limit.")
+    }
+}
+impl std::error::Error for MediaRefusal {}
+
+fn refusal(reason: MediaRefusal) -> Error {
+    std::io::Error::other(reason).into()
+}
+
+/// Whether a media request failed for good rather than transiently: the
+/// homeserver answered with a client error other than a timeout or rate limit,
+/// or the response exceeded its size limit. Transport failures and server
+/// errors may succeed on a later attempt.
+pub(super) fn lasting_media_failure(error: &Error) -> bool {
+    let status = match error {
+        Error::Io(error) => match error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<MediaRefusal>())
+        {
+            Some(MediaRefusal::TooLarge) => return true,
+            Some(MediaRefusal::Status(status)) => *status,
+            None => return false,
+        },
+        error => match error.as_client_api_error() {
+            Some(error) => error.status_code.as_u16(),
+            None => return false,
+        },
+    };
+    (400..500).contains(&status) && status != 408 && status != 429
+}
+
 /// Uses SDK-negotiated Matrix media endpoints on the account's homeserver only. Redirects
 /// are disabled so bearer tokens cannot escape to a redirected origin.
 #[derive(Debug)]
@@ -138,7 +179,7 @@ impl BoundedMediaFetcher {
                 continue;
             }
             if !response.status().is_success() {
-                return Err(media_error());
+                return Err(refusal(MediaRefusal::Status(response.status().as_u16())));
             }
             return Ok(response);
         }
@@ -151,14 +192,14 @@ async fn bounded_bytes(response: reqwest::Response, maximum: usize) -> Result<Ve
         .content_length()
         .is_some_and(|n| n > maximum as u64)
     {
-        return Err(media_error());
+        return Err(refusal(MediaRefusal::TooLarge));
     }
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|_| media_error())?;
         if bytes.len().saturating_add(chunk.len()) > maximum {
-            return Err(media_error());
+            return Err(refusal(MediaRefusal::TooLarge));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -170,7 +211,20 @@ impl MediaFetcher for BoundedMediaFetcher {
         client: &'a Client,
         request: &'a MediaRequestParameters,
     ) -> BoxFuture<'a, Result<Vec<u8>, Error>> {
-        Box::pin(async move {
+        Box::pin(self.fetch(client, request, MAX_MEDIA_BYTES))
+    }
+}
+
+impl BoundedMediaFetcher {
+    /// Reads a thumbnail of at most 1 MiB, or a whole file of at most
+    /// `file_limit` bytes. A response that declares or sends more is refused.
+    pub(super) async fn fetch(
+        &self,
+        client: &Client,
+        request: &MediaRequestParameters,
+        file_limit: usize,
+    ) -> Result<Vec<u8>, Error> {
+        {
             let _permit = self.slots.acquire().await.map_err(|_| media_error())?;
             let uri = match &request.source {
                 MediaSource::Plain(uri) => uri,
@@ -211,7 +265,7 @@ impl MediaFetcher for BoundedMediaFetcher {
                     .append_pair("method", settings.method.as_str());
                 1024 * 1024
             } else {
-                MAX_MEDIA_BYTES
+                file_limit
             };
             let bytes =
                 bounded_bytes(self.response(client, url, authenticated).await?, maximum).await?;
@@ -227,7 +281,7 @@ impl MediaFetcher for BoundedMediaFetcher {
             } else {
                 Ok(bytes)
             }
-        })
+        }
     }
 }
 
