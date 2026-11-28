@@ -977,6 +977,43 @@ void main() {
       'code=fixture',
     );
   });
+  test('pasted pictures are told apart from copied files', () async {
+    Future<Uint8List> read(String id, int offset, int length) async =>
+        Uint8List(length);
+    Future<void> close(String id) async {}
+    final files = DesktopFile.decodeSelection(
+      [
+        {
+          'name': 'Clipboard image.png',
+          'mime': 'image/png',
+          'bytes': Uint8List(1),
+          'clipboardImage': true,
+        },
+        {
+          'name': 'Clipboard image.png',
+          'mime': 'image/png',
+          'id': 'large',
+          'size': 4,
+          'clipboardImage': true,
+        },
+        {'name': 'photo.jpg', 'mime': 'image/jpeg', 'bytes': Uint8List(1)},
+        {
+          'name': 'photo.jpg',
+          'mime': 'image/jpeg',
+          'id': 'file',
+          'size': 4,
+          'clipboardImage': 'yes',
+        },
+      ],
+      read: read,
+      close: close,
+    );
+    expect(
+      [for (final file in files) file.clipboardImage],
+      [true, true, false, false],
+    );
+  });
+
   test(
     'malformed and oversized file payloads never become selected files',
     () async {

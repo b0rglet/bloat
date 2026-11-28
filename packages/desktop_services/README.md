@@ -270,7 +270,10 @@ File selection accepts up to four nonempty regular files. Native sources expose
 opaque handles and metadata; `DesktopFile.openRead()` reads at most 256 KiB per
 chunk without a total-size cap. Close a selection when it is queued or discarded.
 Security-scoped grants stay held while a source is open. Clipboard PNGs preserve
-their original bytes; TIFF/DIB conversion preserves pixel dimensions. Clipboard
+their original bytes; TIFF/DIB conversion preserves pixel dimensions. A pasted
+picture (bitmap, PNG or TIFF data) has `DesktopFile.clipboardImage` set; a file
+copied in a file manager does not, although the manager usually also offers its
+name as text. Clipboard
 decoding has a 64-megapixel/256-MiB memory safety bound, separate from file size.
 Windows virtual-file providers currently have a 16-MiB interop buffer limit;
 save larger virtual items to a normal file before attaching them.

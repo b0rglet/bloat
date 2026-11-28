@@ -399,6 +399,15 @@ class _MessageComposerState extends State<MessageComposer> {
   }
 
   void _stage(List<DesktopFile> values) {
+    if (mounted && widget.active && _composition != null && values.isNotEmpty) {
+      for (final file in values) {
+        unawaited(file.close().catchError((Object _) {}));
+      }
+      _attachmentError(
+        'Finish or cancel the reply or edit before attaching files.',
+      );
+      return;
+    }
     if (!mounted ||
         !widget.active ||
         _composition != null ||
@@ -1326,13 +1335,16 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
       }
       if (files.isNotEmpty) {
         // Normal paste prefers the selected text when an application also
-        // provides a bitmap. Shift-paste explicitly requests the attachment.
+        // provides a picture: a browser or editor copies both. A file copied
+        // in a file manager attaches, although the manager also publishes its
+        // name as text. Shift-paste explicitly requests the attachment.
         var keepFiles = false;
         try {
           final preferText =
-              textOnly() ||
-              files.every((file) => file.mime.startsWith('image/'));
-          final text = preferText ? clipboardText ?? await _readPasteText() : null;
+              textOnly() || files.every((file) => file.clipboardImage);
+          final text = preferText
+              ? clipboardText ?? await _readPasteText()
+              : null;
           if (!alive()) return;
           if (text != null && text.isNotEmpty) {
             insertText(text);
