@@ -54,6 +54,41 @@ void main() {
   );
 
   test(
+    'hover actions persist in button order and ignore names this build lacks',
+    () async {
+      await store.write(
+        const AppPreferences(
+          appearance: AppearancePreferences(
+            hoverActions: {MessageHoverAction.copy, MessageHoverAction.reply},
+          ),
+        ),
+      );
+      expect((await store.read())!.appearance.hoverActions, {
+        MessageHoverAction.reply,
+        MessageHoverAction.copy,
+      });
+      expect(
+        const AppearancePreferences(
+          hoverActions: {MessageHoverAction.copy, MessageHoverAction.reply},
+        ).toJson()['hoverActions'],
+        ['reply', 'copy'],
+      );
+      expect(const AppearancePreferences().toJson()['hoverActions'], isEmpty);
+      expect(AppearancePreferences.fromJson({}).hoverActions, isEmpty);
+      expect(
+        AppearancePreferences.fromJson({
+          'hoverActions': ['copy', 'a-later-action', 7],
+        }).hoverActions,
+        {MessageHoverAction.copy},
+      );
+      expect(
+        AppearancePreferences.fromJson({'hoverActions': 'reply'}).hoverActions,
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'global navigation persists account-qualified Space and clears explicitly',
     () async {
       final prefs = AppPreferences(

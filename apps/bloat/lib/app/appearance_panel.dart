@@ -4,6 +4,7 @@ import 'native_widgets.dart';
 import 'package:glass/glass.dart';
 
 import '../core/appearance.dart';
+import '../features/timeline/message_action_icons.dart';
 import 'glass_widgets.dart';
 import 'mobile_sheet.dart';
 import 'settings_form.dart';
@@ -287,6 +288,37 @@ class _AppearanceContentState extends State<AppearanceContent> {
             ),
           ],
         ),
+        if (MessageHoverAction.supportedOn(GlassTheme.platformOf(context)))
+          BloatSettingsGroup(
+            title: 'Hover actions',
+            footer: const Text(
+              'Show these as buttons beside a message\'s actions button while the pointer is over it. Every action stays in the menu.',
+            ),
+            children: [
+              for (final action in MessageHoverAction.values)
+                BloatSwitchTile(
+                  key: ValueKey('hover-action-${action.name}'),
+                  dense: true,
+                  title: Row(
+                    children: [
+                      Icon(messageActionIcon(action.name), size: 15),
+                      const SizedBox(width: 8),
+                      Flexible(child: Text(action.label)),
+                    ],
+                  ),
+                  value: _preferences.hoverActions.contains(action),
+                  onChanged: (value) => _change(
+                    _preferences.copyWith(
+                      hoverActions: Set.unmodifiable(
+                        value
+                            ? {..._preferences.hoverActions, action}
+                            : _preferences.hoverActions.difference({action}),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         BloatSettingsGroup(
           title: 'Message timestamps',
           footer: BloatTheme(

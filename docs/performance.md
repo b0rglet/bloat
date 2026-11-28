@@ -117,7 +117,10 @@ also requests older history in batches until the SDK reaches the beginning.
 The index orders each query by the selected date direction and scrolling
 requests subsequent pages. A reader on a deeper results page keeps their
 place during intermediate batches. Edits, redactions, decryption and
-ignore-policy changes invalidate stale snapshots. Closing search releases
+ignore-policy changes invalidate stale snapshots. While the room's history
+loads, an invalidated query refreshes behind its current rows instead of
+clearing them, and no progress row is inserted above results that are already
+shown, so the list neither empties nor shifts. Closing search releases
 its query and cancels further history requests.
 
 Scale checks use a real encrypted SQLite cache with 365,250 synthetic stored

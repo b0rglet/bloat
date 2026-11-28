@@ -27,6 +27,29 @@ enum SendKey { enter, modifiedEnter }
 
 enum ClockFormat { twentyFourHour, twelveHour, system }
 
+/// Message actions that can also appear as icon buttons beside the actions
+/// button of the message under the pointer. Every action stays in the menu;
+/// the enum order is the order of the buttons.
+enum MessageHoverAction {
+  reply('Reply'),
+  thread('Reply in thread'),
+  react('React'),
+  edit('Edit message'),
+  copy('Copy text'),
+  forward('Forward');
+
+  const MessageHoverAction(this.label);
+  final String label;
+
+  /// A pointer feature of the desktop builds.
+  static bool supportedOn(TargetPlatform platform) => switch (platform) {
+    TargetPlatform.macOS ||
+    TargetPlatform.windows ||
+    TargetPlatform.linux => true,
+    _ => false,
+  };
+}
+
 /// App preferences only; rendering and platform preferences stay outside storage.
 @immutable
 class AppearancePreferences {
@@ -42,6 +65,7 @@ class AppearancePreferences {
     this.showMessageDates = true,
     this.showMessageSeconds = true,
     this.clockFormat = ClockFormat.twentyFourHour,
+    this.hoverActions = const {},
   }) : assert(messageTextSize >= 11 && messageTextSize <= 22);
 
   final BloatPalette palette;
@@ -52,6 +76,7 @@ class AppearancePreferences {
   final SendKey sendKey;
   final bool showInlineImages, showMessageDates, showMessageSeconds;
   final ClockFormat clockFormat;
+  final Set<MessageHoverAction> hoverActions;
   double get rowPadding => density == MessageDensity.compact ? 3 : 6;
 
   AppearancePreferences copyWith({
@@ -66,6 +91,7 @@ class AppearancePreferences {
     bool? showMessageDates,
     bool? showMessageSeconds,
     ClockFormat? clockFormat,
+    Set<MessageHoverAction>? hoverActions,
   }) => AppearancePreferences(
     palette: palette ?? this.palette,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
@@ -79,6 +105,7 @@ class AppearancePreferences {
     showMessageDates: showMessageDates ?? this.showMessageDates,
     showMessageSeconds: showMessageSeconds ?? this.showMessageSeconds,
     clockFormat: clockFormat ?? this.clockFormat,
+    hoverActions: hoverActions ?? this.hoverActions,
   );
 
   Map<String, Object> toJson() => {
@@ -93,6 +120,10 @@ class AppearancePreferences {
     'showMessageDates': showMessageDates,
     'showMessageSeconds': showMessageSeconds,
     'clockFormat': clockFormat.name,
+    'hoverActions': [
+      for (final action in MessageHoverAction.values)
+        if (hoverActions.contains(action)) action.name,
+    ],
   };
 
   factory AppearancePreferences.fromJson(Map<String, dynamic> value) {
@@ -130,6 +161,13 @@ class AppearancePreferences {
               .where((format) => format.name == value['clockFormat'])
               .firstOrNull ??
           ClockFormat.twentyFourHour,
+      // Names this build does not know are ignored rather than refused.
+      hoverActions: Set.unmodifiable({
+        for (final action in MessageHoverAction.values)
+          if (value['hoverActions'] case final List<Object?> names
+              when names.contains(action.name))
+            action,
+      }),
     );
   }
 }

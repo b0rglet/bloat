@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:bloat/app/native_widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:bloat/core/appearance.dart';
 import 'package:bloat/core/chat_controller.dart';
 import 'package:bloat/core/models.dart';
 import 'package:bloat/features/composer/message_composer.dart';
@@ -20,13 +21,20 @@ void main() {
   late ActionBackend backend;
   late ChatController controller;
 
-  Future<void> showMessage(WidgetTester tester, ChatMessage message) async {
+  Future<void> showMessage(
+    WidgetTester tester,
+    ChatMessage message, {
+    Set<MessageHoverAction> hoverActions = const {},
+  }) async {
     backend = ActionBackend();
     controller = ChatController(backend)..start();
     controller.saveDraft(firstRoom.id, 'An ordinary draft');
     await tester.pumpWidget(
       BloatApplication(
-        theme: bloatTheme(Brightness.dark),
+        theme: bloatTheme(
+          Brightness.dark,
+          preferences: AppearancePreferences(hoverActions: hoverActions),
+        ),
         home: CupertinoPageScaffold(
           child: Column(
             children: [
@@ -399,5 +407,224 @@ void main() {
     } finally {
       semantics.dispose();
     }
+  });
+
+  group('hover actions', () {
+    final everyAction = MessageHoverAction.values.toSet();
+    final bar = find.byKey(const ValueKey('message-hover-actions'));
+    Finder button(MessageHoverAction action) =>
+        find.byKey(ValueKey('message-hover-${action.name}'));
+
+    Future<TestGesture> hover(WidgetTester tester, String id) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(
+        location:
+            tester.getTopLeft(find.byKey(ValueKey('message-body-$id'))) +
+            const Offset(4, 5),
+      );
+      await tester.pump();
+      return mouse;
+    }
+
+    Future<void> click(
+      WidgetTester tester,
+      TestGesture mouse,
+      Finder target,
+    ) async {
+      final point = tester.getCenter(target);
+      await mouse.moveTo(point);
+      await tester.pump();
+      await mouse.down(point);
+      await mouse.up();
+      await tester.pumpAndSettle();
+    }
+
+    List<bool> recordObscured() {
+      final changes = <bool>[];
+      controller.conversationObscured.addListener(
+        () => changes.add(controller.conversationObscured.value),
+      );
+      return changes;
+    }
+
+    test('are offered on the desktop platforms only', () {
+      expect(
+        [
+          for (final platform in TargetPlatform.values)
+            if (MessageHoverAction.supportedOn(platform)) platform,
+        ],
+        unorderedEquals([
+          TargetPlatform.macOS,
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+        ]),
+      );
+    });
+
+    testWidgets(
+      'appear under the pointer in menu order, only where the menu offers them',
+      (tester) async {
+        await showMessage(
+          tester,
+          actionMessage('one'),
+          hoverActions: everyAction,
+        );
+        expect(bar, findsNothing);
+        final mouse = await hover(tester, 'one');
+        expect(bar, findsOneWidget);
+        // The fixture backend has neither threads nor forwarding.
+        expect(button(MessageHoverAction.thread), findsNothing);
+        expect(button(MessageHoverAction.forward), findsNothing);
+        final shown = [
+          MessageHoverAction.reply,
+          MessageHoverAction.react,
+          MessageHoverAction.edit,
+          MessageHoverAction.copy,
+        ];
+        final centres = [for (final a in shown) tester.getCenter(button(a)).dx];
+        expect(centres, orderedEquals([...centres]..sort()));
+        final more = tester.getRect(findGlassTooltip('Message actions'));
+        expect(tester.getRect(bar).right, more.left);
+        expect(tester.getRect(bar).top, more.top);
+        for (final a in shown) {
+          expect(findGlassTooltip(a.label), findsOneWidget);
+        }
+
+        await mouse.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('message-input'))),
+        );
+        await tester.pump();
+        expect(bar, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets('leave out edit on another person\'s message', (tester) async {
+      await showMessage(
+        tester,
+        actionMessage('peer', own: false),
+        hoverActions: everyAction,
+      );
+      await hover(tester, 'peer');
+      expect(button(MessageHoverAction.edit), findsNothing);
+      expect(button(MessageHoverAction.reply), findsOneWidget);
+      expect(button(MessageHoverAction.react), findsOneWidget);
+      expect(button(MessageHoverAction.copy), findsOneWidget);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('are absent until chosen, leaving the actions button', (
+      tester,
+    ) async {
+      await showMessage(tester, actionMessage('one'));
+      await hover(tester, 'one');
+      expect(bar, findsNothing);
+      final more = find.descendant(
+        of: findGlassTooltip('Message actions'),
+        matching: find.byType(DecoratedBox),
+      );
+      expect(more, findsOneWidget);
+      expect(
+        (tester.widget<DecoratedBox>(more).decoration as BoxDecoration)
+            .borderRadius,
+        BorderRadius.circular(4),
+      );
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('never appear on iOS', (tester) async {
+      await showMessage(
+        tester,
+        actionMessage('one'),
+        hoverActions: everyAction,
+      );
+      await hover(tester, 'one');
+      expect(bar, findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('reply starts the menu\'s reply without pausing reads', (
+      tester,
+    ) async {
+      await showMessage(
+        tester,
+        actionMessage('peer', own: false),
+        hoverActions: {MessageHoverAction.reply},
+      );
+      final mouse = await hover(tester, 'peer');
+      final obscured = recordObscured();
+      await click(tester, mouse, button(MessageHoverAction.reply));
+      expect(find.text('Replying to Peer'), findsOneWidget);
+      expect(obscured, isEmpty);
+      await tester.enterText(input, 'A hover reply');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(backend.calls.single, (
+        'reply',
+        firstRoom.id,
+        'peer',
+        'A hover reply',
+      ));
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('edit opens the message in the composer and keeps the draft', (
+      tester,
+    ) async {
+      await showMessage(
+        tester,
+        actionMessage('one'),
+        hoverActions: {MessageHoverAction.edit},
+      );
+      final mouse = await hover(tester, 'one');
+      final obscured = recordObscured();
+      await click(tester, mouse, button(MessageHoverAction.edit));
+      expect(find.text('Editing your message'), findsOneWidget);
+      expect(inputText(tester), 'Original text');
+      expect(controller.draftFor(firstRoom.id), 'An ordinary draft');
+      expect(obscured, isEmpty);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('copy puts the message text on the clipboard', (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await showMessage(
+        tester,
+        actionMessage('one'),
+        hoverActions: {MessageHoverAction.copy},
+      );
+      final mouse = await hover(tester, 'one');
+      await click(tester, mouse, button(MessageHoverAction.copy));
+      expect(copied, 'Original text');
+      expect(backend.calls, isEmpty);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('react asks with the menu\'s reaction row, then toggles it', (
+      tester,
+    ) async {
+      await showMessage(
+        tester,
+        actionMessage('one'),
+        hoverActions: {MessageHoverAction.react},
+      );
+      final mouse = await hover(tester, 'one');
+      await click(tester, mouse, button(MessageHoverAction.react));
+      expect(find.text('👍'), findsOneWidget);
+      expect(find.text('Copy text'), findsNothing);
+      expect(controller.conversationObscured.value, isTrue);
+      // The hover buttons stay while their reaction row covers the row.
+      expect(bar, findsOneWidget);
+      await click(tester, mouse, find.text('👍'));
+      expect(backend.calls.single, ('react', firstRoom.id, 'one', '👍'));
+      expect(controller.conversationObscured.value, isFalse);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.desktop());
   });
 }
