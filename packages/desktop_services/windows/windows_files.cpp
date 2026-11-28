@@ -916,8 +916,12 @@ bool DownloadMarksAllowed() {
 // turn the stream's name into that of another file, so nothing is attempted
 // on a volume that reports it has no named streams. A volume that cannot say
 // is treated as one that has them, as OpenExport inspects it: the mark is
-// written there too. Wherever the mark is attempted, a stream that cannot be
-// opened or written fails the save rather than publishing the file unmarked.
+// attempted there too, and if the volume rejects the stream's name as invalid
+// or unsupported, as one without named streams does, the save proceeds
+// unmarked. Otherwise a stream that cannot be opened or written fails the save
+// rather than publishing the file unmarked. A filesystem that cannot report
+// its capabilities and silently stores the stream's name as part of another
+// file's name would get a stray file; no such Windows filesystem is known.
 void MarkDownloaded(HANDLE stage, const std::wstring& staging,
                     const VolumeProbe& probe) {
   const auto volume = Volume(stage, probe);
@@ -929,6 +933,12 @@ void MarkDownloaded(HANDLE stage, const std::wstring& staging,
       (ExtendedPath(staging) + L":Zone.Identifier").c_str(), GENERIC_WRITE,
       FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
       FILE_ATTRIBUTE_NORMAL, nullptr)};
+  const DWORD open_error =
+      stream.value == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+  if (!volume && (open_error == ERROR_INVALID_NAME ||
+                  open_error == ERROR_INVALID_PARAMETER ||
+                  open_error == ERROR_NOT_SUPPORTED))
+    return;
   DWORD written = 0;
   if (stream.value == INVALID_HANDLE_VALUE ||
       !WriteFile(stream.value, kMark, sizeof(kMark) - 1, &written, nullptr) ||

@@ -195,9 +195,11 @@ A saved file is marked as downloaded from the Internet zone (a
 `Zone.Identifier` stream holding only `ZoneId=3`), as a browser download is, so
 SmartScreen, Protected View and macro blocking apply when it is opened. The
 mark is skipped on volumes that report no named streams and when the Windows
-policy "Do not preserve zone information in file attachments" is enabled. On
-any other volume, including one that cannot report its capabilities, a mark
-that cannot be written fails the save. Replacing an
+policy "Do not preserve zone information in file attachments" is enabled. A
+volume that cannot report its capabilities is marked too, unless it rejects
+the stream's name as invalid or unsupported, as a volume without named streams
+does; then the save also proceeds unmarked. Anywhere else, a mark that cannot
+be written fails the save. Replacing an
 existing file keeps its permissions, creation time, supported attributes and any
 named streams other than its old download mark (another program's or a sync
 tool's data), which are copied onto the replacement; if one cannot be read, the
