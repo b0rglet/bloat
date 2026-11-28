@@ -15,6 +15,9 @@ struct NativeFile {
   std::shared_ptr<NativeFileSource> source{};
   std::string id{};
   std::uint64_t size = 0;
+  // Made from image data the producer supplied (PNG or a bitmap), not from a
+  // file. A paste reports it as "clipboardImage".
+  bool clipboard_image = false;
 };
 struct FileResult {
   std::vector<NativeFile> files;

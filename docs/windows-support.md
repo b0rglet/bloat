@@ -161,7 +161,10 @@ or shortcut. Without registration they have no toasts and no browser sign-in;
 File selection allows four files at a time. Ordinary files are held by opaque
 native handles and read in bounded chunks, without a fixed total attachment-size
 limit. PNG/DIB clipboard images retain their dimensions within the clipboard
-decode/buffer safety bounds. File reads, image encoding and dialogs run on a worker with
+decode/buffer safety bounds. A paste marks the entries made from that image
+data with `clipboardImage: true`; files copied in Explorer (a file list) or
+supplied by a virtual-file provider carry no such mark. File reads, image
+encoding and dialogs run on a worker with
 its own COM apartment. Drops capture the opaque context and epoch at acceptance,
 so switching conversations cannot retarget a pending result. Ordinary paths and
 image bytes are captured before a producer returns. Virtual-file producers with
@@ -191,9 +194,10 @@ and nothing removes it later.
 A saved file is marked as downloaded from the Internet zone (a
 `Zone.Identifier` stream holding only `ZoneId=3`), as a browser download is, so
 SmartScreen, Protected View and macro blocking apply when it is opened. The
-mark is skipped on volumes without named streams and when the Windows policy
-"Do not preserve zone information in file attachments" is enabled; on a volume
-with named streams, a mark that cannot be written fails the save. Replacing an
+mark is skipped on volumes that report no named streams and when the Windows
+policy "Do not preserve zone information in file attachments" is enabled. On
+any other volume, including one that cannot report its capabilities, a mark
+that cannot be written fails the save. Replacing an
 existing file keeps its permissions, creation time, supported attributes and any
 named streams other than its old download mark (another program's or a sync
 tool's data), which are copied onto the replacement; if one cannot be read, the

@@ -55,7 +55,10 @@ std::vector<std::string> Strings(const M& map, const char* key,
   for (const auto& v : values) out.push_back(Text(M{{V("value"), v}}, "value"));
   return out;
 }
-V FileValues(const std::vector<NativeFile>& files) {
+// A paste marks the entries made from clipboard image data (PNG or a bitmap)
+// with "clipboardImage", so that the app can tell a copied picture from a
+// copied file. Files from a file list or virtual-file provider carry no mark.
+V FileValues(const std::vector<NativeFile>& files, bool paste = false) {
   L values;
   for (const auto& file : files) {
     M value{{V("name"), V(file.name)}, {V("mime"), V(file.mime)}};
@@ -64,6 +67,7 @@ V FileValues(const std::vector<NativeFile>& files) {
       value[V("id")] = V(file.id);
       value[V("size")] = V(static_cast<std::int64_t>(file.size));
     }
+    if (paste && file.clipboard_image) value[V("clipboardImage")] = V(true);
     values.emplace_back(std::move(value));
   }
   return V(values);
@@ -511,6 +515,7 @@ struct WindowsDesktopServices::Impl {
         std::string name;
         StoreBytes bytes;
         const bool save = method == "files.save";
+        const bool paste = method == "files.paste";
         if (save) {
           name = Text(a, "name", 1024);
           bytes = std::get<StoreBytes>(Field(a, "bytes"));
@@ -518,7 +523,7 @@ struct WindowsDesktopServices::Impl {
             throw StoreFailure(StoreError::kLimit);
         }
         auto reply = std::shared_ptr<R>(std::move(result));
-        auto completion = [reply, save](FileResult value) {
+        auto completion = [reply, save, paste](FileResult value) {
           if (!value.error.empty())
             reply->Error("failed", value.error);
           else if (save)
@@ -526,12 +531,12 @@ struct WindowsDesktopServices::Impl {
           else if (value.cancelled)
             reply->Error("cancelled", "File selection was cancelled.");
           else
-            reply->Success(FileValues(value.files));
+            reply->Success(FileValues(value.files, paste));
         };
         try {
           bool started = save ? files->Save(name, std::move(bytes), completion)
-                         : method == "files.pick" ? files->Pick(completion)
-                                                  : files->Paste(completion);
+                         : paste ? files->Paste(completion)
+                                 : files->Pick(completion);
           if (!started)
             reply->Error("notReady", "File operations are unavailable.");
         } catch (...) {
