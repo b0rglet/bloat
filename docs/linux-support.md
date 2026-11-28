@@ -25,10 +25,11 @@ The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
 `~/.local/share/dev.slopbot.bloat`). `instance.lock` is held for the process
 lifetime; `notifications.ini` contains only the five notification toggles.
 Malformed or unsafe existing files are preserved and reported as errors.
-A refused start (the lease held by another desktop session, or the directory
-readable by group or others, for example after a restore with default modes)
-prints its reason on stderr and also shows it in an error dialog, since a
-desktop launcher shows no terminal; Bloat then exits with status 1.
+A refused start (the lease held by another desktop session, or a data
+directory with any group or other permission bits or another owner, for
+example after a restore with default modes) prints its reason on stderr and,
+when a display is available, also shows it in an error dialog, since a desktop
+launcher shows no terminal; Bloat then exits with status 1.
 Account credentials and encrypted Matrix stores retain their separate owners.
 
 ## Notification behavior

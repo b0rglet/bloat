@@ -176,8 +176,10 @@ conversation changes: its global entry shows all conversations, and each Space
 filters rooms through its own account. Appearance, timestamp format and column
 widths are shared app preferences; notification preferences and Matrix room mutes
 are account-specific.
-The quick switcher spans accounts, and cached message search offers explicit
-account scopes, including all accounts.
+The quick switcher spans accounts and lists rooms whose names match before
+rooms whose ID matches; an ID matches from four characters of its localpart or
+a leading `!`. Cached message search offers explicit account scopes, including
+all accounts.
 
 The app's [account registry](../apps/bloat/lib/platform/account_registry.dart)
 keeps account records and a protected journal for interrupted catalog changes.
@@ -693,7 +695,9 @@ Messages support SDK-generated Markdown and a bounded set of incoming HTML
 formatting, including lists, code blocks and click-to-reveal spoilers. The app
 renders native selectable spans; it never executes HTML, applies remote CSS or
 loads remote images from formatted message bodies. Web links open explicitly in
-the system browser; Matrix links retain in-app routing. The composer provides
+the system browser; Matrix links retain in-app routing. A named link shows its
+destination after a label that does not already name it: the host for a web
+link, the room alias or ID for a Matrix link. The composer provides
 Markdown insertion controls. Message content stays on solid surfaces.
 
 Fenced code uses syntax colours, a language picker, horizontal scrolling and a

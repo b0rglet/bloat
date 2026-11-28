@@ -161,7 +161,11 @@ owner; disposing an owner also cancels its outstanding jobs.
 with another joined-room member. It uses the same verification handle and
 stream as self-device verification, but requires the local account's verified
 identity and signing keys. Incoming offers carry opaque identifiers bound to
-the SDK request's sender, room and flow; acceptance rechecks their scope.
+the SDK request's sender, room and flow; acceptance rechecks their scope. The
+inbox holds eight offers and keeps one place for the user's own devices. When
+it is full, a request from a direct-message room with its sender displaces the
+oldest offer from a shared group room, which is cancelled; other requests are
+declined.
 Other-user completion requires SDK identity trust, not just matching device
 codes. These account operations are unavailable on timeline-only handles.
 The [user-verification validation record](benchmarks/user-verification-macos-arm64-20261111.json)
@@ -387,8 +391,9 @@ name and stickers with a key, description and plain `mxc://` URI. Widget
 sticker keys derive from the media URI and label and survive pack reordering.
 Operation 219 also indexes the preview URIs for that room. Operation 220 checks
 this index before fetching a thumbnail. When the homeserver cannot make one, it
-reads the original only if its pack declares a size within the 1 MiB preview
-limit; otherwise the sticker has no preview. A transport failure, server error,
+reads the original only if every pack entry offering that URI declares a
+nonzero size within the 1 MiB preview limit, and reads at most 1 MiB whatever
+was declared; otherwise the sticker has no preview. A transport failure, server error,
 timeout or rate limit is a retryable network error instead, so the picker can
 ask again. Each timeline view retains up to two
 room indexes for ten minutes and shares a refresh across concurrent lookups.

@@ -1,8 +1,8 @@
 # desktop_services
 
-Private Flutter plugin for desktop OS mechanics. Bloat uses its macOS and Windows
-implementations for notifications, window focus/visibility, browser authentication,
-file dialogs, clipboard images/files and file drops. It depends only on the
+Private Flutter plugin for desktop OS mechanics. Bloat uses its macOS, Windows
+and Linux implementations for notifications, window focus/visibility, browser
+authentication, file dialogs, clipboard images/files and file drops. It depends only on the
 Flutter SDK. It does not depend on Matrix, Rust, Glass or a binding generator.
 
 The iOS implementation uses ASWebAuthenticationSession for browser callbacks
@@ -270,17 +270,21 @@ File selection accepts up to four nonempty regular files. Native sources expose
 opaque handles and metadata; `DesktopFile.openRead()` reads at most 256 KiB per
 chunk without a total-size cap. Close a selection when it is queued or discarded.
 Security-scoped grants stay held while a source is open. Clipboard PNGs preserve
-their original bytes; TIFF/DIB conversion preserves pixel dimensions. A pasted
-picture (bitmap, PNG or TIFF data) has `DesktopFile.clipboardImage` set; a file
-copied in a file manager does not, although the manager usually also offers its
-name as text. Clipboard
+their original bytes; TIFF/DIB conversion preserves pixel dimensions. Pasted image
+data (PNG, or a bitmap, TIFF or other image format converted to PNG) has
+`DesktopFile.clipboardImage` set; a file copied in a file manager does not,
+although the manager usually also offers its name as text. Clipboard
 decoding has a 64-megapixel/256-MiB memory safety bound, separate from file size.
 Windows virtual-file providers currently have a 16-MiB interop buffer limit;
 save larger virtual items to a normal file before attaching them.
 
 `files.beginSave(name)` returns an opaque `DesktopFileSave`, or null on picker
 cancellation. Await each `write(chunk)` (at most 256 KiB), then `commit()`; always
-`cancel()` if the operation does not finish. After all writes succeed, commit publishes the file atomically. macOS uses
+`cancel()` if the operation does not finish. After all writes succeed, commit
+publishes the file atomically, except on a Linux filesystem with neither
+no-replace renames nor hard links (some FUSE and 9p mounts): there a new file's
+name is reserved with an empty placeholder that the staged file then replaces,
+which other programs can briefly see (see the Linux guide). macOS uses
 Foundation’s private replacement directory on the destination volume. Windows
 stages a `.bloat-export-*.tmp` file beside the destination, created with the
 destination's permissions (or the folder's inherited ones for a new file), and
