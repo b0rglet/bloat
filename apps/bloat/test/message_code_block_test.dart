@@ -404,7 +404,7 @@ void main() {
   ) async {
     await showCode(
       tester,
-      html: '<span data-mx-spoiler="secret"><pre><code class="language-dart">hidden()</code></pre></span><pre><code class="language-nonsense">&lt;script&gt;literal&lt;/script&gt;<script>DROP</script><a href="https://test.invalid">link text</a></code></pre>',
+      html: '<span data-mx-spoiler="secret"><pre><code class="language-dart">hidden()</code></pre></span><pre><code class="language-nonsense">&lt;script&gt;literal&lt;/script&gt;<object>DROP</object><a href="https://test.invalid">link text</a></code></pre>',
     );
     expect(find.byType(MessageCodeBlock), findsOneWidget);
     final block = tester.widget<MessageCodeBlock>(

@@ -452,8 +452,8 @@ void main() {
         html:
             '<p><strong>Bold</strong> <em>italic</em> <s>gone</s></p>'
             '<ul><li>one</li><li>two</li></ul><pre><code>a\n  b</code></pre>'
-            '<script>EXECUTE</script><style>STYLES</style><img src="https://tracker.test/pixel">'
-            '<iframe src="https://tracker.test"></iframe><mx-reply>OLD QUOTE</mx-reply>',
+            '<object>EXECUTE</object><audio>STYLES</audio><img src="https://tracker.test/pixel">'
+            '<embed src="https://tracker.test"><mx-reply>OLD QUOTE</mx-reply>',
       );
       final text = paragraph(tester).text.toPlainText();
       expect(text, contains('Bold italic gone'));
@@ -500,6 +500,20 @@ void main() {
     },
   );
 
+  testWidgets('script and raw-text elements fall back to the plain body', (
+    tester,
+  ) async {
+    for (final markup in [
+      '<p><strong>Bold</strong></p><script>EXECUTE</script>',
+      '<p><strong>Bold</strong></p><style>STYLES</style>',
+      '<p><strong>Bold</strong></p><iframe src="https://tracker.test"></iframe>',
+    ]) {
+      await showMessage(tester, body: 'plain body', html: markup);
+      final text = paragraph(tester).text.toPlainText();
+      expect(text, 'plain body', reason: markup);
+    }
+  });
+
   testWidgets(
     'unsafe anchors are inert and named links expose destination host',
     (tester) async {
@@ -509,7 +523,7 @@ void main() {
         web: opened.add,
         html:
             '<a href="javascript:alert(1)">script</a> <a href="file:///tmp/x">file</a> '
-            '<a href="https://elsewhere.test/path"><script>HIDDEN</script>https://trusted.test</a>'
+            '<a href="https://elsewhere.test/path"><object>HIDDEN</object>https://trusted.test</a>'
             '<pre><a href="https://code.test">literal</a></pre>',
       );
       final links = spans(paragraph(tester).text)
