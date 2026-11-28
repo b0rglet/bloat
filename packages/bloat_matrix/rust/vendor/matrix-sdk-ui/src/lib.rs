@@ -78,35 +78,47 @@ fn bound_message_html(message: &mut ruma::events::room::message::MessageType) {
 
 // Modified by Bloat: formatted bodies reach the HTML parser only within this
 // budget. The parser re-creates every open formatting element (b, a, code, ...)
-// in each block that follows it, and the sanitizer and renderers recurse over
-// the tree, so the work depends on the structure of the markup, not on its
-// length.
+// in each block that follows it, copying its attributes, and the sanitizer and
+// renderers recurse over the tree, so the work depends on the structure of the
+// markup, not on its length.
 //
-// The rule: at most 64,000 bytes, and either
+// The rule: at most 64,000 bytes, at most 32 attributes in any tag, no element
+// that switches the tokenizer or the insertion mode (raw text, RCDATA,
+// plaintext, SVG and MathML, template, select), and either
 //  * at most 128 '<' characters of any kind, or
 //  * at most 2,048 '<' characters in strictly nested markup with at most 64
 //    open elements, of which at most 8 are formatting elements.
 //
-// Strictly nested markup has no comments, doctypes or processing instructions;
-// every end tag closes the most recently opened element that is still open;
-// and it has no element that switches the tokenizer or the insertion mode
-// (raw text, RCDATA, plaintext, SVG and MathML, template, select). Tags are
-// found exactly as the HTML tokenizer finds them, including quoted attribute
-// values that contain '<' or '>'. The parser then never holds more open
-// elements than the scanner (apart from table sections it implies), and its
-// list of active formatting elements never exceeds the scanner's count. Each
-// re-creation therefore adds at most 8 nodes, once per tag at most.
+// Tags, comments, doctypes and bogus comments are found exactly as the HTML
+// tokenizer finds them, including quoted attribute values that contain '<' or
+// '>', so no tag can hide its attributes from the scanner. The tokenizer reads
+// every attribute of a tag, also of a tag the input ends inside, and the
+// parser copies all of them into each re-created element.
+//
+// Strictly nested markup has no comments, doctypes or processing
+// instructions, and every end tag closes the most recently opened element that
+// is still open. The scanner applies the parser's implied end tags where the
+// parser certainly applies them, and pops no formatting element doing so: a
+// start tag li, dd or dt, p, td or th closes an element of the same kind on top
+// of the stack, tr also closes the cells on top, and the end tag of a block,
+// list, heading or table element first closes the li, dd, dt, p, td, th and tr
+// elements above its element. The parser then never holds more open elements
+// than the scanner (apart from table sections it implies), and its list of
+// active formatting elements never exceeds the scanner's count. Each
+// re-creation therefore adds at most 8 nodes of at most 32 attributes, once
+// per tag at most.
 //
 // The same rule is implemented in Dart in
 // apps/bloat/lib/features/timeline/markup_budget.dart (withinMarkupBudget).
 // Keep both exactly equivalent: the same limits, the same tokenization (ASCII
 // letters start a tag name, tag names compare ASCII case-insensitively) and the
-// same void, formatting and refused element lists.
+// same void, formatting, implied-end and refused element lists.
 const MAX_MARKUP_BYTES: usize = 64_000;
 const ANY_MARKUP: usize = 128;
 const NESTED_MARKUP: usize = 2048;
 const MAX_DEPTH: usize = 64;
 const MAX_FORMATTING: usize = 8;
+const MAX_ATTRIBUTES: usize = 32;
 
 /// Elements the parser inserts without keeping them open.
 const VOID_ELEMENTS: &[&str] = &[
@@ -117,6 +129,61 @@ const VOID_ELEMENTS: &[&str] = &[
 /// The HTML parser's formatting elements, which it re-creates in later blocks.
 const FORMATTING_ELEMENTS: &[&str] = &[
     "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
+];
+
+/// Elements that an end tag of an enclosing element closes implicitly.
+const IMPLIED_END_ELEMENTS: &[&str] = &["dd", "dt", "li", "p", "td", "th", "tr"];
+
+/// End tags for which the parser first closes the implied-end elements above
+/// their element. Other end tags, formatting elements' included, keep
+/// requiring their element on top: the parser ignores them or restructures
+/// the tree instead.
+const CLOSES_IMPLIED: &[&str] = &[
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "button",
+    "caption",
+    "center",
+    "dd",
+    "details",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hgroup",
+    "li",
+    "listing",
+    "main",
+    "menu",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "search",
+    "section",
+    "summary",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "ul",
 ];
 
 /// Elements whose content the scanner does not model.
@@ -144,7 +211,7 @@ fn markup_within_budget(html: &str) -> bool {
         return false;
     }
     let markup = html.bytes().filter(|&byte| byte == b'<').count();
-    markup <= ANY_MARKUP || (markup <= NESTED_MARKUP && strictly_nested(html.as_bytes()))
+    markup <= NESTED_MARKUP && scan_markup(html.as_bytes(), markup > ANY_MARKUP)
 }
 
 fn is_one_of(name: &[u8], names: &[&str]) -> bool {
@@ -157,7 +224,9 @@ fn is_space(byte: u8) -> bool {
     matches!(byte, b'\t' | b'\n' | b'\x0C' | b'\r' | b' ')
 }
 
-fn strictly_nested(html: &[u8]) -> bool {
+/// Scans every tag as the tokenizer does. With `strict`, also requires
+/// strictly nested markup within the depth and formatting limits.
+fn scan_markup(html: &[u8], strict: bool) -> bool {
     let mut open: Vec<&[u8]> = Vec::new();
     let mut formatting = 0;
     let mut cursor = 0;
@@ -170,12 +239,34 @@ fn strictly_nested(html: &[u8]) -> bool {
         }
         let next = html.get(i).copied();
         if !next.is_some_and(|byte| byte.is_ascii_alphabetic()) {
-            // Comments, doctypes, bogus comments and `</>` are not modelled.
-            // Any other '<' is text.
-            if closing || matches!(next, Some(b'!' | b'?')) {
+            if !closing && !matches!(next, Some(b'!' | b'?')) {
+                // Any other '<' is text, as is "</" at the end of the input.
+                cursor = less_than + 1;
+                continue;
+            }
+            if closing && next.is_none() {
+                return true;
+            }
+            // Comments, doctypes, bogus comments and `</>` are not modelled in
+            // strictly nested markup. Elsewhere they are skipped as the
+            // tokenizer skips them; nothing in them is a tag.
+            if strict {
                 return false;
             }
-            cursor = less_than + 1;
+            let end = if html[less_than..].starts_with(b"<!--") {
+                comment_end(html, less_than + 4)
+            } else {
+                // A doctype, a bogus comment and `</>` end at the next '>',
+                // even inside quotes.
+                html[i..]
+                    .iter()
+                    .position(|&byte| byte == b'>')
+                    .map(|at| i + at + 1)
+            };
+            let Some(end) = end else {
+                return true;
+            };
+            cursor = end;
             continue;
         }
         let start = i;
@@ -183,11 +274,33 @@ fn strictly_nested(html: &[u8]) -> bool {
             i += 1;
         }
         let name = &html[start..i];
+        let (end, attributes) = tag_end(html, i);
+        if attributes > MAX_ATTRIBUTES {
+            return false;
+        }
         // The parser drops a tag that the input ends inside.
-        let Some(end) = tag_end(html, i) else {
+        let Some(end) = end else {
             return true;
         };
+        if !closing && is_one_of(name, REFUSED_ELEMENTS) {
+            return false;
+        }
+        cursor = end;
+        if !strict {
+            continue;
+        }
         if closing {
+            if is_one_of(name, CLOSES_IMPLIED)
+                && open
+                    .iter()
+                    .any(|element| element.eq_ignore_ascii_case(name))
+            {
+                while open.last().is_some_and(|top| {
+                    !top.eq_ignore_ascii_case(name) && is_one_of(top, IMPLIED_END_ELEMENTS)
+                }) {
+                    open.pop();
+                }
+            }
             if !open
                 .last()
                 .is_some_and(|top| top.eq_ignore_ascii_case(name))
@@ -198,9 +311,8 @@ fn strictly_nested(html: &[u8]) -> bool {
             if is_one_of(name, FORMATTING_ELEMENTS) {
                 formatting -= 1;
             }
-        } else if is_one_of(name, REFUSED_ELEMENTS) {
-            return false;
         } else if !is_one_of(name, VOID_ELEMENTS) {
+            close_implied(&mut open, name);
             open.push(name);
             if open.len() > MAX_DEPTH {
                 return false;
@@ -212,15 +324,95 @@ fn strictly_nested(html: &[u8]) -> bool {
                 }
             }
         }
-        cursor = end;
     }
     true
 }
 
-/// The index after the '>' that ends a tag whose name ends at `i`, or `None`
-/// when the input ends first. The self-closing and after-quoted-value states
-/// behave like the before-attribute-name state for finding the end.
-fn tag_end(html: &[u8], mut i: usize) -> Option<usize> {
+/// Pops the elements that the start tag `name` certainly closes: an element of
+/// the same kind on top of the stack, and for a row the cells above it.
+fn close_implied(open: &mut Vec<&[u8]>, name: &[u8]) {
+    let top_is =
+        |open: &Vec<&[u8]>, names: &[&str]| open.last().is_some_and(|top| is_one_of(top, names));
+    let closes: &[&str] = if is_one_of(name, &["li"]) {
+        &["li"]
+    } else if is_one_of(name, &["dd", "dt"]) {
+        &["dd", "dt"]
+    } else if is_one_of(name, &["p"]) {
+        &["p"]
+    } else if is_one_of(name, &["td", "th"]) {
+        &["td", "th"]
+    } else if is_one_of(name, &["tr"]) {
+        if top_is(open, &["td", "th"]) {
+            open.pop();
+        }
+        &["tr"]
+    } else {
+        return;
+    };
+    if top_is(open, closes) {
+        open.pop();
+    }
+}
+
+/// The index after the '>' that ends a comment whose "<!--" ends at `i`, or
+/// `None` when the input ends first. Follows the tokenizer's comment states.
+fn comment_end(html: &[u8], mut i: usize) -> Option<usize> {
+    enum State {
+        Start,
+        StartDash,
+        Comment,
+        EndDash,
+        End,
+        EndBang,
+    }
+    let in_comment = |byte: u8| {
+        if byte == b'-' {
+            State::EndDash
+        } else {
+            State::Comment
+        }
+    };
+    let mut state = State::Start;
+    while i < html.len() {
+        let byte = html[i];
+        i += 1;
+        state = match state {
+            State::Start => match byte {
+                b'-' => State::StartDash,
+                b'>' => return Some(i),
+                _ => State::Comment,
+            },
+            State::StartDash => match byte {
+                b'-' => State::End,
+                b'>' => return Some(i),
+                _ => State::Comment,
+            },
+            State::Comment => in_comment(byte),
+            State::EndDash => match byte {
+                b'-' => State::End,
+                _ => State::Comment,
+            },
+            State::End => match byte {
+                b'>' => return Some(i),
+                b'!' => State::EndBang,
+                b'-' => State::End,
+                _ => State::Comment,
+            },
+            State::EndBang => match byte {
+                b'-' => State::EndDash,
+                b'>' => return Some(i),
+                _ => State::Comment,
+            },
+        };
+    }
+    None
+}
+
+/// The index after the '>' that ends a tag whose name ends at `i` (or `None`
+/// when the input ends first), and the number of attributes the tokenizer
+/// reads in it. The self-closing and after-quoted-value states behave like the
+/// before-attribute-name state for finding the end.
+fn tag_end(html: &[u8], mut i: usize) -> (Option<usize>, usize) {
     enum State {
         BeforeAttribute,
         AttributeName,
@@ -231,32 +423,39 @@ fn tag_end(html: &[u8], mut i: usize) -> Option<usize> {
         Unquoted,
     }
     let mut state = State::BeforeAttribute;
+    let mut attributes = 0;
     while i < html.len() {
         let byte = html[i];
         i += 1;
         state = match state {
             State::BeforeAttribute => match byte {
-                b'>' => return Some(i),
+                b'>' => return (Some(i), attributes),
                 b'/' => State::BeforeAttribute,
                 byte if is_space(byte) => State::BeforeAttribute,
-                _ => State::AttributeName,
+                _ => {
+                    attributes += 1;
+                    State::AttributeName
+                }
             },
             State::AttributeName => match byte {
-                b'>' => return Some(i),
+                b'>' => return (Some(i), attributes),
                 b'/' => State::BeforeAttribute,
                 b'=' => State::BeforeValue,
                 byte if is_space(byte) => State::AfterAttributeName,
                 _ => State::AttributeName,
             },
             State::AfterAttributeName => match byte {
-                b'>' => return Some(i),
+                b'>' => return (Some(i), attributes),
                 b'/' => State::BeforeAttribute,
                 b'=' => State::BeforeValue,
                 byte if is_space(byte) => State::AfterAttributeName,
-                _ => State::AttributeName,
+                _ => {
+                    attributes += 1;
+                    State::AttributeName
+                }
             },
             State::BeforeValue => match byte {
-                b'>' => return Some(i),
+                b'>' => return (Some(i), attributes),
                 b'"' => State::DoubleQuoted,
                 b'\'' => State::SingleQuoted,
                 byte if is_space(byte) => State::BeforeValue,
@@ -271,13 +470,13 @@ fn tag_end(html: &[u8], mut i: usize) -> Option<usize> {
                 _ => State::SingleQuoted,
             },
             State::Unquoted => match byte {
-                b'>' => return Some(i),
+                b'>' => return (Some(i), attributes),
                 byte if is_space(byte) => State::BeforeAttribute,
                 _ => State::Unquoted,
             },
         };
     }
-    None
+    (None, attributes)
 }
 
 pub mod unable_to_decrypt_hook;
@@ -336,6 +535,10 @@ mod bloat_markup_tests {
         (0..count).map(|i| format!("<b a{i}>")).collect()
     }
 
+    fn attributes(count: usize) -> String {
+        (0..count).map(|i| format!(" a{i}")).collect()
+    }
+
     /// F130: every list item closes the previous one, including the
     /// formatting elements opened in it, and re-creates all of them. The
     /// previous budget accepted this.
@@ -345,11 +548,26 @@ mod bloat_markup_tests {
 
     /// Formatting elements stay in the parser's list after the paragraph that
     /// contained them closes, so every following block re-creates all of
-    /// them. This is the most expensive input the budget accepts.
+    /// them with their attributes. These are the most expensive inputs the
+    /// budget accepts for strictly nested and for small markup.
     fn worst_accepted() -> String {
-        let prefix = format!("<p>{}", open_formatting(8));
+        let formatting: String = (0..8)
+            .map(|i| format!("<b{}>", attributes_from(i * 32, 32)))
+            .collect();
+        let prefix = format!("<p>{formatting}");
         let blocks = (2048 - prefix.matches('<').count()) / 2;
         format!("{prefix}{}", "<div>x</div>".repeat(blocks))
+    }
+
+    fn worst_accepted_small() -> String {
+        let formatting: String = (0..63)
+            .map(|i| format!("<b{}>", attributes_from(i * 32, 32)))
+            .collect();
+        format!("<p>{formatting}x{}", "<p>y".repeat(64))
+    }
+
+    fn attributes_from(first: usize, count: usize) -> String {
+        (first..first + count).map(|i| format!(" a{i}")).collect()
     }
 
     fn node_count(html: &Html) -> usize {
@@ -392,8 +610,22 @@ mod bloat_markup_tests {
             ),
             "<b title=\"</b>\">x</b>".repeat(100),
             "<A HREF=https://example.org/>x</a>".repeat(100),
-            // Small markup is accepted even when it is not strictly nested.
-            "<p>a<p>b<!-- c --><li>d<script>e</script>".to_owned(),
+            // Small markup is accepted even when it is not strictly nested;
+            // its comments and doctypes end where the tokenizer ends them.
+            "<p>a<p>b<!-- c --><li>d<!-->e<!--->f<!-- g --!>h<!DOCTYPE x \"y>z".to_owned(),
+            // Optional end tags, as bots and bridges write them.
+            format!("<ul>{}</ul>", "<li>item".repeat(200)),
+            format!(
+                "<ol>{}</ol>",
+                (0..100)
+                    .map(|i| format!("<li><a href=\"https://example.org/{i}\">{i}</a>"))
+                    .collect::<String>()
+            ),
+            "<p>paragraph".repeat(300),
+            format!("<table>{}</table>", "<tr><td>a<td>b<th>c".repeat(100)),
+            format!("<dl>{}</dl>", "<dt>term<dd>definition".repeat(150)),
+            format!("<div>{}</div>{}", "<p>x".repeat(100), "<p>y</p>".repeat(20)),
+            format!("<b{}>x</b>", attributes(32)),
         ] {
             assert!(markup_within_budget(&markup), "{markup}");
         }
@@ -426,6 +658,25 @@ mod bloat_markup_tests {
             format!("{}<textarea><b></b></textarea>", "<p>x</p>".repeat(64)),
             format!("{}<p>a</>b</p>", "<p>x</p>".repeat(64)),
             format!("<p>{}</p>", "x".repeat(64_000)),
+            // Attributes are copied into every re-created element, and the
+            // tokenizer reads all of them even when the input ends in the tag.
+            format!("<b{}>x</b>", attributes(33)),
+            format!("<p><b{}>x", " x".repeat(15_000)),
+            format!("<p>x</p><b{}", attributes(33)),
+            // Comments and doctypes cannot hide a tag from the scanner.
+            format!("<!-- <b x=\" --><b{}>x", attributes(33)),
+            format!("<!--><b{}>x", attributes(33)),
+            format!("<!---><b{}>x", attributes(33)),
+            format!("<!-- a --!><b{}>x", attributes(33)),
+            format!("<!DOCTYPE x \"y>z\"><b{}>x", attributes(33)),
+            // Raw text and other unmodelled elements, also in small markup.
+            "<p>a</p><script>b</script>".to_owned(),
+            "<style>p{}</style>".to_owned(),
+            // Implied end tags never close a special or formatting element for
+            // an end tag the parser ignores or restructures.
+            format!("<span><p>x</span>{}", "<p>y</p>".repeat(64)),
+            format!("<b><p>x</b>{}", "<p>y</p>".repeat(64)),
+            format!("<ul>{}", "<li><b>x".repeat(70)),
         ] {
             assert!(
                 !markup_within_budget(&markup),
@@ -455,6 +706,17 @@ mod bloat_markup_tests {
         // Each tag re-creates at most eight formatting elements.
         let nodes = node_count(&html);
         assert!(nodes <= 2048 * (8 + 2), "{nodes} nodes");
+        assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
+
+        let markup = worst_accepted_small();
+        assert!(markup.len() <= 64_000, "{}", markup.len());
+        assert!(markup_within_budget(&markup));
+        let started = Instant::now();
+        let html = Html::parse(&markup);
+        let elapsed = started.elapsed();
+        // At most 128 tags: each of 64 blocks re-creates at most 63 elements.
+        let nodes = node_count(&html);
+        assert!(nodes <= 128 * 64 * 2, "{nodes} nodes");
         assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
     }
 

@@ -23,18 +23,32 @@ String table(int rows, int columns) =>
 String openFormatting(int count) =>
     [for (var i = 0; i < count; i++) '<b a$i>'].join();
 
+String attributes(int count, [int first = 0]) =>
+    [for (var i = first; i < first + count; i++) ' a$i'].join();
+
 /// F130: every list item closes the previous one, including the formatting
 /// elements opened in it, and re-creates all of them. The previous budget
 /// accepted this.
 String recreatedInListItems() => '<li>${openFormatting(128)}${'<li>x' * 1900}';
 
 /// Formatting elements stay in the parser's list after the paragraph that
-/// contained them closes, so every following block re-creates all of them.
-/// This is the most expensive input the budget accepts.
+/// contained them closes, so every following block re-creates all of them
+/// with their attributes. These are the most expensive inputs the budget
+/// accepts for strictly nested and for small markup.
 String worstAccepted() {
-  final prefix = '<p>${openFormatting(8)}';
+  final formatting = [
+    for (var i = 0; i < 8; i++) '<b${attributes(32, i * 32)}>',
+  ].join();
+  final prefix = '<p>$formatting';
   final blocks = (2048 - '<'.allMatches(prefix).length) ~/ 2;
   return '$prefix${'<div>x</div>' * blocks}';
+}
+
+String worstAcceptedSmall() {
+  final formatting = [
+    for (var i = 0; i < 63; i++) '<b${attributes(32, i * 32)}>',
+  ].join();
+  return '<p>${formatting}x${'<p>y' * 64}';
 }
 
 int nodeCount(html.Node root) {
@@ -61,8 +75,17 @@ void main() {
       '${openFormatting(8)}${'<p>x</p>' * 100}${'</b>' * 8}',
       '<b title="</b>">x</b>' * 100,
       '<A HREF=https://example.org/>x</a>' * 100,
-      // Small markup is accepted even when it is not strictly nested.
-      '<p>a<p>b<!-- c --><li>d<script>e</script>',
+      // Small markup is accepted even when it is not strictly nested; its
+      // comments and doctypes end where the tokenizer ends them.
+      '<p>a<p>b<!-- c --><li>d<!-->e<!--->f<!-- g --!>h<!DOCTYPE x "y>z',
+      // Optional end tags, as bots and bridges write them.
+      '<ul>${'<li>item' * 200}</ul>',
+      '<ol>${[for (var i = 0; i < 100; i++) '<li><a href="https://example.org/$i">$i</a>'].join()}</ol>',
+      '<p>paragraph' * 300,
+      '<table>${'<tr><td>a<td>b<th>c' * 100}</table>',
+      '<dl>${'<dt>term<dd>definition' * 150}</dl>',
+      '<div>${'<p>x' * 100}</div>${'<p>y</p>' * 20}',
+      '<b${attributes(32)}>x</b>',
     ]) {
       expect(withinMarkupBudget(markup), isTrue, reason: markup);
     }
@@ -86,6 +109,25 @@ void main() {
       '${'<p>x</p>' * 64}<textarea><b></b></textarea>',
       '${'<p>x</p>' * 64}<p>a</>b</p>',
       '<p>${'x' * 64000}</p>',
+      // Attributes are copied into every re-created element, and the
+      // tokenizer reads all of them even when the input ends in the tag.
+      '<b${attributes(33)}>x</b>',
+      '<p><b${' x' * 15000}>x',
+      '<p>x</p><b${attributes(33)}',
+      // Comments and doctypes cannot hide a tag from the scanner.
+      '<!-- <b x=" --><b${attributes(33)}>x',
+      '<!--><b${attributes(33)}>x',
+      '<!---><b${attributes(33)}>x',
+      '<!-- a --!><b${attributes(33)}>x',
+      '<!DOCTYPE x "y>z"><b${attributes(33)}>x',
+      // Raw text and other unmodelled elements, also in small markup.
+      '<p>a</p><script>b</script>',
+      '<style>p{}</style>',
+      // Implied end tags never close a special or formatting element for an
+      // end tag the parser ignores or restructures.
+      '<span><p>x</span>${'<p>y</p>' * 64}',
+      '<b><p>x</b>${'<p>y</p>' * 64}',
+      '<ul>${'<li><b>x' * 70}',
     ]) {
       expect(
         withinMarkupBudget(markup),
@@ -112,5 +154,15 @@ void main() {
     // Each tag re-creates at most eight formatting elements.
     expect(nodeCount(fragment), lessThanOrEqualTo(2048 * (8 + 2)));
     expect(stopwatch.elapsedMilliseconds, lessThan(500));
+
+    final small = worstAcceptedSmall();
+    expect(small.length, lessThanOrEqualTo(64000));
+    expect(withinMarkupBudget(small), isTrue);
+    final smallStopwatch = Stopwatch()..start();
+    final smallFragment = html.parseFragment(small);
+    smallStopwatch.stop();
+    // At most 128 tags: each of 64 blocks re-creates at most 63 elements.
+    expect(nodeCount(smallFragment), lessThanOrEqualTo(128 * 64 * 2));
+    expect(smallStopwatch.elapsedMilliseconds, lessThan(500));
   });
 }
