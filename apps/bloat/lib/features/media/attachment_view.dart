@@ -19,10 +19,12 @@ import 'image_viewer.dart';
 
 const _maxPreviewBytes = 16 * 1024 * 1024;
 
-/// Preview bytes belong only to a mounted, visible row. The SDK owns disk cache.
 const _changedWhileSaving =
     'This attachment changed while it was being saved. Try again.';
+const _noLongerShown =
+    'This attachment is no longer shown. Save it from the conversation.';
 
+/// Preview bytes belong only to a mounted, visible row. The SDK owns disk cache.
 class AttachmentView extends StatefulWidget {
   const AttachmentView({
     super.key,
@@ -221,7 +223,9 @@ class _AttachmentViewState extends State<AttachmentView> {
         var committed = false;
         StreamIterator<Uint8List>? iterator;
         bool changed() {
-          if (throwFailure) throw const ChatFailure(_changedWhileSaving);
+          if (throwFailure) {
+            throw ChatFailure(mounted ? _changedWhileSaving : _noLongerShown);
+          }
           return false;
         }
 
@@ -414,7 +418,8 @@ class _AttachmentViewState extends State<AttachmentView> {
           // covers this row while the dialog is open. Only a cancelled save
           // dialog returns false, which the viewer treats as no outcome.
           save = () async {
-            if (!mounted || generation != _contentGeneration) {
+            if (!mounted) throw const ChatFailure(_noLongerShown);
+            if (generation != _contentGeneration) {
               throw const ChatFailure(_changedWhileSaving);
             }
             return _download(throwFailure: true);
