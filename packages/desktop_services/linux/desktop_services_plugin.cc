@@ -74,7 +74,8 @@ bool Strings(FlValue* value, std::vector<std::string>& result, std::size_t maxim
   return true;
 }
 
-bool Bounded(FlValue* value, std::size_t& remaining, int depth = 0) {
+bool Bounded(FlValue* value, std::size_t& remaining, std::size_t text = kMaximumText,
+             int depth = 0) {
   if (value == nullptr) return true;
   if (depth > 4 || remaining == 0) return false;
   --remaining;
@@ -84,21 +85,21 @@ bool Bounded(FlValue* value, std::size_t& remaining, int depth = 0) {
     case FL_VALUE_TYPE_INT: return true;
     case FL_VALUE_TYPE_STRING: {
       const auto length = std::strlen(fl_value_get_string(value));
-      if (length > kMaximumText || length > remaining) return false;
+      if (length > text || length > remaining) return false;
       remaining -= length;
       return true;
     }
     case FL_VALUE_TYPE_LIST:
       if (fl_value_get_length(value) > 1000) return false;
       for (std::size_t i = 0; i < fl_value_get_length(value); ++i) {
-        if (!Bounded(fl_value_get_list_value(value, i), remaining, depth + 1)) return false;
+        if (!Bounded(fl_value_get_list_value(value, i), remaining, text, depth + 1)) return false;
       }
       return true;
     case FL_VALUE_TYPE_MAP:
       if (fl_value_get_length(value) > 32) return false;
       for (std::size_t i = 0; i < fl_value_get_length(value); ++i) {
-        if (!Bounded(fl_value_get_map_key(value, i), remaining, depth + 1) ||
-            !Bounded(fl_value_get_map_value(value, i), remaining, depth + 1)) return false;
+        if (!Bounded(fl_value_get_map_key(value, i), remaining, text, depth + 1) ||
+            !Bounded(fl_value_get_map_value(value, i), remaining, text, depth + 1)) return false;
       }
       return true;
     default: return false;
@@ -130,6 +131,8 @@ FlValue* FileValues(const std::vector<LinuxFile>& files) {
     auto* value = fl_value_new_map();
     Set(value, "name", fl_value_new_string(file.name.c_str()));
     Set(value, "mime", fl_value_new_string(file.mime.c_str()));
+    // Lets the composer tell a copied image from a copied file.
+    if (file.clipboard_image) Set(value, "clipboardImage", fl_value_new_bool(true));
     if (file.id.empty()) {
       Set(value, "bytes", fl_value_new_uint8_list(file.bytes.data(), file.bytes.size()));
     } else {
@@ -261,8 +264,11 @@ class Services : public std::enable_shared_from_this<Services> {
       Files(call, method, args);
       return;
     }
-    std::size_t bytes = 256 * 1024;
-    if (!Bounded(args, bytes)) {
+    // A notification's title and body are shortened rather than refused up to
+    // LinuxNotifications::kInputLimit each, so a post may exceed this budget.
+    const bool post = method == "notifications.post";
+    std::size_t bytes = 256 * 1024 + (post ? 2 * LinuxNotifications::kInputLimit : 0);
+    if (!Bounded(args, bytes, post ? LinuxNotifications::kInputLimit : kMaximumText)) {
       fl_method_call_respond_error(call, "invalidInput", "Invalid or oversized desktop request.", nullptr, nullptr);
       return;
     }
@@ -600,7 +606,8 @@ class Services : public std::enable_shared_from_this<Services> {
   }
 
   // Dialogs, clipboard files and exports. Validation happens here; LinuxFiles
-  // runs one operation at a time and performs file I/O off this thread.
+  // runs dialogs one at a time, keeps transfers going while one is open and
+  // performs file I/O off this thread.
   void Files(FlMethodCall* call, const std::string& method, FlValue* args) {
     auto refuse = [call](const char* code, const char* message) {
       fl_method_call_respond_error(call, code, message, nullptr, nullptr);
@@ -842,7 +849,8 @@ class Services : public std::enable_shared_from_this<Services> {
       if (!Text(Field(args, "identifier"), post.identifier) || !Text(Field(args, "scope"), post.scope) ||
           !Text(Field(args, "target"), post.target) || !Text(Field(args, "marker"), post.marker) ||
           !Text(Field(args, "visibilityTarget"), post.visibility_target) ||
-          !Text(Field(args, "title"), title, 8192, true) || !Text(Field(args, "body"), body, kMaximumText, true) ||
+          !Text(Field(args, "title"), title, LinuxNotifications::kInputLimit, true) ||
+          !Text(Field(args, "body"), body, LinuxNotifications::kInputLimit, true) ||
           !Boolean(Field(args, "sound"), sound) || revision == nullptr ||
           fl_value_get_type(revision) != FL_VALUE_TYPE_INT || fl_value_get_int(revision) < 0) {
         Invalid(id); return;

@@ -9,6 +9,8 @@ add_executable(bloat_linux_policy_test
   native_policy_test.cc
   ../app_quit_deadline.cc
   ../desktop_preferences.cc
+  ../quit_signals.cc
+  ../startup_refusal.cc
   "${ROOT}/packages/desktop_services/linux/instance_lease.cc")
 target_compile_features(bloat_linux_policy_test PRIVATE cxx_std_14)
 target_compile_options(bloat_linux_policy_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)

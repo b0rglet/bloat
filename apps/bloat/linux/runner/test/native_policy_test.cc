@@ -1,9 +1,12 @@
 #include "app_quit_deadline.h"
 #include "desktop_preferences.h"
 #include "instance_lease.h"
+#include "quit_signals.h"
+#include "startup_refusal.h"
 
 #include <glib.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -16,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -195,6 +199,107 @@ void TestBlockedMainThreadQuit() {
               static_cast<long long>(elapsed.count()));
 }
 
+// A termination signal takes the checked quit: the stand-in for the runner's
+// quit request arms the deadline, which ends the process after its delay
+// instead of the signal ending it at once.
+void TestQuitSignals() {
+  for (const int number : {SIGTERM, SIGINT, SIGHUP}) {
+    int ready[2];
+    assert(pipe(ready) == 0);
+    const pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+      close(ready[0]);
+      bloat::AppQuitDeadline deadline([] { _exit(0); });
+      int requests = 0;
+      bloat::QuitSignals signals([&] { ++requests; deadline.Arm(); });
+      if (write(ready[1], "r", 1) != 1) _exit(4);
+      const auto until = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+      while (g_get_monotonic_time() < until) {
+        g_main_context_iteration(nullptr, FALSE);
+        g_usleep(1000);
+      }
+      _exit(requests == 0 ? 2 : 3);
+    }
+    close(ready[1]);
+    char byte = 0;
+    assert(read(ready[0], &byte, 1) == 1 && byte == 'r');
+    close(ready[0]);
+    const auto sent = std::chrono::steady_clock::now();
+    assert(kill(child, number) == 0);
+    // A repeated signal keeps the first deadline.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    assert(kill(child, number) == 0);
+    int status;
+    assert(waitpid(child, &status, 0) == child);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - sent);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(elapsed.count() >= 150 && elapsed.count() < 1000);
+  }
+  // Removing the sources restores the default action.
+  const pid_t child = fork();
+  assert(child >= 0);
+  if (child == 0) {
+    { bloat::QuitSignals signals([] {}); }
+    kill(getpid(), SIGTERM);
+    g_usleep(G_USEC_PER_SEC);
+    _exit(0);
+  }
+  int status;
+  assert(waitpid(child, &status, 0) == child);
+  assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+}
+
+std::vector<std::string>* printed = nullptr;
+
+void TestStartupRefusal() {
+  Directory home;
+  const std::string directory = home.path + "/app";
+  {
+    desktop_services::InstanceLease lease;
+    auto claim = bloat::ClaimStartup(lease, home.path, directory);
+    assert(claim.preferences && claim.refusal.empty());
+    // A lease held by another instance is refused.
+    desktop_services::InstanceLease other;
+    auto held = bloat::ClaimStartup(other, home.path, directory);
+    assert(!held.preferences);
+    assert(held.refusal == "Bloat is already running in another desktop session.");
+  }
+  // So is a data directory restored with group or other mode bits.
+  assert(chmod(directory.c_str(), 0755) == 0);
+  desktop_services::InstanceLease lease;
+  auto unsafe = bloat::ClaimStartup(lease, home.path, directory);
+  assert(!unsafe.preferences);
+  assert(unsafe.refusal == "Bloat could not start safely: The application directory is not private.");
+  assert(chmod(directory.c_str(), 0700) == 0);
+  assert(unlink((directory + "/instance.lock").c_str()) == 0 && rmdir(directory.c_str()) == 0);
+  // And a data home that cannot be created.
+  Put(home.path + "/other", "a file");
+  auto unavailable =
+      bloat::ClaimStartup(lease, home.path + "/other/data", home.path + "/other/data/app");
+  assert(!unavailable.preferences);
+  assert(unavailable.refusal ==
+         "Bloat could not start safely: The application data directory is unavailable.");
+
+  // The message always reaches stderr, and the dialog as well when a display
+  // is available.
+  std::vector<std::string> output;
+  printed = &output;
+  const auto previous =
+      g_set_printerr_handler([](const gchar* text) { printed->push_back(text); });
+  std::vector<std::string> dialogs;
+  const auto dialog = [&](const std::string& message) { dialogs.push_back(message); };
+  assert(bloat::ReportStartupRefusal(unsafe.refusal, false, dialog) == 1);
+  assert(output == std::vector<std::string>{unsafe.refusal + "\n"} && dialogs.empty());
+  assert(bloat::ReportStartupRefusal(unsafe.refusal, true, dialog) == 1);
+  assert(output.size() == 2 && output.back() == unsafe.refusal + "\n");
+  assert(dialogs == std::vector<std::string>{unsafe.refusal});
+  assert(bloat::ReportStartupRefusal(unsafe.refusal, true, nullptr) == 1 && output.size() == 3);
+  g_set_printerr_handler(previous);
+  printed = nullptr;
+}
+
 }  // namespace
 
 int main() {
@@ -204,5 +309,7 @@ int main() {
   TestDeadlineCancellation();
   TestCommittedQuitRefusesCancel();
   TestBlockedMainThreadQuit();
+  TestQuitSignals();
+  TestStartupRefusal();
   std::puts("Linux app policy tests passed");
 }

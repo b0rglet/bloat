@@ -11,6 +11,8 @@ add_executable(${BINARY_NAME}
   "my_application.cc"
   "app_quit_deadline.cc"
   "desktop_preferences.cc"
+  "quit_signals.cc"
+  "startup_refusal.cc"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../../../packages/desktop_services/linux/instance_lease.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )

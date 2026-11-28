@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <map>
 #include <mutex>
@@ -170,6 +171,7 @@ Outcome ClipboardImage(std::vector<std::uint8_t> png) {
   LinuxFile file;
   file.name = "clipboard.png";
   file.mime = "image/png";
+  file.clipboard_image = true;
   if (png.size() <= LinuxFiles::kMaxBytes) {
     file.bytes = std::move(png);
     outcome.sources.push_back(nullptr);
@@ -263,6 +265,71 @@ void CopyAccessAcl(const std::string& path, const struct stat& original, int des
   if (!copied) throw failure;
 }
 #endif
+
+// Set by SimulateLinklessFilesystemForTesting.
+std::atomic<bool> simulate_linkless{false};
+
+#ifdef __linux__
+int RenameNoReplace(const char* from, const char* to) {
+  if (simulate_linkless) {
+    errno = EINVAL;  // As 9p and FUSE without rename flags report.
+    return -1;
+  }
+  return renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE);
+}
+#endif
+
+int HardLink(const char* from, const char* to) {
+  if (simulate_linkless) {
+    errno = EPERM;  // As FAT and other filesystems without hard links report.
+    return -1;
+  }
+  return link(from, to);
+}
+
+// Errors from link() that mean the filesystem cannot make hard links at all.
+bool LinksUnsupported(int error) {
+#if EOPNOTSUPP != ENOTSUP
+  if (error == EOPNOTSUPP) return true;
+#endif
+  return error == EPERM || error == ENOTSUP || error == ENOSYS || error == EMLINK;
+}
+
+bool SameFile(const struct stat& a, const struct stat& b) {
+  return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+
+// Publishes a named staging file at a new destination on a filesystem with
+// neither no-replace renames nor hard links (some FUSE and 9p mounts). The
+// destination is reserved by creating an empty placeholder with O_EXCL, which
+// fails if anything exists there, and the staging file is then renamed over
+// that placeholder. Residual race: rename() cannot be told to replace only the
+// placeholder. It is checked to still be ours just before the rename, so a file
+// that another process puts there instead (after deleting our new, empty
+// placeholder) in the few system calls between that check and the rename would
+// be replaced. Until the rename, other programs can see an empty file there; a
+// failure removes the placeholder, but a crash in between can leave it behind.
+void PublishOverPlaceholder(Export& writer) {
+  const FileFailure failure{"The completed file could not be saved at the selected destination."};
+  int placeholder;
+  do placeholder = open(writer.path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW | O_NOCTTY,
+                        0600);
+  while (placeholder < 0 && errno == EINTR);
+  if (placeholder < 0) throw failure;  // Including EEXIST: never overwrite.
+  struct stat reserved {};
+  const bool described = fstat(placeholder, &reserved) == 0;
+  close(placeholder);
+  auto ours = [&] {
+    struct stat current {};
+    return described && lstat(writer.path.c_str(), &current) == 0 && SameFile(current, reserved);
+  };
+  if (ours() && rename(writer.staging.c_str(), writer.path.c_str()) == 0) {
+    writer.published = true;
+    return;
+  }
+  if (ours()) unlink(writer.path.c_str());
+  throw failure;
+}
 
 std::string StagingPath(const std::string& directory) {
   return directory + (directory == "/" ? "" : "/") + ".bloat-export-" + RandomIdentifier() + ".tmp";
@@ -361,14 +428,18 @@ void CommitExport(Export& writer) {
   } else {
     // An entry created since the save dialog must never be overwritten.
 #ifdef __linux__
-    if (renameat2(AT_FDCWD, writer.staging.c_str(), AT_FDCWD, writer.path.c_str(), RENAME_NOREPLACE) == 0)
+    if (RenameNoReplace(writer.staging.c_str(), writer.path.c_str()) == 0)
       writer.published = true;
     else if (errno != ENOSYS && errno != EINVAL && errno != ENOTSUP)
       throw FileFailure{"The completed file could not be saved at the selected destination."};
 #endif
-    if (!writer.published && link(writer.staging.c_str(), writer.path.c_str()) != 0)
-      throw FileFailure{"The completed file could not be saved at the selected destination."};
-    // Destruction removes the staging name, leaving the published link.
+    if (!writer.published && HardLink(writer.staging.c_str(), writer.path.c_str()) != 0) {
+      if (!LinksUnsupported(errno))
+        throw FileFailure{"The completed file could not be saved at the selected destination."};
+      PublishOverPlaceholder(writer);
+    }
+    // Unless renamed into place, destruction removes the staging name and
+    // leaves the published link.
   }
   // Persist the new directory entry; the data is already durable.
   const int directory = open(writer.directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -433,6 +504,8 @@ bool HasTarget(GdkAtom* targets, gint count, const char* name) {
 }
 
 }  // namespace
+
+void SimulateLinklessFilesystemForTesting(bool enabled) { simulate_linkless = enabled; }
 
 bool HasUnpublishedExports() {
   std::unique_lock lock(StagingMutex(), std::try_to_lock);
@@ -505,37 +578,52 @@ struct LinuxFiles::State : std::enable_shared_from_this<LinuxFiles::State> {
   // The context that accepted the drop whose data is being received.
   std::optional<LinuxDropContext> accepted;
   std::shared_ptr<Registry> registry = std::make_shared<Registry>();
-  FileOperationQueue<Operation, Completion> queue;
-  bool active = false, finishing = false, disposed = false;
-  std::uint64_t ticket = 0;
-  Completion completion;
+  // Each lane runs one operation at a time, in request order. Dialogs, pastes
+  // and drops use the interactive lane; source reads and export updates use the
+  // transfer lane, so a dialog left open does not stall a transfer.
+  struct Lane {
+    FileOperationQueue<Operation, Completion> queue;
+    bool active = false, finishing = false;
+    std::uint64_t ticket = 0;
+    Completion completion;
+  };
+  Lane interactive, transfers;
+  bool disposed = false;
+  // Tickets are unique across lanes, so a late reply finds only its own lane.
+  std::uint64_t tickets = 0;
 
-  bool Start(Operation operation, Completion done) {
+  bool Start(Operation operation, Completion done, bool transfer = false) {
     if (disposed) return false;
+    auto& lane = transfer ? transfers : interactive;
     // Callers that start work from a completion keep their place in line.
-    if (active || finishing) return queue.Push(std::move(operation), std::move(done), false);
-    Launch(std::move(operation), std::move(done));
+    if (lane.active || lane.finishing) return lane.queue.Push(std::move(operation), std::move(done), false);
+    Launch(lane, std::move(operation), std::move(done));
     return true;
   }
 
-  void Launch(Operation operation, Completion done) {
-    active = true;
-    completion = std::move(done);
-    operation(shared_from_this(), ++ticket);
+  void Launch(Lane& lane, Operation operation, Completion done) {
+    lane.active = true;
+    lane.completion = std::move(done);
+    lane.ticket = ++tickets;
+    operation(shared_from_this(), lane.ticket);
   }
 
   void Finish(std::uint64_t current, Outcome outcome) {
-    if (disposed || !active || current != ticket) return;  // Outcome is released.
-    auto done = std::move(completion);
-    completion = nullptr;
-    active = false;
+    if (disposed) return;  // Outcome is released.
+    Lane* lane = nullptr;
+    for (auto* candidate : {&interactive, &transfers})
+      if (candidate->active && candidate->ticket == current) lane = candidate;
+    if (lane == nullptr) return;
+    auto done = std::move(lane->completion);
+    lane->completion = nullptr;
+    lane->active = false;
     auto result = Register(std::move(outcome));
     auto self = shared_from_this();
-    finishing = true;
+    lane->finishing = true;
     if (done) done(std::move(result));
-    finishing = false;
-    if (disposed || active) return;
-    if (auto next = queue.Next()) Launch(std::move(next->operation), std::move(next->completion));
+    lane->finishing = false;
+    if (disposed || lane->active) return;
+    if (auto next = lane->queue.Next()) Launch(*lane, std::move(next->operation), std::move(next->completion));
   }
 
   // Grants Dart chunked access to opened sources and started exports.
@@ -805,10 +893,13 @@ struct LinuxFiles::State : std::enable_shared_from_this<LinuxFiles::State> {
     }
     for (auto& handler : handlers) handler = 0;
     context.reset();
-    auto cancelled = queue.Close();
-    if (active) cancelled.push_back(std::move(completion));
-    completion = nullptr;
-    active = false;
+    std::vector<Completion> cancelled;
+    for (auto* lane : {&interactive, &transfers}) {
+      for (auto& done : lane->queue.Close()) cancelled.push_back(std::move(done));
+      if (lane->active) cancelled.push_back(std::move(lane->completion));
+      lane->completion = nullptr;
+      lane->active = false;
+    }
     {
       // In-flight workers keep their own references until their I/O ends.
       std::lock_guard<std::mutex> lock(registry->mutex);
@@ -920,7 +1011,7 @@ bool LinuxFiles::UpdateSave(LinuxSaveOperation operation, std::string id,
       }
       return {};
     });
-  }, std::move(completion));
+  }, std::move(completion), true);
 }
 
 bool LinuxFiles::ReadSource(std::string id, std::uint64_t offset, std::uint32_t length,
@@ -955,7 +1046,7 @@ bool LinuxFiles::ReadSource(std::string id, std::uint64_t offset, std::uint32_t 
       outcome.sources.push_back(nullptr);
       return outcome;
     });
-  }, std::move(completion));
+  }, std::move(completion), true);
 }
 
 void LinuxFiles::SetDropContext(std::optional<LinuxDropContext> context) {

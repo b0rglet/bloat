@@ -1,4 +1,5 @@
 #include <flutter_linux/flutter_linux.h>
+#include <glib/gstdio.h>
 #include "flutter/shell/platform/linux/fl_method_codec_private.h"
 
 #include <cassert>
@@ -562,6 +563,26 @@ void TestHeadlessHostWithoutNotificationDaemon() {
     g_autoptr(FlValue) bad_scope = fl_value_new_map();
     fl_value_set_string_take(bad_scope, "scope", fl_value_new_int(42));
     engine.Error(engine.Call("notifications.scope", bad_scope), "invalidInput");
+    // A long title or body is shortened rather than refused, up to 1 MiB each.
+    // With no daemon and no current configuration nothing is delivered here.
+    auto long_post = [](std::size_t title, std::size_t body) {
+      auto* value = fl_value_new_map();
+      for (const auto* field : {"identifier", "scope", "target", "marker", "visibilityTarget"})
+        fl_value_set_string_take(value, field, fl_value_new_string("synthetic"));
+      fl_value_set_string_take(value, "title", fl_value_new_string(std::string(title, 't').c_str()));
+      fl_value_set_string_take(value, "body", fl_value_new_string(std::string(body, 'b').c_str()));
+      fl_value_set_string_take(value, "sound", fl_value_new_bool(false));
+      fl_value_set_string_take(value, "configuration", fl_value_new_int(0));
+      return value;
+    };
+    g_autoptr(FlValue) shortened = long_post(9000, 70000);
+    g_autoptr(FlMethodResponse) undelivered = engine.Decode(engine.Call("notifications.post", shortened));
+    assert(FL_IS_METHOD_SUCCESS_RESPONSE(undelivered));
+    for (const auto& [title, body] : {std::pair<std::size_t, std::size_t>{1024 * 1024 + 1, 1},
+                                      std::pair<std::size_t, std::size_t>{1, 1024 * 1024 + 1}}) {
+      g_autoptr(FlValue) oversized = long_post(title, body);
+      engine.Error(engine.Call("notifications.post", oversized), "invalidInput");
+    }
     engine.Success(engine.Call("dispose"));
     g_application_set_default(nullptr);
   }
@@ -736,6 +757,58 @@ int TestWindowActivation() {
         assert(FL_IS_METHOD_SUCCESS_RESPONSE(files));
         auto* selected = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(files));
         assert(fl_value_get_type(selected) == FL_VALUE_TYPE_LIST && fl_value_get_length(selected) == 0);
+
+        // Copied image data is marked as a clipboard image; a copied file,
+        // even an image file, is not.
+        static std::string png;
+        {
+          g_autoptr(GdkPixbuf) image = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 2, 2);
+          gdk_pixbuf_fill(image, 0x11223344);
+          gchar* buffer = nullptr;
+          gsize size = 0;
+          assert(gdk_pixbuf_save_to_buffer(image, &buffer, &size, "png", nullptr, nullptr));
+          png.assign(buffer, size);
+          g_free(buffer);
+        }
+        GtkTargetEntry png_target = {const_cast<gchar*>("image/png"), 0, 0};
+        assert(gtk_clipboard_set_with_data(clipboard, &png_target, 1,
+            [](GtkClipboard*, GtkSelectionData* selection, guint, gpointer) {
+              gtk_selection_data_set(selection, gdk_atom_intern_static_string("image/png"), 8,
+                                     reinterpret_cast<const guchar*>(png.data()),
+                                     static_cast<gint>(png.size()));
+            }, nullptr, nullptr));
+        g_autoptr(FlMethodResponse) image_paste = engine.Decode(engine.Call("files.paste"));
+        assert(FL_IS_METHOD_SUCCESS_RESPONSE(image_paste));
+        auto* images = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(image_paste));
+        assert(fl_value_get_type(images) == FL_VALUE_TYPE_LIST && fl_value_get_length(images) == 1);
+        auto* marked = fl_value_lookup_string(fl_value_get_list_value(images, 0), "clipboardImage");
+        assert(marked && fl_value_get_type(marked) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(marked));
+
+        g_autofree gchar* folder = g_dir_make_tmp("plugin-paste-XXXXXX", nullptr);
+        assert(folder);
+        const std::string copied = std::string(folder) + "/copied.png";
+        assert(g_file_set_contents(copied.c_str(), "png-bytes", -1, nullptr));
+        g_autofree gchar* copied_uri = g_filename_to_uri(copied.c_str(), nullptr, nullptr);
+        static std::string copied_list;
+        copied_list = std::string(copied_uri) + "\r\n";
+        assert(gtk_clipboard_set_with_data(clipboard, &uri_list, 1,
+            [](GtkClipboard*, GtkSelectionData* selection, guint, gpointer) {
+              gtk_selection_data_set(selection, gdk_atom_intern_static_string("text/uri-list"), 8,
+                                     reinterpret_cast<const guchar*>(copied_list.data()),
+                                     static_cast<gint>(copied_list.size()));
+            }, nullptr, nullptr));
+        g_autoptr(FlMethodResponse) file_paste = engine.Decode(engine.Call("files.paste"));
+        assert(FL_IS_METHOD_SUCCESS_RESPONSE(file_paste));
+        auto* pasted_files = fl_method_success_response_get_result(FL_METHOD_SUCCESS_RESPONSE(file_paste));
+        assert(fl_value_get_type(pasted_files) == FL_VALUE_TYPE_LIST && fl_value_get_length(pasted_files) == 1);
+        auto* copied_file = fl_value_get_list_value(pasted_files, 0);
+        assert(fl_value_lookup_string(copied_file, "clipboardImage") == nullptr);
+        auto* copied_id = fl_value_lookup_string(copied_file, "id");
+        assert(copied_id && fl_value_get_type(copied_id) == FL_VALUE_TYPE_STRING);
+        g_autoptr(FlValue) source = fl_value_new_map();
+        fl_value_set_string_take(source, "id", fl_value_ref(copied_id));
+        engine.Success(engine.Call("files.closeRead", source));
+        assert(g_remove(copied.c_str()) == 0 && g_rmdir(folder) == 0);
         gtk_clipboard_clear(clipboard);
         engine.Success(engine.Call("dispose"));
       }

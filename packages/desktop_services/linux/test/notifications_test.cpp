@@ -431,6 +431,31 @@ void Run(const char* address) {
   Until([&] { return token_clear_done; });
   post(Post("retry-preview", "account-a", "retry-card"), account_revision);
 
+  // A title or body over the text budget, such as a long room name with the
+  // router's " - <user id>" suffix, is shortened at a character boundary and
+  // delivered, not refused.
+  const std::string ellipsis = "\xe2\x80\xa6";
+  const auto long_title = std::string(8180, 'r') + " \xe2\x80\x94 @user:example.org";
+  const auto long_body = std::string(8188, 'b') + "\xf0\x9f\x9a\x80\xf0\x9f\x9a\x80";
+  bool long_done = false;
+  notifications.Post(Post("long-text", "account-a", "long-card"), long_title, long_body, false, account_revision,
+      [&](auto error, bool accepted) {
+        CHECK(error == LinuxNotificationError::kNone && accepted); long_done = true;
+      });
+  Until([&] { return long_done; });
+  const auto shortened = daemon.posts.back();
+  CHECK(shortened.title == long_title.substr(0, 8189) + ellipsis);
+  CHECK(shortened.body == std::string(8188, 'b') + ellipsis);  // The emoji is not split.
+  // Far larger input is still refused before any message is sent.
+  bool huge_done = false;
+  const auto sent = daemon.posts.size();
+  notifications.Post(Post("huge-text", "account-a", "huge-card"),
+      std::string(LinuxNotifications::kInputLimit + 1, 't'), "Body", false, account_revision,
+      [&](auto error, bool accepted) {
+        CHECK(error == LinuxNotificationError::kInvalidInput && !accepted); huge_done = true;
+      });
+  CHECK(huge_done && daemon.posts.size() == sent);
+
   // A daemon failure is reported, and failed privacy cleanup remains retryable.
   daemon.fail_notify = true;
   bool failed_done = false;
