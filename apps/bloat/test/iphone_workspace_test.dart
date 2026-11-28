@@ -122,6 +122,60 @@ void main() {
     expect(find.text(unavailable.userId), findsOneWidget);
   });
 
+  for (final last in [false, true]) {
+    phoneTest(
+      last ? 'removing the last saved sign-in withdraws the device push token' : 'removing one of several saved sign-ins keeps the device push token',
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(MobilePushService.channel, (
+          call,
+        ) async {
+          calls.add(call.method);
+          return null;
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(
+            MobilePushService.channel,
+            null,
+          ),
+        );
+        final available = _LongRoomList('@available:test');
+        await tester.pumpWidget(
+          BloatApp(
+            loadAccounts: () async => [
+              if (!last)
+                AccountRestoreRequest(
+                  id: available.userId,
+                  userId: available.userId,
+                  restore: () async => available,
+                ),
+              AccountRestoreRequest(
+                id: '@broken:test',
+                userId: '@broken:test',
+                restore: () async => throw StateError('Unavailable'),
+                removeSavedSignIn: () async {},
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (!last) {
+          await tester.tap(find.byKey(const ValueKey('mobile-tab-Account')));
+          await tester.pumpAndSettle();
+        }
+        final remove = find.text('Remove saved sign-in');
+        await tester.ensureVisible(remove.first);
+        await tester.tap(remove.first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove saved sign-in').last);
+        await tester.pumpAndSettle();
+        expect(find.text('@broken:test'), findsNothing);
+        expect(calls.contains('unregister'), last);
+      },
+    );
+  }
+
   phoneTest('room can be reopened while its previous route is animating out', (
     tester,
   ) async {

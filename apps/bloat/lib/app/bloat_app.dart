@@ -1659,6 +1659,12 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         );
       } finally {
         await _notificationRouter.remove(id, logout: true);
+        // Removal is local and cannot withdraw the account's pusher. With no
+        // account left, withdrawing the device token lets the gateway retire
+        // it; with others left, the shared token must keep working.
+        if (_savedAccounts.isEmpty && _accounts.isEmpty) {
+          await _mobilePush?.unregister().catchError((Object _) {});
+        }
       }
     } finally {
       _signingOut.remove(id);

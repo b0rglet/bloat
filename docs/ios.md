@@ -181,10 +181,15 @@ default to on per account. Each enabled account registers the device token
 through its own homeserver. **Account → Background
 notifications** shows registration status and lets you disable alerts for that
 account. An unconfigured build shows that status and skips the system prompt.
-Removing a saved sign-in clears its delivered alerts. If the homeserver could
-not be reached, Bloat keeps the pusher identifier in Keychain. Signing back
-into the same account withdraws that registration before registering the
-current token. Until then the homeserver may still send alerts. After an app
+Removing a saved sign-in clears its delivered alerts. Removal is local and
+never sends the saved token to the homeserver, so Bloat keeps the pusher
+identifier in Keychain; signing back into the same account withdraws that
+registration before registering the current token. Removing the last saved
+account also withdraws the device's push token, so the gateway reports it
+unregistered and the homeserver drops the pusher. While other accounts remain
+on the device the shared token stays registered, and the homeserver may still
+send the removed account's generic alerts until it signs in again. Bloat shows
+no alerts while it is in the foreground. After an app
 reinstall, Bloat removes saved sign-ins whose installation data was erased.
 An ordinary update or offload preserves accounts and their local history.
 

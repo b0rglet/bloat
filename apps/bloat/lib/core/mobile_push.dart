@@ -68,6 +68,11 @@ class MobilePushService {
 
   Future<void> clear(String id) => channel.invokeMethod<void>('clear', id);
 
+  /// Withdraws this device's push token once no saved account is left, so
+  /// the gateway reports it unregistered and homeservers drop the pushers
+  /// that a local-only removal could not withdraw.
+  Future<void> unregister() => channel.invokeMethod<void>('unregister');
+
   Future<void> clearViewed(
     String id,
     bool Function(String, String) viewed,
