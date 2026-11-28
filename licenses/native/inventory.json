@@ -6125,7 +6125,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite",
         "upstream_archive_sha256": "8d4271e06d52a17bc6ec39b5a2985b65dcced737969fac3678967783656edb34",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-sqlite/matrix-sdk-sqlite-0.19.1.crate",
-        "source_tree_sha256": "6148c1f1377e2517f4f73549aa59e7938ad482f711a8bd4c409437a6d5020ce1"
+        "source_tree_sha256": "041420aefa4d6046af2dd8ab4e73eb25dce344cf150d92e2c19974ec693d1591"
       },
       "notices": [
         {
@@ -6186,7 +6186,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk-ui",
         "upstream_archive_sha256": "e43a190b56df060b5a901d0e783e04002612981d1fef9562a44bf69330bb5257",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk-ui/matrix-sdk-ui-0.19.1.crate",
-        "source_tree_sha256": "4269667bf076e9682d25ad11e997041e89878508c89393b6c2af9ed888868e72"
+        "source_tree_sha256": "dcc1a1bec4d2c1af246aa8d152d6fd46dcf0e56fcdef0d7465506b66bd60d1c5"
       },
       "notices": [
         {
@@ -6217,7 +6217,7 @@
         "path": "packages/bloat_matrix/rust/vendor/matrix-sdk",
         "upstream_archive_sha256": "2afc652a144822f6fbe24084e08bc59cb483fd0b504396d492131dec0749396e",
         "upstream_url": "https://static.crates.io/crates/matrix-sdk/matrix-sdk-0.19.1.crate",
-        "source_tree_sha256": "036cb4bb2beb51b4a0c29a14b9d261a5c3fa3253a4be8a9939eb5bde3f10b0de"
+        "source_tree_sha256": "b439a0baac030c289d022eae4976532977245b36706e72790ce50a8a348fcca9"
       },
       "notices": [
         {
@@ -8345,7 +8345,7 @@
         "path": "packages/bloat_matrix/rust/vendor/ruma-common",
         "upstream_archive_sha256": "5b496f80bc1cca375294fba5170bfb5d00f0de0ed655675dc72fa782643f54ea",
         "upstream_url": "https://static.crates.io/crates/ruma-common/ruma-common-0.20.2.crate",
-        "source_tree_sha256": "9d8b2b594b691a1f47699de95c7e7a17b283a8ba261ec09d33143785d53dda61"
+        "source_tree_sha256": "759af021e03416b0eb471ffd6535ebfcfc458db27a157969cb78f9d3c6685fd4"
       },
       "notices": [
         {

@@ -13,7 +13,7 @@ Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27
 
 ## Windows-host review of this pass (4ab7e58)
 
-Every entry this pass marked fixed was checked against the code on 2026-11-27, and the Windows-side checks were run on Windows 11 x86_64. The [tracker](findings.json) now records 154 fixed, 26 open, 3 withdrawn and 1 accepted. Of the 52 entries this pass newly marked fixed, 40 hold and 12 are reopened as only partly fixed; F112 is reopened as well, and F181 to F184 are new. Each reopened entry's resolution ends with "Remaining (Windows-host review)".
+Every entry this pass marked fixed was checked against the code on 2026-11-27, and the Windows-side checks were run on Windows 11 x86_64. After that review the [tracker](findings.json) recorded 154 fixed and 26 open; after the Windows fixes below it records 168 fixed, 12 open, 3 withdrawn and 1 accepted. Of the 52 entries this pass newly marked fixed, 40 hold and 12 are reopened as only partly fixed; F112 is reopened as well, and F181 to F184 are new. Each reopened entry's resolution ends with "Remaining (Windows-host review)".
 
 ### For the Apple team: not fixed on macOS or iOS
 
@@ -29,13 +29,32 @@ Not verified, needs an Apple host:
 - **F006** [macOS]: text now wins over every `image/*` file, so a Finder-copied image file may paste its file name instead of attaching.
 - **F066** [iOS]: real APNs delivery and removal on a physical iPhone.
 
-Shared entries that are still open on every platform: F024 (interop coverage, including the new sticker records), F036 (damaged segment files), F114 (header omits operations 219–221), F130 and F146 (markup budget), F149 (fixed on macOS and Linux, broken on Windows), F152, F171, F172, F180 (image viewer Save), and the new F182 to F184 (sticker preview download, sticker tile decoding, moderators removing stickers). The Windows host is fixing the shared ones next; this section will be updated with the outcome.
+### Fixed on the Windows host afterwards (these affect every platform)
+
+Every finding that affects Windows and was open or partly fixed is now fixed; the tracker gives each one's commit, tests and removal checks.
+
+- **F181** (new, P1, Windows) and **F149**: search could not open on a Windows profile with a `local-message-search-v3`/`v4` or damaged index, because `retire_index` renamed the directory while holding the writer lock inside it, which NTFS refuses. On Windows the lock is now released just before the rename and a directory still in use is left for later; cleanup is best effort everywhere, so it never blocks the current index. macOS and Linux keep the lock across the rename as before.
+- **F036**: a segment file that fails to open in the writer or reader is now retired and rebuilt like damaged metadata.
+- **F130, F146**: one markup budget in Rust and Dart: at most 128 `<` of any kind, or up to 2,048 in strictly nested markup with at most 64 open and 8 formatting elements. Ordinary rich messages (65 links, 65 paragraphs, a 30 × 5 table) keep their formatting, and the re-creation attack is refused.
+- **F024**: the Rust-to-Dart interop check covers the sticker records, timeline messages, every wire enum variant and the remaining reply records.
+- **F152**: malformed thread searches are rejected before any indexing work.
+- **F171**: `check.sh` runs the SQLite search and receipt-projection tests; F132 and F016 have real regression tests.
+- **F172**: the missing modification notice and patch notes are added.
+- **F180**: the image viewer and sticker rows show the platform's Save reason.
+- **F182 to F184**: sticker previews fetch an original only when declared small; sticker tiles use the avatar decoding limits; moderators can remove every message kind, stickers included.
+- **F112, F114**: the Windows guide's fixture counts and the C header's operations 219 to 221.
+
+### What other hosts need to do now
+
+- **Native hashes (F128, reopened):** the shared Rust fixes change every library. The two Windows entries in `dnix.lock` are rebuilt and verified on Windows; the five Apple and two Linux entries are stale until rebuilt on their hosts (`dart tool/update_native_lock.dart TARGET`, then `dart tool/verify_native.dart TARGET`, from `packages/bloat_matrix`). Native builds on those hosts refuse until then.
+- **Apple:** F064, F068 and F076 above; check F006 on macOS and F066 on a device.
+- **Linux:** F072 and F073 (Linux halves), F077, F078, F079, F096, F100 and F101.
+- **Not repeated on Windows:** F176's original key-restore scenario, and the packaged app's archived search after the F181 fix: the desktop session stopped accepting input before that check. The scenario is covered on Windows by `local_search_opens_and_retires_an_older_index`, which opens search through the normal catch-up path in an account with a v4 index.
 
 ### Windows results
 
-- **F181 (new, P1, Windows):** search cannot open on any Windows profile that has a `local-message-search-v3`/`v4` or damaged index. `retire_index` renames the directory while holding the writer lock inside it, NTFS refuses, and the error stops the index from opening. Two Rust tests fail on Windows and the packaged app showed it for every archived account.
-- The validator passed at 39a1cce with the x86_64 hash this pass then committed (1,618 app tests, 11 native fixtures, every package, installer and interop suite, release build, packaging). The aarch64 Windows hash was rebuilt independently and matched.
-- F019, F028 (receipt projection) and F150's SQLite tests pass on Windows; the packaged icon (F177) is correct in the built executable.
+- The full Windows validator passed on the final code (see the tracker's latest review pass for counts), and every Rust command in `tool/check.sh` passed natively on Windows: fmt, Clippy, the core suite (219), matrix-sdk-common, eyeball, ruma-common (266), matrix-sdk-search, every SQLite and matrix-sdk filter, and matrix-sdk-ui (375).
+- Earlier, at 39a1cce, the validator passed with the x86_64 hash the Apple pass then committed, and the aarch64 hash matched an independent rebuild. F019, F028 (receipt projection) and F150's SQLite tests pass on Windows, and the packaged icon (F177) is correct in the built executable.
 
 ## Verification on the Apple host
 

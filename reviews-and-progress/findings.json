@@ -73,7 +73,8 @@
       "Second Windows-only fix pass, on slop/windows-only-fixes (2026-11-27, Windows 11 x86_64), after the owner asked why Windows findings were still open without being fixed or closed. Fixed: F069 (fafccd0, 3ccafe0), F070 (35a871e), F136 (26a8354), F144 (03c1477, built by a delegated agent and verified here); Windows halves fixed, still open for Linux: F072 (c1592bf), F073 (7dbd53d); closed as wontfix with the reason: F164 (needs a code-signing identity). F180 added for the shared Dart part of F136. No Windows-only finding is left open. Checks: removal checks for every fix; the full Windows validator passed end to end from the 70-character worktree (preflight to candidate: 11 native fixtures, WSL rebuild matching dnix.lock, analyze, 1,570 app tests, desktop, tool, installer, Matrix package, wire-interop and Glass tests, release build through Z:, package and candidate); local_matrix_test passed as a development build against the fixture hosted in WSL, touching only the development data folder and no registration; the validator's candidate was installed with setup, launched (vault migration of notification state), shadowed by an unpacked copy (registration kept), uninstalled (registration removed, unpacked copy then registered itself) and unregistered. Not run: a real file dialog during a live transfer, a toast after the move to the new store (no Matrix fixture was attached to the installed app), a real build through build_windows_release.sh, Windows ARM64. Shared side effects: none; every change is in Windows-only code, the Windows tools and the Windows guide. Development builds (debug and profile) on Windows no longer have toasts or browser sign-in.",
       "Merge of slop/windows-only-fixes (0709b06) into slop/project-review-ce2842 (b327fb6), 2026-11-27, on Windows 11 x86_64. The tracker was merged field by field from the common base 2201df2: fields only one branch changed took that branch's value; 31 fields both changed (verification and where_commit on entries the Windows branch re-verified on Windows, where the review branch had only moved its commit references to d470185) took the Windows branch's value, and the review branch's edit of its Apple Silicon pass was kept. After the merge no entry with windows_only true is open. dnix.lock: Windows entries from the Windows branch, the other seven from the review branch, release recomputed; F128 is reopened because the merge brings a shared Rust change, so those seven need rebuilding on their hosts.",
       "Apple remediation and full-suite verification at 8abda4d89d5212b3d12f344c00b96aed1cb83f44. See status-audit-20261127.md for each disposition and runtime limits.",
-      "Windows-host review of the Apple pass, at 4ab7e58 (2026-11-27, Windows 11 x86_64). Every entry the Apple pass marked fixed was checked against the code by reading; the Windows validator passed at 39a1cce with a locally rebuilt x86_64 hash that 4ab7e58 then committed unchanged (1,618 app tests, 11 native fixtures, all package, installer and interop suites, the release build through a subst drive, packaging and candidate checks), the aarch64 Windows hash was rebuilt independently and matched, and the Rust tests handed to a Windows host were run there. Of the 52 entries the pass newly marked fixed, 40 hold; 13 entries are reopened as partly fixed (F024, F036, F068, F076, F112, F114, F130, F146, F149, F152, F171, F172, F180), and F176 is fixed only by reasoning. New: F181 (Windows search cannot open, reproduced in two Rust tests and the packaged app), F182, F183 and F184 (stickers). Not fixed on macOS or iOS: F064, F068 and F076 (Apple-specific), F101 (Linux part), and the shared reopened entries; F006 has a possible macOS side effect and F066 lacks a device run."
+      "Windows-host review of the Apple pass, at 4ab7e58 (2026-11-27, Windows 11 x86_64). Every entry the Apple pass marked fixed was checked against the code by reading; the Windows validator passed at 39a1cce with a locally rebuilt x86_64 hash that 4ab7e58 then committed unchanged (1,618 app tests, 11 native fixtures, all package, installer and interop suites, the release build through a subst drive, packaging and candidate checks), the aarch64 Windows hash was rebuilt independently and matched, and the Rust tests handed to a Windows host were run there. Of the 52 entries the pass newly marked fixed, 40 hold; 13 entries are reopened as partly fixed (F024, F036, F068, F076, F112, F114, F130, F146, F149, F152, F171, F172, F180), and F176 is fixed only by reasoning. New: F181 (Windows search cannot open, reproduced in two Rust tests and the packaged app), F182, F183 and F184 (stickers). Not fixed on macOS or iOS: F064, F068 and F076 (Apple-specific), F101 (Linux part), and the shared reopened entries; F006 has a possible macOS side effect and F066 lacks a device run.",
+      "Windows fix pass on the reopened findings, on slop/project-review-ce2842 (2026-11-27/28, Windows 11 x86_64). Fixed every finding that affects Windows and was open or partly fixed: F181 (new P1: search could not open on Windows with an older or damaged index), F149, F036, F130, F146, F024, F152, F171, F172, F180, F182, F183, F184, F112 and F114. Work was split across three delegated branches merged here (interop, search checks and SDK notes; save feedback and stickers; markup budget) plus the search retirement fix. Checks on Windows: every Rust command in tool/check.sh passed natively (fmt, Clippy, the core suite 219, matrix-sdk-common, eyeball, ruma-common 266, matrix-sdk-search, every SQLite and matrix-sdk filter, matrix-sdk-ui 375); the full Windows validator passed on the final code (1,629 app tests, 11 native fixtures, the WSL rebuild matching the new x86_64 hash, every package, installer and interop suite, the release build through a subst drive, packaging and candidate); sdk_patches.dart --offline reconstructs all seven crates; the license inventory and the MPL source archive were regenerated; removal checks for each fix. F128 is reopened: the five Apple and two Linux native entries need rebuilding on their hosts. Still open for other teams: F064, F068, F076 (Apple), F072/F073 (Linux halves), F077, F078, F079, F096, F100, F101 (Linux)."
     ],
     "not_covered": [
       "Native Windows and Linux desktop runtime behavior on this Apple host.",
@@ -1581,15 +1582,15 @@
       "evidence": "read",
       "evidence_note": "One reviewer; whether the loopback fixtures outside check.sh cover every type was not checked. The two codecs were compared field by field in this review and agree at 245c100.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "The interop fixture (tool/fixtures/wire_samples.rs with tool/test_wire_interop.dart) still does not cover the sticker records StickerItem, StickerPack and StickerCatalog (rust/src/wire.rs:240-242) or MessageKind::Sticker (Poll is the only kind it encodes), nor TimelineMessage, TimelineUpdate, ReplyPreview, MessageReaction, MessageReader, MemberProfile, RoomChange, VerificationOffer, CoreError, MessageLocation, LatestEditPage, MediaStorageUsage and SearchIndexStatus. Optional fields are only exercised as None in ThreadSummary.latest, ThreadNameState.pending_name, IncomingNotification.body and AccountDevice.last_seen_ip."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "packages/bloat_matrix/tool/test_wire_interop.dart passed in the Windows validator's wire-interop stage on the final code."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: The portable fixture now decodes Rust-encoded room summaries, unread threads, pending changes and the manual account, room, discovery and history records through the production Dart readers. The public SDK highlight call exercises the highlight page and its events, optional roots and cursor. Swapping the room notification and mention count fields in a disposable Rust encoder made the test fail at the mismatched value. Both normal package validation and the Windows validator run these checks. Remaining (Windows-host review, 2026-11-27): The interop fixture (tool/fixtures/wire_samples.rs with tool/test_wire_interop.dart) still does not cover the sticker records StickerItem, StickerPack and StickerCatalog (rust/src/wire.rs:240-242) or MessageKind::Sticker (Poll is the only kind it encodes), nor TimelineMessage, TimelineUpdate, ReplyPreview, MessageReaction, MessageReader, MemberProfile, RoomChange, VerificationOffer, CoreError, MessageLocation, LatestEditPage, MediaStorageUsage and SearchIndexStatus. Optional fields are only exercised as None in ThreadSummary.latest, ThreadNameState.pending_name, IncomingNotification.body and AccountDevice.last_seen_ip.",
+      "status": "fixed",
+      "fixed_in": "29f647083520d695083fa0a922ea9a5b3440c675",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: The portable fixture now decodes Rust-encoded room summaries, unread threads, pending changes and the manual account, room, discovery and history records through the production Dart readers. The public SDK highlight call exercises the highlight page and its events, optional roots and cursor. Swapping the room notification and mention count fields in a disposable Rust encoder made the test fail at the mismatched value. Both normal package validation and the Windows validator run these checks. Remaining (Windows-host review, 2026-11-27): The interop fixture (tool/fixtures/wire_samples.rs with tool/test_wire_interop.dart) still does not cover the sticker records StickerItem, StickerPack and StickerCatalog (rust/src/wire.rs:240-242) or MessageKind::Sticker (Poll is the only kind it encodes), nor TimelineMessage, TimelineUpdate, ReplyPreview, MessageReaction, MessageReader, MemberProfile, RoomChange, VerificationOffer, CoreError, MessageLocation, LatestEditPage, MediaStorageUsage and SearchIndexStatus. Optional fields are only exercised as None in ThreadSummary.latest, ThreadNameState.pending_name, IncomingNotification.body and AccountDevice.last_seen_ip. Fixed on Windows, 2026-11-27: The interop fixture now also covers the sticker catalog records, a timeline update with a fully populated sticker message (reply with image, reaction, readers with a 64-bit receipt time, pending change, edit and redaction state, attachment, poll, formatted body, avatar) and an empty one, room changes, verification offers, a core error, message locations, latest-edit pages, media storage usage, search index status and member profiles; every variant of all seven wire enums by name; and the Some cases of ThreadSummary.latest, ThreadNameState.pending_name, IncomingNotification.body and AccountDevice.last_seen_ip. Four inline Dart decoders became named readers in wire.dart so the check runs production code. Six mutations were caught. Not covered: HighlightPage and RoomHighlight (encoded in notifications.rs, exercised through the SDK highlight call), the empty case of a few optional fields, bare values ffi.rs sends without a record, and arguments sent from Dart to Rust.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -1610,6 +1611,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. The interop fixture (tool/fixtures/wire_samples.rs with tool/test_wire_interop.dart) still does not cover the sticker records StickerItem, StickerPack and StickerCatalog (rust/src/wire.rs:240-242) or MessageKind::Sticker (Poll is the only kind it encodes), nor TimelineMessage, TimelineUpdate, ReplyPreview, MessageReaction, MessageReader, MemberProfile, RoomChange, VerificationOffer, CoreError, MessageLocation, LatestEditPage, MediaStorageUsage and SearchIndexStatus. Optional fields are only exercised as None in ThreadSummary.latest, ThreadNameState.pending_name, IncomingNotification.body and AccountDevice.last_seen_ip."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 29f647083520d695083fa0a922ea9a5b3440c675. packages/bloat_matrix/tool/test_wire_interop.dart passed in the Windows validator's wire-interop stage on the final code."
         }
       ],
       "updated": "2026-11-27",
@@ -2346,15 +2352,15 @@
       "evidence": "read",
       "evidence_note": "One reviewer read all call sites. No test covers a present-but-unreadable key.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "A damaged segment file is not rebuilt: index.reader() and writer errors never pass through damaged_index, which only sees the open_or_create result (vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:487-506), so search retries forever. On Windows the retirement of a damaged index fails outright (F181); damaged_metadata_and_keys_rebuild_from_retained_history fails there with \"Access is denied\"."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "damaged_metadata_and_keys_rebuild_from_retained_history passes on Windows with the two new segment cases; with the segment errors no longer retired it fails (\"Failed to open file for read\")."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Independently damaged the encrypted search key, index metadata, and managed-file list. Each rebuild recovered a previously retained event from the SDK event store. The error classifier preserves indexes on permission denial. Remaining (Windows-host review, 2026-11-27): A damaged segment file is not rebuilt: index.reader() and writer errors never pass through damaged_index, which only sees the open_or_create result (vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:487-506), so search retries forever. On Windows the retirement of a damaged index fails outright (F181); damaged_metadata_and_keys_rebuild_from_retained_history fails there with \"Access is denied\".",
+      "status": "fixed",
+      "fixed_in": "3046ed12cf198b26fb65a69b0e24ae5ee915745c",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Independently damaged the encrypted search key, index metadata, and managed-file list. Each rebuild recovered a previously retained event from the SDK event store. The error classifier preserves indexes on permission denial. Remaining (Windows-host review, 2026-11-27): A damaged segment file is not rebuilt: index.reader() and writer errors never pass through damaged_index, which only sees the open_or_create result (vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:487-506), so search retries forever. On Windows the retirement of a damaged index fails outright (F181); damaged_metadata_and_keys_rebuild_from_retained_history fails there with \"Access is denied\". Fixed on Windows, 2026-11-27: A segment file that fails to open in the writer or reader is now treated like damaged metadata: the index is released, retired and rebuilt from retained events. damaged_metadata_and_keys_rebuild_from_retained_history now also damages a .store and an .idx segment, and passes on Windows (F181 fixed the retirement there).",
       "notes": [
         {
           "date": "2026-11-26",
@@ -2375,6 +2381,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. A damaged segment file is not rebuilt: index.reader() and writer errors never pass through damaged_index, which only sees the open_or_create result (vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs:487-506), so search retries forever. On Windows the retirement of a damaged index fails outright (F181); damaged_metadata_and_keys_rebuild_from_retained_history fails there with \"Access is denied\"."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 3046ed12cf198b26fb65a69b0e24ae5ee915745c. damaged_metadata_and_keys_rebuild_from_retained_history passes on Windows with the two new segment cases; with the segment errors no longer retired it fails (\"Failed to open file for read\")."
         }
       ],
       "updated": "2026-11-27",
@@ -4372,6 +4383,11 @@
           "date": "2026-11-26",
           "by": "Windows review after the merge (slop/windows-only-fixes)",
           "note": "Still open: PutAll halves the writes, but each is still a synchronous DPAPI write with a flush on the platform thread."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "The Windows runner fixture's handler test shared one unsynchronized in-memory backend between the plugin's storage methods (with an injected failure) and NotificationState's worker thread; the validator failed once with \"Secure storage is unavailable\". The fixture now gives notification state its own backend, as the app does (8864c33); 40 consecutive runs passed. Production code was not affected."
         }
       ],
       "updated": "2026-11-27",
@@ -7019,15 +7035,15 @@
       "evidence": "read",
       "evidence_note": "One reviewer; the count of ten was observed when the native tests were run here.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "docs/windows-support.md still says \"six portable suites\" (line 267), \"ten test executables for each CPU\" (288) and \"all ten native fixtures\" (497). Since fafccd0 added notification_state_test there are seven portable fixtures and eleven in total, which tool/validate_windows.dart and tool/cross_windows_native.dart already require."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "Re-read the guide against tool/validate_windows.dart (11 fixtures) and tool/cross_windows_native.dart (11 entries)."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 7cb982d375cb0a46c720f40076bd73818e42862b: docs/windows-support.md now says six portable suites and ten native fixtures. The cross-check count changed from nine to ten separately, with F138. Remaining (Windows-host review, 2026-11-27): docs/windows-support.md still says \"six portable suites\" (line 267), \"ten test executables for each CPU\" (288) and \"all ten native fixtures\" (497). Since fafccd0 added notification_state_test there are seven portable fixtures and eleven in total, which tool/validate_windows.dart and tool/cross_windows_native.dart already require.",
+      "status": "fixed",
+      "fixed_in": "3046ed12cf198b26fb65a69b0e24ae5ee915745c",
+      "resolution": "Partly fixed in 7cb982d375cb0a46c720f40076bd73818e42862b: docs/windows-support.md now says six portable suites and ten native fixtures. The cross-check count changed from nine to ten separately, with F138. Remaining (Windows-host review, 2026-11-27): docs/windows-support.md still says \"six portable suites\" (line 267), \"ten test executables for each CPU\" (288) and \"all ten native fixtures\" (497). Since fafccd0 added notification_state_test there are seven portable fixtures and eleven in total, which tool/validate_windows.dart and tool/cross_windows_native.dart already require. Fixed on Windows, 2026-11-27: docs/windows-support.md now says seven portable suites, eleven test executables and all eleven native fixtures; the dated record of the earlier run keeps its ten.",
       "updated": "2026-11-27",
       "separate_windows_review": {
         "commit": "3f09a541a1295948573682774df9ad2a996f4974",
@@ -7064,6 +7080,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. docs/windows-support.md still says \"six portable suites\" (line 267), \"ten test executables for each CPU\" (288) and \"all ten native fixtures\" (497). Since fafccd0 added notification_state_test there are seven portable fixtures and eleven in total, which tool/validate_windows.dart and tool/cross_windows_native.dart already require."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 3046ed12cf198b26fb65a69b0e24ae5ee915745c. Re-read the guide against tool/validate_windows.dart (11 fixtures) and tool/cross_windows_native.dart (11 entries)."
         }
       ]
     },
@@ -7160,15 +7181,15 @@
       "evidence": "read",
       "evidence_note": "One reviewer; consistent with the lead's field-by-field codec comparison.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "packages/bloat_matrix/rust/include/bloat_matrix.h does not describe the sticker operations 219-221 (docs/native-ffi.md:371-389 does)."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "Re-read against ffi.rs operations 219-221."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: The C header documents the signed and unsigned wire timestamp exceptions and the relevant room, notification and verification operations. The portable fixture exercises the documented integer layouts. Remaining (Windows-host review, 2026-11-27): packages/bloat_matrix/rust/include/bloat_matrix.h does not describe the sticker operations 219-221 (docs/native-ffi.md:371-389 does).",
+      "status": "fixed",
+      "fixed_in": "3046ed12cf198b26fb65a69b0e24ae5ee915745c",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: The C header documents the signed and unsigned wire timestamp exceptions and the relevant room, notification and verification operations. The portable fixture exercises the documented integer layouts. Remaining (Windows-host review, 2026-11-27): packages/bloat_matrix/rust/include/bloat_matrix.h does not describe the sticker operations 219-221 (docs/native-ffi.md:371-389 does). Fixed on Windows, 2026-11-27: The header now describes operations 219 (sticker catalog), 220 (sticker preview) and 221 (send a sticker) with their arguments.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -7189,6 +7210,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. packages/bloat_matrix/rust/include/bloat_matrix.h does not describe the sticker operations 219-221 (docs/native-ffi.md:371-389 does)."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 3046ed12cf198b26fb65a69b0e24ae5ee915745c. Re-read against ffi.rs operations 219-221."
         }
       ],
       "updated": "2026-11-27",
@@ -8006,15 +8032,15 @@
       "evidence": "read",
       "evidence_note": "Follows from the documented rule that shared Rust input changes require every target to be rebuilt and verified. Third pass: read native_build.dart, wsl_build.dart, update_native_lock.dart and the build hook, and compared the working-tree lock with HEAD: only the two Windows hashes changed, and both differ from their previous values.",
       "verification": {
-        "commit": "021ebb04c2460887a24eddc26776b80fee9b8f95",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "fixed",
-        "method": "Targeted regression and full-suite verification",
-        "note": "Independent source builds matched the checked-in SHA-256 for 9 of nine targets. All nine entries in dnix.lock now describe the reviewed source."
+        "verdict": "open",
+        "method": "Windows host",
+        "note": "The Windows fixes change shared Rust (vendored matrix-sdk-sqlite, matrix-sdk-ui, matrix-sdk and ruma-common, and bloat_core), so every target library changes. The x86_64 and aarch64 Windows entries in dnix.lock were rebuilt for this source and verified on Windows (x86_64 by the validator's WSL rebuild and verify_native.dart, aarch64 by verify_native.dart). The five Apple and two Linux entries are stale until rebuilt on their hosts with update_native_lock.dart and verify_native.dart."
       },
-      "status": "fixed",
-      "fixed_in": "021ebb04c2460887a24eddc26776b80fee9b8f95",
-      "resolution": "Independent source builds matched the checked-in SHA-256 for 9 of nine targets. All nine entries in dnix.lock now describe the reviewed source.",
+      "status": "open",
+      "fixed_in": null,
+      "resolution": "Independent source builds matched the checked-in SHA-256 for 9 of nine targets. All nine entries in dnix.lock now describe the reviewed source. Reopened, 2026-11-27: The Windows fixes change shared Rust (vendored matrix-sdk-sqlite, matrix-sdk-ui, matrix-sdk and ruma-common, and bloat_core), so every target library changes. The x86_64 and aarch64 Windows entries in dnix.lock were rebuilt for this source and verified on Windows (x86_64 by the validator's WSL rebuild and verify_native.dart, aarch64 by verify_native.dart). The five Apple and two Linux entries are stale until rebuilt on their hosts with update_native_lock.dart and verify_native.dart.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -8055,6 +8081,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Both Windows hashes were independently verified on Windows: x86_64 49e9caf9 matches a local update_native_lock build and the validator's WSL rebuild, and aarch64 82deb829 matches verify_native.dart. The Linux and Intel macOS entries cannot be checked on this host."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "The Windows fixes change shared Rust (vendored matrix-sdk-sqlite, matrix-sdk-ui, matrix-sdk and ruma-common, and bloat_core), so every target library changes. The x86_64 and aarch64 Windows entries in dnix.lock were rebuilt for this source and verified on Windows (x86_64 by the validator's WSL rebuild and verify_native.dart, aarch64 by verify_native.dart). The five Apple and two Linux entries are stale until rebuilt on their hosts with update_native_lock.dart and verify_native.dart."
         }
       ],
       "updated": "2026-11-27",
@@ -8164,15 +8195,15 @@
       "evidence": "reproduced",
       "evidence_note": "Timed with the same standalone release-mode program as F129: 1,000 pairs 0.95 s, 2,000 pairs 3.3 s, 3,000 pairs 10.4 s, 5,200 pairs 40.8 s; an ordinary 60 KB body takes 29 ms. Not run through the app.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "The budget now allows 2,048 \"<\" with <br>, <li> and </li> exempt and 128 other tags (vendor/matrix-sdk-ui/src/lib.rs:81-101; the same rule in apps/bloat/lib/features/timeline/message_text.dart:15-32). 128 open formatting elements followed by about 1,900 <li> items make the HTML parser re-create the open formatting elements in every item: about 245,000 nodes from about 10 KB (counted, not timed). The Dart parser runs the same input on the UI thread."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "markup_budget_test.dart and the formatted-message tests passed in the Windows validator's app suite (1,629 passed); bloat_markup_tests passed in the matrix-sdk-ui suite on Windows (375)."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 4b9cf6bb2a8a325786224efe2e9c849b5327bae6: The same three call sites discard formatting that exceeds either the byte or markup limit before parsing. Inputs of the scale in the original report cannot reach that parser on these paths. This establishes the fix for the reported mechanism, without making a frame-time guarantee. Remaining (Windows-host review, 2026-11-27): The budget now allows 2,048 \"<\" with <br>, <li> and </li> exempt and 128 other tags (vendor/matrix-sdk-ui/src/lib.rs:81-101; the same rule in apps/bloat/lib/features/timeline/message_text.dart:15-32). 128 open formatting elements followed by about 1,900 <li> items make the HTML parser re-create the open formatting elements in every item: about 245,000 nodes from about 10 KB (counted, not timed). The Dart parser runs the same input on the UI thread.",
+      "status": "fixed",
+      "fixed_in": "0841e18fb279eb79ecd1cbe8b79f5bb8f877289a",
+      "resolution": "Partly fixed in 4b9cf6bb2a8a325786224efe2e9c849b5327bae6: The same three call sites discard formatting that exceeds either the byte or markup limit before parsing. Inputs of the scale in the original report cannot reach that parser on these paths. This establishes the fix for the reported mechanism, without making a frame-time guarantee. Remaining (Windows-host review, 2026-11-27): The budget now allows 2,048 \"<\" with <br>, <li> and </li> exempt and 128 other tags (vendor/matrix-sdk-ui/src/lib.rs:81-101; the same rule in apps/bloat/lib/features/timeline/message_text.dart:15-32). 128 open formatting elements followed by about 1,900 <li> items make the HTML parser re-create the open formatting elements in every item: about 245,000 nodes from about 10 KB (counted, not timed). The Dart parser runs the same input on the UI thread. Fixed on Windows, 2026-11-27: One rule, identical in Rust (markup_within_budget) and Dart (withinMarkupBudget, markup_budget.dart): at most 64,000 UTF-8 bytes, and either at most 128 \"<\" of any kind, or at most 2,048 in strictly nested markup with at most 64 open elements of which at most 8 are formatting elements. Strict nesting (no comments, doctypes or processing instructions, every end tag closes the element on top, no raw-text, template, svg, math or select elements, tags found with the tokenizer's attribute states) keeps the parser from holding more open or active formatting elements than the scanner counts, so re-creation is bounded at 8 nodes per tag. The expensive form needs the formatting opened inside the first list item (<li> + 128 <b aN> + 1,900 <li>x: 247,129 nodes in 2.69 s in a debug build) and is now refused; the most expensive accepted input builds 10,199 nodes in about 100 to 150 ms (debug). Tests: markup_budget_test.dart (4) and bloat_markup_tests in matrix-sdk-ui, including a node-count and time bound.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -8193,6 +8224,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. The budget now allows 2,048 \"<\" with <br>, <li> and </li> exempt and 128 other tags (vendor/matrix-sdk-ui/src/lib.rs:81-101; the same rule in apps/bloat/lib/features/timeline/message_text.dart:15-32). 128 open formatting elements followed by about 1,900 <li> items make the HTML parser re-create the open formatting elements in every item: about 245,000 nodes from about 10 KB (counted, not timed). The Dart parser runs the same input on the UI thread."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 0841e18fb279eb79ecd1cbe8b79f5bb8f877289a. markup_budget_test.dart and the formatted-message tests passed in the Windows validator's app suite (1,629 passed); bloat_markup_tests passed in the matrix-sdk-ui suite on Windows (375)."
         }
       ],
       "updated": "2026-11-27",
@@ -9124,15 +9160,15 @@
       "evidence": "read",
       "evidence_note": "Found independently by the SDK-patch and app-UI reviewers. formatted_messages_test.dart:65-80 asserts the \"Spoiler\" outcome for 129 <br>. Not run.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "Formatting is still dropped when a message has more than 128 tags other than br and li, for example 65 linked list items, 65 paragraphs or a bot's table (vendor/matrix-sdk-ui/src/lib.rs:81-101, message_text.dart:15-32). Spoilers now stay concealed."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "Covered by the same Windows runs as F130."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: When formatted content exceeds the markup budget, the SDK, app previews and outgoing notifications keep spoilers concealed. The patched SDK tests and Flutter formatted-message and history widget tests cover both ordinary formatting and the fallback. Remaining (Windows-host review, 2026-11-27): Formatting is still dropped when a message has more than 128 tags other than br and li, for example 65 linked list items, 65 paragraphs or a bot's table (vendor/matrix-sdk-ui/src/lib.rs:81-101, message_text.dart:15-32). Spoilers now stay concealed.",
+      "status": "fixed",
+      "fixed_in": "0841e18fb279eb79ecd1cbe8b79f5bb8f877289a",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: When formatted content exceeds the markup budget, the SDK, app previews and outgoing notifications keep spoilers concealed. The patched SDK tests and Flutter formatted-message and history widget tests cover both ordinary formatting and the fallback. Remaining (Windows-host review, 2026-11-27): Formatting is still dropped when a message has more than 128 tags other than br and li, for example 65 linked list items, 65 paragraphs or a bot's table (vendor/matrix-sdk-ui/src/lib.rs:81-101, message_text.dart:15-32). Spoilers now stay concealed. Fixed on Windows, 2026-11-27: With the rule described under F130, well-formed rich messages keep their formatting up to 2,048 tags: 65 linked list items, 65 paragraphs and a 30 x 5 table are accepted and rendered with formatting (ordinary_rich_messages_keep_their_formatting in matrix-sdk-ui, a widget test in formatted_messages_test.dart). Spoiler concealment for over-budget input is unchanged.",
       "updated": "2026-11-27",
       "notes": [
         {
@@ -9149,6 +9185,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. Formatting is still dropped when a message has more than 128 tags other than br and li, for example 65 linked list items, 65 paragraphs or a bot's table (vendor/matrix-sdk-ui/src/lib.rs:81-101, message_text.dart:15-32). Spoilers now stay concealed."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 0841e18fb279eb79ecd1cbe8b79f5bb8f877289a. Covered by the same Windows runs as F130."
         }
       ]
     },
@@ -9269,15 +9310,15 @@
       "evidence": "read",
       "evidence_note": "Found by the Rust-core and SDK-patch reviewers. git grep at c398e4e shows the v3 path; the merged tree has no reference to v3 or to removing damaged- directories.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "Fixed on macOS and Linux. On Windows retire_index renames the index directory while it holds the writer lock file inside it, which NTFS refuses with \"Access is denied\", and cleanup_obsolete_indexes propagates that error, so the old directories are never removed and local search fails to open (F181). local_search_retirement_leaves_unrelated_files_and_active_writers_alone fails on Windows. The resolution says tests cover symlinks; the code skips them but no test creates one."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "Covered by the F181 tests on Windows; the obsolete and damaged-directory tests in the matrix-sdk-sqlite search suite (12) pass on Windows."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Startup retires superseded and damaged search directories after validating the store key and acquiring the writer lock. Tests preserve active writers, symlinks, unrelated or future names, and directories belonging to an account opened without an encryption key. Remaining (Windows-host review, 2026-11-27): Fixed on macOS and Linux. On Windows retire_index renames the index directory while it holds the writer lock file inside it, which NTFS refuses with \"Access is denied\", and cleanup_obsolete_indexes propagates that error, so the old directories are never removed and local search fails to open (F181). local_search_retirement_leaves_unrelated_files_and_active_writers_alone fails on Windows. The resolution says tests cover symlinks; the code skips them but no test creates one.",
+      "status": "fixed",
+      "fixed_in": "3046ed12cf198b26fb65a69b0e24ae5ee915745c",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Startup retires superseded and damaged search directories after validating the store key and acquiring the writer lock. Tests preserve active writers, symlinks, unrelated or future names, and directories belonging to an account opened without an encryption key. Remaining (Windows-host review, 2026-11-27): Fixed on macOS and Linux. On Windows retire_index renames the index directory while it holds the writer lock file inside it, which NTFS refuses with \"Access is denied\", and cleanup_obsolete_indexes propagates that error, so the old directories are never removed and local search fails to open (F181). local_search_retirement_leaves_unrelated_files_and_active_writers_alone fails on Windows. The resolution says tests cover symlinks; the code skips them but no test creates one. Fixed on Windows, 2026-11-27: Windows part fixed with F181: obsolete and damaged index directories are now retired on Windows too, and one that cannot be retired yet no longer blocks search.",
       "updated": "2026-11-27",
       "notes": [
         {
@@ -9294,6 +9335,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. Fixed on macOS and Linux. On Windows retire_index renames the index directory while it holds the writer lock file inside it, which NTFS refuses with \"Access is denied\", and cleanup_obsolete_indexes propagates that error, so the old directories are never removed and local search fails to open (F181). local_search_retirement_leaves_unrelated_files_and_active_writers_alone fails on Windows. The resolution says tests cover symlinks; the code skips them but no test creates one."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 3046ed12cf198b26fb65a69b0e24ae5ee915745c. Covered by the F181 tests on Windows; the obsolete and damaged-directory tests in the matrix-sdk-sqlite search suite (12) pass on Windows."
         }
       ]
     },
@@ -9396,15 +9442,15 @@
       "evidence": "read",
       "evidence_note": "search_index_tests.rs:359 calls in_thread on the snapshot directly.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "The \"Thread search requires a room\" and \"Invalid thread root\" branches (rust/src/api/search.rs:253-263) have no test, and they run after catch-up and snapshot creation (:241)."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "The new test passed in the full core suite on Windows (219 passed)."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: The normal Dart/Rust transport returned the expected thread reply for its root and zero results for another root. The live two-user tuwunel run exercised encrypted replies, redaction, logout, and offline archive restoration across the old and new readers. Remaining (Windows-host review, 2026-11-27): The \"Thread search requires a room\" and \"Invalid thread root\" branches (rust/src/api/search.rs:253-263) have no test, and they run after catch-up and snapshot creation (:241).",
+      "status": "fixed",
+      "fixed_in": "696ef00a2f1354697f49105f970985fa1df47faf",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: The normal Dart/Rust transport returned the expected thread reply for its root and zero results for another root. The live two-user tuwunel run exercised encrypted replies, redaction, logout, and offline archive restoration across the old and new readers. Remaining (Windows-host review, 2026-11-27): The \"Thread search requires a room\" and \"Invalid thread root\" branches (rust/src/api/search.rs:253-263) have no test, and they run after catch-up and snapshot creation (:241). Fixed on Windows, 2026-11-27: The thread checks now run straight after the room checks, before the index opens or catch-up or a snapshot runs, with unchanged messages. New test thread_search_rejects_missing_room_and_invalid_root_before_catch_up (with a 1,200-event backlog, it checks both errors and that nothing was published, and that a valid thread request does publish); the old placement fails it.",
       "updated": "2026-11-27",
       "notes": [
         {
@@ -9421,6 +9467,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. The \"Thread search requires a room\" and \"Invalid thread root\" branches (rust/src/api/search.rs:253-263) have no test, and they run after catch-up and snapshot creation (:241)."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 696ef00a2f1354697f49105f970985fa1df47faf. The new test passed in the full core suite on Windows (219 passed)."
         }
       ]
     },
@@ -10126,15 +10177,15 @@
       "evidence": "read",
       "evidence_note": "Lock versions confirmed: the root Cargo.lock has ruma-common 0.20.2 (patched, no registry source); vendor/matrix-sdk/Cargo.lock and vendor/matrix-sdk-ui/Cargo.lock have 0.20.0 from the crates.io registry.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "check.sh filters the matrix-sdk-sqlite suite by name (tool/check.sh:64-67), so receipt_projection::tests::test_global_receipt_maps_to_only_the_replies_it_covers (F028) and event_cache_store::search::tests never run in it; both passed when run on Windows. F016 still has no regression test, and the F132 assertion inside old_mentions_apply (vendor/ruma-common/src/push.rs) feeds a made-up Err instead of passing a deeply nested event through try_from_raw."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "check.sh's new event_cache_store::search (12) and receipt_projection (1) filters, ruma-common (266) and matrix-sdk-ui (375, including the F016 test) passed on Windows."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Standalone SDK locks now select the patched Ruma. Its suite passed 265 tests. Ten SDK UI tests passed, including focused permalink and reaction recovery after lag, and recovery from repeated thread subscription failure. SQLite and core regressions additionally cover forgotten rooms, room-scoped relation targets, and singleton merges under deletion pressure. Remaining (Windows-host review, 2026-11-27): check.sh filters the matrix-sdk-sqlite suite by name (tool/check.sh:64-67), so receipt_projection::tests::test_global_receipt_maps_to_only_the_replies_it_covers (F028) and event_cache_store::search::tests never run in it; both passed when run on Windows. F016 still has no regression test, and the F132 assertion inside old_mentions_apply (vendor/ruma-common/src/push.rs) feeds a made-up Err instead of passing a deeply nested event through try_from_raw.",
+      "status": "fixed",
+      "fixed_in": "f1bf30a4478ca712f3706b162b5f9e46129aae93",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Standalone SDK locks now select the patched Ruma. Its suite passed 265 tests. Ten SDK UI tests passed, including focused permalink and reaction recovery after lag, and recovery from repeated thread subscription failure. SQLite and core regressions additionally cover forgotten rooms, room-scoped relation targets, and singleton merges under deletion pressure. Remaining (Windows-host review, 2026-11-27): check.sh filters the matrix-sdk-sqlite suite by name (tool/check.sh:64-67), so receipt_projection::tests::test_global_receipt_maps_to_only_the_replies_it_covers (F028) and event_cache_store::search::tests never run in it; both passed when run on Windows. F016 still has no regression test, and the F132 assertion inside old_mentions_apply (vendor/ruma-common/src/push.rs) feeds a made-up Err instead of passing a deeply nested event through try_from_raw. Fixed on Windows, 2026-11-27: check.sh now runs the matrix-sdk-sqlite event_cache_store::search and event_cache_store::receipt_projection tests (9078462). A real regression test, events_serde_json_cannot_build_match_no_rule, passes events nested 200 deep and holding 1e999 through get_match and get_actions; replacing the guard with unwrap or with an empty event fails it, and the made-up Err assertion is gone (dc59b00). F016 has test_bloat_thread_root_poll_end_reaches_thread_timeline, which fails with the aggregator routing removed (0841e18).",
       "updated": "2026-11-27",
       "notes": [
         {
@@ -10151,6 +10202,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. check.sh filters the matrix-sdk-sqlite suite by name (tool/check.sh:64-67), so receipt_projection::tests::test_global_receipt_maps_to_only_the_replies_it_covers (F028) and event_cache_store::search::tests never run in it; both passed when run on Windows. F016 still has no regression test, and the F132 assertion inside old_mentions_apply (vendor/ruma-common/src/push.rs) feeds a made-up Err instead of passing a deeply nested event through try_from_raw."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in f1bf30a4478ca712f3706b162b5f9e46129aae93. check.sh's new event_cache_store::search (12) and receipt_projection (1) filters, ruma-common (266) and matrix-sdk-ui (375, including the F016 test) passed on Windows."
         }
       ]
     },
@@ -10176,15 +10232,15 @@
       "evidence": "read",
       "evidence_note": "Reported by the SDK-patch reviewer with the full file list.",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "vendor/matrix-sdk/src/event_cache/caches/mod.rs, changed in 8abda4d, has no Bloat modification notice (contrary to the resolution and BLOAT-PATCH.md line 83), and the matrix-sdk note still omits the disk-pagination publish order, chunked progress sizing, the local-read wedge, thread-root routing and the unthreaded-receipt projection (aggregator.rs:264, receipt_projection.rs). No tool checks the notices."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "Re-read the notes against the code; sdk_patches.dart --offline reconstructs all seven crates."
       },
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Updated the private SDK notes and modification notices in vendored files identified by comparison with their upstream archives. All seven pinned archive-plus-patch reconstructions matched their checked-in source trees. The generated notice inventory and source archive include these changes. Remaining (Windows-host review, 2026-11-27): vendor/matrix-sdk/src/event_cache/caches/mod.rs, changed in 8abda4d, has no Bloat modification notice (contrary to the resolution and BLOAT-PATCH.md line 83), and the matrix-sdk note still omits the disk-pagination publish order, chunked progress sizing, the local-read wedge, thread-root routing and the unthreaded-receipt projection (aggregator.rs:264, receipt_projection.rs). No tool checks the notices.",
+      "status": "fixed",
+      "fixed_in": "2e082ae33931c746383ee423ce6c27f66d9dc4a8",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Updated the private SDK notes and modification notices in vendored files identified by comparison with their upstream archives. All seven pinned archive-plus-patch reconstructions matched their checked-in source trees. The generated notice inventory and source archive include these changes. Remaining (Windows-host review, 2026-11-27): vendor/matrix-sdk/src/event_cache/caches/mod.rs, changed in 8abda4d, has no Bloat modification notice (contrary to the resolution and BLOAT-PATCH.md line 83), and the matrix-sdk note still omits the disk-pagination publish order, chunked progress sizing, the local-read wedge, thread-root routing and the unthreaded-receipt projection (aggregator.rs:264, receipt_projection.rs). No tool checks the notices. Fixed on Windows, 2026-11-27: caches/mod.rs carries the Bloat notice, and vendor/matrix-sdk/BLOAT-PATCH.md now describes the disk back-pagination publish order, the chunk-store size used for streamed upload progress, the local read failure that fails a streamed upload instead of retrying it, routing of relations to a thread root, the unthreaded receipt projection, and receipts grouped per receipt rather than per event. Each statement was checked against the code and the upstream 0.19.1 archive. Every other file in the matrix-sdk and ruma-common patches has a notice (read_receipts.rs has an inline one).",
       "updated": "2026-11-27",
       "notes": [
         {
@@ -10201,6 +10257,11 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. vendor/matrix-sdk/src/event_cache/caches/mod.rs, changed in 8abda4d, has no Bloat modification notice (contrary to the resolution and BLOAT-PATCH.md line 83), and the matrix-sdk note still omits the disk-pagination publish order, chunked progress sizing, the local-read wedge, thread-root routing and the unthreaded-receipt projection (aggregator.rs:264, receipt_projection.rs). No tool checks the notices."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 2e082ae33931c746383ee423ce6c27f66d9dc4a8. Re-read the notes against the code; sdk_patches.dart --offline reconstructs all seven crates."
         }
       ]
     },
@@ -10523,9 +10584,9 @@
       "scenario": "On Windows, saving into a folder where the download mark cannot be written shows \"Could not save the attachment. Try again.\" and every retry fails the same way.",
       "evidence": "code-reading",
       "evidence_note": "Read the three call sites: they show only a ChatFailure's message, while a plugin failure arrives as a DesktopException (packages/desktop_services/lib/src/models.dart) whose message is dropped; the image save catches every error without looking at it. The Windows runs recorded under F136 saw the generic text.",
-      "status": "open",
-      "fixed_in": null,
-      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Attachment and history Save failures display the platform service's actionable reason. Unknown failures keep a safe generic message. Widget tests cover failure and retry. Remaining (Windows-host review, 2026-11-27): Save from the full-size image viewer still shows \"Could not save this image. Try again.\" and drops the plugin's message (apps/bloat/lib/features/media/image_viewer.dart:83-85). For large stickers the viewer's Save calls _download (attachment_view.dart:387-389), so a failure appears on the row behind the dialog and the viewer shows nothing. The attachment tests (media_polish_test, image_viewer_test) still assert only the generic text.",
+      "status": "fixed",
+      "fixed_in": "2176ed52c45c7559f0db0e8fb56415cacf4a222d",
+      "resolution": "Partly fixed in 8abda4d89d5212b3d12f344c00b96aed1cb83f44: Attachment and history Save failures display the platform service's actionable reason. Unknown failures keep a safe generic message. Widget tests cover failure and retry. Remaining (Windows-host review, 2026-11-27): Save from the full-size image viewer still shows \"Could not save this image. Try again.\" and drops the plugin's message (apps/bloat/lib/features/media/image_viewer.dart:83-85). For large stickers the viewer's Save calls _download (attachment_view.dart:387-389), so a failure appears on the row behind the dialog and the viewer shows nothing. The attachment tests (media_polish_test, image_viewer_test) still assert only the generic text. Fixed on Windows, 2026-11-27: The image viewer's Save, a large sticker's Save from the viewer and the Save and Copy menu of a displayed sticker now show the platform's reason through the shared mapping (b29cff4, 2176ed5), with generic text only for unknown failures; a displayed sticker shows its Save and Copy result below it. The image menu also shows a ChatFailure's own message. Tests: \"save shows the platform reason instead of a generic retry\", \"a large sticker save failure is shown in the viewer\", \"stream save failures show the platform reason\", \"a sticker reports its menu Save and Copy below it\", \"a large sticker reports a failed menu Save below it\".",
       "notes": [
         {
           "date": "2026-11-27",
@@ -10541,15 +10602,20 @@
           "date": "2026-11-27",
           "by": "Windows-host review of the Apple pass (4ab7e58)",
           "note": "Reopened: only partly fixed. Save from the full-size image viewer still shows \"Could not save this image. Try again.\" and drops the plugin's message (apps/bloat/lib/features/media/image_viewer.dart:83-85). For large stickers the viewer's Save calls _download (attachment_view.dart:387-389), so a failure appears on the row behind the dialog and the viewer shows nothing. The attachment tests (media_polish_test, image_viewer_test) still assert only the generic text."
+        },
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 2176ed52c45c7559f0db0e8fb56415cacf4a222d. The viewer and sticker tests passed in the Windows validator's app suite (1,629 passed). Saves were tested against fake desktop services, not in the packaged app."
         }
       ],
       "where_commit": "8abda4d89d5212b3d12f344c00b96aed1cb83f44",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "partly-fixed",
-        "method": "code reading, Windows host",
-        "note": "Save from the full-size image viewer still shows \"Could not save this image. Try again.\" and drops the plugin's message (apps/bloat/lib/features/media/image_viewer.dart:83-85). For large stickers the viewer's Save calls _download (attachment_view.dart:387-389), so a failure appears on the row behind the dialog and the viewer shows nothing. The attachment tests (media_polish_test, image_viewer_test) still assert only the generic text."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "The viewer and sticker tests passed in the Windows validator's app suite (1,629 passed). Saves were tested against fake desktop services, not in the packaged app."
       },
       "updated": "2026-11-27"
     },
@@ -10572,18 +10638,24 @@
       "scenario": "Upgrade a Windows install that has used search, then search messages or archived history: every account reports \"Could not open this account's archived history\" (or search fails) and nothing is indexed. The v4 directory stays.",
       "evidence": "reproduced",
       "evidence_note": "On Windows 11 x86_64 at 39a1cce and again at 4ab7e58: local_search_retirement_leaves_unrelated_files_and_active_writers_alone (matrix-sdk-sqlite) and damaged_metadata_and_keys_rebuild_from_retained_history (bloat_core) fail with LocalSearch(\"Access is denied. (os error 5)\"). The packaged candidate built by the validator at 39a1cce showed the error for both archived accounts on this host (each has a local-message-search-v4 directory); the same search found two matches with the previous build.",
-      "status": "open",
-      "fixed_in": null,
-      "resolution": null,
+      "status": "fixed",
+      "fixed_in": "3046ed12cf198b26fb65a69b0e24ae5ee915745c",
+      "resolution": "Fixed on Windows, 2026-11-27: On Windows retire_index releases the writer lock just before renaming the directory; a directory another writer still uses keeps its files open, the rename fails with access denied or a sharing violation, and it is left for a later open. Elsewhere the lock is still held across the rename. cleanup_obsolete_indexes is best effort, so a directory that cannot be retired never stops the current index from opening, and a failed removal of a detached copy is retried by the same cleanup. New Windows test local_search_retirement_waits_for_files_open_in_an_old_index; local_search_retirement_leaves_unrelated_files_and_active_writers_alone now passes on Windows.",
       "where_commit": "4ab7e581d51606b12024c5622328724d2a396832",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "confirmed",
+        "verdict": "fixed",
         "method": "Windows host",
-        "note": "On Windows 11 x86_64 at 39a1cce and again at 4ab7e58: local_search_retirement_leaves_unrelated_files_and_active_writers_alone (matrix-sdk-sqlite) and damaged_metadata_and_keys_rebuild_from_retained_history (bloat_core) fail with LocalSearch(\"Access is denied. (os error 5)\"). The packaged candidate built by the validator at 39a1cce showed the error for both archived accounts on this host (each has a local-message-search-v4 directory); the same search found two matches with the previous build."
+        "note": "On Windows 11 x86_64: local_search_retirement_leaves_unrelated_files_and_active_writers_alone (failed before) and the new local_search_retirement_waits_for_files_open_in_an_old_index and local_search_opens_and_retires_an_older_index pass, the last opening search through the normal catch-up path in an account with a v4 index. Removal checks: holding the lock across the rename on Windows again fails the retirement and older-index tests. The packaged app's archived search could not be repeated after the fix because the desktop session stopped accepting input."
       },
-      "notes": [],
+      "notes": [
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 3046ed12cf198b26fb65a69b0e24ae5ee915745c. On Windows 11 x86_64: local_search_retirement_leaves_unrelated_files_and_active_writers_alone (failed before) and the new local_search_retirement_waits_for_files_open_in_an_old_index and local_search_opens_and_retires_an_older_index pass, the last opening search through the normal catch-up path in an account with a v4 index. Removal checks: holding the lock across the rename on Windows again fails the retirement and older-index tests. The packaged app's archived search could not be repeated after the fix because the desktop session stopped accepting input."
+        }
+      ],
       "updated": "2026-11-27"
     },
     {
@@ -10606,18 +10678,24 @@
       "scenario": "A room member who can set state adds a pack entry pointing at a large non-image mxc file; everyone who opens the sticker picker in that room downloads all of it.",
       "evidence": "code-reading",
       "evidence_note": "Raised in the PR #1 review and still present after the stickers merge (read at 4ab7e58).",
-      "status": "open",
-      "fixed_in": null,
-      "resolution": null,
+      "status": "fixed",
+      "fixed_in": "cc5a02b41204379d8b66274ade15d61b03ed5bd3",
+      "resolution": "Fixed on Windows, 2026-11-27: The preview index records the size each pack entry declares, and the whole file is fetched only when every entry offering that URI declares between 1 byte and 1 MiB; otherwise no preview. Tests: whole_file_previews_need_every_entry_to_declare_a_small_size and the HTTP-fixture test session::sticker_thumbnail_tests::previews_read_an_original_only_when_its_pack_declares_it_small. Limitation: the size is declared by the pack author, so a false declaration can still cause one full download; the SDK has no bounded media download.",
       "where_commit": "4ab7e581d51606b12024c5622328724d2a396832",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "confirmed",
-        "method": "code reading",
-        "note": "Raised in the PR #1 review and still present after the stickers merge (read at 4ab7e58)."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "The unit and HTTP-fixture tests passed in the full core suite on Windows (219 passed)."
       },
-      "notes": [],
+      "notes": [
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in cc5a02b41204379d8b66274ade15d61b03ed5bd3. The unit and HTTP-fixture tests passed in the full core suite on Windows (219 passed)."
+        }
+      ],
       "updated": "2026-11-27"
     },
     {
@@ -10640,18 +10718,24 @@
       "scenario": "A 1 MiB sticker image of 1 x 100,000 pixels decodes to 160 x 16,000,000 when its tile is shown.",
       "evidence": "code-reading",
       "evidence_note": "Read at 4ab7e58; not exercised.",
-      "status": "open",
-      "fixed_in": null,
-      "resolution": null,
+      "status": "fixed",
+      "fixed_in": "4c1d6d329bd74084205640754cabde93f93afa4b",
+      "resolution": "Fixed on Windows, 2026-11-27: The avatar decoding limits (16 MiB encoded, 8,192 px per side, 16 megapixels, proportional fit) are now a general BoundedImage that AvatarImage builds on, and sticker tiles use BoundedImage(160 x 160) with the existing placeholder on failure. Test: \"sticker tiles fit previews in both directions and reject oversized dimensions\".",
       "where_commit": "4ab7e581d51606b12024c5622328724d2a396832",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "confirmed",
-        "method": "code reading",
-        "note": "Read at 4ab7e58; not exercised."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "The sticker tile test passed in the Windows validator's app suite (1,629 passed)."
       },
-      "notes": [],
+      "notes": [
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 4c1d6d329bd74084205640754cabde93f93afa4b. The sticker tile test passed in the Windows validator's app suite (1,629 passed)."
+        }
+      ],
       "updated": "2026-11-27"
     },
     {
@@ -10674,18 +10758,24 @@
       "scenario": "A room moderator cannot remove an abusive sticker posted by someone else.",
       "evidence": "code-reading",
       "evidence_note": "Read at 4ab7e58.",
-      "status": "open",
-      "fixed_in": null,
-      "resolution": null,
+      "status": "fixed",
+      "fixed_in": "143ca45ddc30eb4a9840fd0d0fbc06e0f3af9e06",
+      "resolution": "Fixed on Windows, 2026-11-27: Matrix lets a user with enough redact power remove anyone's event of any type; the limit was Bloat's. One rule (removable_content and removable_kind in presentation.rs) now drives the sender's Remove, the moderator's Remove and the removal check, covering every message type, polls and stickers; undecryptable, unsupported and already-removed messages stay excluded. Test: moderators_can_remove_every_sent_message_kind_of_others.",
       "where_commit": "4ab7e581d51606b12024c5622328724d2a396832",
       "verification": {
-        "commit": "4ab7e581d51606b12024c5622328724d2a396832",
+        "commit": "16a6b406bac4c998d2409d2e0b931aa22c9ea7c3",
         "date": "2026-11-27",
-        "verdict": "confirmed",
-        "method": "code reading",
-        "note": "Read at 4ab7e58."
+        "verdict": "fixed",
+        "method": "Windows host",
+        "note": "moderators_can_remove_every_sent_message_kind_of_others passed in the full core suite on Windows (219 passed)."
       },
-      "notes": [],
+      "notes": [
+        {
+          "date": "2026-11-27",
+          "by": "Windows fix pass on the reopened findings (slop/project-review-ce2842)",
+          "note": "Fixed in 143ca45ddc30eb4a9840fd0d0fbc06e0f3af9e06. moderators_can_remove_every_sent_message_kind_of_others passed in the full core suite on Windows (219 passed)."
+        }
+      ],
       "updated": "2026-11-27"
     }
   ]
