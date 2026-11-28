@@ -18,9 +18,10 @@ import 'package:integration_test/integration_test.dart';
 /// The host runs the disposable homeserver (with `ip_range_denylist: []`) and
 /// tool/android_push_gateway.dart, forwards both ports with `adb reverse`, and
 /// installs tool/android/push_test_distributor, configured with the gateway's
-/// base URL. While the test runs, the host grants the notification
-/// permission once Bloat is installed and follows the gateway's `STEP` lines:
-/// `home` (press Home), then `tap` (tap the "New message" alert).
+/// base URL. Run the test through tool/android_integration_test.dart, which
+/// grants the notification permission once Bloat is installed. While it runs,
+/// the host follows the gateway's `STEP` lines: `home` (press Home), then
+/// `tap` (tap the "New message" alert).
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 

@@ -132,6 +132,31 @@ that Matrix gateways do not use: they forward the homeserver's notification
 unencrypted. Delivery depends on the distributor keeping its connection, so
 battery management that stops the distributor also stops notifications.
 
+## Running the integration tests
+
+Run the Android integration tests through
+`tool/android_integration_test.dart`, which runs `flutter test` in
+`apps/bloat` and grants the notification permission as soon as Bloat is
+installed:
+
+```sh
+fvm dart tool/android_integration_test.dart \
+  "$ANDROID_HOME/platform-tools/adb" emulator-5554 \
+  integration_test/android_chat_test.dart --flavor unifiedpush \
+  --dart-define=BLOAT_ANDROID_FIXTURE_PORT=<homeserver port>
+```
+
+On Android 13 and later notifications are a runtime permission. Declaring it
+in the manifest only lets Bloat ask, and `flutter test` installs the app
+afresh for each run without granting anything, so Bloat asks when an account
+with notifications on resumes. The system prompt then covers the app, which
+stops read receipts and hides the alerts the push test waits for.
+
+`android_chat_test.dart` signs in to the disposable homeserver whose port is
+forwarded with `adb reverse`, and also checks TLS against `example.com` and
+`self-signed.badssl.com`, so the device needs internet access.
+`android_services_test.dart` serves its own pages on the device.
+
 ### Testing UnifiedPush on the emulator
 
 `integration_test/android_push_test.dart` follows a notification from the
@@ -147,11 +172,9 @@ homeserver to a tapped alert. The host runs:
   and configured with
   `adb shell am broadcast -n dev.slopbot.bloat.pushtest/.DistributorReceiver -a dev.slopbot.bloat.pushtest.CONFIGURE --es base http://127.0.0.1:<gateway port>`.
 
-Forward both ports with `adb reverse`, then run the test with
-`--flavor unifiedpush` and the two ports as
-`BLOAT_ANDROID_FIXTURE_PORT` and `BLOAT_ANDROID_PUSH_GATEWAY_PORT`. Once
-Bloat is installed, grant the notification permission
-(`adb shell pm grant dev.slopbot.bloat android.permission.POST_NOTIFICATIONS`).
+Forward both ports with `adb reverse`, then run the test through
+`tool/android_integration_test.dart` with `--flavor unifiedpush` and the two
+ports as `BLOAT_ANDROID_FIXTURE_PORT` and `BLOAT_ANDROID_PUSH_GATEWAY_PORT`.
 The test asks the host for the two actions it cannot take itself through
 the gateway, which prints `STEP home` (press Home, since Bloat shows no alert
 in the foreground) and then `STEP tap` (tap the "New message" alert). Debug

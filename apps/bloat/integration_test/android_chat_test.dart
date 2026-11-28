@@ -14,6 +14,11 @@ import 'package:integration_test/integration_test.dart';
 /// Runs on an Android emulator or device against a disposable homeserver whose
 /// loopback port is forwarded with `adb reverse tcp:PORT tcp:PORT`. The
 /// accounts are created here, in RAM; the host removes the server afterwards.
+///
+/// Run it through tool/android_integration_test.dart, which grants the
+/// notification permission once Bloat is installed. On Android 13 and later
+/// Bloat otherwise asks for it when the restored account resumes, and the
+/// system prompt over the room stops the read receipt this test checks.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
