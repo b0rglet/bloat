@@ -249,6 +249,29 @@ void TestQuitSignals() {
   int status;
   assert(waitpid(child, &status, 0) == child);
   assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+
+  // A signal ignored at startup, as under nohup, is neither taken over nor
+  // given back its default action.
+  const pid_t ignoring = fork();
+  assert(ignoring >= 0);
+  if (ignoring == 0) {
+    signal(SIGHUP, SIG_IGN);
+    int requests = 0;
+    {
+      bloat::QuitSignals signals([&] { ++requests; });
+      kill(getpid(), SIGHUP);
+      const auto until = g_get_monotonic_time() + G_USEC_PER_SEC / 5;
+      while (g_get_monotonic_time() < until) {
+        g_main_context_iteration(nullptr, FALSE);
+        g_usleep(1000);
+      }
+    }
+    kill(getpid(), SIGHUP);
+    g_usleep(G_USEC_PER_SEC / 5);
+    _exit(requests == 0 ? 0 : 5);
+  }
+  assert(waitpid(ignoring, &status, 0) == ignoring);
+  assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
 std::vector<std::string>* printed = nullptr;

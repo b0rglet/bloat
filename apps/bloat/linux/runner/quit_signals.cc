@@ -8,12 +8,17 @@
 namespace bloat {
 
 QuitSignals::QuitSignals(std::function<void()> quit) : quit_(std::move(quit)) {
-  for (const int number : {SIGTERM, SIGINT, SIGHUP})
+  for (const int number : {SIGTERM, SIGINT, SIGHUP}) {
+    struct sigaction inherited {};
+    if (sigaction(number, nullptr, &inherited) == 0 && inherited.sa_handler == SIG_IGN)
+      continue;
     sources_.push_back(g_unix_signal_add(number, Received, this));
+  }
 }
 
 QuitSignals::~QuitSignals() {
-  // GLib restores the default action once a signal has no remaining source.
+  // GLib restores the default action once a signal has no remaining source;
+  // a signal that was ignored at startup was never taken over.
   for (const guint source : sources_) g_source_remove(source);
 }
 
