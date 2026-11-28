@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Desktop ABI v37; 64-bit only. See docs/native-ffi.md for the wire schema.
+/* Desktop ABI v38; 64-bit only. See docs/native-ffi.md for the wire schema.
  * Replies end with optional image attachment metadata. 216 takes room, target event,
  * and image revision and returns optional thumbnail bytes.
  * Room summaries end with an optional activity timestamp (u64 ms), optional room avatar key, and unread thread records.
@@ -20,7 +20,8 @@ extern "C" {
  * 208 opens a local archive (path, key, user, device) -> archive handle.
  * 80 streams live-account search (query, optional room, oldest first, optional thread root).
  * 209 streams archive search (query, optional room, oldest first); 210 requests its next page (u32).
- * 217 registers or removes a mobile pusher (app ID, push key, scope, optional gateway).
+ * 217 registers or removes a mobile pusher (app ID, push key, scope, optional gateway,
+ * device name, default_payload JSON object).
  * 218 reads an optional failed send for a room; 222 streams local device verification state.
  * 219 reads a room's sticker catalog (room) -> packs and readable notices; 220 fetches a
  * sticker preview offered by that catalog (room, media URI) -> optional bytes; 221 sends a
