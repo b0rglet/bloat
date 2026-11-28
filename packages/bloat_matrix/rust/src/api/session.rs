@@ -45,6 +45,8 @@ mod room_notifications_tests;
 #[cfg(test)]
 mod shutdown_tests;
 #[cfg(test)]
+mod sticker_thumbnail_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod timeline_cache_measurement;
@@ -116,6 +118,16 @@ pub(super) fn session_token_is_invalid(error: &matrix_sdk::Error) -> bool {
     // credentials is terminal; failed transport, denied requests and malformed
     // replies still require retrying without deleting the saved account.
     matches!(error, matrix_sdk::Error::Http(error) if invalid_http(error))
+}
+
+/// A user whose power level allows redacting other people's events may remove
+/// any sent message the sender could remove, stickers and attachments included.
+fn allow_moderator_removal(messages: &mut [TimelineMessage]) {
+    for message in messages {
+        if message.event_id.is_some() && super::presentation::removable_kind(&message.kind) {
+            message.can_redact = true;
+        }
+    }
 }
 
 impl ChatSession {
@@ -401,13 +413,7 @@ impl ChatSession {
                 .ok()
                 .is_some_and(|levels| levels.user_can_redact_event_of_other(room.own_user_id()))
             {
-                for message in &mut messages {
-                    if message.event_id.is_some()
-                        && matches!(message.kind, MessageKind::Text | MessageKind::Poll)
-                    {
-                        message.can_redact = true;
-                    }
-                }
+                allow_moderator_removal(&mut messages);
             }
             // Reuse one SDK push context for this bounded window. Counts and
             // read projections must respect mute/push rules for encrypted text.

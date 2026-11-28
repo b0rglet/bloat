@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -13,27 +14,50 @@ import 'package:integration_test/integration_test.dart';
 // the test types paths into dialogs that it opens itself.
 const _deadline = Duration(seconds: 30);
 
+/// Runs xdotool and kills it at the deadline: an abandoned `--sync` command
+/// would otherwise keep waiting until the test display goes away.
+Future<ProcessResult> _run(List<String> arguments) async {
+  final process = await Process.start('xdotool', arguments);
+  final out = process.stdout.transform(utf8.decoder).join(),
+      err = process.stderr.transform(utf8.decoder).join();
+  final int code;
+  try {
+    code = await process.exitCode.timeout(_deadline);
+  } on TimeoutException {
+    process.kill(ProcessSignal.sigkill);
+    await process.exitCode;
+    await Future.wait([out, err]);
+    throw StateError('xdotool ${arguments.first} did not finish in time.');
+  }
+  return ProcessResult(process.pid, code, await out, await err);
+}
+
 Future<void> _xdotool(List<String> arguments) async {
-  final result = await Process.run('xdotool', arguments).timeout(_deadline);
+  final result = await _run(arguments);
   if (result.exitCode != 0) {
     throw StateError('xdotool ${arguments.first} failed: ${result.stderr}');
   }
 }
 
-/// Waits for the dialog titled [title], then types [path] into it.
-Future<void> _answer(String title, String path, {required bool save}) async {
-  final search = await Process.run('xdotool', [
+/// Waits for the visible dialog titled [title] and activates it.
+Future<void> _activate(String title) async {
+  final search = await _run([
     'search',
     '--sync',
     '--onlyvisible',
     '--name',
     '^$title\$',
-  ]).timeout(_deadline);
+  ]);
   final window = (search.stdout as String).trim().split('\n').first;
   if (search.exitCode != 0 || window.isEmpty) {
     throw StateError('The "$title" dialog did not appear.');
   }
   await _xdotool(['windowactivate', '--sync', window]);
+}
+
+/// Waits for the dialog titled [title], then types [path] into it.
+Future<void> _answer(String title, String path, {required bool save}) async {
+  await _activate(title);
   await Future<void>.delayed(const Duration(milliseconds: 300));
   // The open dialog takes a location from Ctrl+L; the save dialog's name field
   // accepts a full path.
@@ -44,15 +68,7 @@ Future<void> _answer(String title, String path, {required bool save}) async {
 }
 
 Future<void> _cancel(String title) async {
-  final search = await Process.run('xdotool', [
-    'search',
-    '--sync',
-    '--onlyvisible',
-    '--name',
-    '^$title\$',
-  ]).timeout(_deadline);
-  final window = (search.stdout as String).trim().split('\n').first;
-  await _xdotool(['windowactivate', '--sync', window]);
+  await _activate(title);
   await _xdotool(['key', 'Escape']);
 }
 

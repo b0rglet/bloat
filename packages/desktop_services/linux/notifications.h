@@ -31,6 +31,11 @@ class LinuxNotifications {
   // The standard session bus defaults to 128 pending replies per connection.
   // Keep room for cleanup and other GTK services while bounding retained IDs.
   static constexpr std::size_t kPhysicalLimit = 64;
+  // A title or body over kTextLimit UTF-8 bytes, such as a long room or display
+  // name, is shortened at a character boundary with an ellipsis; one over
+  // kInputLimit is invalid input.
+  static constexpr std::size_t kTextLimit = 8192;
+  static constexpr std::size_t kInputLimit = 1024 * 1024;
   using Done = std::function<void(LinuxNotificationError)>;
   using BoolReply = std::function<void(LinuxNotificationError, bool)>;
   using RevisionReply = std::function<void(LinuxNotificationError, std::uint64_t)>;

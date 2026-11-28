@@ -190,7 +190,10 @@ Keep the entire bundle: the `bloat` executable needs its adjacent `data/` and
 building does not install them into the desktop's search paths. The executable
 under `intermediates_do_not_run` is not a distributable app.
 
-Use `dart tool/package_linux.dart` on the target Linux architecture to audit and package the bundle. The package includes per-user install and uninstall scripts.
+On the target Linux architecture, run
+`dart tool/package_linux.dart --bundle <bundle> --arch x86_64|arm64 --output <directory>`
+to audit and package the bundle. The package includes per-user install and
+uninstall scripts.
 The native hook still verifies the Matrix library during the build. Runtime
 requires the desktop libraries/display, a session bus and a working Secret
 Service/keyring; notifications also depend on the desktop's notification daemon.

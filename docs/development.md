@@ -176,8 +176,10 @@ conversation changes: its global entry shows all conversations, and each Space
 filters rooms through its own account. Appearance, timestamp format and column
 widths are shared app preferences; notification preferences and Matrix room mutes
 are account-specific.
-The quick switcher spans accounts, and cached message search offers explicit
-account scopes, including all accounts.
+The quick switcher spans accounts and lists rooms whose names match before
+rooms whose ID matches; an ID matches from four characters of its localpart or
+a leading `!`. Cached message search offers explicit account scopes, including
+all accounts.
 
 The app's [account registry](../apps/bloat/lib/platform/account_registry.dart)
 keeps account records and a protected journal for interrupted catalog changes.
@@ -401,6 +403,9 @@ loopback server identity, a native TLS listener and an explicit peer host allowl
 certificate validation stays enabled. Setup checks the patch SHA-256 and records
 it with the upstream source and binary hashes. This modifies only the disposable
 homeserver build and does not change OS trust or Bloat's native library.
+
+These commands need macOS or Linux; the homeserver and Matrix fixture tools
+refuse Windows.
 
 ```sh
 flutter pub get
@@ -690,7 +695,9 @@ Messages support SDK-generated Markdown and a bounded set of incoming HTML
 formatting, including lists, code blocks and click-to-reveal spoilers. The app
 renders native selectable spans; it never executes HTML, applies remote CSS or
 loads remote images from formatted message bodies. Web links open explicitly in
-the system browser; Matrix links retain in-app routing. The composer provides
+the system browser; Matrix links retain in-app routing. A named link shows its
+destination after a label that does not already name it: the host for a web
+link, the room alias or ID for a Matrix link. The composer provides
 Markdown insertion controls. Message content stays on solid surfaces.
 
 Fenced code uses syntax colours, a language picker, horizontal scrolling and a
@@ -911,7 +918,10 @@ and drafts exist only in memory.
   PKCE/state validation, or legacy SSO when offered. The callback is restricted to
   `dev.slopbot.bloat:/auth/callback`. No browser tokens are logged. OAuth client
   registration metadata has no invented public homepage; servers requiring a
-  registered client ID can use the advanced login field. Historical
+  registered client ID can use the advanced login field. The session is
+  private by default (`prefersEphemeralWebBrowserSession`), so the identity
+  provider cannot silently reuse the browser's last user; the advanced
+  settings can turn that off. Historical
   Keycloak/Synapse checks covered login, cancellation, rotation and expired-token
   restore; delegated MAS and native-host results are also historical. The
   Dart/Tuwunel replacements need separate validation, including Bloat's login UI.
@@ -1108,7 +1118,7 @@ Additional suites have separate entry points and host requirements.
 
 | Check | Host and entry point |
 | --- | --- |
-| Installer transactions | Windows, `dart tool/test_windows_install.dart` |
+| Installer transactions | Windows PowerShell 5.1, run by `dart tool/validate_windows.dart` or `dart tool/test_windows_install.dart`; macOS or Linux with `pwsh` runs the same command, which is not equivalent (see the [Windows guide](windows-support.md#source-only-build-and-local-checks)) |
 | Encrypted roundtrip, restart and read receipts | macOS or Linux, `bash tool/test_matrix.sh core` |
 | Media queue recovery after a storage write failure | macOS or Linux with `sqlite3`, `dart tool/test_matrix_enqueue_failure.dart` |
 | Linux desktop and locked credential store | Linux desktop session, follow the [Linux acceptance instructions](linux-support.md) |
@@ -1329,7 +1339,10 @@ under ignored `.tools/local-matrix/bloat-server/` and
 credential namespace remain untouched. Client credentials have no plaintext
 fallback. Server-owned signing keys and database files remain in the private
 Tuwunel server directory. Restart reuses existing identities and
-refuses to overwrite an identity whose private keys are unavailable.
+refuses to overwrite an identity whose private keys are unavailable. On Linux,
+`serve`, `password` and `recovery-key` stop with an error when the Secret
+Service is locked or unavailable, including after a dismissed unlock prompt; a
+credential is created only when a search confirms that none is stored.
 
 Disposable Tuwunel fixtures set `client_sync_timeout_min = 0` to honor the core
 test's requested 50 ms sync wait and `bundle_edit_relations = true` so historical

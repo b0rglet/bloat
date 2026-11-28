@@ -470,6 +470,13 @@ impl Read for ChannelReader {
     }
 }
 
+/// Saved attachments are streamed to disk, but never beyond 4 GiB.
+const MAX_SAVE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+fn too_large_to_save() -> CoreError {
+    CoreError::invalid("Attachments larger than 4 GiB cannot be saved.")
+}
+
 async fn download_into(
     transfer: &AttachmentTransfer,
     source: MediaRequestParameters,
@@ -510,6 +517,14 @@ async fn download_into(
         .response(client, url, authenticated)
         .await
         .map_err(transfer_error)?;
+    // A declared length over the limit is refused before anything is read
+    // or staged; an undeclared or understated length is bounded below.
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_SAVE_BYTES)
+    {
+        return Err(too_large_to_save());
+    }
     let (input_tx, input_rx) = mpsc::channel(2);
     let (output_tx, mut output_rx) = mpsc::channel::<io::Result<Vec<u8>>>(2);
     let producer = tokio::spawn(async move {
@@ -582,10 +597,8 @@ async fn download_into(
             )
         })?;
         let length = chunk.len() as u64;
-        if offset.saturating_add(length) > 4 * 1024 * 1024 * 1024 {
-            return Err(CoreError::invalid(
-                "Attachments larger than 4 GiB cannot be saved.",
-            ));
+        if offset.saturating_add(length) > MAX_SAVE_BYTES {
+            return Err(too_large_to_save());
         }
         transfer
             .client

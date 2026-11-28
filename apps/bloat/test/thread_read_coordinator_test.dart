@@ -232,6 +232,9 @@ void main() {
         () => main.reads.locallyViewed(backend.current.id, r'$origin'),
       );
       expect(main.reads.locallyViewed(backend.current.id, r'$origin'), isTrue);
+      // A misdirected room receipt would only be sent once the read timer
+      // fires after the view; check again well past it.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
       expect(backend.threadCalls.length, 1);
       expect(backend.view.threadCalls, isEmpty);
       expect(backend.calls, isEmpty);

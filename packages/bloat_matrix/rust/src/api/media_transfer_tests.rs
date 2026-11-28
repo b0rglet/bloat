@@ -15,6 +15,11 @@ struct Server {
 }
 impl Server {
     fn new(body: Vec<u8>) -> Self {
+        Self::declaring(None, body)
+    }
+    /// Serves `body` for every download, declaring `length` as its
+    /// Content-Length instead of its real size when given.
+    fn declaring(length: Option<u64>, body: Vec<u8>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -51,7 +56,7 @@ impl Server {
                     if write!(
                         socket,
                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        body.len()
+                        length.unwrap_or(body.len() as u64)
                     )
                     .is_ok()
                     {
@@ -213,6 +218,38 @@ async fn corrupted_encrypted_download_never_becomes_a_readable_transfer() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_download_declaring_more_than_the_limit_is_refused_before_staging() {
+    let server = Server::declaring(Some(MAX_SAVE_BYTES + 1), vec![0x2a; 1024]);
+    let directory = tempfile::tempdir().unwrap();
+    let client = server.client(directory.path()).await;
+    let request = client.media().begin_chunked_media(None).await.unwrap();
+    let transfer = AttachmentTransfer::new(
+        client.clone(),
+        request.clone(),
+        CancellationToken::new(),
+        0,
+        None,
+        false,
+    );
+    let source = MediaRequestParameters {
+        source: MediaSource::Plain(OwnedMxcUri::from("mxc://localhost/huge")),
+        format: MediaFormat::File,
+    };
+    let error = download_into(&transfer, source).await.unwrap_err();
+    assert_eq!(error.message, too_large_to_save().message);
+    // Nothing was staged for the refused download.
+    assert!(
+        client
+            .media()
+            .chunked_media_size(&request)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    transfer.cancel().await;
 }
 
 #[test]

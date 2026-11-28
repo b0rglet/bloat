@@ -10,26 +10,8 @@ import '../../core/matrix_links.dart';
 import '../../core/member_directory.dart';
 import '../../core/models.dart' show concealedPreview;
 import '../../platform/external_links.dart';
+import 'markup_budget.dart';
 import 'message_code_block.dart';
-
-bool _withinMarkupBudget(String html) {
-  if (html.length > 64000) return false;
-  var total = 0, structural = 0;
-  for (var i = html.indexOf('<'); i >= 0; i = html.indexOf('<', i + 1)) {
-    if (++total > 2048) return false;
-    if (!const [
-          '<br>',
-          '<br/>',
-          '<br />',
-          '<li>',
-          '</li>',
-        ].any((tag) => html.startsWith(tag, i)) &&
-        ++structural > 128) {
-      return false;
-    }
-  }
-  return true;
-}
 
 /// Native selectable spans, never a web view. HTML contributes only formatting;
 /// no CSS, remote images, scripts or embedded media are loaded or executed.
@@ -199,10 +181,25 @@ class _MessageTextState extends State<MessageText> {
     // A fragment belongs to the reader's browser. Only the document URL
     // should be sent to the homeserver when the reader requests a preview.
     if (!matrix && web != null) _previewTarget ??= web.removeFragment();
-    // A named HTML link cannot conceal its host behind a trusted label.
-    final shown = !matrix && label != target && label != web!.host
-        ? '$label (${web.host})'
-        : label;
+    // A named HTML link cannot conceal its host behind a trusted label, nor a
+    // Matrix link the room it opens: a label such as #support:example.org
+    // could otherwise lead to any other room. A Matrix link whose room is not
+    // recognized here shows the link itself.
+    final String shown;
+    if (matrix) {
+      final destination = matrixLinkRoom(permalink) ?? permalink;
+      final caption = label.trim();
+      shown =
+          caption == destination ||
+              caption == target ||
+              matrixPermalink(caption) == permalink
+          ? label
+          : '$label ($destination)';
+    } else {
+      shown = label != target && label != web!.host
+          ? '$label (${web.host})'
+          : label;
+    }
     return TextSpan(
       text: shown,
       style: textStyle.copyWith(decoration: TextDecoration.underline),
@@ -438,7 +435,7 @@ class _MessageTextState extends State<MessageText> {
     final markup = widget.formattedBody;
     List<InlineSpan> fallback() =>
         _plain(_withoutForwardSeparator(concealedPreview(widget.body, markup)));
-    if (markup == null || !_withinMarkupBudget(markup)) {
+    if (markup == null || !withinMarkupBudget(markup)) {
       return _spans = fallback();
     }
     final spans = <InlineSpan>[];

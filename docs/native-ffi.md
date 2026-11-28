@@ -183,7 +183,11 @@ owner; disposing an owner also cancels its outstanding jobs.
 with another joined-room member. It uses the same verification handle and
 stream as self-device verification, but requires the local account's verified
 identity and signing keys. Incoming offers carry opaque identifiers bound to
-the SDK request's sender, room and flow; acceptance rechecks their scope.
+the SDK request's sender, room and flow; acceptance rechecks their scope. The
+inbox holds eight offers and keeps one place for the user's own devices. When
+it is full, a request from a direct-message room with its sender displaces the
+oldest offer from a shared group room that the user is not accepting, which is
+cancelled; other requests are declined.
 Other-user completion requires SDK identity trust, not just matching device
 codes. These account operations are unavailable on timeline-only handles.
 The [user-verification validation record](benchmarks/user-verification-macos-arm64-20261111.json)
@@ -380,8 +384,12 @@ ABI 36 combines the thread-scoped search and failed-send lookup from ABI 34
 with the sticker operations from ABI 35. Operation 80 takes an optional thread
 root after the order flag. A scoped search requires a room and includes both
 the root and its replies. The current encrypted v5 search index rebuilds from retained SDK events.
-Under the writer lock, startup removes superseded v3/v4 and damaged index
-directories. SQLite records pending work for the current index separately
+Startup retires superseded v3/v4 and damaged index directories, holding each
+directory's writer lock across the rename. Windows refuses to rename a
+directory with an open file inside, so there the lock is released just
+before the rename. A directory that another writer still uses is left for a
+later start and logged; cleanup never stops the current index from opening.
+SQLite records pending work for the current index separately
 from older releases so one consumer cannot acknowledge another’s work.
 
 Operation 218 takes a joined room ID on the account session and returns an
@@ -404,7 +412,14 @@ size and count, and is cached for ten minutes. Each pack has an opaque ID, a
 name and stickers with a key, description and plain `mxc://` URI. Widget
 sticker keys derive from the media URI and label and survive pack reordering.
 Operation 219 also indexes the preview URIs for that room. Operation 220 checks
-this index before fetching a thumbnail. Each timeline view retains up to two
+this index before fetching a thumbnail. When the thumbnail fails, it reads the
+original instead only if every pack entry offering that URI declares a nonzero
+size within the 1 MiB preview limit, through the SDK media cache and at most
+1 MiB whatever was declared. The sticker has no preview only when the
+homeserver refuses lastingly (a client error other than a timeout or rate
+limit, or an over-limit file) every request it was sent; a transport failure,
+server error, timeout or rate limit is a retryable network error instead, so
+the picker can ask again. Each timeline view retains up to two
 room indexes for ten minutes and shares a refresh across concurrent lookups.
 Reopening the picker refreshes the index. Operation 221 verifies the selected
 media URI and resolves the sticker again from its room, pack ID and key before

@@ -1486,3 +1486,27 @@ async fn wait_for_message(timeline: &Timeline, body: &str) -> TimelineMessage {
     }
     panic!("expected probe message was not present in the timeline");
 }
+
+#[test]
+fn moderators_can_remove_every_sent_message_kind_of_others() {
+    let kinds = [
+        MessageKind::Text,
+        MessageKind::Poll,
+        MessageKind::Sticker,
+        MessageKind::MissingKeys,
+        MessageKind::Unsupported,
+        MessageKind::Redacted,
+        MessageKind::Sticker,
+    ];
+    let mut messages = crate::api::benchmark::timeline(kinds.len() as u32, 0, 1).messages;
+    for (message, kind) in messages.iter_mut().zip(kinds) {
+        message.kind = kind;
+        message.is_own = false;
+        message.can_redact = false;
+    }
+    // A row without an event ID has nothing to redact yet.
+    messages[6].event_id = None;
+    allow_moderator_removal(&mut messages);
+    let allowed: Vec<_> = messages.iter().map(|m| m.can_redact).collect();
+    assert_eq!(allowed, [true, true, true, false, false, false, false]);
+}

@@ -1,7 +1,7 @@
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,132 @@
 +# Private source-bound media cache patch
 +
 +Snapshot: matrix-sdk-sqlite 0.19.1, published crates.io archive SHA-256
@@ -57,6 +57,14 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +Missing derived index data is rebuilt from retained SDK events. Source keys,
 +message text, IDs and timestamps never enter a plaintext search database.
 +
++Migration 021 queues a relation's target only when the relation belongs to the
++target's own room, and corrects existing entries, so a relation sent in another
++room cannot remove its target from search and exports. Catch-up applies the
++deletion of an event that is gone even when its room is not loaded, which
++covers forgotten rooms. A bounded merge policy rewrites a segment of at most
++64 MiB on its own once more than a quarter of its documents are deleted, so
++deleted messages are compacted out of large segments.
++
 +Effective-message projection validates replacements and chooses raw timestamp /
 +event-ID order. Relation rows are processed incrementally; a redacted direct
 +copy overrides a stale bundled replacement even after losing its relation.
@@ -65,9 +73,11 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +body/authenticity changes from unchanged ciphertext rewrites and timeline
 +relinking; the adapter invalidates open search views for those changes.
 +
-+The SDK keeps any event as raw JSON, but both the semantic digest and the SDK's
-+own reader of stored events build a serde_json value, which fails for JSON
-+nested deeper than 128 levels or holding a number outside f64. Any room member
++The SDK keeps any event as raw JSON, but the semantic digest and derived
++documents such as the search index build a serde_json value, which fails for
++JSON nested deeper than 128 levels or holding a number outside f64. (The SDK's
++own reader of stored events keeps the event raw since the matrix-sdk-common
++patch.) Any room member
 +can send such an event, also inside an encrypted payload. The store therefore
 +checks that each event it writes can be read back, with headroom for derived
 +documents such as the search index that nest it deeper. One that cannot is stored
@@ -78,7 +88,10 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +the event cache answers by clearing the room. Focused-history retention treats
 +an `unsigned` object it cannot read as not redacted. Regressions store such
 +events through the sync and focused-history paths, read them back and index
-+their neighbours. Rows written by an earlier build are not rewritten.
++their neighbours. Rows written by an earlier build are not rewritten: search
++catch-up indexes a readable copy of such a row instead of stopping its batch,
++and a regression stores one as an earlier build did and checks that it and the
++event behind it are found.
 +
 +SDK-created persistent event caches retain encrypted event content when resetting
 +all timeline links after ignored-user changes or missed broadcasts. Explicit
@@ -112,7 +125,8 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +retires superseded and damaged directories after taking their writer locks.
 +On Windows, which refuses to rename a directory while a file inside it is open,
 +the lock is released just before the rename, and a directory another writer
-+still uses is left for a later open. Cleanup is best effort, so a directory that
++still uses is left for a later open; that is logged with the OS error code,
++because access-denied also covers a permission that never allows the rename. Cleanup is best effort, so a directory that
 +cannot be retired never stops the current index from opening. A segment that
 +fails to open in the writer or reader is treated like damaged metadata, and the
 +index is retired and rebuilt from retained events.
@@ -3663,7 +3677,7 @@ diff -ruN a/src/event_cache_store/receipt_projection.rs b/src/event_cache_store/
 diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 --- a/src/event_cache_store/search.rs
 +++ b/src/event_cache_store/search.rs
-@@ -0,0 +1,1321 @@
+@@ -0,0 +1,1445 @@
 +//! Durable local search. SQLite transactions record opaque dirty keys; an
 +//! authenticated encrypted Tantivy index acknowledges them only after commit.
 +//! Thus interrupted indexing resumes, including events stored only in threads
@@ -3884,7 +3898,16 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +        drop(directory);
 +        match std::fs::rename(path, &retired) {
 +            Ok(()) => {}
-+            Err(error) if directory_in_use(&error) => return Ok(false),
++            Err(error) if directory_in_use(&error) => {
++                // ERROR_ACCESS_DENIED also covers a permission that never
++                // allows the rename; record the code so such a copy can be
++                // told apart from one that is only open for now.
++                tracing::warn!(
++                    code = error.raw_os_error(),
++                    "Could not rename a local search index directory; leaving it for a later attempt"
++                );
++                return Ok(false);
++            }
 +            Err(error) => return Err(index_error(error)),
 +        }
 +    }
@@ -3900,6 +3923,15 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +        tracing::warn!(kind = ?error.kind(), "Could not remove a retired local search index yet");
 +    }
 +    Ok(true)
++}
++
++/// Retires the damaged current index. Search keeps failing with the original
++/// error while another writer still holds it, so record why it stays.
++fn retire_damaged_index(path: &Path) -> Result<()> {
++    if !retire_index(path)? {
++        tracing::warn!("A damaged local search index is still in use; it will be rebuilt later");
++    }
++    Ok(())
 +}
 +
 +// Best effort: an obsolete or damaged copy that cannot be removed now is
@@ -3921,11 +3953,17 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +                ) && !suffix.is_empty()
 +                    && suffix.bytes().all(|b| b.is_ascii_digit())
 +            });
-+        if (obsolete || damaged)
-+            && entry.file_type().map_err(index_error)?.is_dir()
-+            && let Err(error) = retire_index(&entry.path())
-+        {
-+            tracing::warn!(?error, "Could not retire an obsolete local search index");
++        if (obsolete || damaged) && entry.file_type().map_err(index_error)?.is_dir() {
++            match retire_index(&entry.path()) {
++                Ok(true) => {}
++                Ok(false) => tracing::info!(
++                    index = name,
++                    "An obsolete local search index is still in use; retiring it later"
++                ),
++                Err(error) => {
++                    tracing::warn!(?error, "Could not retire an obsolete local search index");
++                }
++            }
 +        }
 +    }
 +    Ok(())
@@ -4194,7 +4232,7 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +                        if damaged_index(&error) {
 +                            // Detach the derived index atomically. An interruption must not
 +                            // leave half an old index looking like a reusable current index.
-+                            retire_index(&path)?;
++                            retire_damaged_index(&path)?;
 +                        }
 +                        return Err(index_error(error));
 +                    }
@@ -4220,7 +4258,7 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +                        // dropped; release the index before retiring it.
 +                        drop(index);
 +                        if damaged_index(&error) {
-+                            retire_index(&path)?;
++                            retire_damaged_index(&path)?;
 +                        }
 +                        return Err(index_error(error));
 +                    }
@@ -4642,6 +4680,90 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +    }
 +
 +    #[async_test]
++    async fn test_catch_up_indexes_a_readable_copy_of_an_unreadable_legacy_row() {
++        use crate::utils::EncryptableStore;
++        use serde_json::json;
++        let root = tempfile::tempdir().unwrap();
++        let store = SqliteEventCacheStore::open(root.path(), Some("synthetic-search-index-key"))
++            .await
++            .unwrap();
++        let room = room_id!("!legacy:test");
++        // `unsigned` can bundle another event. Nested this deep, the SDK
++        // cannot read the stored event back as a JSON value.
++        let mut nested = json!("deep");
++        for _ in 0..124 {
++            nested = json!([nested]);
++        }
++        let event = |id: &str, body: &str, unsigned: serde_json::Value| {
++            TimelineEvent::from_plaintext(
++                ruma::serde::Raw::new(&json!({
++                    "type": "m.room.message", "event_id": id, "sender": "@peer:test",
++                    "origin_server_ts": 1, "unsigned": unsigned,
++                    "content": {"msgtype": "m.text", "body": body}
++                }))
++                .unwrap()
++                .cast_unchecked(),
++            )
++        };
++        let legacy = event("$legacy", "legacy message", json!({"nested": nested}));
++        let unreadable = serde_json::to_vec(&legacy).unwrap();
++        assert!(!can_be_read_back(&unreadable));
++        store.save_event(room, legacy).await.unwrap();
++        store
++            .save_event(room, event("$after", "neighbour message", json!({})))
++            .await
++            .unwrap();
++        // An earlier build stored the event as received, not the readable copy
++        // that save_event stores now.
++        let encryption = store.encryption.clone();
++        store
++            .write()
++            .await
++            .unwrap()
++            .with_transaction(move |txn| -> Result<()> {
++                let rows = txn
++                    .prepare("SELECT event_id, content FROM events")?
++                    .query_map([], |row| {
++                        Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
++                    })?
++                    .collect::<rusqlite::Result<Vec<_>>>()?;
++                let mut replaced = 0;
++                for (row, content) in rows {
++                    let stored = encryption.decode_event(&content)?;
++                    if stored.event_id().is_some_and(|id| id == "$legacy") {
++                        let original = encryption.encode_value(unreadable.clone())?;
++                        txn.execute(
++                            "UPDATE events SET content = ? WHERE event_id = ?",
++                            params![original, row],
++                        )?;
++                        // A load of the row still decodes it.
++                        encryption.decode_event(&original)?;
++                        replaced += 1;
++                    }
++                }
++                assert_eq!(replaced, 1);
++                Ok(())
++            })
++            .await
++            .unwrap();
++        // Catch-up neither stops at the row nor leaves it unacknowledged: it
++        // indexes a readable copy, and the event behind it as well.
++        let index = store.local_search_index(vec![room.to_owned()]);
++        while index.catch_up_batch().await.unwrap().pending_events != 0 {}
++        for (query, id) in [("legacy", "$legacy"), ("neighbour", "$after")] {
++            let page = index
++                .snapshot_newest(vec![room.to_owned()], query.into())
++                .await
++                .unwrap()
++                .next_page(10)
++                .unwrap();
++            assert_eq!(page.messages.len(), 1, "{query}");
++            assert_eq!(page.messages[0].event.event_id().unwrap().as_str(), id);
++            assert!(can_be_read_back(&serde_json::to_vec(&page.messages[0].event).unwrap()));
++        }
++    }
++
++    #[async_test]
 +    async fn test_search_prefix_unicode_and_large_sender_exclusion() {
 +        let root = tempfile::tempdir().unwrap();
 +        let store = SqliteEventCacheStore::open(root.path(), Some("synthetic-search-index-key"))
@@ -4954,6 +5076,22 @@ diff -ruN a/src/event_cache_store/search.rs b/src/event_cache_store/search.rs
 +        cleanup_obsolete_indexes(account.path()).unwrap();
 +        assert!(!older.exists() && !damaged.exists());
 +        assert!(other.is_dir() && future.is_dir());
++    }
++
++    // An account upgraded from the v4 index opens search, and the old
++    // directory is retired (on Windows this failed and search never opened).
++    #[tokio::test]
++    async fn local_search_opens_and_retires_an_older_index() {
++        let account = tempfile::tempdir().unwrap();
++        let older = account.path().join("local-message-search-v4");
++        std::fs::create_dir(&older).unwrap();
++        std::fs::write(older.join("meta.json"), b"{}").unwrap();
++        let store = SqliteEventCacheStore::open(account.path(), Some("search secret"))
++            .await
++            .unwrap();
++        store.local_search_index(Vec::new()).catch_up_batch().await.unwrap();
++        assert!(!older.exists());
++        assert!(account.path().join("local-message-search-v5").is_dir());
 +    }
 +
 +    // Windows refuses to rename a directory while a file inside it is open.

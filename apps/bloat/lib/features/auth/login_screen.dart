@@ -56,7 +56,12 @@ class _LoginScreenState extends State<LoginScreen> {
   BrowserLoginAttempt? _browser;
   bool _busy = false;
   bool _obscure = true;
-  bool _showBrowserSettings = false, _privateBrowser = false;
+  bool _showBrowserSettings = false;
+  // On Apple platforms browser sign-in uses a private session by default, so
+  // the identity provider cannot silently reuse whoever signed in last.
+  late bool _privateBrowser =
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.iOS;
   String? _error;
 
   bool get _nativeLogin =>

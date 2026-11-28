@@ -139,7 +139,8 @@ final class DesktopFilesNative {
         guard let output = output else {
           result(FlutterError(code: "failed", message: "Clipboard image exceeds the image limits or could not be decoded.", details: nil)); return
         }
-        result([["name": "Clipboard image.png", "mime": "image/png", "id": id, "size": output.count]])
+        result([["name": "Clipboard image.png", "mime": "image/png", "id": id, "size": output.count,
+                 "clipboardImage": true]])
       }
     }
   }

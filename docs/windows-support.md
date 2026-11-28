@@ -1,7 +1,7 @@
 # Windows support
 
 Both **Windows 11 x86_64 and ARM64** are native targets. The implementation is
-merged into `master`. On Windows x64 the automated validator, its ten native
+merged into `master`. On Windows x64 the automated validator, its native
 fixtures and a synthetic toast activation have passed; the
 [November 21](windows-review-20261121.md#follow-up-from-the-windows-host) and
 [November 22](windows-review-20261122.md#windows-tooling-verification-on-x86-64)
@@ -161,7 +161,10 @@ or shortcut. Without registration they have no toasts and no browser sign-in;
 File selection allows four files at a time. Ordinary files are held by opaque
 native handles and read in bounded chunks, without a fixed total attachment-size
 limit. PNG/DIB clipboard images retain their dimensions within the clipboard
-decode/buffer safety bounds. File reads, image encoding and dialogs run on a worker with
+decode/buffer safety bounds. A paste marks the entries made from that image
+data with `clipboardImage: true`; files copied in Explorer (a file list) or
+supplied by a virtual-file provider carry no such mark. File reads, image
+encoding and dialogs run on a worker with
 its own COM apartment. Drops capture the opaque context and epoch at acceptance,
 so switching conversations cannot retarget a pending result. Ordinary paths and
 image bytes are captured before a producer returns. Virtual-file producers with
@@ -191,9 +194,12 @@ and nothing removes it later.
 A saved file is marked as downloaded from the Internet zone (a
 `Zone.Identifier` stream holding only `ZoneId=3`), as a browser download is, so
 SmartScreen, Protected View and macro blocking apply when it is opened. The
-mark is skipped on volumes without named streams and when the Windows policy
-"Do not preserve zone information in file attachments" is enabled; on a volume
-with named streams, a mark that cannot be written fails the save. Replacing an
+mark is skipped on volumes that report no named streams and when the Windows
+policy "Do not preserve zone information in file attachments" is enabled. A
+volume that cannot report its capabilities is marked too, unless it rejects
+the stream's name as invalid or unsupported, as a volume without named streams
+does; then the save also proceeds unmarked. Anywhere else, a mark that cannot
+be written fails the save. Replacing an
 existing file keeps its permissions, creation time, supported attributes and any
 named streams other than its old download mark (another program's or a sync
 tool's data), which are copied onto the replacement; if one cannot be read, the
@@ -218,7 +224,8 @@ accepts an unverified fallback. WSL is needed to build, not to run the packaged
 application. An installed distribution can be selected through the package's
 `wsl_distribution` hook user define.
 
-Current reference hashes for both Windows architectures and macOS ARM64 live in
+Current reference hashes for all nine native targets (macOS, iOS, Linux and
+both Windows architectures) live in
 [dnix.lock](../packages/bloat_matrix/dnix.lock). After native source or toolchain
 changes, rebuild and independently verify every locked target using the
 [native build workflow](native-ffi.md#source-only-dnix).
@@ -345,6 +352,17 @@ in use, both stop and say so: free a drive letter or use a shorter checkout,
 such as `C:\src\bloat`. An interrupted run can leave its drive mapped; both
 print the letter, and `subst <letter>: /D` removes it. A directory
 junction does not help, because the build tools resolve it to the long path.
+
+The validator's native fixtures build in
+`.tools\windows-validation\<cpu>-<run>\native-tests`, and MSBuild's deepest
+file there sits about 167 characters inside the checkout. When that path would
+reach 260 characters, from a checkout of about 93 characters, the validator
+builds the fixtures through a temporary drive letter in the same way: only
+their build directory is reached through the letter, which is removed
+afterwards, also when the stage fails, and the report records it as
+`native_tests_drive`. That build directory is new for each run, so no build
+state needs removing. If every letter is in use, the stage fails before it
+builds, naming the limit.
 
 The complete local validation command, run from the repository root with the
 native Flutter SDK's Dart, is:
@@ -485,7 +503,7 @@ Visual Studio/SDK, CPU, application commit and artifact hashes.
 
 Part of this is already recorded for Windows x64, from the Windows branch
 before the desktop merge. All 18 stages of `tool/validate_windows.dart` passed,
-including the ten native fixtures, the independent WSL rebuild matching
+including the ten native fixtures it had then, the independent WSL rebuild matching
 `dnix.lock`, the installer tests, the Release build and the package audit, and
 a synthetic toast passed real COM activation, history, routing and cleanup. See
 the [November 21](windows-review-20261121.md#follow-up-from-the-windows-host)

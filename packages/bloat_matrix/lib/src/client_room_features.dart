@@ -177,7 +177,7 @@ extension RoomFeatures on ChatSession {
     WireWriter()
       ..string(room)
       ..string(user),
-    (r) => (name: r.string(), avatarKey: r.optional(r.string)),
+    readMemberProfile,
   );
   Future<Uint8List?> memberThumbnail(String room, String user, String avatar) =>
       _call(

@@ -312,9 +312,14 @@ NativeFile Png(StoreBytes source, bool dib) {
       static_cast<std::uint64_t>(width) * height > 64 * 1024 * 1024)
     throw FileFailure{"Clipboard image dimensions are too large."};
   auto bitmap = frame.as<IWICBitmapSource>();
+  const auto image = [](const char* name, StoreBytes bytes) {
+    NativeFile file{name, "image/png", std::move(bytes)};
+    file.clipboard_image = true;
+    return file;
+  };
   // Clipboard PNG data already contains the original pixels. Keep those bytes
   // intact; a pasted DIB is losslessly encoded at its original dimensions.
-  if (!dib) return {"Clipboard image.png", "image/png", std::move(source)};
+  if (!dib) return image("Clipboard image.png", std::move(source));
   winrt::com_ptr<IWICFormatConverter> converter;
   Check(factory->CreateFormatConverter(converter.put()));
   Check(converter->Initialize(bitmap.get(), GUID_WICPixelFormat32bppBGRA,
@@ -345,7 +350,7 @@ NativeFile Png(StoreBytes source, bool dib) {
   Check(output->Read(bytes.data(), static_cast<ULONG>(bytes.size()), &read));
   if (read != bytes.size())
     throw FileFailure{"Clipboard image could not be read."};
-  return {"clipboard.png", "image/png", std::move(bytes)};
+  return image("clipboard.png", std::move(bytes));
 }
 }  // namespace
 std::vector<NativeFile> ReadWindowsFileSelection(
@@ -909,12 +914,18 @@ bool DownloadMarksAllowed() {
 // or server. A filesystem without named streams cannot hold it; the save
 // proceeds there unmarked, as a browser's does. Such a filesystem can also
 // turn the stream's name into that of another file, so nothing is attempted
-// unless the volume reports named streams. A volume that reports them but
-// refuses the mark fails the save rather than publishing the file unmarked.
+// on a volume that reports it has no named streams. A volume that cannot say
+// is treated as one that has them, as OpenExport inspects it: the mark is
+// attempted there too, and if the volume rejects the stream's name as invalid
+// or unsupported, as one without named streams does, the save proceeds
+// unmarked. Otherwise a stream that cannot be opened or written fails the save
+// rather than publishing the file unmarked. A filesystem that cannot report
+// its capabilities and silently stores the stream's name as part of another
+// file's name would get a stray file; no such Windows filesystem is known.
 void MarkDownloaded(HANDLE stage, const std::wstring& staging,
                     const VolumeProbe& probe) {
   const auto volume = Volume(stage, probe);
-  if (!volume || !(*volume & FILE_NAMED_STREAMS)) return;
+  if (volume && !(*volume & FILE_NAMED_STREAMS)) return;
   static constexpr char kMark[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
   // The staging handle holds delete access to the whole file, so every other
   // open of it, including one of another stream, must share deletion.
@@ -922,6 +933,12 @@ void MarkDownloaded(HANDLE stage, const std::wstring& staging,
       (ExtendedPath(staging) + L":Zone.Identifier").c_str(), GENERIC_WRITE,
       FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
       FILE_ATTRIBUTE_NORMAL, nullptr)};
+  const DWORD open_error =
+      stream.value == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+  if (!volume && (open_error == ERROR_INVALID_NAME ||
+                  open_error == ERROR_INVALID_PARAMETER ||
+                  open_error == ERROR_NOT_SUPPORTED))
+    return;
   DWORD written = 0;
   if (stream.value == INVALID_HANDLE_VALUE ||
       !WriteFile(stream.value, kMark, sizeof(kMark) - 1, &written, nullptr) ||
@@ -1168,10 +1185,15 @@ std::wstring WindowsSaveName(std::wstring name) {
   if (name.empty()) return L"_";
   auto stem = name.substr(0, name.find(L'.'));
   while (!stem.empty() && stem.back() == L' ') stem.pop_back();
+  // Windows also counts 0 and the superscript digits 1, 2 and 3 (U+00B9,
+  // U+00B2, U+00B3) as port numbers, so those names are devices as well.
   static constexpr const wchar_t* kReserved[] = {
-      L"CON",  L"PRN",  L"AUX",  L"NUL",  L"COM1", L"COM2", L"COM3", L"COM4",
-      L"COM5", L"COM6", L"COM7", L"COM8", L"COM9", L"LPT1", L"LPT2", L"LPT3",
-      L"LPT4", L"LPT5", L"LPT6", L"LPT7", L"LPT8", L"LPT9"};
+      L"CON",       L"PRN",       L"AUX",       L"NUL",       L"COM0",
+      L"COM1",      L"COM2",      L"COM3",      L"COM4",      L"COM5",
+      L"COM6",      L"COM7",      L"COM8",      L"COM9",      L"COM\u00b9",
+      L"COM\u00b2", L"COM\u00b3", L"LPT0",      L"LPT1",      L"LPT2",
+      L"LPT3",      L"LPT4",      L"LPT5",      L"LPT6",      L"LPT7",
+      L"LPT8",      L"LPT9",      L"LPT\u00b9", L"LPT\u00b2", L"LPT\u00b3"};
   for (const auto* reserved : kReserved) {
     if (_wcsicmp(stem.c_str(), reserved) == 0) return L"_" + name;
   }

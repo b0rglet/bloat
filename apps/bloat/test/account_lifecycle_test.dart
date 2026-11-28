@@ -219,16 +219,6 @@ void main() {
           ),
         ),
       );
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        final advanced = findGlassTooltip('Advanced browser settings');
-        await tester.ensureVisible(advanced);
-        await tester.tap(advanced);
-        await tester.pumpAndSettle();
-        final setting = find.byType(BloatSwitchTile);
-        await tester.ensureVisible(setting);
-        await tester.tap(setting);
-        await tester.pumpAndSettle();
-      }
       await tester.ensureVisible(find.text('Continue in browser'));
       await tester.tap(find.text('Continue in browser'));
       await tester.pump();
@@ -241,9 +231,11 @@ void main() {
       attempt.exchanged.complete();
       await tester.pump();
       expect(attempt.writes, 1);
+      // Apple platforms use a private browser session unless it is turned off.
       expect(
         attempt.privateSession,
-        defaultTargetPlatform == TargetPlatform.iOS,
+        defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS,
       );
       expect(tester.widget<BloatTextButton>(cancel).onPressed, isNull);
       await attempt.cancel();
@@ -256,7 +248,44 @@ void main() {
     variant: TargetPlatformVariant({
       TargetPlatform.windows,
       TargetPlatform.iOS,
+      TargetPlatform.macOS,
     }),
+  );
+
+  genericTestWidgets(
+    'the private browser session can be turned off on Apple platforms',
+    (tester) async {
+      final attempt = GatedBrowserAttempt();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: LoginScreen(
+            signIn: ({
+              required homeserver,
+              required username,
+              required password,
+            }) async => LoginResult(),
+            browserAttempt: () => attempt,
+            onSignedIn: (_) {},
+          ),
+        ),
+      );
+      final advanced = findGlassTooltip('Advanced browser settings');
+      await tester.ensureVisible(advanced);
+      await tester.tap(advanced);
+      await tester.pumpAndSettle();
+      final setting = find.byType(BloatSwitchTile);
+      expect(tester.widget<BloatSwitchTile>(setting).value, isTrue);
+      await tester.ensureVisible(setting);
+      await tester.tap(setting);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Continue in browser'));
+      await tester.tap(find.text('Continue in browser'));
+      await tester.pump();
+      expect(attempt.privateSession, isFalse);
+      await attempt.cancel();
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.macOS}),
   );
 
   genericTestWidgets(

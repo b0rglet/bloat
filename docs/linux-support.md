@@ -14,7 +14,7 @@ hash is a build failure, never permission to use an unverified library.
 | Focus and window actions | The same plugin observes the primary GTK window. Focus/read exposure does not depend on notification permission. |
 | Delivery and click admission | `desktop_services/common/notification_gate.*`, shared with Windows. Matrix/account/read/mute/preview decisions stay in Bloat. |
 | Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. The window maps on Flutter's first frame, or after 10 seconds without one, so a renderer that never draws cannot hide the lease holder. |
-| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit until final cleanup commits. If a named export needs cleanup, the runner reserves the last 50 ms for it. The pinned Flutter Linux embedder runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself; the desktop's not-responding prompt then offers to force quit. |
+| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit until final cleanup commits. If a named export needs cleanup, the runner reserves the last 50 ms for it. SIGTERM, SIGINT and SIGHUP (a plain `kill`, a closed terminal, or a desktop or systemd stopping the session's processes) take the same checked quit instead of ending the process at once; a signal that Bloat was started with ignored, as `nohup` ignores SIGHUP and a shell ignores SIGINT for a background job, stays ignored. The runner registers with the GNOME session manager: before logout or shutdown it holds the session end while the checked quit runs, and a session end that skips that question (a forced logout) still takes the checked quit from GTK's shutdown, within the same deadline, unless the desktop closes the display first. The pinned Flutter Linux embedder runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself, and a termination signal waits for that thread just as a close does; the desktop's not-responding prompt then offers to force quit, and SIGKILL still ends the process. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
 | Settings and About | Panels inside the main window; Linux Bloat has one window. See [Settings and About](#settings-and-about). |
@@ -25,6 +25,11 @@ The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
 `~/.local/share/dev.slopbot.bloat`). `instance.lock` is held for the process
 lifetime; `notifications.ini` contains only the five notification toggles.
 Malformed or unsafe existing files are preserved and reported as errors.
+A refused start (the lease held by another desktop session, or a data
+directory with any group or other permission bits or another owner, for
+example after a restore with default modes) prints its reason on stderr and,
+when a display is available, also shows it in an error dialog, since a desktop
+launcher shows no terminal; Bloat then exits with status 1.
 Account credentials and encrypted Matrix stores retain their separate owners.
 
 ## Notification behavior
@@ -38,7 +43,10 @@ asks the bus to start it (`StartServiceByName`, bounded like other calls) and
 continues with the new daemon. After a failed start, a later request can retry
 once a one-second cooldown expires. An owner change clears the cooldown immediately. It handles daemon replacement, delayed replies, failed
 withdrawal/retry, account revocation, replacement cards and per-conversation focus
-suppression. Text is escaped when the server accepts markup. A card that may
+suppression. A title or body over 8192 UTF-8 bytes, such as a long room or
+display name, is shortened at a character boundary with an ellipsis rather than
+refused; one over 1 MiB is invalid input. Text is escaped when the server
+accepts markup. A card that may
 play a sound names `message-new-instant` from the sound theme
 (`sound-name`), which GNOME Shell requires before it plays anything; other
 cards set `suppress-sound`. Opaque routing
@@ -94,7 +102,9 @@ desktop settings are not offered for it.
 ## Files, clipboard and drops
 
 `desktop_services/linux/linux_files.*` implements the same file service as
-Windows. Requests run one at a time, in order; file I/O runs on GLib worker
+Windows. Dialogs, pastes and drops run one at a time, in order; source reads
+and export writes run one at a time in their own order, so a dialog left open
+does not pause an upload or a streamed save. File I/O runs on GLib worker
 threads and replies on the GTK thread.
 
 - **Attach** opens GTK's native file chooser (the desktop portal when GTK uses
@@ -105,7 +115,9 @@ threads and replies on the GTK thread.
   files may be open at once.
 - **Paste** takes files from `text/uri-list` or `x-special/gnome-copied-files`,
   then images: `image/png` as is, any other GdkPixbuf format converted to PNG
-  (`clipboard.png`). With neither, the composer pastes text as usual, and so it
+  (`clipboard.png`). Only these image entries are marked `clipboardImage`, so
+  the composer can tell copied image data from a copied file. With neither,
+  the composer pastes text as usual, and so it
   does for a URI list of only web links (`http`, `https`, `mailto`, `matrix`),
   as a browser's Copy Link offers. For those links, the composer prefers the offered
   text and otherwise inserts the URI list, one link per line. Scheme matching ignores case. Only local files can be attached: a file URI
@@ -126,7 +138,14 @@ threads and replies on the GTK thread.
   staging file behind. The original destination stays intact. Overwriting
   preserves the destination’s owner, group, permission bits and POSIX access
   ACL. If these cannot be preserved, the save fails. A file created after the
-  dialog is never replaced. Links and hard-linked destinations are refused.
+  dialog is never replaced: a new file is published with a no-replace rename
+  or a hard link, and on filesystems with neither (some FUSE and 9p mounts) by
+  reserving the name with an empty placeholder created with `O_EXCL` and
+  renaming the staged file over it. There, other programs can see the empty
+  placeholder until the rename, a crash in between can leave it behind, and a
+  file that another program puts in its place in the moment between the final
+  check and the rename would be replaced. Links and hard-linked destinations
+  are refused.
 
 Inline images use the same native save as other attachments.
 
@@ -238,7 +257,8 @@ dart tool/test_linux_native.dart --nix --report .tools/linux-native-reports
 This uses the repository-pinned GIO/GTK/D-Bus/CMake environment, starts isolated
 test session buses, and exercises the production notification backend, the
 shared delivery gate, the Secret Service record store and the runner's
-storage/lease/deadline code. Storage tests run a disposable
+storage/lease/deadline code, its termination-signal routing and its startup
+refusals. Storage tests run a disposable
 `gnome-keyring-daemon` on a private bus without service activation, including
 the legacy import and a locked keyring. It never posts to the user's
 notification daemon or reaches the user's keyring. On macOS the notification
@@ -270,16 +290,19 @@ It uses a private notification daemon and tests real GTK reveal on a fresh
 click, quiet duplicate/replayed actions and revoked-account rejection. It also
 pastes a link-only GTK clipboard through the channel: a request with
 `includeText` receives the links as text, and an ordinary paste receives no
-files. It fails
+files. A pasted PNG is marked `clipboardImage` and a copied file is not. It fails
 if no display is available; the ordinary headless suite does not claim this
 extra check.
 
 Likewise `linux_files_test --desktop` (for example
 `xvfb-run -a .../linux_files_test --desktop`, with `xdotool` installed) pastes
 real GTK clipboard files and images and performs a real X11 drag and drop onto
-a drop target. The headless `linux_files_test` covers selection sources,
-limits, atomic and streamed saves, ordering, disposal and drop destinations
-with scripted dialog selections.
+a drop target, and checks that only clipboard image data is marked as such.
+The headless `linux_files_test` covers selection sources, limits, atomic and
+streamed saves (including, through a test hook, a filesystem with neither
+no-replace renames nor hard links), ordering, reads and export writes while a
+dialog is left open, disposal and drop destinations with scripted dialog
+selections.
 
 The real application's GTK dialogs, clipboard and exports are exercised by
 [`linux_file_dialogs_test.dart`](../apps/bloat/integration_test/linux_file_dialogs_test.dart).
@@ -296,9 +319,11 @@ Run app-level Secret Service checks with
 [`linux_private_session.dart`](../tool/linux_private_session.dart). It runs a
 command on a private session bus with a disposable gnome-keyring (unlocked, or
 locked with `--locked`) and temporary `XDG_DATA_HOME`/`XDG_RUNTIME_DIR`, so it
-never reaches the user's keyring or app data. The bus has no service
-directories; `--prompter` allows activating only the desktop's keyring
-prompter. The display stays reachable.
+never reaches the user's keyring or app data. `--locked` fails before running
+the command unless the Secret Service `Lock` call locked the login collection
+without asking for a prompt and the collection's `Locked` property then reads
+true. The bus has no service directories; `--prompter` allows activating only
+the desktop's keyring prompter. The display stays reachable.
 
 ```sh
 cd apps/bloat
@@ -309,8 +334,13 @@ BLOAT_LOCKED_KEYRING=1 dart ../../tool/linux_private_session.dart --locked --pro
 ```
 
 The second command leaves a real unlock prompt unanswered and requires other
-desktop calls to complete meanwhile. With the earlier synchronous storage
-plugin, the GTK main loop waited for the prompt and the test never finished.
+desktop calls to complete meanwhile. It also requires the vault read to still
+be waiting 5 s after those calls return: on an unlocked collection the read
+returns at once, and without `--prompter` no prompt can be shown and the read
+fails, so either case fails the test instead of passing without a pending
+prompt. With
+the earlier synchronous storage plugin, the GTK main loop waited for the prompt
+and the test never finished.
 
 `bash tool/test_matrix.sh desktop` runs the real application against a
 disposable Tuwunel server and trusted peer clients in the same kind of private
@@ -488,6 +518,13 @@ CPU, using disposable accounts and an isolated credential namespace:
   off, mute, daemon restart and sign-out while a post is pending.
 - Measure native close and Ctrl+Q, including a blocked UI and pending network
   work; verify no surviving Bloat process or hidden background helper.
+- With work pending, end the process with SIGTERM and log out or shut down on
+  GNOME (session manager) and KDE (SIGTERM), then check on restart that the
+  workspace and preferences were saved and no export staging file remains.
+- Launch from the desktop entry with a deliberate startup refusal (lease held
+  by another session, data directory mode 0755) and check the error dialog.
+- Save new files and replacements to a FUSE or 9p mount without hard links or
+  rename flags.
 - Check second-launch activation, competing session buses and crash recovery.
 - Install the audited package on the intended desktop and check the launcher,
   icon, unread badge and browser sign-in from the installed entry.

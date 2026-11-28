@@ -328,6 +328,14 @@ Attachment readAttachment(WireReader r) => Attachment(
 
 MediaStorageUsage readMediaStorageUsage(WireReader r) =>
     MediaStorageUsage(bytes: r.u64(), known: r.boolean());
+SearchIndexStatus readSearchIndexStatus(WireReader r) =>
+    SearchIndexStatus.values[r.u32()];
+MessageLocation readMessageLocation(WireReader r) =>
+    MessageLocation(roomId: r.string(), eventId: r.optional(r.string));
+({String? eventId, String? next}) readLatestEditPage(WireReader r) =>
+    (eventId: r.optional(r.string), next: r.optional(r.string));
+MemberProfile readMemberProfile(WireReader r) =>
+    (name: r.string(), avatarKey: r.optional(r.string));
 RoomMediaPage readRoomMediaPage(WireReader r) => RoomMediaPage(
   items: r.list(
     () => RoomMediaItem(

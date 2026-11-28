@@ -1102,6 +1102,24 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     }
   }
 
+  /// A sign-out that completes while its account restores never attached
+  /// notifications in this process. Publishing the remaining accounts lets the
+  /// platform forget the signed-out account's delivery records even when no
+  /// other account starts notifications, without touching other accounts'.
+  void _forgetNotificationScope(String id) {
+    if (_exitPending) return;
+    unawaited(
+      _notificationRouter
+          .registerAccounts(
+            {
+              ..._savedAccounts.keys,
+              ..._accounts.keys,
+            }.difference(_accountCleanups.keys.toSet()).difference({id}),
+          )
+          .catchError((Object _) {}),
+    );
+  }
+
   Future<void> _restoreAccount(AccountRestoreRequest request) async {
     if (_openingAccounts.contains(request.id) ||
         _signingOut.contains(request.id) ||
@@ -1118,6 +1136,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         _accountCleanups.remove(request.id);
         await _refreshArchives();
         _savedAccounts.remove(request.id);
+        _forgetNotificationScope(request.id);
         return;
       }
       final backend = await request.restore();
@@ -1139,6 +1158,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       } else {
         await _refreshArchives();
         _savedAccounts.remove(request.id);
+        _forgetNotificationScope(request.id);
       }
     } catch (error) {
       if (error is LogoutCleanupFailure && error.retryCleanup != null) {
@@ -1639,6 +1659,12 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         );
       } finally {
         await _notificationRouter.remove(id, logout: true);
+        // Removal is local and cannot withdraw the account's pusher. With no
+        // account left, withdrawing the device token lets the gateway retire
+        // it; with others left, the shared token must keep working.
+        if (_savedAccounts.isEmpty && _accounts.isEmpty) {
+          await _mobilePush?.unregister().catchError((Object _) {});
+        }
       }
     } finally {
       _signingOut.remove(id);
@@ -1706,13 +1732,16 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                 _signingOut.contains(entry.id))
               const BloatActivityIndicator()
             else
-              Row(
+              // Wraps on a phone or with large text instead of overflowing.
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   BloatButton(
                     onPressed: () => _retryAccount(entry.id),
                     child: const Text('Retry'),
                   ),
-                  const SizedBox(width: 12),
                   BloatTextButton(
                     onPressed: () => _confirmRemoveAccount(entry),
                     child: const Text('Remove saved sign-in'),

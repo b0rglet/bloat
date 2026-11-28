@@ -119,6 +119,15 @@ final class MobilePush: NSObject, UNUserNotificationCenterDelegate {
           center.removeDeliveredNotifications(withIdentifiers: ids)
           DispatchQueue.main.async { reply(nil) }
         }
+      case "unregister":
+        // No saved account is left to receive alerts. A withdrawn device token
+        // makes the push gateway report it unregistered, so homeservers drop
+        // pushers that local-only removal could not withdraw.
+        UIApplication.shared.unregisterForRemoteNotifications()
+        self.token = nil
+        self.registering = false
+        self.failed = false
+        reply(nil)
       case "settings":
         UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) { reply($0) }
       default: reply(FlutterMethodNotImplemented)

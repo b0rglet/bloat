@@ -19,6 +19,11 @@ import 'image_viewer.dart';
 
 const _maxPreviewBytes = 16 * 1024 * 1024;
 
+const _changedWhileSaving =
+    'This attachment changed while it was being saved. Try again.';
+const _noLongerShown =
+    'This attachment is no longer shown. Save it from the conversation.';
+
 /// Preview bytes belong only to a mounted, visible row. The SDK owns disk cache.
 class AttachmentView extends StatefulWidget {
   const AttachmentView({
@@ -171,10 +176,25 @@ class _AttachmentViewState extends State<AttachmentView> {
     }
   }
 
-  Future<bool> _download({bool preview = false, bool playback = false}) async {
+  /// With [throwFailure], a failure also throws a [ChatFailure] carrying the
+  /// row's message so a caller with its own surface, such as the image viewer,
+  /// can show it there.
+  Future<bool> _download({
+    bool preview = false,
+    bool playback = false,
+    bool throwFailure = false,
+  }) async {
     if (_busy ||
         widget.load == null ||
         !preview && !playback && !widget.desktop.filesAvailable) {
+      // Only a cancelled save dialog returns false to such a caller.
+      if (throwFailure) {
+        throw ChatFailure(
+          _busy
+              ? 'This attachment is still loading. Try again in a moment.'
+              : 'Could not save the attachment. Try again.',
+        );
+      }
       return false;
     }
     final generation = _previewGeneration,
@@ -202,21 +222,32 @@ class _AttachmentViewState extends State<AttachmentView> {
         if (destination == null) return false;
         var committed = false;
         StreamIterator<Uint8List>? iterator;
+        bool changed() {
+          if (throwFailure) {
+            throw ChatFailure(mounted ? _changedWhileSaving : _noLongerShown);
+          }
+          return false;
+        }
+
         try {
-          if (!mounted || contentGeneration != _contentGeneration) return false;
+          if (!mounted || contentGeneration != _contentGeneration) {
+            return changed();
+          }
           _saveDestination = destination;
           saving = false;
           iterator = StreamIterator(stream());
           _saveIterator = iterator;
           while (await iterator.moveNext()) {
             if (!mounted || contentGeneration != _contentGeneration) {
-              return false;
+              return changed();
             }
             saving = true;
             await destination.write(iterator.current);
             saving = false;
           }
-          if (!mounted || contentGeneration != _contentGeneration) return false;
+          if (!mounted || contentGeneration != _contentGeneration) {
+            return changed();
+          }
           saving = true;
           await destination.commit();
           committed = true;
@@ -296,28 +327,26 @@ class _AttachmentViewState extends State<AttachmentView> {
         return saved;
       }
     } catch (error) {
-      if (mounted &&
+      final current =
+          mounted &&
           contentGeneration == _contentGeneration &&
-          (!preview || generation == _previewGeneration)) {
-        setState(
-          () => _error = error is ChatFailure
-              ? error.message
-              : saving &&
-                    error is PlatformException &&
-                    error.code == 'unsupported'
-              ? 'Saving attachments is unavailable on this platform.'
-              : saving
-              ? fileFailureMessage(
-                  error,
-                  'Could not save the attachment. Try again.',
-                )
-              : preview
-              ? 'Could not load the attachment. It may be unavailable or exceed the preview limits.'
-              : playback
-              ? 'Could not load playback. Save this file to use another player.'
-              : 'Could not load the attachment. Try again.',
-        );
-      }
+          (!preview || generation == _previewGeneration);
+      final message = error is ChatFailure
+          ? error.message
+          : saving && error is PlatformException && error.code == 'unsupported'
+          ? 'Saving attachments is unavailable on this platform.'
+          : saving
+          ? fileFailureMessage(
+              error,
+              'Could not save the attachment. Try again.',
+            )
+          : preview
+          ? 'Could not load the attachment. It may be unavailable or exceed the preview limits.'
+          : playback
+          ? 'Could not load playback. Save this file to use another player.'
+          : 'Could not load the attachment. Try again.';
+      if (current) setState(() => _error = message);
+      if (throwFailure) throw ChatFailure(message);
     } finally {
       if (mounted) {
         setState(() {
@@ -385,8 +414,16 @@ class _AttachmentViewState extends State<AttachmentView> {
         if (!largeSticker) {
           save = () => desktop.saveImage(name, bytes, viewId: viewId);
         } else if (widget.stream != null) {
-          save = () async =>
-              mounted && generation == _contentGeneration && await _download();
+          // The row's download reports failures in the viewer as well, which
+          // covers this row while the dialog is open. Only a cancelled save
+          // dialog returns false, which the viewer treats as no outcome.
+          save = () async {
+            if (!mounted) throw const ChatFailure(_noLongerShown);
+            if (generation != _contentGeneration) {
+              throw const ChatFailure(_changedWhileSaving);
+            }
+            return _download(throwFailure: true);
+          };
         }
       }
       await showBloatDialog<void>(
@@ -466,12 +503,14 @@ class _AttachmentViewState extends State<AttachmentView> {
     } catch (error) {
       if (mounted && generation == _contentGeneration) {
         setState(
-          () => _error = fileFailureMessage(
-            error,
-            choice == 'copy'
-                ? 'Could not copy the image. Try again.'
-                : 'Could not save the image. Try again.',
-          ),
+          () => _error = error is ChatFailure
+              ? error.message
+              : fileFailureMessage(
+                  error,
+                  choice == 'copy'
+                      ? 'Could not copy the image. Try again.'
+                      : 'Could not save the image. Try again.',
+                ),
         );
       }
     } finally {
@@ -522,13 +561,23 @@ class _AttachmentViewState extends State<AttachmentView> {
     } else {
       child = const Center(child: BloatActivityIndicator());
     }
+    final sticker = SizedBox(
+      width: _stickerSize,
+      height: _stickerSize,
+      child: Align(alignment: Alignment.centerLeft, child: child),
+    );
+    // A displayed sticker reports its menu's Save and Copy below it, as an
+    // image row does. Without an image, the retry button carries the error.
+    final feedback = image == null ? null : _feedback(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: SizedBox(
-        width: _stickerSize,
-        height: _stickerSize,
-        child: Align(alignment: Alignment.centerLeft, child: child),
-      ),
+      child: feedback == null
+          ? sticker
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [sticker, feedback],
+            ),
     );
   }
 
@@ -555,8 +604,11 @@ class _AttachmentViewState extends State<AttachmentView> {
 
   Widget? _feedback(BuildContext context) {
     final theme = BloatTheme.of(context);
+    // A sticker is shown as an image and never offers a player.
     final unsupported =
-        _isPlayableKind && !DesktopMediaPlayer.supports(widget.attachment.mime);
+        !widget.sticker &&
+        _isPlayableKind &&
+        !DesktopMediaPlayer.supports(widget.attachment.mime);
     final text =
         _error ??
         _saved ??

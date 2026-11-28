@@ -65,7 +65,12 @@ void main() {
   testWidgets(
     'the plain fallback conceals a spoiler when formatting exceeds the parse budget',
     (tester) async {
-      for (final suffix in ['<br>' * 129, ' ' * 65000]) {
+      for (final suffix in [
+        '<i>' * 129,
+        '<li>${[for (var i = 0; i < 128; i++) '<b a$i>'].join()}${'<li>x' * 1900}',
+        '<br>' * 2049,
+        ' ' * 65000,
+      ]) {
         await showMessage(
           tester,
           body: 'birthday',
@@ -94,6 +99,60 @@ void main() {
       await tester.tap(find.text('[Spoiler — reveal]'));
       await tester.pump();
       expect(paragraph(tester).text.toPlainText(), contains('surprise'));
+    },
+  );
+  testWidgets(
+    'long linked lists, many paragraphs and bot tables keep their formatting',
+    (tester) async {
+      await showMessage(
+        tester,
+        html:
+            '<ul>${[for (var i = 0; i < 65; i++) '<li><a href="https://example.org/$i">item $i</a></li>'].join()}</ul>',
+      );
+      var text = paragraph(tester).text.toPlainText();
+      expect(text, isNot(contains('plain fallback')));
+      expect('• '.allMatches(text), hasLength(65));
+      expect(text, contains('• item 64'));
+      // The renderer links at most 32 targets per message.
+      expect(
+        spans(paragraph(tester).text).where((s) => s.recognizer != null),
+        hasLength(32),
+      );
+
+      await showMessage(
+        tester,
+        html: [
+          for (var i = 0; i < 65; i++)
+            '<p>paragraph $i with <strong>bold</strong> text</p>',
+        ].join(),
+      );
+      text = paragraph(tester).text.toPlainText();
+      expect(text, contains('paragraph 64 with bold text'));
+      expect(
+        spans(paragraph(tester).text).where(
+          (s) => s.text == 'bold' && s.style?.fontWeight == FontWeight.w600,
+        ),
+        hasLength(65),
+      );
+
+      await showMessage(
+        tester,
+        html:
+            '<table><thead><tr>${[for (var c = 0; c < 5; c++) '<th>head $c</th>'].join()}</tr></thead><tbody>'
+            '${[
+              for (var r = 0; r < 30; r++) '<tr>${[for (var c = 0; c < 5; c++) '<td><code>r$r c$c</code></td>'].join()}</tr>',
+            ].join()}'
+            '</tbody></table>',
+      );
+      text = paragraph(tester).text.toPlainText();
+      expect(text, contains('head 4'));
+      expect(text, contains('r29 c4'));
+      expect(text, isNot(contains('Additional formatting omitted')));
+      expect(
+        spans(paragraph(tester).text)
+            .where((s) => s.style?.fontFamily == 'monospace' && s.text != null),
+        hasLength(150),
+      );
     },
   );
 
@@ -228,6 +287,32 @@ void main() {
       ]);
     },
   );
+
+  testWidgets('a Matrix link label cannot hide the room it opens', (
+    tester,
+  ) async {
+    await showMessage(
+      tester,
+      html:
+          '<a href="https://matrix.to/#/!XyZ:matrix.org?via=matrix.org">#official-support:matrix.org</a> '
+          '<a href="https://matrix.to/#/%23rust:matrix.org">#rust:matrix.org</a> '
+          '<a href="https://matrix.to/#/%23rust:matrix.org/\$event:matrix.org">this message</a> '
+          '<a href="matrix:r/rust:matrix.org">rust room</a> '
+          '<a href="matrix:room/evil:attacker.org">#help:matrix.org</a> '
+          '<a href="matrix:future/thing">#news:matrix.org</a>',
+      matrix: (_) {},
+    );
+    final text = paragraph(tester).text.toPlainText();
+    expect(text, contains('#official-support:matrix.org (!XyZ:matrix.org)'));
+    expect(text, contains('this message (#rust:matrix.org)'));
+    expect(text, contains('rust room (#rust:matrix.org)'));
+    // The long form of an alias URI, and a link whose room is not
+    // recognized, which shows the link itself.
+    expect(text, contains('#help:matrix.org (#evil:attacker.org)'));
+    expect(text, contains('#news:matrix.org (matrix:future/thing)'));
+    // A label that already names the room needs no suffix.
+    expect(text, isNot(contains('#rust:matrix.org (#rust:matrix.org)')));
+  });
 
   testWidgets('a late profile from another room cannot relabel a mention', (
     tester,
@@ -373,8 +458,8 @@ void main() {
         html:
             '<p><strong>Bold</strong> <em>italic</em> <s>gone</s></p>'
             '<ul><li>one</li><li>two</li></ul><pre><code>a\n  b</code></pre>'
-            '<script>EXECUTE</script><style>STYLES</style><img src="https://tracker.test/pixel">'
-            '<iframe src="https://tracker.test"></iframe><mx-reply>OLD QUOTE</mx-reply>',
+            '<object>EXECUTE</object><audio>STYLES</audio><img src="https://tracker.test/pixel">'
+            '<embed src="https://tracker.test"><mx-reply>OLD QUOTE</mx-reply>',
       );
       final text = paragraph(tester).text.toPlainText();
       expect(text, contains('Bold italic gone'));
@@ -421,6 +506,20 @@ void main() {
     },
   );
 
+  testWidgets('script and raw-text elements fall back to the plain body', (
+    tester,
+  ) async {
+    for (final markup in [
+      '<p><strong>Bold</strong></p><script>EXECUTE</script>',
+      '<p><strong>Bold</strong></p><style>STYLES</style>',
+      '<p><strong>Bold</strong></p><iframe src="https://tracker.test"></iframe>',
+    ]) {
+      await showMessage(tester, body: 'plain body', html: markup);
+      final text = paragraph(tester).text.toPlainText();
+      expect(text, 'plain body', reason: markup);
+    }
+  });
+
   testWidgets(
     'unsafe anchors are inert and named links expose destination host',
     (tester) async {
@@ -430,7 +529,7 @@ void main() {
         web: opened.add,
         html:
             '<a href="javascript:alert(1)">script</a> <a href="file:///tmp/x">file</a> '
-            '<a href="https://elsewhere.test/path"><script>HIDDEN</script>https://trusted.test</a>'
+            '<a href="https://elsewhere.test/path"><object>HIDDEN</object>https://trusted.test</a>'
             '<pre><a href="https://code.test">literal</a></pre>',
       );
       final links = spans(paragraph(tester).text)

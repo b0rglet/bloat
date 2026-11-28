@@ -32,6 +32,7 @@ class _Stickers extends ActionBackend
   final sent = <(String, String, String, String, String?)>[];
   List<StickerChoice> stickers = [_cat];
   final previews = <String>[];
+  Map<String, Uint8List> thumbnails = const {};
   int catalogReads = 0;
 
   @override
@@ -57,7 +58,7 @@ class _Stickers extends ActionBackend
   @override
   Future<Uint8List?> stickerThumbnail(String roomId, String url) async {
     previews.add(url);
-    return null;
+    return thumbnails[url];
   }
 
   @override
@@ -215,6 +216,56 @@ void main() {
       await tester.pumpAndSettle();
       expect(backend.previews.length, initial + 1);
       expect(backend.catalogReads, 1);
+    },
+  );
+
+  testWidgets(
+    'sticker tiles fit previews in both directions and reject oversized dimensions',
+    (tester) async {
+      final backend = _Stickers()
+        ..stickers = const [
+          StickerChoice(shortcode: 'tall', body: 'Tall', url: 'mxc://test/t'),
+          StickerChoice(shortcode: 'strip', body: 'Strip', url: 'mxc://test/s'),
+        ]
+        ..thumbnails = {
+          // Grayscale PNGs: 100 x 400, and a one-pixel strip 8,193 wide.
+          'mxc://test/t': base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAGQAAAGQCAAAAAB9/ZozAAAApElEQVR42u3NMQEAAAwCIKMb3Qx7dkEB0geRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkkrsB5zokk4B6/iAAAAAASUVORK5CYII=',
+          ),
+          'mxc://test/s': base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAIAEAAAABCAAAAAC84hSCAAAAH0lEQVR4nO3BAQ0AAADCoPdPbQ43oAAAAAAAAACAfwMgAgABp80LZwAAAABJRU5ErkJggg==',
+          ),
+        };
+      await _open(tester, backend);
+      Finder inTile(String body, Finder matching) => find.descendant(
+        of: find.bySemanticsLabel('Send sticker: $body'),
+        matching: matching,
+      );
+      RawImage? decoded() {
+        final images = inTile('Tall', find.byType(RawImage));
+        if (images.evaluate().isEmpty) return null;
+        final image = tester.widget<RawImage>(images.first);
+        return image.image == null ? null : image;
+      }
+
+      bool rejected() => inTile(
+        'Strip',
+        find.byIcon(CupertinoIcons.photo),
+      ).evaluate().isNotEmpty;
+      // Image decoding completes on the engine's real async clock.
+      for (var i = 0; i < 200 && (decoded() == null || !rejected()); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      final image = decoded()!.image!;
+      expect((image.width, image.height), (40, 160));
+      expect(inTile('Tall', find.byIcon(CupertinoIcons.photo)), findsNothing);
+      expect(rejected(), isTrue);
+      expect(inTile('Strip', find.byType(RawImage)), findsNothing);
+      expect(backend.previews, containsAll(['mxc://test/t', 'mxc://test/s']));
+      expect(tester.takeException(), isNull);
     },
   );
 

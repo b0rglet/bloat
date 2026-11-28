@@ -31,6 +31,10 @@ struct Pending {
     request: RuntimeValue<VerificationRequest>,
     offer: VerificationOffer,
     received: Instant,
+    /// Sent in a direct-message room with its sender.
+    direct: bool,
+    /// The user is accepting it, so a new request must not displace it.
+    accepting: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -65,6 +69,32 @@ static NEXT_OFFER: AtomicU64 = AtomicU64::new(1);
 // Keep capacity for a request from another device of the signed-in user.
 fn has_offer_capacity(total: usize, remote: usize, self_verification: bool) -> bool {
     total < 8 && (self_verification || remote < 7)
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    remote: bool,
+    direct: bool,
+    accepting: bool,
+    received: Instant,
+}
+
+/// The pending offer that a new request may take the place of when the inbox
+/// is full. Anyone who shares a group room with the user can send requests
+/// there, so seven such senders could otherwise keep every other request out.
+/// A direct-message room needs the user to accept its sender's invitation
+/// first: a request from one displaces the oldest offer from a group room
+/// that the user is not accepting.
+fn displaceable(slots: &[Slot], direct: bool) -> Option<usize> {
+    if !direct {
+        return None;
+    }
+    slots
+        .iter()
+        .enumerate()
+        .filter(|(_, slot)| slot.remote && !slot.direct && !slot.accepting)
+        .min_by_key(|(_, slot)| slot.received)
+        .map(|(index, _)| index)
 }
 
 fn next_offer_id() -> Option<String> {
@@ -147,6 +177,15 @@ async fn valid_scope(client: &Client, request: &VerificationRequest) -> bool {
         request.room_id(),
         joined,
     )
+}
+
+/// Whether `room` is a direct-message room with `sender`.
+async fn direct_with(room: &Room, sender: &UserId) -> bool {
+    room.is_direct().await.unwrap_or(false)
+        && room
+            .direct_targets()
+            .iter()
+            .any(|target| target.as_user_id() == Some(sender))
 }
 
 async fn joined_sender(room: &Room, sender: &UserId) -> bool {
@@ -266,11 +305,29 @@ impl VerificationInbox {
             return;
         }
         let Some(id) = next_offer_id() else { return };
+        let direct = match request.room_id().and_then(|id| client.get_room(id)) {
+            Some(room) => direct_with(&room, request.other_user_id()).await,
+            None => false,
+        };
         let remote = pending.values().filter(|p| p.key.room.is_some()).count();
+        let mut displaced = None;
         if !has_offer_capacity(pending.len(), remote, request.is_self_verification()) {
-            drop(pending);
-            let _ = tokio::time::timeout(Duration::from_secs(2), request.cancel()).await;
-            return;
+            let slots: Vec<Slot> = pending
+                .values()
+                .map(|p| Slot {
+                    remote: p.key.room.is_some(),
+                    direct: p.direct,
+                    accepting: p.accepting,
+                    received: p.received,
+                })
+                .collect();
+            let Some(index) = displaceable(&slots, direct) else {
+                drop(pending);
+                let _ = tokio::time::timeout(Duration::from_secs(2), request.cancel()).await;
+                return;
+            };
+            let displaced_id = pending.keys().nth(index).cloned();
+            displaced = displaced_id.and_then(|id| pending.remove(&id));
         }
         let offer = VerificationOffer {
             id: id.clone(),
@@ -284,10 +341,15 @@ impl VerificationInbox {
                 request: RuntimeValue::new(request),
                 offer,
                 received: Instant::now(),
+                direct,
+                accepting: false,
             },
         );
         drop(pending);
         self.changed.notify_waiters();
+        if let Some(displaced) = displaced {
+            let _ = tokio::time::timeout(Duration::from_secs(2), displaced.request.cancel()).await;
+        }
     }
     pub(super) async fn offers(&self) -> Vec<VerificationOffer> {
         let mut pending = self.pending.lock().await;
@@ -332,16 +394,21 @@ impl ChatSession {
     ) -> Result<DeviceVerification, CoreError> {
         self.ensure_open()?;
         let _ = self.verification_inbox.offers().await;
-        let request = self
-            .verification_inbox
-            .pending
-            .lock()
-            .await
-            .get(&id)
-            .map(|pending| pending.request.clone())
-            .ok_or_else(unavailable)?;
-        if !request.is_self_verification() {
-            self.ensure_user_verification_ready().await?;
+        // Marked under the lock, so a request arriving during the checks
+        // below cannot displace and cancel the offer being accepted.
+        let request = {
+            let mut pending = self.verification_inbox.pending.lock().await;
+            let pending = pending.get_mut(&id).ok_or_else(unavailable)?;
+            pending.accepting = true;
+            pending.request.clone()
+        };
+        if !request.is_self_verification()
+            && let Err(error) = self.ensure_user_verification_ready().await
+        {
+            if let Some(pending) = self.verification_inbox.pending.lock().await.get_mut(&id) {
+                pending.accepting = false;
+            }
+            return Err(error);
         }
         if !valid_scope(&self.client, &request).await {
             self.verification_inbox.pending.lock().await.remove(&id);
@@ -406,6 +473,59 @@ mod tests {
         assert!(super::has_offer_capacity(7, 7, true));
         assert!(super::has_offer_capacity(7, 6, false));
         assert!(!super::has_offer_capacity(8, 7, true));
+    }
+
+    #[test]
+    fn a_direct_message_request_displaces_only_the_oldest_group_room_offer() {
+        use super::{Slot, displaceable};
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let group = |seconds| Slot {
+            remote: true,
+            direct: false,
+            accepting: false,
+            received: at(seconds),
+        };
+        let direct = |seconds| Slot {
+            remote: true,
+            direct: true,
+            accepting: false,
+            received: at(seconds),
+        };
+        let own = Slot {
+            remote: false,
+            direct: false,
+            accepting: false,
+            received: start,
+        };
+        // Seven senders in a shared group room fill the remote places.
+        let flooded: Vec<Slot> = [own]
+            .into_iter()
+            .chain([5, 3, 9, 4, 8, 6, 7].map(group))
+            .collect();
+        // Another group-room request is still declined, and nothing is evicted.
+        assert_eq!(displaceable(&flooded, false), None);
+        // A request from a direct-message room takes the oldest group offer.
+        assert_eq!(displaceable(&flooded, true), Some(2));
+        // Offers from direct-message rooms and the own device are never displaced.
+        let direct_only: Vec<Slot> = [own].into_iter().chain((1..=7).map(direct)).collect();
+        assert_eq!(displaceable(&direct_only, true), None);
+        let mixed = vec![own, direct(1), group(9), direct(2), group(3)];
+        assert_eq!(displaceable(&mixed, true), Some(4));
+        // An offer the user is accepting stays; the next oldest goes instead.
+        let accepting = |slot: Slot| Slot {
+            accepting: true,
+            ..slot
+        };
+        let mut flooded = flooded;
+        flooded[2] = accepting(flooded[2]);
+        assert_eq!(displaceable(&flooded, true), Some(4));
+        let all_accepting: Vec<Slot> = [own]
+            .into_iter()
+            .chain((1..=7).map(|seconds| accepting(group(seconds))))
+            .collect();
+        assert_eq!(displaceable(&all_accepting, true), None);
     }
 
     use super::*;

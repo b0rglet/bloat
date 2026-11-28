@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
@@ -189,6 +190,27 @@ Future<List<Map<String, Object>>> _fixtures(
 /// through a temporary drive letter mapped to it with subst.
 const windowsReleaseCheckoutLimit = 60;
 
+/// MSBuild refuses to write a path of this many characters or more (error
+/// MSB3491) unless Windows long-path support is on.
+const windowsMsbuildPathLimit = 260;
+
+/// How far inside their build directory MSBuild writes the native fixtures'
+/// deepest file: the build state of the fixture with the longest name, in the
+/// tracking folder named after the first eight characters of a longer
+/// project name and eight hex digits of its project GUID. Under the
+/// validator's `.tools\windows-validation\<cpu>-<suffix>\native-tests` this is
+/// about 167 characters inside the checkout, so a checkout of about 93
+/// characters or more reaches the limit.
+final windowsFixtureBuildDepth = windowsFixtures
+    .map(
+      (name) =>
+          '\\$name.dir\\Release\\'
+                  '${name.length > 16 ? '${name.substring(0, 8)}.01234567' : name}'
+                  '.tlog\\$name.lastbuildstate'
+              .length,
+    )
+    .reduce(max);
+
 /// Letters tried for that drive, in order (the same as
 /// build_windows_release.sh). A to C are never used.
 const windowsBuildDriveLetters = 'ZYXWVUTSRQPONMLKJIHGFED';
@@ -266,6 +288,7 @@ Future<Directory> validateWindows({
   required BuildTools tools,
   required WindowsValidationHost host,
   int releaseCheckoutLimit = windowsReleaseCheckoutLimit,
+  int msbuildPathLimit = windowsMsbuildPathLimit,
   Set<String> Function() driveLetters = windowsDriveLetters,
 }) async {
   final architecture = host.architecture;
@@ -332,6 +355,59 @@ Future<Directory> validateWindows({
         stage(name, () async {
           await tools.logged(args, File('${output.path}/$name.log'), cwd: cwd);
         });
+
+    /// Runs [action] with the checkout mapped to a temporary drive letter by
+    /// subst, so that MSBuild's paths under it stay short. Only a letter
+    /// Windows does not report is mapped, and only the mapping made here is
+    /// removed, also when [action] fails; [after] runs once it is removed.
+    Future<void> throughDrive({
+      required String task,
+      required String reason,
+      required String reportKey,
+      required String unavailable,
+      required Future<void> Function(String drive, String checkout) action,
+      Future<void> Function()? after,
+    }) async {
+      final checkout = p.normalize(p.absolute(tools.root.path));
+      final used = driveLetters();
+      final letter = windowsBuildDriveLetters
+          .split('')
+          .firstWhere(
+            (value) => !used.contains(value),
+            orElse: () => throw ToolFailure(unavailable),
+          );
+      final drive = '$letter:';
+      try {
+        await tools.output(['subst', drive, checkout]);
+      } on ToolFailure {
+        throw ToolFailure(
+          'Could not map the temporary drive $drive to $checkout with subst '
+          'for the $task.',
+        );
+      }
+      report[reportKey] = drive;
+      stdout.writeln(
+        'Running the $task through $drive because $reason. If this run is '
+        'interrupted, remove the drive with: subst $drive /D',
+      );
+      try {
+        await action(drive, checkout);
+      } finally {
+        try {
+          try {
+            await tools.output(['subst', drive, '/D']);
+          } on ToolFailure {
+            throw ToolFailure(
+              'Could not remove the temporary drive $drive after the $task. '
+              'Remove it with: subst $drive /D',
+            );
+          }
+        } finally {
+          await after?.call();
+        }
+      }
+    }
+
     try {
       late Map<String, Object?> source;
       String? distribution;
@@ -390,14 +466,38 @@ Future<Directory> validateWindows({
         await File('${output.path}/source.json')
             .writeAsString(prettyJson(source), flush: true);
       });
-      await command('native-tests', [
-        host.dartExecutable,
-        'tool/test_windows_native.dart',
-        '--output',
-        '${output.path}/native-tests',
-        '--report',
-        '${output.path}/native-tests.xml',
-      ]);
+      await stage('native-tests', () async {
+        Future<void> run(String directory) => tools.logged([
+          host.dartExecutable,
+          'tool/test_windows_native.dart',
+          '--output',
+          '$directory/native-tests',
+          '--report',
+          '$directory/native-tests.xml',
+        ], File('${output.path}/native-tests.log'));
+        final build = p.normalize(p.absolute('${output.path}/native-tests'));
+        final deepest = build.length + windowsFixtureBuildDepth;
+        if (deepest < msbuildPathLimit) {
+          await run(output.path);
+          return;
+        }
+        // Only the build directory is reached through the drive; the
+        // fixtures' sources are read from the checkout's own path.
+        await throughDrive(
+          task: 'native fixture build',
+          reason: 'its paths under $build would reach $deepest characters',
+          reportKey: 'native_tests_drive',
+          unavailable:
+              'The native fixture build would write paths of $deepest '
+              'characters under $build, and every letter from D to Z is in '
+              'use. MSBuild cannot write a path of $msbuildPathLimit '
+              'characters or more unless Windows long-path support is on. '
+              r'Free a drive letter, or use a shorter checkout, such as '
+              r'C:\src\bloat.',
+          action: (drive, checkout) =>
+              run('$drive\\${p.relative(output.path, from: checkout)}'),
+        );
+      });
       await stage('native-results', () async {
         report['native_fixtures'] = await _fixtures(output, host.nativeMachine);
         report['native_fixtures_executed'] = true;
@@ -467,56 +567,29 @@ Future<Directory> validateWindows({
           await tools.logged(build, log, cwd: app);
           return;
         }
-        // Only a letter Windows does not report is mapped, and only the
-        // mapping made here is removed.
-        final used = driveLetters();
-        final letter = windowsBuildDriveLetters
-            .split('')
-            .firstWhere(
-              (value) => !used.contains(value),
-              orElse: () => throw ToolFailure(
-                'The Release build needs a checkout path of '
-                '$releaseCheckoutLimit characters or fewer, or a free drive '
-                'letter to build through; $checkout has ${checkout.length} '
-                "and every letter from D to Z is in use. MSBuild cannot write "
-                "past Windows' 260-character path limit. Free a drive letter, "
-                r'or use a shorter checkout, such as C:\src\bloat.',
-              ),
+        await throughDrive(
+          task: 'Release build',
+          reason: '$checkout has ${checkout.length} characters',
+          reportKey: 'release_build_drive',
+          unavailable:
+              'The Release build needs a checkout path of '
+              '$releaseCheckoutLimit characters or fewer, or a free drive '
+              'letter to build through; $checkout has ${checkout.length} '
+              "and every letter from D to Z is in use. MSBuild cannot write "
+              "past Windows' 260-character path limit. Free a drive letter, "
+              r'or use a shorter checkout, such as C:\src\bloat.',
+          action: (drive, _) async {
+            await _removePathBuildState(tools.root);
+            await tools.logged(
+              build,
+              log,
+              cwd: Directory('$drive\\apps\\bloat'),
             );
-        final drive = '$letter:';
-        try {
-          await tools.output(['subst', drive, checkout]);
-        } on ToolFailure {
-          throw ToolFailure(
-            'Could not map the temporary drive $drive to $checkout with subst '
-            'for the Release build.',
-          );
-        }
-        report['release_build_drive'] = drive;
-        stdout.writeln(
-          'Building through $drive because $checkout has ${checkout.length} '
-          'characters. If this run is interrupted, remove the drive with: '
-          'subst $drive /D',
+          },
+          // The bundle is packaged from the checkout's own path, because
+          // WSL, which compiles the NSIS setup, cannot see a subst drive.
+          after: () => _removePathBuildState(tools.root, keepBundle: cpu),
         );
-        try {
-          await _removePathBuildState(tools.root);
-          await tools.logged(build, log, cwd: Directory('$drive\\apps\\bloat'));
-        } finally {
-          try {
-            try {
-              await tools.output(['subst', drive, '/D']);
-            } on ToolFailure {
-              throw ToolFailure(
-                'Could not remove the temporary drive $drive after the Release '
-                'build. Remove it with: subst $drive /D',
-              );
-            }
-          } finally {
-            // The bundle is packaged from the checkout's own path, because
-            // WSL, which compiles the NSIS setup, cannot see a subst drive.
-            await _removePathBuildState(tools.root, keepBundle: cpu);
-          }
-        }
       });
       report['flutter_release_built'] = true;
       await command('package', [

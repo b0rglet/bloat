@@ -742,7 +742,12 @@ void Handlers() {
   Registration registration;
   MemoryBackend backend;
   ProtectedStore store(backend);
-  NotificationState records(SharedWith(backend));
+  // Notification state is written on its worker thread while this fixture
+  // drives the storage methods, including an injected publication failure,
+  // on this thread. Give it a backend of its own, as the app does, so the two
+  // never share the unsynchronized fixture backend or its failure counter.
+  MemoryBackend notes;
+  NotificationState records(SharedWith(notes));
   NotificationGate gate;
   StartupRouter router(gate, true);
   NotificationShell shell(registration.identity);

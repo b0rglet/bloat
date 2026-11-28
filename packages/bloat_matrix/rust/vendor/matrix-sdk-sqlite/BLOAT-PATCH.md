@@ -53,6 +53,14 @@ only after committing, with a sequence check that preserves concurrent changes.
 Missing derived index data is rebuilt from retained SDK events. Source keys,
 message text, IDs and timestamps never enter a plaintext search database.
 
+Migration 021 queues a relation's target only when the relation belongs to the
+target's own room, and corrects existing entries, so a relation sent in another
+room cannot remove its target from search and exports. Catch-up applies the
+deletion of an event that is gone even when its room is not loaded, which
+covers forgotten rooms. A bounded merge policy rewrites a segment of at most
+64 MiB on its own once more than a quarter of its documents are deleted, so
+deleted messages are compacted out of large segments.
+
 Effective-message projection validates replacements and chooses raw timestamp /
 event-ID order. Relation rows are processed incrementally; a redacted direct
 copy overrides a stale bundled replacement even after losing its relation.
@@ -61,9 +69,11 @@ history, age, or total-result cap. A keyed semantic digest separates sensitive
 body/authenticity changes from unchanged ciphertext rewrites and timeline
 relinking; the adapter invalidates open search views for those changes.
 
-The SDK keeps any event as raw JSON, but both the semantic digest and the SDK's
-own reader of stored events build a serde_json value, which fails for JSON
-nested deeper than 128 levels or holding a number outside f64. Any room member
+The SDK keeps any event as raw JSON, but the semantic digest and derived
+documents such as the search index build a serde_json value, which fails for
+JSON nested deeper than 128 levels or holding a number outside f64. (The SDK's
+own reader of stored events keeps the event raw since the matrix-sdk-common
+patch.) Any room member
 can send such an event, also inside an encrypted payload. The store therefore
 checks that each event it writes can be read back, with headroom for derived
 documents such as the search index that nest it deeper. One that cannot is stored
@@ -74,7 +84,10 @@ carries its whole batch and cannot make a later load of its chunk fail, which
 the event cache answers by clearing the room. Focused-history retention treats
 an `unsigned` object it cannot read as not redacted. Regressions store such
 events through the sync and focused-history paths, read them back and index
-their neighbours. Rows written by an earlier build are not rewritten.
+their neighbours. Rows written by an earlier build are not rewritten: search
+catch-up indexes a readable copy of such a row instead of stopping its batch,
+and a regression stores one as an earlier build did and checks that it and the
+event behind it are found.
 
 SDK-created persistent event caches retain encrypted event content when resetting
 all timeline links after ignored-user changes or missed broadcasts. Explicit
@@ -108,7 +121,8 @@ generation leaves the other generation's pending work intact. The index writer
 retires superseded and damaged directories after taking their writer locks.
 On Windows, which refuses to rename a directory while a file inside it is open,
 the lock is released just before the rename, and a directory another writer
-still uses is left for a later open. Cleanup is best effort, so a directory that
+still uses is left for a later open; that is logged with the OS error code,
+because access-denied also covers a permission that never allows the rename. Cleanup is best effort, so a directory that
 cannot be retired never stops the current index from opening. A segment that
 fails to open in the writer or reader is treated like damaged metadata, and the
 index is retired and rebuilt from retained events.

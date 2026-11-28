@@ -7,12 +7,21 @@ import 'package:bloat/core/models.dart';
 import 'package:bloat/features/media/attachment_view.dart';
 import 'package:bloat/features/media/image_viewer.dart';
 import 'package:bloat/platform/desktop_services.dart';
+import 'package:desktop_services/desktop_services.dart'
+    show DesktopErrorCode, DesktopException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/glass_finders.dart';
+
+const _streamsReason =
+    'This destination has additional file streams that could not be kept, '
+    'so it was not replaced. Choose another filename.';
+const _markReason =
+    'The file could not be marked as downloaded from the Internet, '
+    'so it was not saved. Choose another folder.';
 
 class _Desktop extends DesktopServices {
   Uint8List? copied;
@@ -22,6 +31,8 @@ class _Desktop extends DesktopServices {
   }
 
   final saved = <(String, Uint8List, int?)>[];
+  Object? saveError, beginSaveError;
+  final beganSaves = <String>[];
   @override
   bool get filesAvailable => true;
   @override
@@ -30,8 +41,16 @@ class _Desktop extends DesktopServices {
     Uint8List bytes, {
     int? viewId,
   }) async {
+    if (saveError case final error?) throw error;
     saved.add((name, bytes, viewId));
     return true;
+  }
+
+  @override
+  Future<DesktopFileSave?> beginFileSave(String name, {int? viewId}) async {
+    beganSaves.add(name);
+    if (beginSaveError case final error?) throw error;
+    return null;
   }
 }
 
@@ -233,6 +252,109 @@ void main() {
     },
   );
 
+  Future<void> settlePreview(WidgetTester tester) async {
+    // ImageDescriptor.encoded completes on the engine's real async clock.
+    for (var i = 0; i < 100 && find.byType(Image).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> chooseFromMenu(WidgetTester tester, String action) async {
+    await tester.tap(find.byType(Image), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(action));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a sticker reports its menu Save and Copy below it', (
+    tester,
+  ) async {
+    final desktop = _Desktop()
+      ..saveError = PlatformException(
+        code: 'attachment',
+        message: _streamsReason,
+      );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: AttachmentView(
+            sticker: true,
+            desktop: desktop,
+            status: SendStatus.sent,
+            attachment: Attachment(
+              name: 'Sticker.png',
+              mime: 'image/png',
+              size: bytes.length,
+              image: true,
+              encrypted: false,
+            ),
+            load: () async => bytes,
+          ),
+        ),
+      ),
+    );
+    await settlePreview(tester);
+    await chooseFromMenu(tester, 'Save image…');
+    expect(find.text(_streamsReason), findsOneWidget);
+    expect(find.textContaining('Try again'), findsNothing);
+    expect(desktop.saved, isEmpty);
+    // An unknown failure keeps the generic text.
+    desktop.saveError = StateError('unavailable');
+    await chooseFromMenu(tester, 'Save image…');
+    expect(find.text('Could not save the image. Try again.'), findsOneWidget);
+    desktop.saveError = null;
+    await chooseFromMenu(tester, 'Save image…');
+    expect(find.text('Image saved.'), findsOneWidget);
+    expect(find.textContaining('Could not save'), findsNothing);
+    expect(desktop.saved.single.$1, 'Sticker.png');
+    await chooseFromMenu(tester, 'Copy image');
+    expect(find.text('Image copied.'), findsOneWidget);
+    expect(desktop.copied, same(bytes));
+    expect(find.byType(ImageViewer), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a large sticker reports a failed menu Save below it', (
+    tester,
+  ) async {
+    final desktop = _Desktop()
+      ..beginSaveError = const DesktopException(
+        DesktopErrorCode.failed,
+        _markReason,
+      );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: AttachmentView(
+            sticker: true,
+            desktop: desktop,
+            status: SendStatus.sent,
+            attachment: const Attachment(
+              name: 'Sticker.png',
+              mime: 'image/png',
+              size: 17 * 1024 * 1024,
+              image: true,
+              encrypted: false,
+            ),
+            loadThumbnail: () async => bytes,
+            load: () async => throw StateError('original must not load'),
+            stream: () => Stream.value(Uint8List(1)),
+          ),
+        ),
+      ),
+    );
+    await settlePreview(tester);
+    await chooseFromMenu(tester, 'Save image…');
+    expect(desktop.beganSaves, ['Sticker.png']);
+    expect(find.text(_markReason), findsOneWidget);
+    expect(find.textContaining('Try again'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('zoom controls respect bounds and zooming out clears pan', (
     tester,
   ) async {
@@ -320,13 +442,247 @@ void main() {
     await tester.tap(find.text('Save…'));
     save.completeError(StateError('unavailable'));
     await tester.pumpAndSettle();
+    // An unknown failure keeps the safe generic text.
     expect(find.text('Could not save this image. Try again.'), findsOneWidget);
+    save = Completer<bool>();
+    await tester.tap(find.text('Save…'));
+    save.completeError(
+      PlatformException(code: 'attachment', message: _streamsReason),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(_streamsReason), findsOneWidget);
+    expect(find.text('Could not save this image. Try again.'), findsNothing);
     save = Completer<bool>();
     await tester.tap(find.text('Save…'));
     save.complete(true);
     await tester.pumpAndSettle();
     expect(find.text('Image saved.'), findsOneWidget);
-    expect(find.text('Could not save this image. Try again.'), findsNothing);
+    expect(find.text(_streamsReason), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('save shows the platform reason instead of a generic retry', (
+    tester,
+  ) async {
+    Object failure = const DesktopException(
+      DesktopErrorCode.failed,
+      _markReason,
+    );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: ImageViewer(
+          bytes: bytes,
+          name: 'Picture.png',
+          onSave: () async => throw failure,
+        ),
+      ),
+    );
+    await tester.tap(find.text('Save…'));
+    await tester.pumpAndSettle();
+    expect(find.text(_markReason), findsOneWidget);
+    expect(find.textContaining('Try again'), findsNothing);
+    // A reason with no text falls back to the generic message.
+    failure = PlatformException(code: 'attachment', message: '  ');
+    await tester.tap(find.text('Save…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not save this image. Try again.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a large sticker save failure is shown in the viewer', (
+    tester,
+  ) async {
+    final desktop = _Desktop()
+      ..beginSaveError = const DesktopException(
+        DesktopErrorCode.failed,
+        _markReason,
+      );
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: AttachmentView(
+            sticker: true,
+            desktop: desktop,
+            status: SendStatus.sent,
+            attachment: const Attachment(
+              name: 'Sticker.png',
+              mime: 'image/png',
+              size: 17 * 1024 * 1024,
+              image: true,
+              encrypted: false,
+            ),
+            loadThumbnail: () async => bytes,
+            load: () async => throw StateError('original must not load'),
+            stream: () => Stream.value(Uint8List(1)),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Sticker: Sticker.png'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewer), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ImageViewer),
+        matching: find.text('Save…'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(desktop.beganSaves, ['Sticker.png']);
+    expect(
+      find.descendant(
+        of: find.byType(ImageViewer),
+        matching: find.text(_markReason),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Image saved.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a video sticker shows no playback notice', (tester) async {
+    await tester.pumpWidget(
+      BloatApplication(
+        home: Center(
+          child: AttachmentView(
+            sticker: true,
+            desktop: _Desktop(),
+            status: SendStatus.sent,
+            attachment: Attachment(
+              name: 'Sticker.webm',
+              mime: 'video/webm',
+              size: bytes.length,
+              image: true,
+              encrypted: false,
+            ),
+            loadThumbnail: () async => bytes,
+            load: () async => bytes,
+          ),
+        ),
+      ),
+    );
+    await settlePreview(tester);
+    expect(find.bySemanticsLabel('Sticker: Sticker.webm'), findsOneWidget);
+    expect(find.textContaining('Playback'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a large sticker that changes while its viewer is open says so', (
+    tester,
+  ) async {
+    final desktop = _Desktop();
+    Widget sticker(String revision) => BloatApplication(
+      home: Center(
+        child: AttachmentView(
+          sticker: true,
+          desktop: desktop,
+          status: SendStatus.sent,
+          attachment: Attachment(
+            name: 'Sticker.png',
+            mime: 'image/png',
+            size: 17 * 1024 * 1024,
+            image: true,
+            encrypted: false,
+            contentRevision: revision,
+          ),
+          loadThumbnail: () async => bytes,
+          load: () async => throw StateError('original must not load'),
+          stream: () => Stream.value(Uint8List(1)),
+        ),
+      ),
+    );
+    await tester.pumpWidget(sticker(''));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Sticker: Sticker.png'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewer), findsOneWidget);
+    // An edit replaces the sticker's media while the viewer stays open.
+    await tester.pumpWidget(sticker('edited'));
+    await tester.pump();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ImageViewer),
+        matching: find.text('Save…'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(desktop.beganSaves, isEmpty);
+    expect(
+      find.descendant(
+        of: find.byType(ImageViewer),
+        matching: find.text(
+          'This attachment changed while it was being saved. Try again.',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a large sticker whose row is gone says so in its viewer', (
+    tester,
+  ) async {
+    final desktop = _Desktop();
+    Widget host({required bool shown}) => BloatApplication(
+      home: Center(
+        child: shown
+            ? AttachmentView(
+                sticker: true,
+                desktop: desktop,
+                status: SendStatus.sent,
+                attachment: Attachment(
+                  name: 'Sticker.png',
+                  mime: 'image/png',
+                  size: 17 * 1024 * 1024,
+                  image: true,
+                  encrypted: false,
+                ),
+                loadThumbnail: () async => bytes,
+                load: () async => throw StateError('original must not load'),
+                stream: () => Stream.value(Uint8List(1)),
+              )
+            : const SizedBox(),
+      ),
+    );
+    await tester.pumpWidget(host(shown: true));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Sticker: Sticker.png'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewer), findsOneWidget);
+    // The timeline drops the row while the viewer stays open; its media did
+    // not change.
+    await tester.pumpWidget(host(shown: false));
+    await tester.pump();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ImageViewer),
+        matching: find.text('Save…'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(desktop.beganSaves, isEmpty);
+    expect(
+      find.descendant(
+        of: find.byType(ImageViewer),
+        matching: find.text(
+          'This attachment is no longer shown. Save it from the conversation.',
+        ),
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

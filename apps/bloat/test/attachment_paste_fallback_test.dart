@@ -267,23 +267,60 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
-  testWidgets('mixed image and text in ordinary compose pastes the text', (
-    tester,
-  ) async {
-    nativePaste = () async => [
-      {'name': 'Preview.png', 'mime': 'image/png', 'bytes': Uint8List(1)},
-    ];
-    await open(tester);
-    await paste(tester);
-    expect(text(tester), clipboardText);
-    expect(find.byKey(const ValueKey('staged-files')), findsNothing);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  testWidgets(
+    'a copied picture with text in ordinary compose pastes the text',
+    (tester) async {
+      nativePaste = () async => [
+        {
+          'name': 'Preview.png',
+          'mime': 'image/png',
+          'bytes': Uint8List(1),
+          'clipboardImage': true,
+        },
+      ];
+      await open(tester);
+      await paste(tester);
+      expect(text(tester), clipboardText);
+      expect(find.byKey(const ValueKey('staged-files')), findsNothing);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets(
+    'an image file copied in a file manager attaches instead of its name',
+    (tester) async {
+      // Finder and file managers also publish the copied file's name as text.
+      nativePaste = () async => [
+        {'name': 'photo.jpg', 'mime': 'image/jpeg', 'bytes': Uint8List(1)},
+      ];
+      await open(tester);
+      await paste(tester);
+      expect(clipboardReads, 0);
+      expect(text(tester), isEmpty);
+      expect(find.text('photo.jpg'), findsOneWidget);
+      expect(find.byKey(const ValueKey('staged-files')), findsOneWidget);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('an unavailable text flavor still stages the clipboard image', (
     tester,
   ) async {
     nativePaste = () async => [
-      {'name': 'Preview.png', 'mime': 'image/png', 'bytes': Uint8List(1)},
+      {
+        'name': 'Preview.png',
+        'mime': 'image/png',
+        'bytes': Uint8List(1),
+        'clipboardImage': true,
+      },
     ];
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.getData') {
@@ -302,7 +339,12 @@ void main() {
       'a mixed clipboard pastes text into an active ${edit ? "edit" : "reply"}',
       (tester) async {
         nativePaste = () async => [
-          {'name': 'Preview.png', 'mime': 'image/png', 'bytes': Uint8List(1)},
+          {
+            'name': 'Preview.png',
+            'mime': 'image/png',
+            'bytes': Uint8List(1),
+            'clipboardImage': true,
+          },
         ];
         await open(tester);
         final controller = tester
@@ -319,6 +361,44 @@ void main() {
         await paste(tester);
         expect(text(tester), clipboardText);
         expect(find.byKey(const ValueKey('staged-files')), findsNothing);
+        expect(controller.compositionFor(firstRoom.id)?.target.id, 'source');
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+  }
+
+  for (final edit in [false, true]) {
+    testWidgets(
+      'Shift-paste during an ${edit ? "edit" : "reply"} explains why nothing attaches',
+      (tester) async {
+        nativePaste = () async => [
+          {'name': 'photo.jpg', 'mime': 'image/jpeg', 'bytes': Uint8List(1)},
+        ];
+        await open(tester);
+        final controller = tester
+            .widget<MessageComposer>(find.byType(MessageComposer))
+            .controller;
+        final target = actionMessage('source');
+        if (edit) {
+          controller.beginEdit(firstRoom.id, target);
+        } else {
+          controller.beginReply(firstRoom.id, target);
+        }
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+        expect(nativePastes, 1);
+        expect(find.byKey(const ValueKey('staged-files')), findsNothing);
+        expect(
+          find.text(
+            'Finish or cancel the reply or edit before attaching files.',
+          ),
+          findsOneWidget,
+        );
         expect(controller.compositionFor(firstRoom.id)?.target.id, 'source');
       },
       variant: TargetPlatformVariant.only(TargetPlatform.macOS),

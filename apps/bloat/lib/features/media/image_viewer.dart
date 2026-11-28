@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 
 import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
+import '../../core/models.dart';
+import '../../platform/desktop_services.dart';
 
 /// A solid, zoomable image surface. Only its toolbar uses the app chrome.
 class ImageViewer extends StatefulWidget {
@@ -13,6 +15,10 @@ class ImageViewer extends StatefulWidget {
   });
   final Uint8List bytes;
   final String name;
+
+  /// Completes with whether the image was saved; false means the user
+  /// cancelled. A failure throws: the viewer shows a [ChatFailure]'s message
+  /// or the platform file service's reason, and a safe generic text otherwise.
   final Future<bool> Function()? onSave;
 
   @override
@@ -80,9 +86,16 @@ class _ImageViewerState extends State<ImageViewer> {
       if (mounted && generation == _generation && saved) {
         setState(() => _saved = 'Image saved.');
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && generation == _generation) {
-        setState(() => _saveError = 'Could not save this image. Try again.');
+        setState(
+          () => _saveError = error is ChatFailure
+              ? error.message
+              : fileFailureMessage(
+                  error,
+                  'Could not save this image. Try again.',
+                ),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);

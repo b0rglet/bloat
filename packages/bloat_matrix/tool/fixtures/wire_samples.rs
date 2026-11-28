@@ -296,5 +296,341 @@ fn main() -> io::Result<()> {
         can_retry: false,
     }
     .write(&mut bytes);
+    StickerCatalog {
+        packs: vec![
+            StickerPack {
+                id: "pack-a".into(),
+                name: "Animals".into(),
+                stickers: vec![
+                    StickerItem {
+                        shortcode: "cat".into(),
+                        body: "A cat".into(),
+                        url: "mxc://test/cat".into(),
+                    },
+                    StickerItem {
+                        shortcode: "dog".into(),
+                        body: "A dog".into(),
+                        url: "mxc://test/dog".into(),
+                    },
+                ],
+            },
+            StickerPack {
+                id: "pack-b".into(),
+                name: "Plants".into(),
+                stickers: vec![StickerItem {
+                    shortcode: "fern".into(),
+                    body: "Fern".into(),
+                    url: "mxc://test/fern".into(),
+                }],
+            },
+        ],
+        notices: vec!["Widget unreachable".into()],
+    }
+    .write(&mut bytes);
+    TimelineUpdate {
+        subscription_id: 21,
+        sequence: 22,
+        messages: vec![
+            TimelineMessage {
+                id: "item-1".into(),
+                event_id: Some("$sticker".into()),
+                transaction_id: Some("txn-sticker".into()),
+                sender_id: "@u:test".into(),
+                sender_name: "U".into(),
+                body: "A cat".into(),
+                timestamp_ms: -7,
+                is_own: true,
+                status: MessageStatus::Failed,
+                kind: MessageKind::Sticker,
+                read_by: vec![
+                    MessageReader {
+                        user_id: "@r1:test".into(),
+                        timestamp_ms: Some(0x0102_0304_0506_0708),
+                    },
+                    MessageReader {
+                        user_id: "@r2:test".into(),
+                        timestamp_ms: None,
+                    },
+                ],
+                highlighted: true,
+                notifiable: false,
+                edited: true,
+                reply: Some(ReplyPreview {
+                    event_id: "$parent".into(),
+                    sender_id: "@q:test".into(),
+                    sender_name: "Q".into(),
+                    body: "Parent".into(),
+                    unavailable: false,
+                    authenticity: Authenticity::SentInClear,
+                    image: Some(Attachment {
+                        name: "reply.jpg".into(),
+                        mime: "image/jpeg".into(),
+                        size: 2048,
+                        image: true,
+                        encrypted: true,
+                        transferred: 1,
+                        total: 2048,
+                        content_revision: "reply-rev".into(),
+                    }),
+                }),
+                reactions: vec![MessageReaction {
+                    key: "👍".into(),
+                    count: 3,
+                    senders: vec!["@x:test".into(), "@y:test".into()],
+                    selected: true,
+                    pending: false,
+                    failed: true,
+                }],
+                can_reply: true,
+                can_edit: false,
+                can_redact: true,
+                can_react: false,
+                pending_changes: vec![PendingChange {
+                    transaction_id: "txn-react".into(),
+                    kind: "reaction".into(),
+                    failed: false,
+                    can_retry: true,
+                }],
+                edit_status: Some(MessageStatus::Pending),
+                redaction_status: Some(MessageStatus::Sent),
+                attachment: Some(Attachment {
+                    name: "cat.webp".into(),
+                    mime: "image/webp".into(),
+                    size: 6_000_000_001,
+                    image: true,
+                    encrypted: false,
+                    transferred: 5,
+                    total: 6,
+                    content_revision: "sticker-rev".into(),
+                }),
+                thread_root_id: Some("$timeline-root".into()),
+                thread_reply_count: 13,
+                authenticity: Authenticity::VerificationViolation,
+                poll: Some(Poll {
+                    question: "Tea?".into(),
+                    answers: vec![],
+                    max_selections: 2,
+                    total_voters: 0,
+                    closed: false,
+                    results_visible: false,
+                    can_vote: true,
+                    can_end: true,
+                    edited: false,
+                }),
+                formatted_body: Some("<b>A cat</b>".into()),
+                sender_avatar: Some("mxc://test/u".into()),
+            },
+            TimelineMessage {
+                id: "item-2".into(),
+                event_id: None,
+                transaction_id: None,
+                sender_id: "@v:test".into(),
+                sender_name: "V".into(),
+                body: "Plain".into(),
+                timestamp_ms: 8_000_000_002,
+                is_own: false,
+                status: MessageStatus::Sent,
+                kind: MessageKind::Text,
+                read_by: vec![],
+                highlighted: false,
+                notifiable: true,
+                edited: false,
+                reply: None,
+                reactions: vec![],
+                can_reply: false,
+                can_edit: true,
+                can_redact: false,
+                can_react: true,
+                pending_changes: vec![],
+                edit_status: None,
+                redaction_status: None,
+                attachment: None,
+                thread_root_id: None,
+                thread_reply_count: 0,
+                authenticity: Authenticity::Unknown,
+                poll: None,
+                formatted_body: None,
+                sender_avatar: None,
+            },
+        ],
+        read_event_id: Some("$read-marker".into()),
+        fully_read_event_id: None,
+        read_start_known: true,
+    }
+    .write(&mut bytes);
+    RoomChange {
+        revision: 41,
+        room: Some(RoomSummary {
+            id: "!bare:test".into(),
+            name: "Bare".into(),
+            topic: String::new(),
+            encrypted: false,
+            unread_count: 1,
+            notification_count: 2,
+            mention_count: 0,
+            unread_threads: vec![],
+            marked_unread: true,
+            latest_event_id: None,
+            latest_activity_ms: None,
+            avatar: None,
+            read_event_id: None,
+            fully_read_event_id: None,
+            is_space: false,
+            space_children: vec![],
+            notification_mode: None,
+            favourite: true,
+        }),
+    }
+    .write(&mut bytes);
+    RoomChange {
+        revision: 42,
+        room: None,
+    }
+    .write(&mut bytes);
+    vec![
+        VerificationOffer {
+            id: "offer-1".into(),
+            user_id: "@o:test".into(),
+            device_id: "OTHER".into(),
+        },
+        VerificationOffer {
+            id: "offer-2".into(),
+            user_id: "@p:test".into(),
+            device_id: "PAD".into(),
+        },
+    ]
+    .write(&mut bytes);
+    CoreError {
+        kind: CoreErrorKind::RoomUnavailable,
+        message: "Room is gone".into(),
+        retryable: true,
+    }
+    .write(&mut bytes);
+    MessageLocation {
+        room_id: "!linked:test".into(),
+        event_id: Some("$linked".into()),
+    }
+    .write(&mut bytes);
+    LatestEditPage {
+        event_id: Some("$edit".into()),
+        next: None,
+    }
+    .write(&mut bytes);
+    LatestEditPage {
+        event_id: None,
+        next: Some("older".into()),
+    }
+    .write(&mut bytes);
+    MediaStorageUsage {
+        bytes: 5_000_000_003,
+        known: true,
+    }
+    .write(&mut bytes);
+    SearchIndexStatus::Retrying.write(&mut bytes);
+    MemberProfile {
+        name: "Member".into(),
+        avatar_key: Some("mxc://test/member".into()),
+    }
+    .write(&mut bytes);
+    // Every variant with its Rust name, so Dart can check each index maps to
+    // the same-named value. The match stops the build when a variant is added
+    // here in Rust without being listed.
+    macro_rules! variants {
+        ($t:ident: $($v:ident),*) => {{
+            let _ = |value: $t| match value { $($t::$v)|* => () };
+            ([$(stringify!($v)),*].len() as u32).write(&mut bytes);
+            $(
+                stringify!($v).to_owned().write(&mut bytes);
+                $t::$v.write(&mut bytes);
+            )*
+        }};
+    }
+    variants!(MessageKind: Text, MissingKeys, Redacted, Unsupported, Poll, Sticker);
+    variants!(MessageStatus: Pending, Sent, Failed);
+    variants!(
+        CoreErrorKind: InvalidInput,
+        Authentication,
+        Storage,
+        Network,
+        SessionExpired,
+        RoomUnavailable,
+        Closed
+    );
+    variants!(SearchIndexStatus: Ready, Indexing, Retrying);
+    variants!(SyncStatus: Connecting, Online, Reconnecting, SessionExpired, Stopped);
+    variants!(RoomNotificationMode: AllMessages, MentionsAndKeywords, Muted);
+    variants!(
+        Authenticity: Unknown,
+        Verified,
+        SentInClear,
+        AuthenticityNotGuaranteed,
+        UnknownDevice,
+        UnsignedDevice,
+        UnverifiedIdentity,
+        VerificationViolation,
+        MismatchedSender
+    );
+    // Present values of optional fields the samples above leave empty.
+    IncomingNotification {
+        room_id: "!room2:test".into(),
+        event_id: "$event2".into(),
+        room_name: "Room 2".into(),
+        sender_id: "@e:test".into(),
+        sender_name: "Eve".into(),
+        body: Some("Hello".into()),
+        timestamp_ms: 1_700_000_000_000,
+        noisy: false,
+        highlighted: true,
+        authenticity: Authenticity::MismatchedSender,
+        thread_root_id: None,
+    }
+    .write(&mut bytes);
+    AccountDevicePage {
+        devices: vec![AccountDevice {
+            id: "LAPTOP".into(),
+            name: "Laptop".into(),
+            current: true,
+            trust: "unverified".into(),
+            last_seen_ms: None,
+            last_seen_ip: Some("192.0.2.7".into()),
+        }],
+        total: 1,
+        next_cursor: None,
+    }
+    .write(&mut bytes);
+    ThreadPage {
+        items: vec![ThreadSummary {
+            root: ThreadPreview {
+                event_id: "$root2".into(),
+                sender_id: "@w:test".into(),
+                sender_name: "W".into(),
+                body: "Start".into(),
+                timestamp_ms: 202,
+                kind: MessageKind::Text,
+                authenticity: Authenticity::Unknown,
+            },
+            latest: Some(ThreadPreview {
+                event_id: "$latest2".into(),
+                sender_id: "@z:test".into(),
+                sender_name: "Z".into(),
+                body: "Fern".into(),
+                timestamp_ms: 303,
+                kind: MessageKind::Sticker,
+                authenticity: Authenticity::UnsignedDevice,
+            }),
+            reply_count: 4,
+            read_counts: None,
+        }],
+        next_batch: Some("threads 2".into()),
+    }
+    .write(&mut bytes);
+    ThreadNameState {
+        name: None,
+        can_rename: false,
+        pending_name: Some("Renamed".into()),
+        send_failed: false,
+        error: None,
+    }
+    .write(&mut bytes);
     io::stdout().lock().write_all(&bytes)
 }

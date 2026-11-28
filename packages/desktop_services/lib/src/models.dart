@@ -136,6 +136,7 @@ class DesktopFile {
     required this.name,
     required this.mime,
     required Uint8List bytes,
+    this.clipboardImage = false,
     // Keep the public bytes constructor while native-backed files use openRead.
     // ignore: prefer_initializing_formals
   }) : _bytes = bytes,
@@ -149,9 +150,14 @@ class DesktopFile {
     this._size,
     this._readId,
     this._read,
-    this._close,
-  ) : _bytes = null;
+    this._close, {
+    this.clipboardImage = false,
+  }) : _bytes = null;
   final String name, mime;
+
+  /// Pasted image data that an application copied as a picture, as opposed
+  /// to a file copied in a file manager. Only pastes set it.
+  final bool clipboardImage;
   final Uint8List? _bytes;
   final int _size;
   final String? _readId;
@@ -208,6 +214,7 @@ class DesktopFile {
         id,
         read,
         close,
+        clipboardImage: value['clipboardImage'] == true,
       );
     }
     final bytes = value['bytes'];
@@ -225,6 +232,7 @@ class DesktopFile {
       name: value['name'] as String,
       mime: value['mime'] as String,
       bytes: bytes,
+      clipboardImage: value['clipboardImage'] == true,
     );
   }
   static List<DesktopFile> decodeSelection(

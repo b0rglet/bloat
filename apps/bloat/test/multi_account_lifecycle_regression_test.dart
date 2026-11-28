@@ -16,6 +16,7 @@ import 'package:bloat/platform/quit_presentation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom, secondRoom;
+import 'notification_coordinator_test.dart' show TestDesktop;
 import 'support/multi_account_backend.dart';
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 import 'support/generic_platform.dart';
@@ -194,6 +195,43 @@ void main() {
       },
     );
   }
+
+  genericTestWidgets(
+    'a sign-out completed during restore makes the platform forget its account',
+    (tester) async {
+      _prepare(tester);
+      final desktop = TestDesktop();
+      final first = _Backend('@a:test');
+      await tester.pumpWidget(
+        BloatApp(
+          desktopServices: desktop,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: 'signed-out',
+              userId: '@b:test',
+              // The pending sign-out finishes while the account restores.
+              restore: () async => null,
+            ),
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => first,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final published = [
+        for (final call in desktop.calls)
+          if (call.$1 == 'accounts') (call.$2!['ids'] as List).toSet(),
+      ];
+      // The remaining accounts are published without the signed-out one, so
+      // its delivery records are pruned, and the other account keeps its own.
+      expect(published, isNotEmpty);
+      expect(published.last, {first.userId});
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   genericTestWidgets(
     'Remove saved sign-in chooses local removal after a failed revocation',

@@ -20,6 +20,8 @@ struct LinuxFile {
   std::vector<std::uint8_t> bytes;
   std::string id;
   std::uint64_t size = 0;
+  // Made from clipboard image data, not a file the user copied.
+  bool clipboard_image = false;
 };
 
 struct LinuxFileResult {
@@ -50,10 +52,12 @@ struct LinuxDropContext {
 
 enum class LinuxSaveOperation { kWrite, kCommit, kCancel };
 
-// GTK file dialogs, clipboard files/images, drops and atomic exports. One
-// operation runs at a time, in request order; file I/O runs on GLib worker
-// threads. Every method and completion runs on the creating GLib main context.
-// Completions run exactly once, including with kCancelled on disposal.
+// GTK file dialogs, clipboard files/images, drops and atomic exports. Dialogs,
+// pastes and drops run one at a time, in request order; source reads and
+// export updates run one at a time in their own order, so a dialog left open
+// does not stall a transfer. File I/O runs on GLib worker threads. Every method
+// and completion runs on the creating GLib main context. Completions run
+// exactly once, including with kCancelled on disposal.
 class LinuxFiles {
  public:
   static constexpr std::uint64_t kMaxBytes = 16 * 1024 * 1024;
@@ -105,6 +109,10 @@ class LinuxFiles {
 // Called once quit has committed. This can block on the destination filesystem.
 void DiscardUnpublishedExports();
 bool HasUnpublishedExports();
+
+// Test hook: while set, publishing a new file behaves as on a filesystem with
+// neither no-replace renames nor hard links. Never set outside tests.
+void SimulateLinklessFilesystemForTesting(bool enabled);
 
 // Display name and MIME type for a local path, as attached files report them.
 std::string FileDisplayName(const std::string& path);

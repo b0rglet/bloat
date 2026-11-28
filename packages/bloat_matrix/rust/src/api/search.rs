@@ -202,6 +202,20 @@ impl ChatSession {
                 false,
             ));
         }
+        // Reject a malformed thread request before catch-up or a snapshot.
+        let thread_root = match thread_root {
+            Some(_) if scope.is_none() => {
+                return Err(CoreError::new(
+                    CoreErrorKind::InvalidInput,
+                    "Thread search requires a room.",
+                    false,
+                ));
+            }
+            Some(root) => Some(matrix_sdk::ruma::EventId::parse(root).map_err(|_| {
+                CoreError::new(CoreErrorKind::InvalidInput, "Invalid thread root.", false)
+            })?),
+            None => None,
+        };
         let index = self.client.local_search_index().ok_or_else(failed)?;
         let request = SearchRequest::register(&self.search_requests, &self.next_search_id)?;
         let id = request.id;
@@ -251,16 +265,6 @@ impl ChatSession {
             .await
             .map_err(|_| failed())?;
         if let Some(root) = thread_root {
-            if scope.is_none() {
-                return Err(CoreError::new(
-                    CoreErrorKind::InvalidInput,
-                    "Thread search requires a room.",
-                    false,
-                ));
-            }
-            let root = matrix_sdk::ruma::EventId::parse(root).map_err(|_| {
-                CoreError::new(CoreErrorKind::InvalidInput, "Invalid thread root.", false)
-            })?;
             snapshot = snapshot.in_thread(root);
         }
         let mut page = 0;

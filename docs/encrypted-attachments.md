@@ -7,7 +7,7 @@ its caption share one Matrix event. When sending several files, the last file
 carries the caption. If an upload fails, retry sends the remaining files.
 Text paste keeps Flutter's text-editing behavior.
 
-Ordinary macOS and Windows files use opaque native read handles. The platform
+Ordinary macOS, Windows and Linux files use opaque native read handles. The platform
 plugin retains the selected file's grant/descriptor and reads bounded chunks;
 Dart receives no filesystem path. Leaving the composer closes selections that
 have not been queued. The SDK checks a cached homeserver limit when queuing a
@@ -51,9 +51,12 @@ SDK cache entries and completed chunked cache entries remain usable offline.
 Authenticated downloads retain the SDK token-refresh recovery path; this does
 not delay quit.
 
-**Save…** streams to an explicitly chosen destination. Native save transactions
-stage the export on the destination volume and publish it atomically after
-successful completion. macOS uses Foundation’s private item replacement
+**Save…** streams to an explicitly chosen destination, up to 4 GiB; a download
+that declares more is refused before anything is staged. Native save
+transactions stage the export on the destination volume and publish it
+atomically after successful completion, except on a Linux filesystem with
+neither no-replace renames nor hard links, where a new file's name is first
+reserved with an empty placeholder (see the [Linux guide](linux-support.md)). macOS uses Foundation’s private item replacement
 directory for the save-panel grant. Cancellation before final commit, or a failed transfer,
 preserves an existing destination. Once final commit has been submitted, closing
 the view does not undo the save.
