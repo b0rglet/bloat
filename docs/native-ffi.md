@@ -358,8 +358,12 @@ ABI 36 combines the thread-scoped search and failed-send lookup from ABI 34
 with the sticker operations from ABI 35. Operation 80 takes an optional thread
 root after the order flag. A scoped search requires a room and includes both
 the root and its replies. The current encrypted v5 search index rebuilds from retained SDK events.
-Under the writer lock, startup removes superseded v3/v4 and damaged index
-directories. SQLite records pending work for the current index separately
+Startup retires superseded v3/v4 and damaged index directories, holding each
+directory's writer lock across the rename. Windows refuses to rename a
+directory with an open file inside, so there the lock is released just
+before the rename. A directory that another writer still uses is left for a
+later start and logged; cleanup never stops the current index from opening.
+SQLite records pending work for the current index separately
 from older releases so one consumer cannot acknowledge another’s work.
 
 Operation 218 takes a joined room ID on the account session and returns an

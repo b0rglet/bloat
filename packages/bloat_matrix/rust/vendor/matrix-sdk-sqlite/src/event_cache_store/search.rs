@@ -218,7 +218,16 @@ fn retire_index(path: &Path) -> Result<bool> {
         drop(directory);
         match std::fs::rename(path, &retired) {
             Ok(()) => {}
-            Err(error) if directory_in_use(&error) => return Ok(false),
+            Err(error) if directory_in_use(&error) => {
+                // ERROR_ACCESS_DENIED also covers a permission that never
+                // allows the rename; record the code so such a copy can be
+                // told apart from one that is only open for now.
+                tracing::warn!(
+                    code = error.raw_os_error(),
+                    "Could not rename a local search index directory; leaving it for a later attempt"
+                );
+                return Ok(false);
+            }
             Err(error) => return Err(index_error(error)),
         }
     }
@@ -234,6 +243,15 @@ fn retire_index(path: &Path) -> Result<bool> {
         tracing::warn!(kind = ?error.kind(), "Could not remove a retired local search index yet");
     }
     Ok(true)
+}
+
+/// Retires the damaged current index. Search keeps failing with the original
+/// error while another writer still holds it, so record why it stays.
+fn retire_damaged_index(path: &Path) -> Result<()> {
+    if !retire_index(path)? {
+        tracing::warn!("A damaged local search index is still in use; it will be rebuilt later");
+    }
+    Ok(())
 }
 
 // Best effort: an obsolete or damaged copy that cannot be removed now is
@@ -255,11 +273,17 @@ fn cleanup_obsolete_indexes(account: &Path) -> Result<()> {
                 ) && !suffix.is_empty()
                     && suffix.bytes().all(|b| b.is_ascii_digit())
             });
-        if (obsolete || damaged)
-            && entry.file_type().map_err(index_error)?.is_dir()
-            && let Err(error) = retire_index(&entry.path())
-        {
-            tracing::warn!(?error, "Could not retire an obsolete local search index");
+        if (obsolete || damaged) && entry.file_type().map_err(index_error)?.is_dir() {
+            match retire_index(&entry.path()) {
+                Ok(true) => {}
+                Ok(false) => tracing::info!(
+                    index = name,
+                    "An obsolete local search index is still in use; retiring it later"
+                ),
+                Err(error) => {
+                    tracing::warn!(?error, "Could not retire an obsolete local search index");
+                }
+            }
         }
     }
     Ok(())
@@ -528,7 +552,7 @@ impl LocalSearchIndex {
                         if damaged_index(&error) {
                             // Detach the derived index atomically. An interruption must not
                             // leave half an old index looking like a reusable current index.
-                            retire_index(&path)?;
+                            retire_damaged_index(&path)?;
                         }
                         return Err(index_error(error));
                     }
@@ -554,7 +578,7 @@ impl LocalSearchIndex {
                         // dropped; release the index before retiring it.
                         drop(index);
                         if damaged_index(&error) {
-                            retire_index(&path)?;
+                            retire_damaged_index(&path)?;
                         }
                         return Err(index_error(error));
                     }
@@ -973,6 +997,90 @@ mod tests {
             assert_eq!(message.body, format!("Original {number}"));
         }
         assert!(snapshot.next_page(32).unwrap().messages.is_empty());
+    }
+
+    #[async_test]
+    async fn test_catch_up_indexes_a_readable_copy_of_an_unreadable_legacy_row() {
+        use crate::utils::EncryptableStore;
+        use serde_json::json;
+        let root = tempfile::tempdir().unwrap();
+        let store = SqliteEventCacheStore::open(root.path(), Some("synthetic-search-index-key"))
+            .await
+            .unwrap();
+        let room = room_id!("!legacy:test");
+        // `unsigned` can bundle another event. Nested this deep, the SDK
+        // cannot read the stored event back as a JSON value.
+        let mut nested = json!("deep");
+        for _ in 0..124 {
+            nested = json!([nested]);
+        }
+        let event = |id: &str, body: &str, unsigned: serde_json::Value| {
+            TimelineEvent::from_plaintext(
+                ruma::serde::Raw::new(&json!({
+                    "type": "m.room.message", "event_id": id, "sender": "@peer:test",
+                    "origin_server_ts": 1, "unsigned": unsigned,
+                    "content": {"msgtype": "m.text", "body": body}
+                }))
+                .unwrap()
+                .cast_unchecked(),
+            )
+        };
+        let legacy = event("$legacy", "legacy message", json!({"nested": nested}));
+        let unreadable = serde_json::to_vec(&legacy).unwrap();
+        assert!(!can_be_read_back(&unreadable));
+        store.save_event(room, legacy).await.unwrap();
+        store
+            .save_event(room, event("$after", "neighbour message", json!({})))
+            .await
+            .unwrap();
+        // An earlier build stored the event as received, not the readable copy
+        // that save_event stores now.
+        let encryption = store.encryption.clone();
+        store
+            .write()
+            .await
+            .unwrap()
+            .with_transaction(move |txn| -> Result<()> {
+                let rows = txn
+                    .prepare("SELECT event_id, content FROM events")?
+                    .query_map([], |row| {
+                        Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let mut replaced = 0;
+                for (row, content) in rows {
+                    let stored = encryption.decode_event(&content)?;
+                    if stored.event_id().is_some_and(|id| id == "$legacy") {
+                        let original = encryption.encode_value(unreadable.clone())?;
+                        txn.execute(
+                            "UPDATE events SET content = ? WHERE event_id = ?",
+                            params![original, row],
+                        )?;
+                        // A load of the row still decodes it.
+                        encryption.decode_event(&original)?;
+                        replaced += 1;
+                    }
+                }
+                assert_eq!(replaced, 1);
+                Ok(())
+            })
+            .await
+            .unwrap();
+        // Catch-up neither stops at the row nor leaves it unacknowledged: it
+        // indexes a readable copy, and the event behind it as well.
+        let index = store.local_search_index(vec![room.to_owned()]);
+        while index.catch_up_batch().await.unwrap().pending_events != 0 {}
+        for (query, id) in [("legacy", "$legacy"), ("neighbour", "$after")] {
+            let page = index
+                .snapshot_newest(vec![room.to_owned()], query.into())
+                .await
+                .unwrap()
+                .next_page(10)
+                .unwrap();
+            assert_eq!(page.messages.len(), 1, "{query}");
+            assert_eq!(page.messages[0].event.event_id().unwrap().as_str(), id);
+            assert!(can_be_read_back(&serde_json::to_vec(&page.messages[0].event).unwrap()));
+        }
     }
 
     #[async_test]
