@@ -574,6 +574,33 @@ Enter or ⌘/Ctrl Enter to send. Message timestamps use the local timezone and
 include the date and seconds in 24-hour time by default. Appearance can hide
 the date or seconds and select 12-hour or System time.
 
+## App icon
+
+The icon is a rounded diamond in two pieces; the channel between them draws a
+"B". Its geometry and its light and dark colours exist only in
+[generate_app_icons.swift](../tool/generate_app_icons.swift). After changing
+them, run `xcrun swift tool/generate_app_icons.swift` from the repository root
+on macOS and commit every output; the script is deterministic.
+`--proof <file.png>` also writes a sheet of the flat icons at their real sizes
+on light and dark backgrounds.
+
+- macOS and iOS: Xcode 26 and later build the icon from `AppIcon.icon` in
+  each runner, an Icon Composer document with two glass layers. It uses the
+  light colours by default and the dark colours in dark mode; the system adds
+  the tinted and clear appearances and Xcode derives the flat icons for
+  releases before 26 from it. Icon Composer's `ictool`, inside Xcode, renders
+  any appearance for review. Xcode then ignores the asset catalog `AppIcon`
+  sets. They keep flat versions for older Xcode, for Flutter's `build ipa`
+  checks and for Linux.
+- Linux installs the macOS asset catalog PNGs
+  ([CMakeLists.txt](../apps/bloat/linux/CMakeLists.txt)).
+- Windows uses `app_icon.ico` (PNG entries from 16 to 256 px), which is also
+  the installer's icon. Its plate fills the canvas and has no shadow.
+- Below 48 px the mark fills more of its plate and its channels widen; below
+  24 px the bowls of the "B" are dropped so the two pieces stay distinct.
+- [apps/bloat/branding](../apps/bloat/branding) holds full-bleed SVG masters
+  for other uses.
+
 ## Native macOS layout
 
 The October 31 UI pass uses edge-to-edge structural planes, a compact 44-point
