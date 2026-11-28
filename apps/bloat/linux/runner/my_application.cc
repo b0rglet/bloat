@@ -15,6 +15,8 @@
 #include "app_quit_deadline.h"
 #include "desktop_preferences.h"
 #include "instance_lease.h"
+#include "quit_signals.h"
+#include "startup_refusal.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -25,6 +27,9 @@ struct _MyApplication {
   desktop_services::InstanceLease* lease;
   bloat::DesktopPreferences* preferences;
   bloat::AppQuitDeadline* quit_deadline;
+  bloat::QuitSignals* quit_signals;
+  // Holds the session's logout while a quit it asked for runs.
+  guint logout_inhibit;
   gboolean withdrawn;
   gboolean exit_pending;
   gboolean first_frame_received;
@@ -91,9 +96,41 @@ static gboolean user_close(GtkWidget*, GdkEvent*, MyApplication* self) {
   return FALSE;
 }
 
+// The checked quit: the delete event that the window's close button sends,
+// which arms the quit deadline and asks Dart to save. It is delivered directly,
+// so the grab of a modal dialog, which drops a close request, cannot drop a
+// termination signal or a session end. Without a window there is no Dart state
+// to save, so the application quits directly.
+static void request_quit(MyApplication* self) {
+  GdkWindow* surface =
+      self->window ? gtk_widget_get_window(GTK_WIDGET(self->window)) : nullptr;
+  if (surface == nullptr) {
+    g_application_quit(G_APPLICATION(self));
+    return;
+  }
+  GdkEvent* event = gdk_event_new(GDK_DELETE);
+  event->any.window = GDK_WINDOW(g_object_ref(surface));
+  event->any.send_event = TRUE;
+  gtk_widget_event(GTK_WIDGET(self->window), event);
+  gdk_event_free(event);
+}
+
 static void quit_action(GSimpleAction*, GVariant*, gpointer data) {
-  auto* self = MY_APPLICATION(data);
-  if (self->window) gtk_window_close(self->window);
+  request_quit(MY_APPLICATION(data));
+}
+
+// The session manager asks before it ends the session (GtkApplication
+// "query-end", with "register-session" set). Logout is held while the checked
+// quit runs; the process then exits within the quit deadline, which ends the
+// hold. Without it, GTK would answer at once and quit directly on the session
+// manager's EndSession, cutting the save short.
+static void session_query_end(GtkApplication* application, gpointer) {
+  auto* self = MY_APPLICATION(application);
+  if (!self->window) return;
+  if (self->logout_inhibit == 0)
+    self->logout_inhibit = gtk_application_inhibit(
+        application, self->window, GTK_APPLICATION_INHIBIT_LOGOUT, "Saving before quitting");
+  request_quit(self);
 }
 
 static void desktop_method(FlMethodChannel*, FlMethodCall* call, gpointer data) {
@@ -175,6 +212,16 @@ static void set_window_icon(GtkWindow* window) {
     gtk_window_set_icon_from_file(window, icon, nullptr);
 }
 
+// A desktop launcher shows no stderr, so a refused start is shown here too.
+static void show_startup_refusal(const std::string& message) {
+  GtkWidget* dialog = gtk_message_dialog_new(nullptr, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR,
+                                             GTK_BUTTONS_CLOSE, "%s", message.c_str());
+  gtk_window_set_title(GTK_WINDOW(dialog), "Bloat");
+  set_window_icon(GTK_WINDOW(dialog));
+  gtk_dialog_run(GTK_DIALOG(dialog));
+  gtk_widget_destroy(dialog);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -182,6 +229,10 @@ static void my_application_activate(GApplication* application) {
   if (self->window) {
     if (self->exit_pending || self->quit_deadline->armed()) {
       if (!self->quit_deadline->Cancel()) return;
+      if (self->logout_inhibit != 0) {
+        gtk_application_uninhibit(GTK_APPLICATION(application), self->logout_inhibit);
+        self->logout_inhibit = 0;
+      }
       if (self->quit_channel)
         fl_method_channel_invoke_method(self->quit_channel, "reopen", nullptr,
                                         nullptr, nullptr, nullptr);
@@ -320,20 +371,16 @@ static gboolean my_application_local_command_line(GApplication* application,
   if (!g_application_get_is_remote(application)) {
     g_autofree gchar* directory =
         g_build_filename(g_get_user_data_dir(), APPLICATION_ID, nullptr);
-    try {
-      if (g_mkdir_with_parents(g_get_user_data_dir(), 0700) != 0)
-        throw std::runtime_error("The application data directory is unavailable.");
-      if (!self->lease->Acquire(directory)) {
-        g_printerr("Bloat is already running in another desktop session.\n");
-        *exit_status = 1;
-        return TRUE;
-      }
-      self->preferences = new bloat::DesktopPreferences(directory);
-    } catch (const std::exception& failure) {
-      g_printerr("Bloat could not start safely: %s\n", failure.what());
-      *exit_status = 1;
+    auto claim = bloat::ClaimStartup(*self->lease, g_get_user_data_dir(), directory);
+    if (!claim.preferences) {
+      *exit_status = bloat::ReportStartupRefusal(
+          claim.refusal, gdk_display_get_default() != nullptr, show_startup_refusal);
       return TRUE;
     }
+    self->preferences = claim.preferences.release();
+    // Termination signals take the checked quit in the instance that owns
+    // Bloat's state, as closing the window does.
+    self->quit_signals = new bloat::QuitSignals([self] { request_quit(self); });
   }
 
   g_application_activate(application);
@@ -354,6 +401,10 @@ static void my_application_startup(GApplication* application) {
   g_autoptr(GMenu) menu = g_menu_new();
   g_menu_append(menu, "Quit Bloat", "app.quit");
   gtk_application_set_app_menu(GTK_APPLICATION(application), G_MENU_MODEL(menu));
+  // GTK 3.24.8 added "query-end"; older versions still end the session through
+  // the shutdown path below.
+  if (g_signal_lookup("query-end", GTK_TYPE_APPLICATION) != 0)
+    g_signal_connect(application, "query-end", G_CALLBACK(session_query_end), nullptr);
 }
 
 // Implements GApplication::shutdown.
@@ -363,6 +414,15 @@ static void my_application_shutdown(GApplication* application) {
   // underneath pending native replies or postpone a user quit in destructors.
   if (self->window) {
     self->quit_deadline->Arm();
+    // Flutter detaches the window from the application once Dart approves the
+    // exit. A quit from anywhere else, such as GTK ending the session for the
+    // session manager without asking first, still takes the checked quit here,
+    // within the deadline armed above.
+    if (gtk_window_get_application(self->window) != nullptr) {
+      request_quit(self);
+      while (self->window && gtk_window_get_application(self->window) != nullptr)
+        g_main_context_iteration(nullptr, TRUE);
+    }
     desktop_services_plugin_discard_unpublished_exports();
     _exit(EXIT_SUCCESS);
   }
@@ -382,6 +442,8 @@ static void my_application_dispose(GObject* object) {
                                  reinterpret_cast<gpointer*>(&self->window));
     self->window = nullptr;
   }
+  delete self->quit_signals;
+  self->quit_signals = nullptr;
   g_clear_object(&self->desktop_channel);
   g_clear_object(&self->quit_channel);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
@@ -419,7 +481,9 @@ MyApplication* my_application_new() {
   g_set_prgname(APPLICATION_ID);
   g_set_application_name("Bloat");
 
+  // Registering with the session manager delivers "query-end" before logout.
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_HANDLES_OPEN, nullptr));
+                                     G_APPLICATION_HANDLES_OPEN,
+                                     "register-session", TRUE, nullptr));
 }

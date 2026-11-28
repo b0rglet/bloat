@@ -14,7 +14,7 @@ hash is a build failure, never permission to use an unverified library.
 | Focus and window actions | The same plugin observes the primary GTK window. Focus/read exposure does not depend on notification permission. |
 | Delivery and click admission | `desktop_services/common/notification_gate.*`, shared with Windows. Matrix/account/read/mute/preview decisions stay in Bloat. |
 | Process ownership | The runner uses unique `GtkApplication` activation plus a private per-user file lease, acquired before engine/account startup. A different session bus cannot bypass the lease. The window maps on Flutter's first frame, or after 10 seconds without one, so a renderer that never draws cannot hide the lease holder. |
-| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit until final cleanup commits. If a named export needs cleanup, the runner reserves the last 50 ms for it. The pinned Flutter Linux embedder runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself; the desktop's not-responding prompt then offers to force quit. |
+| Quit | Native close and Ctrl+Q hide the window and arm a separate 200 ms watchdog. Checked Dart saves may finish sooner; the deadline terminates the entire process even if the GTK thread stalls or Dart never answers. Explicit activation can cancel a pending quit until final cleanup commits. If a named export needs cleanup, the runner reserves the last 50 ms for it. SIGTERM, SIGINT and SIGHUP (a plain `kill`, a closed terminal, or a desktop or systemd stopping the session's processes) take the same checked quit instead of ending the process at once. The runner registers with the GNOME session manager: before logout or shutdown it holds the session end while the checked quit runs, and a session end that skips that question (a forced logout) still takes the checked quit from GTK's shutdown, within the same deadline, unless the desktop closes the display first. The pinned Flutter Linux embedder runs Dart on the GTK thread on Linux, so an isolate that blocks its thread also blocks the close request itself, and a termination signal waits for that thread just as a close does; the desktop's not-responding prompt then offers to force quit, and SIGKILL still ends the process. |
 | App notification defaults | The runner writes five boolean preferences atomically with private permissions. These are not credentials or notification routing records. |
 | Files | `desktop_services/linux/linux_files.*`: GTK file chooser, clipboard files and images, drops on the Flutter view, chunked reads from descriptors opened at selection and atomic exports; see [Files, clipboard and drops](#files-clipboard-and-drops). |
 | Settings and About | Panels inside the main window; Linux Bloat has one window. See [Settings and About](#settings-and-about). |
@@ -25,6 +25,10 @@ The app policy directory is `$XDG_DATA_HOME/dev.slopbot.bloat` (normally
 `~/.local/share/dev.slopbot.bloat`). `instance.lock` is held for the process
 lifetime; `notifications.ini` contains only the five notification toggles.
 Malformed or unsafe existing files are preserved and reported as errors.
+A refused start (the lease held by another desktop session, or the directory
+readable by group or others, for example after a restore with default modes)
+prints its reason on stderr and also shows it in an error dialog, since a
+desktop launcher shows no terminal; Bloat then exits with status 1.
 Account credentials and encrypted Matrix stores retain their separate owners.
 
 ## Notification behavior
@@ -252,7 +256,8 @@ dart tool/test_linux_native.dart --nix --report .tools/linux-native-reports
 This uses the repository-pinned GIO/GTK/D-Bus/CMake environment, starts isolated
 test session buses, and exercises the production notification backend, the
 shared delivery gate, the Secret Service record store and the runner's
-storage/lease/deadline code. Storage tests run a disposable
+storage/lease/deadline code, its termination-signal routing and its startup
+refusals. Storage tests run a disposable
 `gnome-keyring-daemon` on a private bus without service activation, including
 the legacy import and a locked keyring. It never posts to the user's
 notification daemon or reaches the user's keyring. On macOS the notification
@@ -505,6 +510,11 @@ CPU, using disposable accounts and an isolated credential namespace:
   off, mute, daemon restart and sign-out while a post is pending.
 - Measure native close and Ctrl+Q, including a blocked UI and pending network
   work; verify no surviving Bloat process or hidden background helper.
+- With work pending, end the process with SIGTERM and log out or shut down on
+  GNOME (session manager) and KDE (SIGTERM), then check on restart that the
+  workspace and preferences were saved and no export staging file remains.
+- Launch from the desktop entry with a deliberate startup refusal (lease held
+  by another session, data directory mode 0755) and check the error dialog.
 - Save new files and replacements to a FUSE or 9p mount without hard links or
   rename flags.
 - Check second-launch activation, competing session buses and crash recovery.
