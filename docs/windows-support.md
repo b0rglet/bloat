@@ -354,10 +354,15 @@ print the letter, and `subst <letter>: /D` removes it. A directory
 junction does not help, because the build tools resolve it to the long path.
 
 The validator's native fixtures build in
-`.tools\windows-validation\<cpu>-<run>\native-tests`, and MSBuild's deepest
-file there sits about 167 characters inside the checkout. When that path would
-reach 260 characters, from a checkout of about 93 characters, the validator
-builds the fixtures through a temporary drive letter in the same way: only
+`.tools\windows-validation\<cpu>-<run>\native-tests`. The deepest path MSBuild
+uses there is not a fixture's file but CMake's compiler check, which runs
+while the build directory is configured: after linking a throwaway project
+under `CMakeFiles\CMakeScratch`, MSBuild searches that project's tracking
+folder, and the search fails with MSB6003 once it would reach 260 characters.
+With Visual Studio 2022 17.14 that is about 178 characters inside the
+checkout, against about 167 for the deepest fixture file. From a checkout of
+about 82 characters, the validator therefore builds the fixtures through a
+temporary drive letter in the same way: only
 their build directory is reached through the letter, which is removed
 afterwards, also when the stage fails, and the report records it as
 `native_tests_drive`. That build directory is new for each run, so no build

@@ -530,9 +530,11 @@ void main() {
   });
   // The native fixtures build under .tools\windows-validation\<cpu>-<up to
   // eight hex digits>\native-tests. F144's 70-character checkout built them in
-  // place; one of about 93 characters or more reaches MSBuild's limit there.
+  // place. CMake's compiler check reaches MSBuild's limit there first, from a
+  // checkout of about 82 characters: on Windows x64, a build directory of 137
+  // characters failed to configure and one of 136 built and ran all fixtures.
   test('native fixture builds reach the MSBuild limit from a checkout of '
-      'about 93 characters', () {
+      'about 82 characters', () {
     int deepest(int checkout, String cpu) =>
         [
           'C:\\${'c' * (checkout - 3)}',
@@ -541,18 +543,24 @@ void main() {
           '$cpu-0123abcd',
           'native-tests',
         ].join(r'\').length +
-        windowsFixtureBuildDepth;
+        windowsNativeTestsBuildDepth;
     expect(
       windowsFixtureBuildDepth,
       r'\windows_activation_native_test.dir\Release\windows_.01234567.tlog'
               r'\windows_activation_native_test.lastbuildstate'
           .length,
     );
+    expect(windowsCompilerCheckBuildDepth, windowsMsbuildPathLimit - 137);
+    expect(windowsNativeTestsBuildDepth, windowsCompilerCheckBuildDepth);
+    expect(windowsNativeTestsBuildDepth, greaterThan(windowsFixtureBuildDepth));
     expect(deepest(70, 'x86_64'), lessThan(windowsMsbuildPathLimit));
-    expect(deepest(92, 'x86_64'), lessThan(windowsMsbuildPathLimit));
-    expect(deepest(93, 'x86_64'), windowsMsbuildPathLimit);
-    expect(deepest(93, 'arm64'), lessThan(windowsMsbuildPathLimit));
-    expect(deepest(95, 'arm64'), greaterThan(windowsMsbuildPathLimit));
+    expect(deepest(81, 'x86_64'), lessThan(windowsMsbuildPathLimit));
+    expect(deepest(82, 'x86_64'), windowsMsbuildPathLimit);
+    // Counting only the fixtures' files built checkouts of 82 to 92
+    // characters in place, and CMake's configure step failed there.
+    expect(deepest(92, 'x86_64'), greaterThan(windowsMsbuildPathLimit));
+    expect(deepest(82, 'arm64'), lessThan(windowsMsbuildPathLimit));
+    expect(deepest(83, 'arm64'), windowsMsbuildPathLimit);
   });
   // A limit of 10 puts the fixtures' build paths past MSBuild's limit.
   test('native fixtures whose build paths reach the MSBuild limit build '

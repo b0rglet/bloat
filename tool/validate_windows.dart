@@ -197,10 +197,7 @@ const windowsMsbuildPathLimit = 260;
 /// How far inside their build directory MSBuild writes the native fixtures'
 /// deepest file: the build state of the fixture with the longest name, in the
 /// tracking folder named after the first eight characters of a longer
-/// project name and eight hex digits of its project GUID. Under the
-/// validator's `.tools\windows-validation\<cpu>-<suffix>\native-tests` this is
-/// about 167 characters inside the checkout, so a checkout of about 93
-/// characters or more reaches the limit.
+/// project name and eight hex digits of its project GUID.
 final windowsFixtureBuildDepth = windowsFixtures
     .map(
       (name) =>
@@ -210,6 +207,30 @@ final windowsFixtureBuildDepth = windowsFixtures
               .length,
     )
     .reduce(max);
+
+/// How far inside the build directory MSBuild reaches while CMake configures
+/// it, before any fixture is built. CMake checks the compiler by building a
+/// throwaway project under `CMakeFiles\CMakeScratch`, and after linking it
+/// MSBuild searches that project's tracking folder for logs with a file
+/// pattern. The search fails (MSB6003, DirectoryNotFoundException) once the
+/// folder and pattern reach the limit. With Visual Studio 2022 17.14 and its
+/// CMake 3.31, a build directory of 136 characters configures and one of 137
+/// does not, so the search reaches 44 characters past the folder.
+final windowsCompilerCheckBuildDepth =
+    r'\CMakeFiles\CMakeScratch\TryCompile-abcdef\cmTC_01234.dir\Debug'
+            r'\cmTC_01234.tlog'
+        .length +
+    44;
+
+/// How far inside their build directory the native fixtures reach MSBuild's
+/// path limit: CMake's compiler check goes deeper than any fixture. Under the
+/// validator's `.tools\windows-validation\<cpu>-<suffix>\native-tests` this is
+/// about 178 characters inside the checkout, so a checkout of about 82
+/// characters or more builds them through a drive letter.
+final windowsNativeTestsBuildDepth = max(
+  windowsFixtureBuildDepth,
+  windowsCompilerCheckBuildDepth,
+);
 
 /// Letters tried for that drive, in order (the same as
 /// build_windows_release.sh). A to C are never used.
@@ -476,7 +497,7 @@ Future<Directory> validateWindows({
           '$directory/native-tests.xml',
         ], File('${output.path}/native-tests.log'));
         final build = p.normalize(p.absolute('${output.path}/native-tests'));
-        final deepest = build.length + windowsFixtureBuildDepth;
+        final deepest = build.length + windowsNativeTestsBuildDepth;
         if (deepest < msbuildPathLimit) {
           await run(output.path);
           return;
