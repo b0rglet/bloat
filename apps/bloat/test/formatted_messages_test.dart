@@ -288,6 +288,26 @@ void main() {
     },
   );
 
+  testWidgets('a Matrix link label cannot hide the room it opens', (
+    tester,
+  ) async {
+    await showMessage(
+      tester,
+      html:
+          '<a href="https://matrix.to/#/!XyZ:matrix.org?via=matrix.org">#official-support:matrix.org</a> '
+          '<a href="https://matrix.to/#/%23rust:matrix.org">#rust:matrix.org</a> '
+          '<a href="https://matrix.to/#/%23rust:matrix.org/\$event:matrix.org">this message</a> '
+          '<a href="matrix:r/rust:matrix.org">rust room</a>',
+      matrix: (_) {},
+    );
+    final text = paragraph(tester).text.toPlainText();
+    expect(text, contains('#official-support:matrix.org (!XyZ:matrix.org)'));
+    expect(text, contains('this message (#rust:matrix.org)'));
+    expect(text, contains('rust room (#rust:matrix.org)'));
+    // A label that already names the room needs no suffix.
+    expect(text, isNot(contains('#rust:matrix.org (#rust:matrix.org)')));
+  });
+
   testWidgets('a late profile from another room cannot relabel a mention', (
     tester,
   ) async {

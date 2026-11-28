@@ -181,10 +181,25 @@ class _MessageTextState extends State<MessageText> {
     // A fragment belongs to the reader's browser. Only the document URL
     // should be sent to the homeserver when the reader requests a preview.
     if (!matrix && web != null) _previewTarget ??= web.removeFragment();
-    // A named HTML link cannot conceal its host behind a trusted label.
-    final shown = !matrix && label != target && label != web!.host
-        ? '$label (${web.host})'
-        : label;
+    // A named HTML link cannot conceal its host behind a trusted label, nor a
+    // Matrix link the room it opens: a label such as #support:example.org
+    // could otherwise lead to any other room.
+    final String shown;
+    if (matrix) {
+      final room = matrixLinkRoom(permalink);
+      final caption = label.trim();
+      shown =
+          room == null ||
+              caption == room ||
+              caption == target ||
+              matrixPermalink(caption) == permalink
+          ? label
+          : '$label ($room)';
+    } else {
+      shown = label != target && label != web!.host
+          ? '$label (${web.host})'
+          : label;
+    }
     return TextSpan(
       text: shown,
       style: textStyle.copyWith(decoration: TextDecoration.underline),
