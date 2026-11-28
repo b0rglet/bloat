@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 
+import 'linux_private_session.dart' show secretCollectionLocked;
 import 'matrix_server.dart' show serverLockReleased;
 
 import 'dart:io';
@@ -118,4 +119,37 @@ void main(List<String> args) {
       );
     },
   );
+
+  test('a locked private keyring requires a prompt-free lock that held', () {
+    const login = '/org/freedesktop/secrets/collection/login';
+    bool locked(String reply, String property) => secretCollectionLocked(
+      login,
+      lockReply: reply,
+      lockedProperty: property,
+    );
+    // gdbus call replies to Secret Service Lock and Properties.Get.
+    const lockedLogin = "([objectpath '$login'], objectpath '/')";
+    expect(locked('$lockedLogin\n', '(<true>,)\n'), isTrue);
+    // The collection reports itself unlocked.
+    expect(locked(lockedLogin, '(<false>,)'), isFalse);
+    // The service asked for a prompt and locked nothing yet.
+    expect(
+      locked(
+        "(@ao [], objectpath '/org/freedesktop/secrets/prompt/p1')",
+        '(<true>,)',
+      ),
+      isFalse,
+    );
+    // The service locked nothing, or something else.
+    expect(locked("(@ao [], objectpath '/')", '(<true>,)'), isFalse);
+    expect(
+      locked(
+        "([objectpath '/org/freedesktop/secrets/collection/other'], "
+            "objectpath '/')",
+        '(<true>,)',
+      ),
+      isFalse,
+    );
+    expect(locked('', ''), isFalse);
+  });
 }
