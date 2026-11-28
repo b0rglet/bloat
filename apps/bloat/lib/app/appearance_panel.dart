@@ -8,6 +8,7 @@ import 'glass_widgets.dart';
 import 'mobile_sheet.dart';
 import 'settings_form.dart';
 import '../platform/desktop_shortcuts.dart';
+import '../platform/mobile_platform.dart';
 
 class AppearancePanel extends StatelessWidget {
   const AppearancePanel({
@@ -88,7 +89,7 @@ class _AppearanceContentState extends State<AppearanceContent> {
     required Map<T, String> options,
     required ValueChanged<T> onChanged,
   }) {
-    if (GlassTheme.platformOf(context) != TargetPlatform.iOS) {
+    if (!isMobilePlatform(GlassTheme.platformOf(context))) {
       return BloatSettingsRow(
         label: label,
         control: GlassSegmentedControl<T>(
@@ -165,7 +166,7 @@ class _AppearanceContentState extends State<AppearanceContent> {
         BloatSettingsGroup(
           title: 'Theme',
           children: [
-            if (GlassTheme.platformOf(context) == TargetPlatform.iOS)
+            if (isMobilePlatform(GlassTheme.platformOf(context)))
               _choice<BloatPalette>(
                 key: const ValueKey('mobile-theme-picker'),
                 label: 'Color scheme',
@@ -274,7 +275,7 @@ class _AppearanceContentState extends State<AppearanceContent> {
                   _change(_preferences.copyWith(density: value)),
             ),
             _choice<SendKey>(
-              label: GlassTheme.platformOf(context) == TargetPlatform.iOS
+              label: isMobilePlatform(GlassTheme.platformOf(context))
                   ? 'Keyboard send shortcut'
                   : 'Send a message with',
               options: {
@@ -362,7 +363,7 @@ class _AppearanceContentState extends State<AppearanceContent> {
             'Recently viewed chats and threads share this memory across accounts. Older windows are released as the cache fills.',
           ),
           children: [
-            if (GlassTheme.platformOf(context) == TargetPlatform.iOS)
+            if (isMobilePlatform(GlassTheme.platformOf(context)))
               _choice<ConversationCacheLimit>(
                 label: 'Conversation cache limit',
                 selected: _preferences.conversationCacheLimit,

@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom, secondRoom;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/generic_platform.dart';
 
 class _Backend extends WorkspaceTestBackend implements CheckedShutdownBackend {
   final history = Completer<bool>();
@@ -65,7 +66,8 @@ Future<Object?> _requestExit(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'process quit uses local credentials while full refresh teardown is held',
     (tester) async {
       final backend = _RefreshingBackend()..cleanup = Completer<void>();
@@ -99,7 +101,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'failed local session snapshot cancels process quit and stays retryable',
     (tester) async {
       final backend = _RefreshingBackend()..failSave = true;
@@ -121,7 +123,7 @@ void main() {
     },
   );
   for (final stalled in ['history', 'navigation', 'cleanup']) {
-    testWidgets('quit responds within 300 ms with stalled $stalled', (
+    genericTestWidgets('quit responds within 300 ms with stalled $stalled', (
       tester,
     ) async {
       final backend = _Backend();

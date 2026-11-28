@@ -13,6 +13,7 @@ import '../../core/chat_backend.dart';
 import '../../core/models.dart';
 import '../../core/native_backend.dart';
 import '../about/licenses_panel.dart';
+import '../../platform/mobile_platform.dart';
 
 typedef SignIn = Future<ChatBackend> Function({
   required String homeserver,
@@ -301,7 +302,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+    final mobile = mobilePlatform;
     final colors = BloatTheme.of(context).colors;
     return PopScope(
       canPop: !_busy,

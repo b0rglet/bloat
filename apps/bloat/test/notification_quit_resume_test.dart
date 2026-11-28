@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show firstRoom, secondRoom;
 import 'notification_coordinator_test.dart'
     show NotificationTestBackend, TestDesktop;
+import 'support/generic_platform.dart';
 
 class _Backend extends NotificationTestBackend
     implements CheckedShutdownBackend {
@@ -93,8 +94,9 @@ class _Presentation extends QuitPresentation {
 }
 
 void main() {
+  useGenericPlatform();
   for (final releaseDuringQuit in [true, false]) {
-    testWidgets(
+    genericTestWidgets(
       'cancelled quit resumes notification startup completing ${releaseDuringQuit ? 'during' : 'after'} quit',
       (tester) async {
         final backend = _Backend(), desktop = _Desktop();
@@ -155,7 +157,7 @@ void main() {
   }
 
   for (final nativeQueue in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'cancelled quit retries an action retained ${nativeQueue ? 'natively' : 'in Dart'} after the app unblocks',
       (tester) async {
         final backend = _Backend(), desktop = _Desktop();

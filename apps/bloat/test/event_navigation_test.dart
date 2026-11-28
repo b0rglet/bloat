@@ -21,6 +21,7 @@ import 'package:bloat/features/timeline/timeline_layout.dart';
 
 import 'chat_controller_test.dart'
     show ControlledBackend, firstRoom, secondRoom;
+import 'support/generic_platform.dart';
 
 class NavigationBackend extends ControlledBackend
     implements EventNavigationBackend {
@@ -210,6 +211,7 @@ class _IsolatedEventBackend extends NavigationBackend {
 }
 
 void main() {
+  useGenericPlatform();
   test(
     'an online focused result with no cached neighbours fills both sides once',
     () async {
@@ -231,7 +233,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'a notification centers the latest row and the next message appears below it',
     (tester) async {
       final backend = NavigationBackend();
@@ -286,7 +288,7 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'an older notification leaves the room live until its history is explicitly opened',
     (tester) async {
       final backend = _NotificationNavigationBackend();
@@ -411,7 +413,7 @@ void main() {
   });
 
   for (final scrollAway in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'late decryption reveals the target unless the reader scrolled ($scrollAway)',
       (tester) async {
         tester.view.physicalSize = const Size(1000, 760);
@@ -523,7 +525,7 @@ void main() {
     expect(controller.timeline.value.focusEventId, r'$reply');
   });
 
-  testWidgets(
+  genericTestWidgets(
     'the production shell preserves the composer during a same-room event jump',
     (tester) async {
       final backend = NavigationBackend();
@@ -777,7 +779,7 @@ void main() {
     tracker.dispose();
   });
 
-  testWidgets('Escape cancels a link while its dialog is dismissing', (
+  genericTestWidgets('Escape cancels a link while its dialog is dismissing', (
     tester,
   ) async {
     final backend = NavigationBackend()..link = Completer<MessageLocation>();
@@ -818,67 +820,68 @@ void main() {
   });
 
   for (final target in [0, 60, 70, 619]) {
-    testWidgets('jump centers target $target and never exposes settling rows', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(1000, 700);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final backend = NavigationBackend();
-      final controller = ChatController(backend)..start();
-      final layout = TimelineLayout();
-      await controller.selectRoom(firstRoom);
-      await tester.pumpWidget(
-        BloatApplication(
-          theme: bloatTheme(Brightness.light),
-          home: CupertinoPageScaffold(
-            child: ValueListenableBuilder(
-              valueListenable: controller.timeline,
-              builder: (_, state, _) => ConversationView(
-                key: ValueKey(state.room?.id),
-                controller: controller,
-                state: state,
-                layout: layout,
+    genericTestWidgets(
+      'jump centers target $target and never exposes settling rows',
+      (tester) async {
+        tester.view.physicalSize = const Size(1000, 700);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final backend = NavigationBackend();
+        final controller = ChatController(backend)..start();
+        final layout = TimelineLayout();
+        await controller.selectRoom(firstRoom);
+        await tester.pumpWidget(
+          BloatApplication(
+            theme: bloatTheme(Brightness.light),
+            home: CupertinoPageScaffold(
+              child: ValueListenableBuilder(
+                valueListenable: controller.timeline,
+                builder: (_, state, _) => ConversationView(
+                  key: ValueKey(state.room?.id),
+                  controller: controller,
+                  state: state,
+                  layout: layout,
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final saved = controller.workspace.scrollAnchors[firstRoom.id];
-      final composer = tester.state(find.byType(MessageComposer));
-      await controller.navigateToEvent(firstRoom, '\$event-$target');
-      expect(controller.visibility.value.messages, isEmpty);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(
-        tester.state(find.byType(MessageComposer)),
-        same(composer),
-        reason: 'Same-room navigation must retain staged attachments and composer focus.',
-      );
-      final viewport = tester.getRect(
-        find.byKey(const ValueKey('timeline-viewport')),
-      );
-      final row = tester.getRect(
-        find.byKey(ValueKey('target-message-\$event-$target')),
-      );
-      if (target != 70) {
-        expect(row.center.dy, closeTo(viewport.center.dy, 2));
-      } else {
-        expect(row.top, closeTo(viewport.top, 2));
-        expect(
-          controller.visibility.value.messages
-              .singleWhere((m) => m.eventId == '\$event-$target')
-              .to,
-          lessThan(.95),
         );
-      }
-      expect(controller.viewAtLiveEnd.value, isFalse);
-      expect(controller.workspace.scrollAnchors[firstRoom.id], same(saved));
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.runAsync(controller.dispose);
-      layout.dispose();
-    });
+        await tester.pumpAndSettle();
+        final saved = controller.workspace.scrollAnchors[firstRoom.id];
+        final composer = tester.state(find.byType(MessageComposer));
+        await controller.navigateToEvent(firstRoom, '\$event-$target');
+        expect(controller.visibility.value.messages, isEmpty);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.state(find.byType(MessageComposer)),
+          same(composer),
+          reason: 'Same-room navigation must retain staged attachments and composer focus.',
+        );
+        final viewport = tester.getRect(
+          find.byKey(const ValueKey('timeline-viewport')),
+        );
+        final row = tester.getRect(
+          find.byKey(ValueKey('target-message-\$event-$target')),
+        );
+        if (target != 70) {
+          expect(row.center.dy, closeTo(viewport.center.dy, 2));
+        } else {
+          expect(row.top, closeTo(viewport.top, 2));
+          expect(
+            controller.visibility.value.messages
+                .singleWhere((m) => m.eventId == '\$event-$target')
+                .to,
+            lessThan(.95),
+          );
+        }
+        expect(controller.viewAtLiveEnd.value, isFalse);
+        expect(controller.workspace.scrollAnchors[firstRoom.id], same(saved));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(controller.dispose);
+        layout.dispose();
+      },
+    );
   }
 }

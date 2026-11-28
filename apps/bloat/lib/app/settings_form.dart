@@ -1,6 +1,5 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-
 import 'native_widgets.dart';
+import '../platform/mobile_platform.dart';
 
 /// A solid preference group. The enclosing window owns any glass treatment.
 class BloatSettingsGroup extends StatelessWidget {
@@ -17,7 +16,7 @@ class BloatSettingsGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context);
-    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+    final mobile = mobilePlatform;
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     return Padding(
       padding: const EdgeInsets.only(bottom: 22),
@@ -128,8 +127,7 @@ class BloatSettingsRow extends StatelessWidget {
             ),
         ],
       );
-      final compactSwitch =
-          defaultTargetPlatform == TargetPlatform.iOS && controlWidth <= 72;
+      final compactSwitch = mobilePlatform && controlWidth <= 72;
       final stacked =
           constraints.maxWidth < (compactSwitch ? 240 : 460) ||
           MediaQuery.textScalerOf(context).scale(13) > 18;

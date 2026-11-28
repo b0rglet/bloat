@@ -103,6 +103,7 @@ class _MessageCodeBlockState extends State<MessageCodeBlock> {
       fontFamily: switch (defaultTargetPlatform) {
         TargetPlatform.macOS || TargetPlatform.iOS => 'Menlo',
         TargetPlatform.windows => 'Consolas',
+        TargetPlatform.android => 'monospace',
         _ => 'DejaVu Sans Mono',
       },
       fontFamilyFallback: const ['monospace'],

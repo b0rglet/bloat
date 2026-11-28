@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_app_windows.dart';
+import 'support/generic_platform.dart';
 
 class _Account extends PreviewBackend implements AccountBackend {
   _Account(this.userId);
@@ -251,7 +252,8 @@ Future<FakeAppWindows> _show(
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'memory pressure releases cached chats and Settings can disable caching',
     (tester) async {
       final preferences = _Preferences();
@@ -292,7 +294,7 @@ void main() {
   );
 
   for (final native in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'retained ${native ? 'window' : 'dialog'} Settings cannot edit after failed reopen',
       (tester) async {
         final account = _RestoringAccount('@alice:test');
@@ -355,7 +357,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'retained Settings waits for retry preferences before allowing edits',
     (tester) async {
       final account = _RestoringAccount('@alice:test');
@@ -438,7 +440,7 @@ void main() {
   );
 
   for (final restores in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'absent preferences keep Settings unavailable until saved accounts ${restores ? 'restore' : 'are removed'}',
       (tester) async {
         final account = _RestoringAccount('@alice:test');
@@ -494,37 +496,38 @@ void main() {
     );
   }
 
-  testWidgets('generic account settings targets the active chat account', (
-    tester,
-  ) async {
-    final first = _Account('@alice:test'), second = _Account('@bob:test');
-    final windows = await _show(tester, [first, second]);
-    expect(await _nativeSettings(tester), isTrue);
-    await _selectSettingsAccount(tester, second.userId);
-    expect(_panel(tester).selectedAccountId, second.userId);
-    expect(_shell(tester).controller.backend, same(first));
+  genericTestWidgets(
+    'generic account settings targets the active chat account',
+    (tester) async {
+      final first = _Account('@alice:test'), second = _Account('@bob:test');
+      final windows = await _show(tester, [first, second]);
+      expect(await _nativeSettings(tester), isTrue);
+      await _selectSettingsAccount(tester, second.userId);
+      expect(_panel(tester).selectedAccountId, second.userId);
+      expect(_shell(tester).controller.backend, same(first));
 
-    // This is the real generic sidebar button, which supplies no account ID.
-    await tester.tap(_chromeButton('Account settings'));
-    await tester.pumpAndSettle();
-    expect(_panel(tester).selectedSection, SettingsSection.accounts);
-    expect(
-      tester.widget<AccountContent>(find.byType(AccountContent)).backend,
-      same(first),
-    );
-    _shell(tester).onSettings!(SettingsSection.accounts, second.userId);
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<AccountContent>(find.byType(AccountContent)).backend,
-      same(second),
-    );
-    expect(_shell(tester).controller.backend, same(first));
-    expect(windows.creations, 1);
-    expect(first.starts, 1);
-    expect(second.starts, 1);
-  });
+      // This is the real generic sidebar button, which supplies no account ID.
+      await tester.tap(_chromeButton('Account settings'));
+      await tester.pumpAndSettle();
+      expect(_panel(tester).selectedSection, SettingsSection.accounts);
+      expect(
+        tester.widget<AccountContent>(find.byType(AccountContent)).backend,
+        same(first),
+      );
+      _shell(tester).onSettings!(SettingsSection.accounts, second.userId);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<AccountContent>(find.byType(AccountContent)).backend,
+        same(second),
+      );
+      expect(_shell(tester).controller.backend, same(first));
+      expect(windows.creations, 1);
+      expect(first.starts, 1);
+      expect(second.starts, 1);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'Cmd+, preserves the live section and account; Appearance is explicit',
     (tester) async {
       final first = _Account('@alice:test'), second = _Account('@bob:test');
@@ -554,7 +557,7 @@ void main() {
     variant: TargetPlatformVariant({TargetPlatform.macOS}),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'an account request before the Settings first frame is retained',
     (tester) async {
       final first = _Account('@alice:test'), second = _Account('@bob:test');
@@ -571,7 +574,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'generic Settings during a pending native bind preserves its target',
     (tester) async {
       final first = _Account('@alice:test'), second = _Account('@bob:test');
@@ -591,7 +594,7 @@ void main() {
   );
 
   for (final beforeUnmount in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'close/reopen retains a request ${beforeUnmount ? 'before' : 'after'} Settings unmount',
       (tester) async {
         final first = _Account('@alice:test'), second = _Account('@bob:test');
@@ -629,7 +632,7 @@ void main() {
   }
 
   for (final childRoute in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       '${childRoute ? 'child route' : 'busy account'} refuses a switch without replaying it on reopen',
       (tester) async {
         final first = _Account('@alice:test'), second = _Account('@bob:test');
@@ -682,7 +685,7 @@ void main() {
     );
   }
 
-  testWidgets('Settings shows and retries its failed preference save', (
+  genericTestWidgets('Settings shows and retries its failed preference save', (
     tester,
   ) async {
     final preferences = _Preferences();
@@ -719,37 +722,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('minimum Settings size keeps sections and Done accessible', (
+  genericTestWidgets(
+    'minimum Settings size keeps sections and Done accessible',
+    (tester) async {
+      final windows = await _show(tester, [_Account('@alice:test')]);
+      expect(await _nativeSettings(tester), isTrue);
+      windows.settings!.physicalSize = const Size(480, 420);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final done = find.byKey(const ValueKey('settings-done'));
+      final sections = find.byKey(const ValueKey('settings-section'));
+      expect(done.hitTestable(), findsOneWidget);
+      expect(sections.hitTestable(), findsOneWidget);
+      await tester.ensureVisible(_insideSettings(find.text('Reduce motion')));
+      await tester.pumpAndSettle();
+      expect(done.hitTestable(), findsOneWidget);
+      expect(sections.hitTestable(), findsOneWidget);
+      await tester.tap(_insideSettings(find.text('Accounts')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        _insideSettings(find.text('Restore existing keys')),
+      );
+      await tester.pumpAndSettle();
+      expect(done.hitTestable(), findsOneWidget);
+      expect(sections.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(done);
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsPanel), findsNothing);
+    },
+  );
+
+  genericTestWidgets('native Settings opens while main stays hidden', (
     tester,
   ) async {
-    final windows = await _show(tester, [_Account('@alice:test')]);
-    expect(await _nativeSettings(tester), isTrue);
-    windows.settings!.physicalSize = const Size(480, 420);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    final done = find.byKey(const ValueKey('settings-done'));
-    final sections = find.byKey(const ValueKey('settings-section'));
-    expect(done.hitTestable(), findsOneWidget);
-    expect(sections.hitTestable(), findsOneWidget);
-    await tester.ensureVisible(_insideSettings(find.text('Reduce motion')));
-    await tester.pumpAndSettle();
-    expect(done.hitTestable(), findsOneWidget);
-    expect(sections.hitTestable(), findsOneWidget);
-    await tester.tap(_insideSettings(find.text('Accounts')));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      _insideSettings(find.text('Restore existing keys')),
-    );
-    await tester.pumpAndSettle();
-    expect(done.hitTestable(), findsOneWidget);
-    expect(sections.hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(done);
-    await tester.pumpAndSettle();
-    expect(find.byType(SettingsPanel), findsNothing);
-  });
-
-  testWidgets('native Settings opens while main stays hidden', (tester) async {
     final account = _Account('@alice:test');
     final windows = await _show(tester, [account]);
     final owner = _shell(tester).controller;
@@ -780,7 +786,7 @@ void main() {
   });
 
   for (final revealFails in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'failed Settings open permits retry when main reveal ${revealFails ? 'fails' : 'succeeds'}',
       (tester) async {
         final account = _Account('@alice:test');
@@ -814,7 +820,7 @@ void main() {
   }
 
   for (final keyboard in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'rejected Settings ${keyboard ? 'Escape' : 'Done'} close preserves the view and permits retry',
       (tester) async {
         final first = _Account('@alice:test'), second = _Account('@bob:test');
@@ -887,7 +893,7 @@ void main() {
   }
 
   for (final quitting in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'rejected Settings close after ${quitting ? 'quit begins' : 'app disposal'} has no late notice',
       (tester) async {
         final presentation = _QuitPresentation();
@@ -924,7 +930,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'Settings has its own view and navigator while chat remains live',
     (tester) async {
       final first = _Account('@alice:test'), second = _Account('@bob:test');
@@ -1012,7 +1018,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'removing an account from main chat clears its open Settings recovery form',
     (tester) async {
       final first = _Account('@alice:test'), second = _Account('@bob:test');
@@ -1052,7 +1058,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'native close handles only the Settings child route and waits for busy account work',
     (tester) async {
       final account = _Account('@alice:test');

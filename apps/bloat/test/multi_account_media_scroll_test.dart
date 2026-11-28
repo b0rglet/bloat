@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
 import 'conversation_inspector_test.dart' show InspectorBackend;
+import 'support/generic_platform.dart';
 
 class _LoadedMediaBackend extends InspectorBackend {
   _LoadedMediaBackend(this.userId);
@@ -85,64 +86,66 @@ class _InspectorScrollBackend extends _LoadedMediaBackend {
 }
 
 void main() {
-  testWidgets('room details do not inherit the thread list scroll position', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1320, 820);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox.shrink());
+  useGenericPlatform();
+  genericTestWidgets(
+    'room details do not inherit the thread list scroll position',
+    (tester) async {
+      tester.view.physicalSize = const Size(1320, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      });
+      await tester.pumpWidget(
+        BloatApp(initialBackend: _InspectorScrollBackend()),
+      );
       await tester.pumpAndSettle();
-    });
-    await tester.pumpWidget(
-      BloatApp(initialBackend: _InspectorScrollBackend()),
-    );
-    await tester.pumpAndSettle();
-    final controller = tester
-        .widget<DesktopShell>(find.byType(DesktopShell))
-        .controller;
-    await controller.selectRoom(_InspectorScrollBackend.room);
-    controller.showThreads();
-    await tester.pumpAndSettle();
-    final threads = find.descendant(
-      of: find.byKey(const ValueKey('thread-overview')),
-      matching: find.byType(ListView),
-    );
-    await tester.drag(threads, const Offset(0, -350));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .state<ScrollableState>(
-            find.descendant(of: threads, matching: find.byType(Scrollable)),
-          )
-          .position
-          .pixels,
-      greaterThan(100),
-    );
-    controller.showInspector(ConversationInspectorPage.details);
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .state<ScrollableState>(
-            find
-                .descendant(
-                  of: find.byType(RoomDetailsDialog),
-                  matching: find.byType(Scrollable),
-                )
-                .first,
-          )
-          .position
-          .pixels,
-      0,
-      reason: 'Opening room details must start at its own heading',
-    );
-    expect(tester.takeException(), isNull);
-  });
+      final controller = tester
+          .widget<DesktopShell>(find.byType(DesktopShell))
+          .controller;
+      await controller.selectRoom(_InspectorScrollBackend.room);
+      controller.showThreads();
+      await tester.pumpAndSettle();
+      final threads = find.descendant(
+        of: find.byKey(const ValueKey('thread-overview')),
+        matching: find.byType(ListView),
+      );
+      await tester.drag(threads, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .state<ScrollableState>(
+              find.descendant(of: threads, matching: find.byType(Scrollable)),
+            )
+            .position
+            .pixels,
+        greaterThan(100),
+      );
+      controller.showInspector(ConversationInspectorPage.details);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: find.byType(RoomDetailsDialog),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position
+            .pixels,
+        0,
+        reason: 'Opening room details must start at its own heading',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final paged in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       '${paged ? 'paged' : 'loaded'} media scroll positions belong to each account',
       (tester) async {
         tester.view.physicalSize = const Size(1320, 820);

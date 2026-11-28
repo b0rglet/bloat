@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 import 'read_coordinator_test.dart' show ReadTestBackend;
 import 'notification_coordinator_test.dart' show TestDesktop;
+import 'support/generic_platform.dart';
 
 class DiskReadsBackend extends WorkspaceTestBackend {
   DiskReadsBackend(this.store);
@@ -39,81 +40,83 @@ int readBytes(ReadTracker tracker) => utf8
     .length;
 
 void main() {
-  testWidgets('visible coverage resumes after pending sync frees a cache slot', (
-    tester,
-  ) async {
-    final initial = {
-      for (var i = 0; i < maxReadProgressRooms; i++)
-        '!pending$i:test': RoomReadProgress(seen: '\$saved$i', pending: true),
-    };
-    final backend =
-        ReadTestBackend(
-            initialWorkspace: WorkspaceSnapshot(readProgress: initial),
-          )
-          ..current = const ChatRoom(
-            id: '!fresh:test',
-            name: 'Fresh',
-            latestEventId: r'$visible',
-            unreadCount: 1,
-          );
-    final controller = ChatController(backend)..start();
-    final desktop = TestDesktop()
-      ..current = const DesktopStatus(permission: 'denied', focused: true);
-    // Acknowledge one request explicitly below, without draining all 2,000
-    // fixture requests; exposure and recovery run through the real coordinator.
-    final coordinator = ReadCoordinator(
-      controller,
-      desktop: desktop,
-      sendUpdates: false,
-    );
-    try {
-      backend.roomStream.add(
-        RoomListUpdate(
-          rooms: [
-            for (var i = 0; i < maxReadProgressRooms; i++)
-              ChatRoom(id: '!pending$i:test', name: 'Pending $i'),
-            backend.current,
-          ],
-          status: ConnectionStatus.online,
-        ),
+  useGenericPlatform();
+  genericTestWidgets(
+    'visible coverage resumes after pending sync frees a cache slot',
+    (tester) async {
+      final initial = {
+        for (var i = 0; i < maxReadProgressRooms; i++)
+          '!pending$i:test': RoomReadProgress(seen: '\$saved$i', pending: true),
+      };
+      final backend =
+          ReadTestBackend(
+              initialWorkspace: WorkspaceSnapshot(readProgress: initial),
+            )
+            ..current = const ChatRoom(
+              id: '!fresh:test',
+              name: 'Fresh',
+              latestEventId: r'$visible',
+              unreadCount: 1,
+            );
+      final controller = ChatController(backend)..start();
+      final desktop = TestDesktop()
+        ..current = const DesktopStatus(permission: 'denied', focused: true);
+      // Acknowledge one request explicitly below, without draining all 2,000
+      // fixture requests; exposure and recovery run through the real coordinator.
+      final coordinator = ReadCoordinator(
+        controller,
+        desktop: desktop,
+        sendUpdates: false,
       );
-      await controller.selectRoom(backend.current);
-      backend.timelines[controller.timelineGeneration]!.add(
-        TimelineBatch(
-          subscriptionId: controller.timelineGeneration,
-          sequence: 0,
-          messages: [readMessage(r'$visible')],
-          readStartKnown: true,
-        ),
-      );
-      await tester.pump();
-      await coordinator.start();
-      controller.visibility.value = ConversationVisibility(
-        roomId: backend.current.id,
-        generation: controller.timelineGeneration,
-        messages: const [MessageVisibility(r'$visible', 0, 1, 1)],
-      );
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(controller.reads.forRoom(backend.current.id), isNull);
-      expect(controller.readWarning.value, isNotNull);
-      controller.reads.acknowledge(
-        '!pending0:test',
-        initial['!pending0:test']!,
-      );
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(controller.reads.forRoom(backend.current.id)!.seen, r'$visible');
-      expect(controller.reads.forRoom(backend.current.id)!.pending, isTrue);
-      expect(controller.reads.progress.length, maxReadProgressRooms);
-      expect(controller.readWarning.value, isNull);
-    } finally {
-      await tester.runAsync(() async {
-        await coordinator.dispose();
-        await controller.dispose();
-        await backend.roomStream.close();
-        await desktop.eventStream.close();
-      });
-    }
-  });
+      try {
+        backend.roomStream.add(
+          RoomListUpdate(
+            rooms: [
+              for (var i = 0; i < maxReadProgressRooms; i++)
+                ChatRoom(id: '!pending$i:test', name: 'Pending $i'),
+              backend.current,
+            ],
+            status: ConnectionStatus.online,
+          ),
+        );
+        await controller.selectRoom(backend.current);
+        backend.timelines[controller.timelineGeneration]!.add(
+          TimelineBatch(
+            subscriptionId: controller.timelineGeneration,
+            sequence: 0,
+            messages: [readMessage(r'$visible')],
+            readStartKnown: true,
+          ),
+        );
+        await tester.pump();
+        await coordinator.start();
+        controller.visibility.value = ConversationVisibility(
+          roomId: backend.current.id,
+          generation: controller.timelineGeneration,
+          messages: const [MessageVisibility(r'$visible', 0, 1, 1)],
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(controller.reads.forRoom(backend.current.id), isNull);
+        expect(controller.readWarning.value, isNotNull);
+        controller.reads.acknowledge(
+          '!pending0:test',
+          initial['!pending0:test']!,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(controller.reads.forRoom(backend.current.id)!.seen, r'$visible');
+        expect(controller.reads.forRoom(backend.current.id)!.pending, isTrue);
+        expect(controller.reads.progress.length, maxReadProgressRooms);
+        expect(controller.readWarning.value, isNull);
+      } finally {
+        await tester.runAsync(() async {
+          await coordinator.dispose();
+          await controller.dispose();
+          await backend.roomStream.close();
+          await desktop.eventStream.close();
+        });
+      }
+    },
+  );
 
   test('automatic growth beyond 2000 joined rooms cannot block encrypted draft saving', () async {
     final directory = await Directory.systemTemp.createTemp(

@@ -17,6 +17,7 @@ import 'composition_restore_test.dart' show PersistentActions;
 import 'message_actions_controller_test.dart' show actionMessage;
 import 'thread_panes_test.dart' show settleController;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/generic_platform.dart';
 
 class _UserQuit extends QuitPresentation {
   VoidCallback? _onReopen;
@@ -62,6 +63,7 @@ Future<Object?> _exit(WidgetTester tester) async {
 }
 
 void main() {
+  useGenericPlatform();
   for (final edit in [false, true]) {
     test(
       'late ${edit ? 'edit' : 'reply'} acknowledgement preserves the frozen composition',
@@ -102,39 +104,44 @@ void main() {
     );
   }
 
-  testWidgets('user quit exits with a pending send and preserves its draft', (
-    tester,
-  ) async {
-    final backend = _Backend()..sendGate = Completer<void>();
-    await tester.pumpWidget(
-      BloatApp(initialBackend: backend, quitPresentation: _UserQuit()),
-    );
-    await tester.pumpAndSettle();
-    final controller = tester
-        .widget<DesktopShell>(find.byType(DesktopShell))
-        .controller;
-    controller.saveDraft(firstRoom.id, 'Still being submitted');
-    final sending = controller.sendText(firstRoom.id, 'Still being submitted');
-    try {
-      await tester.runAsync(() async {
-        expect(await _exit(tester).timeout(const Duration(milliseconds: 300)), {
-          'response': 'exit',
-        });
-      });
-      expect(backend.sendGate!.isCompleted, isFalse);
-      expect(backend.commits, 1);
-      expect(backend.saved!.drafts[firstRoom.id], 'Still being submitted');
-    } finally {
-      await tester.pumpWidget(const SizedBox());
-      backend.sendGate!.complete();
-      await settleController(tester, sending);
+  genericTestWidgets(
+    'user quit exits with a pending send and preserves its draft',
+    (tester) async {
+      final backend = _Backend()..sendGate = Completer<void>();
+      await tester.pumpWidget(
+        BloatApp(initialBackend: backend, quitPresentation: _UserQuit()),
+      );
       await tester.pumpAndSettle();
-    }
-    expect(backend.saved!.drafts[firstRoom.id], 'Still being submitted');
-    expect(tester.takeException(), isNull);
-  });
+      final controller = tester
+          .widget<DesktopShell>(find.byType(DesktopShell))
+          .controller;
+      controller.saveDraft(firstRoom.id, 'Still being submitted');
+      final sending = controller.sendText(
+        firstRoom.id,
+        'Still being submitted',
+      );
+      try {
+        await tester.runAsync(() async {
+          expect(
+            await _exit(tester).timeout(const Duration(milliseconds: 300)),
+            {'response': 'exit'},
+          );
+        });
+        expect(backend.sendGate!.isCompleted, isFalse);
+        expect(backend.commits, 1);
+        expect(backend.saved!.drafts[firstRoom.id], 'Still being submitted');
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        backend.sendGate!.complete();
+        await settleController(tester, sending);
+        await tester.pumpAndSettle();
+      }
+      expect(backend.saved!.drafts[firstRoom.id], 'Still being submitted');
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'a send acknowledgement during final saving cannot erase the snapshot',
     (tester) async {
       final backend = _Backend()..sendGate = Completer<void>();
@@ -164,43 +171,44 @@ void main() {
     },
   );
 
-  testWidgets('cancelled user quit resumes the pending send and editing', (
-    tester,
-  ) async {
-    final backend = _Backend()
-      ..prepareGate = Completer<void>()
-      ..sendGate = Completer<void>();
-    final presentation = _UserQuit();
-    await tester.pumpWidget(
-      BloatApp(initialBackend: backend, quitPresentation: presentation),
-    );
-    await tester.pumpAndSettle();
-    final controller = tester
-        .widget<DesktopShell>(find.byType(DesktopShell))
-        .controller;
-    controller.saveDraft(firstRoom.id, 'Continue after cancelled quit');
-    final sending = controller.sendText(
-      firstRoom.id,
-      'Continue after cancelled quit',
-    );
-    final exit = _exit(tester);
-    await tester.pump();
-    expect(controller.acceptingSends, isFalse);
-    expect(backend.sendGate!.isCompleted, isFalse);
-    presentation.reopen();
-    backend.prepareGate!.complete();
-    await tester.pumpAndSettle();
-    expect(await exit, {'response': 'cancel'});
-    expect(backend.commits, 0);
-    expect(find.text('Changes could not be saved'), findsNothing);
-    expect(controller.acceptingSends, isTrue);
-    backend.sendGate!.complete();
-    await settleController(tester, sending);
-    expect(controller.draftFor(firstRoom.id), isEmpty);
-    expect(controller.saveDraft(firstRoom.id, 'New text'), isTrue);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
+  genericTestWidgets(
+    'cancelled user quit resumes the pending send and editing',
+    (tester) async {
+      final backend = _Backend()
+        ..prepareGate = Completer<void>()
+        ..sendGate = Completer<void>();
+      final presentation = _UserQuit();
+      await tester.pumpWidget(
+        BloatApp(initialBackend: backend, quitPresentation: presentation),
+      );
+      await tester.pumpAndSettle();
+      final controller = tester
+          .widget<DesktopShell>(find.byType(DesktopShell))
+          .controller;
+      controller.saveDraft(firstRoom.id, 'Continue after cancelled quit');
+      final sending = controller.sendText(
+        firstRoom.id,
+        'Continue after cancelled quit',
+      );
+      final exit = _exit(tester);
+      await tester.pump();
+      expect(controller.acceptingSends, isFalse);
+      expect(backend.sendGate!.isCompleted, isFalse);
+      presentation.reopen();
+      backend.prepareGate!.complete();
+      await tester.pumpAndSettle();
+      expect(await exit, {'response': 'cancel'});
+      expect(backend.commits, 0);
+      expect(find.text('Changes could not be saved'), findsNothing);
+      expect(controller.acceptingSends, isTrue);
+      backend.sendGate!.complete();
+      await settleController(tester, sending);
+      expect(controller.draftFor(firstRoom.id), isEmpty);
+      expect(controller.saveDraft(firstRoom.id, 'New text'), isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
 
   test('pre-deadline preparation skips side-pane sends and checks a local sign-out marker', () async {
     final backend = PaneBackend();

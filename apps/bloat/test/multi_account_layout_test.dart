@@ -16,6 +16,7 @@ import 'concurrent_threads_test.dart' show PaneBackend;
 import 'conversation_inspector_test.dart' show InspectorBackend;
 import 'support/glass_finders.dart';
 import 'thread_panes_test.dart' show settleController;
+import 'support/generic_platform.dart';
 
 class _Backend extends PaneBackend {
   _Backend(this.userId);
@@ -48,7 +49,8 @@ Finder _messageMention(String pane, String user) => find.descendant(
 );
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'inspector and thread username widths survive account switches without sharing conversation input',
     (tester) async {
       tester.view.physicalSize = const Size(1600, 900);
@@ -154,7 +156,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'shared pane geometry does not retain another account’s staged files or inspector form',
     (tester) async {
       tester.view.physicalSize = const Size(1600, 900);

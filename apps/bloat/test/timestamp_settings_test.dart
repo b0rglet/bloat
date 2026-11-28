@@ -3,8 +3,11 @@ import 'package:bloat/app/native_widgets.dart';
 import 'package:bloat/core/appearance.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/generic_platform.dart';
+
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'timestamp controls publish preferences and immediately update the preview',
     (tester) async {
       tester.view.physicalSize = const Size(900, 1100);

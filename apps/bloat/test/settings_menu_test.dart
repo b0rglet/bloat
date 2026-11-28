@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/generic_platform.dart';
 
 class _Preferences extends AppPreferencesStore {
   AppPreferences? saved = const AppPreferences();
@@ -106,6 +107,7 @@ DesktopShell _shell(WidgetTester tester) =>
     tester.widget<DesktopShell>(find.byType(DesktopShell));
 
 void main() {
+  useGenericPlatform();
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -148,24 +150,25 @@ void main() {
     });
   }
 
-  testWidgets('native settings handler preserves the replacement owner', (
-    tester,
-  ) async {
-    final first = SettingsMenu();
-    final second = SettingsMenu();
-    addTearDown(first.dispose);
-    addTearDown(second.dispose);
-    var allowed = false;
-    first.attach(() => allowed);
-    expect(await _nativeSettings(tester), isFalse);
-    allowed = true;
-    expect(await _nativeSettings(tester), isTrue);
-    second.attach(() => false);
-    first.dispose();
-    expect(await _nativeSettings(tester), isFalse);
-  });
+  genericTestWidgets(
+    'native settings handler preserves the replacement owner',
+    (tester) async {
+      final first = SettingsMenu();
+      final second = SettingsMenu();
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      var allowed = false;
+      first.attach(() => allowed);
+      expect(await _nativeSettings(tester), isFalse);
+      allowed = true;
+      expect(await _nativeSettings(tester), isTrue);
+      second.attach(() => false);
+      first.dispose();
+      expect(await _nativeSettings(tester), isFalse);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'login offers one settings route through the app menu and keyboard',
     (tester) async {
       prepare(tester);
@@ -197,7 +200,7 @@ void main() {
     }),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'settings account selection preserves chat and appearance is global and saved',
     (tester) async {
       prepare(tester);
@@ -269,7 +272,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'settings waits for legacy workspace migration and preserves its layout',
     (tester) async {
       prepare(tester);
@@ -333,7 +336,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'settings cannot overwrite unread or failed preferences and opens after retry',
     (tester) async {
       prepare(tester);
@@ -381,7 +384,7 @@ void main() {
     },
   );
 
-  testWidgets('settings requests are declined while quit owns the app', (
+  genericTestWidgets('settings requests are declined while quit owns the app', (
     tester,
   ) async {
     prepare(tester);

@@ -9,6 +9,10 @@ The iOS implementation uses ASWebAuthenticationSession for browser callbacks
 and the system Photos and document pickers for streamed file intake. Bloat's
 iOS Runner owns APNs registration and notification routing.
 
+The Android implementation provides protected storage only. Every other
+service reports `unsupported` until its Kotlin implementation and tests exist;
+see the [Android plan](../../docs/android-plan.md).
+
 Linux implements GTK window focus/actions, asynchronous freedesktop
 notifications through GIO, Secret Service storage, launcher-entry badges and a
 launcher for the current desktop's notification settings, plus GTK file
@@ -92,7 +96,11 @@ its existing unscoped DPAPI store; explicit scopes are rejected there. Linux
 keeps unscoped records in one Secret Service item per application and rejects
 scopes; libsecret and its unlock prompts run on a storage thread, never on the
 GTK main loop. Its first request imports records left by `flutter_secure_storage`
-once.
+once. Android keeps unscoped records in app-private preferences and rejects
+scopes. Each value is encrypted with AES-GCM under a non-exportable Android
+Keystore key, with the record's key as associated data, on one worker thread;
+a record that fails to decrypt is reported as `failed`, never deleted. Keys
+and values follow the Windows store's limits.
 `DesktopException` distinguishes unsupported,
 denied, cancelled, not-ready, invalid-input and failed operations. Picker
 cancellation throws `cancelled`, an empty clipboard selection is an empty list,

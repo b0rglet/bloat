@@ -14,8 +14,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glass/glass.dart';
 
+import 'support/generic_platform.dart';
+
 void main() {
-  testWidgets('help tags use each selected palette', (tester) async {
+  useGenericPlatform();
+  genericTestWidgets('help tags use each selected palette', (tester) async {
     for (final palette in BloatPalette.values) {
       final preferences = AppearancePreferences(palette: palette);
       final data = bloatGlassTheme(preferences);
@@ -57,50 +60,51 @@ void main() {
     }
   });
 
-  testWidgets('glass login preserves form validation and sign-in errors', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(900, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    var attempts = 0;
-    await tester.pumpWidget(
-      BloatApp(
-        restoreSession: () async => null,
-        signIn:
-            ({
-              required homeserver,
-              required username,
-              required password,
-            }) async {
-              attempts++;
-              throw const ChatFailure('Fixture sign-in refused');
-            },
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(GlassSurface), findsOneWidget);
-    await tester.ensureVisible(find.text('Sign in'));
-    await tester.tap(find.text('Sign in'));
-    await tester.pumpAndSettle();
-    expect(attempts, 0);
-    expect(find.textContaining('Enter your').evaluate().length, 2);
-    await tester.enterText(
-      find.byType(BloatTextFormField).at(1),
-      '@test:example.test',
-    );
-    await tester.enterText(
-      find.byType(BloatTextFormField).at(2),
-      'fixture-only',
-    );
-    await tester.ensureVisible(find.text('Sign in'));
-    await tester.tap(find.text('Sign in'));
-    await tester.pumpAndSettle();
-    expect(attempts, 1);
-    expect(find.text('Fixture sign-in refused'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  genericTestWidgets(
+    'glass login preserves form validation and sign-in errors',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var attempts = 0;
+      await tester.pumpWidget(
+        BloatApp(
+          restoreSession: () async => null,
+          signIn:
+              ({
+                required homeserver,
+                required username,
+                required password,
+              }) async {
+                attempts++;
+                throw const ChatFailure('Fixture sign-in refused');
+              },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassSurface), findsOneWidget);
+      await tester.ensureVisible(find.text('Sign in'));
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      expect(attempts, 0);
+      expect(find.textContaining('Enter your').evaluate().length, 2);
+      await tester.enterText(
+        find.byType(BloatTextFormField).at(1),
+        '@test:example.test',
+      );
+      await tester.enterText(
+        find.byType(BloatTextFormField).at(2),
+        'fixture-only',
+      );
+      await tester.ensureVisible(find.text('Sign in'));
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      expect(attempts, 1);
+      expect(find.text('Fixture sign-in refused'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   Future<void> showApp(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1180, 780);
@@ -117,7 +121,7 @@ void main() {
     });
   }
 
-  testWidgets('disabled busy buttons keep readable indicator ink', (
+  genericTestWidgets('disabled busy buttons keep readable indicator ink', (
     tester,
   ) async {
     const theme = GlassThemeData.green();
@@ -154,71 +158,81 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('switch rows and their native control each change policy once', (
-    tester,
-  ) async {
-    var value = false, enabled = true;
-    var changes = 0;
-    late StateSetter update;
-    await tester.pumpWidget(
-      BloatApplication(
-        home: CupertinoPageScaffold(
-          child: StatefulBuilder(
-            builder: (context, setState) {
-              update = setState;
-              return BloatSwitchTile(
-                title: const Text('Test setting'),
-                value: value,
-                onChanged: !enabled
-                    ? null
-                    : (next) => setState(() {
-                        value = next;
-                        changes++;
-                      }),
-              );
-            },
+  genericTestWidgets(
+    'switch rows and their native control each change policy once',
+    (tester) async {
+      var value = false, enabled = true;
+      var changes = 0;
+      late StateSetter update;
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                update = setState;
+                return BloatSwitchTile(
+                  title: const Text('Test setting'),
+                  value: value,
+                  onChanged: !enabled
+                      ? null
+                      : (next) => setState(() {
+                          value = next;
+                          changes++;
+                        }),
+                );
+              },
+            ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Test setting'));
-    await tester.pumpAndSettle();
-    expect(value, isTrue);
-    expect(changes, 1);
-    await tester.tap(find.byType(GlassSwitch));
-    await tester.pumpAndSettle();
-    expect(value, isFalse);
-    expect(changes, 2);
-    update(() => enabled = false);
-    await tester.pump();
-    await tester.tap(find.text('Test setting'));
-    await tester.pumpAndSettle();
-    expect(changes, 2);
-  });
-
-  testWidgets('glass chrome leaves IRC message rows free of backdrop filters', (
-    tester,
-  ) async {
-    await showApp(tester);
-    expect(
-      find.byType(GlassSurface).evaluate().length,
-      greaterThanOrEqualTo(2),
-    );
-    expect(find.byType(BackdropFilter).evaluate().length, lessThanOrEqualTo(3));
-    for (final row in find.byType(MessageRow).evaluate()) {
-      expect(
-        find.descendant(
-          of: find.byWidget(row.widget),
-          matching: find.byType(BackdropFilter),
-        ),
-        findsNothing,
       );
-    }
-    final context = tester.element(find.byKey(const ValueKey('message-input')));
-    expect(BloatTheme.of(context).colors.accent, GlassTheme.of(context).accent);
-  });
+      await tester.tap(find.text('Test setting'));
+      await tester.pumpAndSettle();
+      expect(value, isTrue);
+      expect(changes, 1);
+      await tester.tap(find.byType(GlassSwitch));
+      await tester.pumpAndSettle();
+      expect(value, isFalse);
+      expect(changes, 2);
+      update(() => enabled = false);
+      await tester.pump();
+      await tester.tap(find.text('Test setting'));
+      await tester.pumpAndSettle();
+      expect(changes, 2);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
+    'glass chrome leaves IRC message rows free of backdrop filters',
+    (tester) async {
+      await showApp(tester);
+      expect(
+        find.byType(GlassSurface).evaluate().length,
+        greaterThanOrEqualTo(2),
+      );
+      expect(
+        find.byType(BackdropFilter).evaluate().length,
+        lessThanOrEqualTo(3),
+      );
+      for (final row in find.byType(MessageRow).evaluate()) {
+        expect(
+          find.descendant(
+            of: find.byWidget(row.widget),
+            matching: find.byType(BackdropFilter),
+          ),
+          findsNothing,
+        );
+      }
+      final context = tester.element(
+        find.byKey(const ValueKey('message-input')),
+      );
+      expect(
+        BloatTheme.of(context).colors.accent,
+        GlassTheme.of(context).accent,
+      );
+    },
+  );
+
+  genericTestWidgets(
     'appearance palettes reach chat without losing drafts or read shielding',
     (tester) async {
       await showApp(tester);
@@ -271,7 +285,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'reduce transparency removes glass filters across the app and dialog',
     (tester) async {
       await showApp(tester);
@@ -288,7 +302,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'appearance works in a smaller window with enlarged text and Escape',
     (tester) async {
       await showApp(tester);
@@ -317,17 +331,20 @@ void main() {
     },
   );
 
-  testWidgets('system Increase Contrast removes app and dialog filters', (
-    tester,
-  ) async {
-    tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(highContrast: true);
-    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-    await showApp(tester);
-    expect(find.byType(BackdropFilter), findsNothing);
-    await tester.tap(findGlassTooltip('Appearance'));
-    await tester.pumpAndSettle();
-    expect(find.byType(BackdropFilter), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'system Increase Contrast removes app and dialog filters',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(highContrast: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await showApp(tester);
+      expect(find.byType(BackdropFilter), findsNothing);
+      await tester.tap(findGlassTooltip('Appearance'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

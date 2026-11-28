@@ -24,12 +24,14 @@ class SecureAppStorage {
     mOptions: MacOsOptions(usesDataProtectionKeychain: false),
   );
   static const _desktop = os.DesktopServices();
-  // Windows and Linux keep one unscoped store per application. On Linux, the
-  // Secret Service and its unlock prompts run off the GTK main thread.
+  // Windows, Linux and Android keep one unscoped store per application. On
+  // Linux, the Secret Service and its unlock prompts run off the GTK main
+  // thread. Android encrypts each record under a non-exportable Keystore key.
   bool get _unscoped =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.linux);
+          defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.android);
   bool get _macos => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
   /// An uninstall removes the local directory names that older releases used

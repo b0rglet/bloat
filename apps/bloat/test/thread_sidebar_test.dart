@@ -13,9 +13,11 @@ import 'concurrent_threads_test.dart';
 import 'thread_overview_test.dart' show entry;
 import 'thread_panes_test.dart' show settleController;
 import 'support/glass_finders.dart';
+import 'support/generic_platform.dart';
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'compact thread rows keep both senders and their security actions identifiable',
     (tester) async {
       const starter = '@alex:design.example.org',
@@ -91,7 +93,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'overview, thread and back retain separate drafts and do not expose hidden replies',
     (tester) async {
       final highlightStrategy = FocusManager.instance.highlightStrategy;

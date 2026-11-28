@@ -18,6 +18,7 @@ import 'package:bloat/platform/desktop_services.dart';
 import 'chat_controller_test.dart' show ControlledBackend;
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'read_state_test.dart' show room, message, ids;
+import 'support/generic_platform.dart';
 
 class ReadTestBackend extends ControlledBackend
     implements ReadStateBackend, WorkspaceBackend {
@@ -60,6 +61,7 @@ class ReadTestBackend extends ControlledBackend
 }
 
 void main() {
+  useGenericPlatform();
   late ReadTestBackend backend;
   late ChatController controller;
   late TestDesktop desktop;
@@ -106,7 +108,7 @@ void main() {
         messages: visible.map((id) => MessageVisibility(id, 0, 1, 1)).toList(),
       );
 
-  testWidgets(
+  genericTestWidgets(
     'a server-acknowledged unread reminder holds a queued receipt until an explicit read',
     (tester) async {
       final marked = room(reminder: true);
@@ -145,105 +147,111 @@ void main() {
       }
     },
   );
-  testWidgets(
-    'iOS read exposure follows foreground activity without a desktop window',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      try {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.inactive,
-        );
-        await prepare(tester);
-        report([r'$y']);
-        await tester.pump(const Duration(seconds: 1));
-        expect(backend.calls, isEmpty);
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(
-          controller.reads.locallyViewed(backend.current.id, r'$y'),
-          isTrue,
-        );
-      } finally {
-        await reads.dispose();
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
-        debugDefaultTargetPlatformOverride = null;
-      }
-    },
-  );
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    genericTestWidgets(
+      '${platform.name} read exposure follows foreground activity without a desktop window',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        try {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          await prepare(tester);
+          report([r'$y']);
+          await tester.pump(const Duration(seconds: 1));
+          expect(backend.calls, isEmpty);
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(
+            controller.reads.locallyViewed(backend.current.id, r'$y'),
+            isTrue,
+          );
+        } finally {
+          await reads.dispose();
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
 
-  testWidgets(
-    'only a queued send dismisses the divider and preserves unread gaps',
+    genericTestWidgets(
+      'only a queued send dismisses the divider and preserves unread gaps',
+      (tester) async {
+        await prepare(tester);
+        final roomId = backend.current.id;
+        expect(controller.unreadDivider.value, r'$y');
+        backend.failSend = true;
+        await expectLater(
+          controller.submitMessage(roomId, 'Reply'),
+          throwsA(isA<ChatFailure>()),
+        );
+        expect(controller.unreadDivider.value, r'$y');
+
+        backend.failSend = false;
+        await controller.submitMessage(roomId, 'Reply');
+        expect(controller.unreadDivider.value, isNull);
+        expect(controller.reads.firstUnread(roomId), r'$y');
+        expect(controller.rooms.value.single.unreadCount, 3);
+        backend.timelines[controller.timelineGeneration]!.add(
+          TimelineBatch(
+            subscriptionId: controller.timelineGeneration,
+            sequence: 1,
+            messages: ids.map(message).toList(),
+            readStartKnown: true,
+          ),
+        );
+        await tester.pump();
+        expect(controller.unreadDivider.value, isNull);
+        desktop.eventStream.add(const DesktopFocusChanged(false));
+        await tester.pump();
+        expect(controller.unreadDivider.value, r'$y');
+      },
+    );
+  }
+
+  genericTestWidgets(
+    'a late send in a previous room preserves the new room divider',
     (tester) async {
       await prepare(tester);
-      final roomId = backend.current.id;
-      expect(controller.unreadDivider.value, r'$y');
-      backend.failSend = true;
-      await expectLater(
-        controller.submitMessage(roomId, 'Reply'),
-        throwsA(isA<ChatFailure>()),
+      final oldRoom = backend.current;
+      backend.sendGate = Completer<void>();
+      final pending = controller.sendText(oldRoom.id, 'Queued slowly');
+      final other = ChatRoom(
+        id: '!other:test',
+        name: 'Other',
+        unreadCount: 3,
+        latestEventId: ids.last,
+        readEventId: ids.first,
+        fullyReadEventId: ids.first,
       );
-      expect(controller.unreadDivider.value, r'$y');
-
-      backend.failSend = false;
-      await controller.submitMessage(roomId, 'Reply');
-      expect(controller.unreadDivider.value, isNull);
-      expect(controller.reads.firstUnread(roomId), r'$y');
-      expect(controller.rooms.value.single.unreadCount, 3);
+      backend.roomStream.add(
+        RoomListUpdate(
+          rooms: [oldRoom, other],
+          status: ConnectionStatus.online,
+        ),
+      );
+      await controller.selectRoom(other);
       backend.timelines[controller.timelineGeneration]!.add(
         TimelineBatch(
           subscriptionId: controller.timelineGeneration,
-          sequence: 1,
+          sequence: 0,
           messages: ids.map(message).toList(),
           readStartKnown: true,
         ),
       );
       await tester.pump();
-      expect(controller.unreadDivider.value, isNull);
-      desktop.eventStream.add(const DesktopFocusChanged(false));
-      await tester.pump();
+      expect(controller.unreadDivider.value, r'$y');
+      backend.sendGate!.complete();
+      await pending;
       expect(controller.unreadDivider.value, r'$y');
     },
   );
 
-  testWidgets('a late send in a previous room preserves the new room divider', (
-    tester,
-  ) async {
-    await prepare(tester);
-    final oldRoom = backend.current;
-    backend.sendGate = Completer<void>();
-    final pending = controller.sendText(oldRoom.id, 'Queued slowly');
-    final other = ChatRoom(
-      id: '!other:test',
-      name: 'Other',
-      unreadCount: 3,
-      latestEventId: ids.last,
-      readEventId: ids.first,
-      fullyReadEventId: ids.first,
-    );
-    backend.roomStream.add(
-      RoomListUpdate(rooms: [oldRoom, other], status: ConnectionStatus.online),
-    );
-    await controller.selectRoom(other);
-    backend.timelines[controller.timelineGeneration]!.add(
-      TimelineBatch(
-        subscriptionId: controller.timelineGeneration,
-        sequence: 0,
-        messages: ids.map(message).toList(),
-        readStartKnown: true,
-      ),
-    );
-    await tester.pump();
-    expect(controller.unreadDivider.value, r'$y');
-    backend.sendGate!.complete();
-    await pending;
-    expect(controller.unreadDivider.value, r'$y');
-  });
-
-  testWidgets(
+  genericTestWidgets(
     'an active arrival stays unmarked and a hidden arrival survives a late enqueue',
     (tester) async {
       backend.current = room(latest: ids.first, unread: 0);
@@ -288,7 +296,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'focus and actual visibility drive reads even with notifications disabled',
     (tester) async {
       await prepare(tester);
@@ -306,7 +314,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'unfocused/obscured time and stale room generations cannot mark content read',
     (tester) async {
       await prepare(tester);
@@ -337,7 +345,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'offline progress is persisted, retried and never restored as unread by stale counts',
     (tester) async {
       backend.fail = true;
@@ -356,7 +364,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'newer visibility remains queued while an older request is in flight',
     (tester) async {
       backend.gate = Completer<void>();
@@ -377,43 +385,44 @@ void main() {
     },
   );
 
-  testWidgets('continuous arrivals do not debounce a visible message forever', (
-    tester,
-  ) async {
-    await prepare(tester);
-    report([r'$y']);
-    for (var i = 1; i <= 8; i++) {
-      final fresh = '\$new-$i';
-      backend.current = room(latest: fresh, unread: 3 + i);
-      backend.roomStream.add(
-        RoomListUpdate(
-          rooms: [backend.current],
-          status: ConnectionStatus.online,
-          actionRevision: backend.revision,
-        ),
-      );
-      backend.timelines[1]!.add(
-        TimelineBatch(
-          subscriptionId: 1,
-          sequence: i,
-          messages: [
-            ...ids.map(message),
-            for (var j = 1; j <= i; j++) message('\$new-$j'),
-          ],
-          readEventId: r'$z',
-          fullyReadEventId: r'$z',
-          readStartKnown: true,
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
+  genericTestWidgets(
+    'continuous arrivals do not debounce a visible message forever',
+    (tester) async {
+      await prepare(tester);
       report([r'$y']);
-    }
-    expect(backend.calls, isNotEmpty);
-    expect(controller.reads.locallyViewed(backend.current.id, r'$y'), isTrue);
-    expect(controller.rooms.value.single.unreadCount, greaterThan(0));
-  });
+      for (var i = 1; i <= 8; i++) {
+        final fresh = '\$new-$i';
+        backend.current = room(latest: fresh, unread: 3 + i);
+        backend.roomStream.add(
+          RoomListUpdate(
+            rooms: [backend.current],
+            status: ConnectionStatus.online,
+            actionRevision: backend.revision,
+          ),
+        );
+        backend.timelines[1]!.add(
+          TimelineBatch(
+            subscriptionId: 1,
+            sequence: i,
+            messages: [
+              ...ids.map(message),
+              for (var j = 1; j <= i; j++) message('\$new-$j'),
+            ],
+            readEventId: r'$z',
+            fullyReadEventId: r'$z',
+            readStartKnown: true,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        report([r'$y']);
+      }
+      expect(backend.calls, isNotEmpty);
+      expect(controller.reads.locallyViewed(backend.current.id, r'$y'), isTrue);
+      expect(controller.rooms.value.single.unreadCount, greaterThan(0));
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'a decrypted replacement must be laid out and viewed before its placeholder counts as read',
     (tester) async {
       await prepare(
@@ -455,7 +464,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'a tall message is read only after its actual rendered portions have been viewed',
     (tester) async {
       tester.view.resetPhysicalSize();

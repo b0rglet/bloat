@@ -12,6 +12,7 @@ import 'notification_coordinator_test.dart' show TestDesktop;
 import 'read_coordinator_test.dart' show ReadTestBackend;
 import 'read_state_test.dart' show ids, message;
 import 'thread_read_coordinator_test.dart' show ConcurrentReadFixture;
+import 'support/generic_platform.dart';
 
 class _FocusDesktop extends TestDesktop {
   Completer<void>? bootstrap;
@@ -35,6 +36,7 @@ class _FocusDesktop extends TestDesktop {
 }
 
 void main() {
+  useGenericPlatform();
   test('notification settings failure cannot prevent read exposure', () async {
     final desktop = _FocusDesktop()
       ..failStatus = true

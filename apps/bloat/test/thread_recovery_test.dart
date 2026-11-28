@@ -11,6 +11,7 @@ import 'chat_controller_test.dart' show firstRoom;
 import 'concurrent_threads_test.dart' show PaneBackend;
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'thread_read_coordinator_test.dart' show ThreadReadsFixture;
+import 'support/generic_platform.dart';
 
 class FreshReadViews extends ThreadReadsFixture
     implements ConcurrentTimelineBackend {
@@ -53,6 +54,7 @@ Future<ChatController> openReadPane(
 }
 
 void main() {
+  useGenericPlatform();
   test(
     'selecting the same failed thread opens a fresh healthy subscription',
     () async {

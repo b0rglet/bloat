@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'read_coordinator_test.dart' show ReadTestBackend;
 import 'read_state_test.dart' show ids, message;
+import 'support/generic_platform.dart';
 
 class _LicenseBundle extends CachingAssetBundle {
   bool fail = false;
@@ -110,7 +111,8 @@ Future<void> _open(
 }
 
 void main() {
-  testWidgets('Linux offers source export and keeps licenses readable', (
+  useGenericPlatform();
+  genericTestWidgets('Linux offers source export and keeps licenses readable', (
     tester,
   ) async {
     await _open(tester, _LicenseBundle());
@@ -130,7 +132,7 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-  testWidgets('unsupported source export explains the missing service', (
+  genericTestWidgets('unsupported source export explains the missing service', (
     tester,
   ) async {
     await _open(
@@ -154,7 +156,7 @@ void main() {
   });
 
   for (final restoring in [true, false]) {
-    testWidgets(
+    genericTestWidgets(
       'About blocks reads after late ${restoring ? 'restore' : 'sign-in'} until dismissed',
       (tester) async {
         LicenseRegistry.reset();
@@ -228,7 +230,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'licenses combine native assets and framework notices with searchable details',
     (tester) async {
       await _open(tester, _LicenseBundle());
@@ -270,7 +272,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'failed notice load can retry instead of silently omitting licenses',
     (tester) async {
       final bundle = _LicenseBundle()..fail = true;
@@ -285,7 +287,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'source save exports exact bundled bytes, cancellation stays quiet and failures can retry',
     (tester) async {
       final bundle = _LicenseBundle();
@@ -320,7 +322,9 @@ void main() {
     },
   );
 
-  testWidgets('About entry is available without signing in', (tester) async {
+  genericTestWidgets('About entry is available without signing in', (
+    tester,
+  ) async {
     var opened = 0;
     await tester.pumpWidget(
       BloatApplication(
@@ -340,7 +344,7 @@ void main() {
     expect(opened, 1);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'standalone source export targets its own view and ignores completion after close',
     (tester) async {
       const methods = MethodChannel('dev.slopbot.desktop_services/methods');
@@ -394,7 +398,7 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'standalone Escape uses the owner callback without popping its home route',
     (tester) async {
       var closed = 0;
@@ -420,7 +424,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'closing the pane during source loading does not open a late save dialog',
     (tester) async {
       final pending = Completer<ByteData>();
@@ -445,28 +449,29 @@ void main() {
     },
   );
 
-  testWidgets('native About request only accepts an available pane owner', (
-    tester,
-  ) async {
-    final menu = AboutMenu();
-    var allowed = false;
-    var calls = 0;
-    menu.attach(() {
-      calls++;
-      return allowed;
-    });
-    addTearDown(menu.dispose);
-    expect(await _nativeAbout(tester), isFalse);
-    allowed = true;
-    expect(await _nativeAbout(tester), isTrue);
-    expect(calls, 2);
-    final replacement = AboutMenu()..attach(() => false);
-    addTearDown(replacement.dispose);
-    menu.dispose();
-    expect(await _nativeAbout(tester), isFalse);
-  });
+  genericTestWidgets(
+    'native About request only accepts an available pane owner',
+    (tester) async {
+      final menu = AboutMenu();
+      var allowed = false;
+      var calls = 0;
+      menu.attach(() {
+        calls++;
+        return allowed;
+      });
+      addTearDown(menu.dispose);
+      expect(await _nativeAbout(tester), isFalse);
+      allowed = true;
+      expect(await _nativeAbout(tester), isTrue);
+      expect(calls, 2);
+      final replacement = AboutMenu()..attach(() => false);
+      addTearDown(replacement.dispose);
+      menu.dispose();
+      expect(await _nativeAbout(tester), isFalse);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'native About opens the real app pane once and declines during quit',
     (tester) async {
       LicenseRegistry.reset();

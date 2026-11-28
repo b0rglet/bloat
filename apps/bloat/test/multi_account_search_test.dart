@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/glass_finders.dart';
 import 'support/multi_account_backend.dart';
+import 'support/generic_platform.dart';
 
 CachedSearchSnapshot result(String body) => CachedSearchSnapshot(
   results: [
@@ -33,8 +34,9 @@ CachedSearchSnapshot result(String body) => CachedSearchSnapshot(
 );
 
 void main() {
+  useGenericPlatform();
   for (final multiple in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'toolbar search preserves its room scope and opens ${multiple ? 'another account' : 'a single account'} result',
       (tester) async {
         tester.view.physicalSize = const Size(1100, 850);
@@ -101,7 +103,7 @@ void main() {
     );
   }
 
-  testWidgets('toolbar search result reactivates its original account', (
+  genericTestWidgets('toolbar search result reactivates its original account', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1100, 850);
@@ -145,7 +147,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'all-account searches retain owner, partial errors and cancellation',
     (tester) async {
       tester.view.physicalSize = const Size(1100, 850);

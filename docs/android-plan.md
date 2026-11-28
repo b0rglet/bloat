@@ -167,8 +167,21 @@ physical device is connected.
 Done when a debug APK for the emulator loads the verified library and passes
 the ABI check in the transport constructor.
 
-Status on 2026-11-27 (Windows 11 x86_64 host, WSL2 `bloat_nix`): steps 1, 2,
-3 and 5 are done; step 4 is next, and the APK waits for phase 2.
+Status on 2026-11-27 (Windows 11 x86_64 host, WSL2 `bloat_nix`, Android 17
+x86_64 emulator): phase 1 is done.
+- On the emulator, `android_chat_test.dart` signed in through the library
+  and checked TLS: `https://example.com` passed the certificate check and
+  failed only as "not a valid Matrix homeserver", while
+  `https://self-signed.badssl.com` failed the certificate check. So the
+  library loads, the plugin's `initTls` runs and the verifier uses Android's
+  trust store. Logcat shows the library loaded from the APK with no
+  `DT_SONAME` warning.
+- The `initTls` change left the Windows x64 library's bytes unchanged: the
+  build hook rebuilt it and it still matched its lock entry.
+- The x86_64 Android entry was rebuilt once for the `initTls` source; it has
+  not been rebuilt a second time. The arm64 Android entry is stale until it
+  is rebuilt, which must happen before this branch merges, along with the
+  entries below.
 - Both Android libraries were built from source and rebuilt from scratch
   with matching bytes. The first build took about 61 minutes including the
   toolchain downloads; the rebuilds took 31 minutes (arm64) and 20 minutes
@@ -217,6 +230,37 @@ Status on 2026-11-27 (Windows 11 x86_64 host, WSL2 `bloat_nix`): steps 1, 2,
 Done when the emulator runs the mobile shell, signs in with a password to the
 disposable test server, sends and receives an encrypted message, sends read
 markers, and restores the account after a restart.
+
+Status on 2026-11-27: phase 2 is done, except the sign-in callback intent
+filter, which moves to phase 3 with the browser sign-in that uses it.
+- `lib/platform/mobile_platform.dart` decides "mobile" (iOS or Android);
+  29 checks that meant touch or "no desktop notifications" use it.
+- The `desktop_services` Android plugin implements protected storage only
+  (`ProtectedStore.kt`): unscoped records in app-private preferences, each
+  sealed with AES-GCM under a non-exportable Keystore key and bound to its key
+  name. Five JVM unit tests cover the record format with a software key.
+- Flutter runs widget tests as Android unless told otherwise, and 57 app test
+  files relied on that default behaving like a generic desktop. They now name
+  Fuchsia, which takes the same branches, through
+  `test/support/generic_platform.dart`.
+- `integration_test/android_chat_test.dart` passed on the Android 17
+  x86_64 emulator against the repository's disposable homeserver (run from
+  WSL, forwarded with `adb reverse`). It covered password sign-in, encryption
+  setup, an encrypted send confirmed as `m.room.encrypted` on the server,
+  restore from the Keystore-backed store after the app was closed, a message
+  that arrived while closed, decrypted history, and a private read receipt.
+  Flutter's on-device test binding never receives the platform lifecycle
+  state, so the test supplies `resumed`.
+- The real app was also launched normally on the emulator. It showed the
+  mobile sign-in screen, signed in with a password through the UI, opened a
+  room without raising the keyboard, and sent a private read receipt for the
+  other person's message, so read focus follows the real lifecycle.
+- Not done here: the app still has Flutter's template launcher icon, release
+  builds are signed with the debug key as Flutter's template does, and a
+  release build ignores launch intents not sent by the app (the emulator
+  launch by `am start` showed that warning; the launcher's own intent was not
+  tried in a release build). These belong to phase 5. No arm64 hardware,
+  tablet or foldable was used.
 
 ### Phase 3: Android services in `desktop_services`
 

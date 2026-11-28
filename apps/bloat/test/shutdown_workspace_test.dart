@@ -18,6 +18,7 @@ import 'chat_controller_test.dart' show firstRoom;
 import 'concurrent_threads_test.dart' show PaneBackend;
 import 'thread_panes_test.dart' show settleController;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/generic_platform.dart';
 
 class _Backend extends WorkspaceTestBackend
     implements CheckedShutdownBackend, ReadStateBackend {
@@ -127,6 +128,7 @@ Future<ChatController> _attach(WidgetTester tester, _Backend backend) async {
 }
 
 void main() {
+  useGenericPlatform();
   test(
     'room subscription started during shutdown pauses and resumes once',
     () async {
@@ -212,7 +214,7 @@ void main() {
     await owner.dispose();
   });
 
-  testWidgets(
+  genericTestWidgets(
     'pending send settles before commit; failed encrypted draft cleanup keeps quit retryable',
     (tester) async {
       final root = (await tester.runAsync(
@@ -282,7 +284,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'read acknowledgement during commit cannot create a new unsaved workspace mutation',
     (tester) async {
       final backend =

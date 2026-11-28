@@ -14,6 +14,7 @@ import 'package:desktop_services/desktop_services.dart'
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show ControlledBackend, firstRoom;
+import 'support/generic_platform.dart';
 
 class _History extends ControlledBackend
     implements HistoryBackend, CachedSearchBackend {
@@ -136,8 +137,9 @@ Future<void> searchRoom(WidgetTester tester) async {
 }
 
 void main() {
+  useGenericPlatform();
   for (final scale in [1.0, 1.5, 2.0]) {
-    testWidgets(
+    genericTestWidgets(
       'search controls and results fit a narrow window, ${scale}x text',
       (tester) async {
         final backend = _History()
@@ -185,7 +187,7 @@ void main() {
       },
     );
 
-    testWidgets(
+    genericTestWidgets(
       'export controls remain reachable at narrow size, ${scale}x text',
       (tester) async {
         final backend = _History(), desktop = _Desktop();
@@ -220,7 +222,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'history loading stops immediately while cancellation is acknowledged',
     (tester) async {
       final backend = _History()..historyCancelGate = Completer<void>();
@@ -253,7 +255,7 @@ void main() {
     },
   );
 
-  testWidgets('switching search scope cancels room history work', (
+  genericTestWidgets('switching search scope cancels room history work', (
     tester,
   ) async {
     final backend = _History();
@@ -268,72 +270,76 @@ void main() {
   });
 
   for (final ending in ['complete', 'cancel', 'error']) {
-    testWidgets('imported history updates the active query after $ending', (
-      tester,
-    ) async {
-      final backend = _History()
-        ..searchResult = const CachedSearchSnapshot(
-          results: [],
-          scannedEvents: 0,
+    genericTestWidgets(
+      'imported history updates the active query after $ending',
+      (tester) async {
+        final backend = _History()
+          ..searchResult = const CachedSearchSnapshot(
+            results: [],
+            scannedEvents: 0,
+            scannedRooms: 1,
+            complete: true,
+            limited: false,
+          );
+        await show(
+          tester,
+          CachedSearchDialog(backend: backend, room: firstRoom),
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('cached-search-query')),
+          'apricot',
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('No matches yet in the indexed history'),
+          findsOneWidget,
+        );
+        expect(backend.loads, 1);
+        backend.searchResult = CachedSearchSnapshot(
+          results: [
+            CachedMessageMatch(
+              roomId: firstRoom.id,
+              roomName: firstRoom.name,
+              eventId: r'$older',
+              senderId: '@peer:test',
+              body: 'Old apricot',
+              timestamp: DateTime(2025),
+            ),
+          ],
+          scannedEvents: 200,
           scannedRooms: 1,
           complete: true,
           limited: false,
         );
-      await show(tester, CachedSearchDialog(backend: backend, room: firstRoom));
-      await tester.enterText(
-        find.byKey(const ValueKey('cached-search-query')),
-        'apricot',
-      );
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('No matches yet in the indexed history'),
-        findsOneWidget,
-      );
-      expect(backend.loads, 1);
-      backend.searchResult = CachedSearchSnapshot(
-        results: [
-          CachedMessageMatch(
-            roomId: firstRoom.id,
-            roomName: firstRoom.name,
-            eventId: r'$older',
-            senderId: '@peer:test',
-            body: 'Old apricot',
-            timestamp: DateTime(2025),
+        backend.progress.add(
+          HistoryProgress(
+            pages: 1,
+            events: 100,
+            reachedStart: ending == 'complete',
+            finished: ending == 'complete',
           ),
-        ],
-        scannedEvents: 200,
-        scannedRooms: 1,
-        complete: true,
-        limited: false,
-      );
-      backend.progress.add(
-        HistoryProgress(
-          pages: 1,
-          events: 100,
-          reachedStart: ending == 'complete',
-          finished: ending == 'complete',
-        ),
-      );
-      await tester.pump();
-      if (ending == 'cancel') {
-        await tester.tap(find.text('Cancel history loading'));
-      } else if (ending == 'error') {
-        backend.progress.addError(
-          const ChatFailure('History connection lost.'),
         );
-      }
-      await tester.pumpAndSettle();
-      if (ending == 'error') {
-        expect(find.text('History connection lost.'), findsOneWidget);
-      }
-      expect(find.text('Old apricot'), findsOneWidget);
-      expect(backend.loads, 1);
-      unawaited(backend.progress.close());
-    });
+        await tester.pump();
+        if (ending == 'cancel') {
+          await tester.tap(find.text('Cancel history loading'));
+        } else if (ending == 'error') {
+          backend.progress.addError(
+            const ChatFailure('History connection lost.'),
+          );
+        }
+        await tester.pumpAndSettle();
+        if (ending == 'error') {
+          expect(find.text('History connection lost.'), findsOneWidget);
+        }
+        expect(find.text('Old apricot'), findsOneWidget);
+        expect(backend.loads, 1);
+        unawaited(backend.progress.close());
+      },
+    );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'room search continues beyond a batch without a click or corpus cap',
     (tester) async {
       final backend = _History();
@@ -377,7 +383,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'empty history pages continue and a later match appears automatically',
     (tester) async {
       final backend = _History();
@@ -424,7 +430,7 @@ void main() {
     },
   );
 
-  testWidgets('reaching the beginning stops room history loading', (
+  genericTestWidgets('reaching the beginning stops room history loading', (
     tester,
   ) async {
     final backend = _History();
@@ -451,46 +457,47 @@ void main() {
   });
 
   for (final format in ['Plain text', 'JSON']) {
-    testWidgets('export suggests a safe room-specific name for $format', (
-      tester,
-    ) async {
-      final backend = _History(), desktop = _Desktop();
-      await show(
-        tester,
-        HistoryExportDialog(
-          backend: backend,
-          room: const ChatRoom(
-            id: '!export:test',
-            name: 'Design / Notes: draft?',
+    genericTestWidgets(
+      'export suggests a safe room-specific name for $format',
+      (tester) async {
+        final backend = _History(), desktop = _Desktop();
+        await show(
+          tester,
+          HistoryExportDialog(
+            backend: backend,
+            room: const ChatRoom(
+              id: '!export:test',
+              name: 'Design / Notes: draft?',
+            ),
+            desktop: desktop,
           ),
-          desktop: desktop,
-        ),
-      );
-      if (format == 'JSON') {
-        await tester.tap(find.text('JSON'));
+        );
+        if (format == 'JSON') {
+          await tester.tap(find.text('JSON'));
+          await tester.pump();
+        }
+        await tester.tap(find.text('Save export…'));
         await tester.pump();
-      }
-      await tester.tap(find.text('Save export…'));
-      await tester.pump();
-      expect(
-        desktop.savedName,
-        'Bloat-Design - Notes- draft-.${format == 'JSON' ? 'json' : 'txt'}',
-      );
-      backend.exports.add(
-        const HistoryExportBatch(
-          messages: [],
-          scannedEvents: 0,
-          finished: true,
-          limited: false,
-        ),
-      );
-      unawaited(backend.exports.close());
-      await tester.pumpAndSettle();
-      expect(desktop.destination.commits, 1);
-    });
+        expect(
+          desktop.savedName,
+          'Bloat-Design - Notes- draft-.${format == 'JSON' ? 'json' : 'txt'}',
+        );
+        backend.exports.add(
+          const HistoryExportBatch(
+            messages: [],
+            scannedEvents: 0,
+            finished: true,
+            limited: false,
+          ),
+        );
+        unawaited(backend.exports.close());
+        await tester.pumpAndSettle();
+        expect(desktop.destination.commits, 1);
+      },
+    );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'export writes incrementally and commits only after stream completion',
     (tester) async {
       final backend = _History(), desktop = _Desktop();
@@ -546,7 +553,7 @@ void main() {
     },
   );
 
-  testWidgets('legacy limited export cannot replace the destination', (
+  genericTestWidgets('legacy limited export cannot replace the destination', (
     tester,
   ) async {
     final backend = _History(), desktop = _Desktop();
@@ -571,88 +578,100 @@ void main() {
     expect(find.textContaining('The export was incomplete.'), findsOneWidget);
   });
 
-  testWidgets('atomic publication disables Cancel and reports finishing', (
-    tester,
-  ) async {
-    final backend = _History(), desktop = _Desktop();
-    final gate = desktop.destination.commitGate = Completer<void>();
-    addTearDown(() {
-      if (!gate.isCompleted) gate.complete();
-    });
-    await show(
-      tester,
-      HistoryExportDialog(backend: backend, room: firstRoom, desktop: desktop),
-    );
-    await tester.tap(find.text('Save export…'));
-    await tester.pump();
-    backend.exports.add(
-      const HistoryExportBatch(
-        messages: [],
-        scannedEvents: 0,
-        finished: true,
-        limited: false,
-      ),
-    );
-    unawaited(backend.exports.close());
-    // The busy indicator intentionally keeps animating until commit completes.
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(desktop.destination.commits, 1);
-    expect(find.text('Finishing export…'), findsOneWidget);
-    expect(
-      tester
-          .widget<BloatTextButton>(
-            find.widgetWithText(BloatTextButton, 'Cancel export'),
-          )
-          .onPressed,
-      isNull,
-    );
-    expect(
-      tester
-          .widget<BloatTextButton>(find.widgetWithText(BloatTextButton, 'Done'))
-          .onPressed,
-      isNotNull,
-    );
-    expect(desktop.destination.cancels, 0);
-    gate.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Finishing export…'), findsNothing);
-    expect(
-      find.text('Conversation export saved. 0 text messages.'),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'atomic publication disables Cancel and reports finishing',
+    (tester) async {
+      final backend = _History(), desktop = _Desktop();
+      final gate = desktop.destination.commitGate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      await show(
+        tester,
+        HistoryExportDialog(
+          backend: backend,
+          room: firstRoom,
+          desktop: desktop,
+        ),
+      );
+      await tester.tap(find.text('Save export…'));
+      await tester.pump();
+      backend.exports.add(
+        const HistoryExportBatch(
+          messages: [],
+          scannedEvents: 0,
+          finished: true,
+          limited: false,
+        ),
+      );
+      unawaited(backend.exports.close());
+      // The busy indicator intentionally keeps animating until commit completes.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(desktop.destination.commits, 1);
+      expect(find.text('Finishing export…'), findsOneWidget);
+      expect(
+        tester
+            .widget<BloatTextButton>(
+              find.widgetWithText(BloatTextButton, 'Cancel export'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<BloatTextButton>(
+              find.widgetWithText(BloatTextButton, 'Done'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(desktop.destination.cancels, 0);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Finishing export…'), findsNothing);
+      expect(
+        find.text('Conversation export saved. 0 text messages.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('unexpected export termination leaves destination untouched', (
-    tester,
-  ) async {
-    final backend = _History(), desktop = _Desktop();
-    await show(
-      tester,
-      HistoryExportDialog(backend: backend, room: firstRoom, desktop: desktop),
-    );
-    await tester.tap(find.text('Save export…'));
-    await tester.pump();
-    backend.exports.add(
-      const HistoryExportBatch(
-        messages: [],
-        scannedEvents: 50,
-        finished: false,
-        limited: false,
-      ),
-    );
-    unawaited(backend.exports.close());
-    await tester.pumpAndSettle();
-    expect(
-      find.text('The export ended before it was complete. Try again.'),
-      findsOneWidget,
-    );
-    expect(desktop.destination.commits, 0);
-    expect(desktop.destination.cancels, greaterThan(0));
-  });
+  genericTestWidgets(
+    'unexpected export termination leaves destination untouched',
+    (tester) async {
+      final backend = _History(), desktop = _Desktop();
+      await show(
+        tester,
+        HistoryExportDialog(
+          backend: backend,
+          room: firstRoom,
+          desktop: desktop,
+        ),
+      );
+      await tester.tap(find.text('Save export…'));
+      await tester.pump();
+      backend.exports.add(
+        const HistoryExportBatch(
+          messages: [],
+          scannedEvents: 50,
+          finished: false,
+          limited: false,
+        ),
+      );
+      unawaited(backend.exports.close());
+      await tester.pumpAndSettle();
+      expect(
+        find.text('The export ended before it was complete. Try again.'),
+        findsOneWidget,
+      );
+      expect(desktop.destination.commits, 0);
+      expect(desktop.destination.cancels, greaterThan(0));
+    },
+  );
 
-  testWidgets('export shows the actionable native save failure', (
+  genericTestWidgets('export shows the actionable native save failure', (
     tester,
   ) async {
     final desktop = _Desktop()
@@ -676,7 +695,7 @@ void main() {
     );
     expect(desktop.destination.commits, 0);
   });
-  testWidgets('terminal error after last batch cannot publish output', (
+  genericTestWidgets('terminal error after last batch cannot publish output', (
     tester,
   ) async {
     final backend = _History(), desktop = _Desktop();
@@ -704,7 +723,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'cancellation detaches immediately while native acknowledgement is pending',
     (tester) async {
       final backend = _History()..exportCancelGate = Completer<void>();
@@ -732,53 +751,63 @@ void main() {
     },
   );
 
-  testWidgets('cancelling destination picker does not start a history stream', (
-    tester,
-  ) async {
-    final backend = _History(), desktop = _Desktop()..cancelPicker = true;
-    await show(
-      tester,
-      HistoryExportDialog(backend: backend, room: firstRoom, desktop: desktop),
-    );
-    await tester.tap(find.text('Save export…'));
-    await tester.pumpAndSettle();
-    expect(backend.exports.hasListener, isFalse);
-    expect(desktop.destination.commits, 0);
-  });
+  genericTestWidgets(
+    'cancelling destination picker does not start a history stream',
+    (tester) async {
+      final backend = _History(), desktop = _Desktop()..cancelPicker = true;
+      await show(
+        tester,
+        HistoryExportDialog(
+          backend: backend,
+          room: firstRoom,
+          desktop: desktop,
+        ),
+      );
+      await tester.tap(find.text('Save export…'));
+      await tester.pumpAndSettle();
+      expect(backend.exports.hasListener, isFalse);
+      expect(desktop.destination.commits, 0);
+    },
+  );
 
-  testWidgets('a blocked destination write applies stream backpressure', (
-    tester,
-  ) async {
-    final backend = _History(), desktop = _Desktop();
-    await show(
-      tester,
-      HistoryExportDialog(backend: backend, room: firstRoom, desktop: desktop),
-    );
-    await tester.tap(find.text('Save export…'));
-    await tester.pump();
-    desktop.destination.writeGate = Completer<void>();
-    backend.exports.add(
-      HistoryExportBatch(
-        messages: [
-          HistoryMessage(
-            eventId: 'a',
-            senderId: '@a:test',
-            body: 'Export body ' * 10000,
-            timestamp: null,
-          ),
-        ],
-        scannedEvents: 1,
-        finished: false,
-        limited: false,
-      ),
-    );
-    await tester.pump();
-    expect(backend.exports.isPaused, isTrue);
-    await tester.tap(find.text('Cancel export'));
-    await tester.pump();
-    desktop.destination.writeGate!.complete();
-    await tester.pumpAndSettle();
-    expect(desktop.destination.commits, 0);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'a blocked destination write applies stream backpressure',
+    (tester) async {
+      final backend = _History(), desktop = _Desktop();
+      await show(
+        tester,
+        HistoryExportDialog(
+          backend: backend,
+          room: firstRoom,
+          desktop: desktop,
+        ),
+      );
+      await tester.tap(find.text('Save export…'));
+      await tester.pump();
+      desktop.destination.writeGate = Completer<void>();
+      backend.exports.add(
+        HistoryExportBatch(
+          messages: [
+            HistoryMessage(
+              eventId: 'a',
+              senderId: '@a:test',
+              body: 'Export body ' * 10000,
+              timestamp: null,
+            ),
+          ],
+          scannedEvents: 1,
+          finished: false,
+          limited: false,
+        ),
+      );
+      await tester.pump();
+      expect(backend.exports.isPaused, isTrue);
+      await tester.tap(find.text('Cancel export'));
+      await tester.pump();
+      desktop.destination.writeGate!.complete();
+      await tester.pumpAndSettle();
+      expect(desktop.destination.commits, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

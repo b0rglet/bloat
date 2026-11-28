@@ -15,8 +15,10 @@ import 'package:bloat/features/timeline/message_actions.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
 import 'message_actions_controller_test.dart' show ActionBackend, actionMessage;
+import 'support/generic_platform.dart';
 
 void main() {
+  useGenericPlatform();
   late ActionBackend backend;
   late ChatController controller;
 
@@ -79,29 +81,30 @@ void main() {
   String inputText(WidgetTester tester) =>
       tester.widget<BloatTextField>(input).controller!.text;
 
-  testWidgets('right-click edit preserves the draft and Escape restores it', (
-    tester,
-  ) async {
-    await showMessage(tester, actionMessage('one'));
-    final body = find.byKey(const ValueKey('message-body-one'));
-    final initialX = tester.getTopLeft(body).dx;
-    await openMenu(tester, 'one');
-    await tester.tap(find.text('Edit message'));
-    await tester.pumpAndSettle();
-    expect(controller.conversationObscured.value, isFalse);
-    expect(find.text('Editing your message'), findsOneWidget);
-    expect(inputText(tester), 'Original text');
-    expect(controller.draftFor(firstRoom.id), 'An ordinary draft');
-    await tester.enterText(input, 'Unsaved change');
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('composer-context')), findsNothing);
-    expect(inputText(tester), 'An ordinary draft');
-    expect(tester.getTopLeft(body).dx, initialX);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'right-click edit preserves the draft and Escape restores it',
+    (tester) async {
+      await showMessage(tester, actionMessage('one'));
+      final body = find.byKey(const ValueKey('message-body-one'));
+      final initialX = tester.getTopLeft(body).dx;
+      await openMenu(tester, 'one');
+      await tester.tap(find.text('Edit message'));
+      await tester.pumpAndSettle();
+      expect(controller.conversationObscured.value, isFalse);
+      expect(find.text('Editing your message'), findsOneWidget);
+      expect(inputText(tester), 'Original text');
+      expect(controller.draftFor(firstRoom.id), 'An ordinary draft');
+      await tester.enterText(input, 'Unsaved change');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('composer-context')), findsNothing);
+      expect(inputText(tester), 'An ordinary draft');
+      expect(tester.getTopLeft(body).dx, initialX);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'reply Enter uses the selected target and clears only its draft',
     (tester) async {
       await showMessage(tester, actionMessage('peer', own: false));
@@ -125,7 +128,7 @@ void main() {
     },
   );
 
-  testWidgets('removal requires confirmation and keeps reads obscured', (
+  genericTestWidgets('removal requires confirmation and keeps reads obscured', (
     tester,
   ) async {
     await showMessage(tester, actionMessage('one').copyWith(canReact: false));
@@ -147,7 +150,7 @@ void main() {
     expect(controller.conversationObscured.value, isFalse);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'Reply is first and quick reactions share one keyboard-accessible row',
     (tester) async {
       await showMessage(
@@ -212,7 +215,7 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'failed hidden removals expose cancellation without a false retry',
     (tester) async {
       await showMessage(
@@ -245,53 +248,55 @@ void main() {
     },
   );
 
-  testWidgets('reaction labels use the button cursor and toggle their key', (
-    tester,
-  ) async {
-    await showMessage(
-      tester,
-      actionMessage('one').copyWith(
-        reactions: const [
-          MessageReaction(
-            key: '👍',
-            count: 2,
-            senders: ['You', 'Peer'],
-            selected: true,
-          ),
-        ],
-      ),
-    );
-    final mouse = await tester.createGesture(
-      kind: PointerDeviceKind.mouse,
-      pointer: 1,
-    );
-    final body =
-        tester.getTopLeft(find.byKey(const ValueKey('message-body-one'))) +
-        const Offset(4, 5);
-    await mouse.addPointer(location: body);
-    await tester.pump();
-    MouseCursor? cursor() =>
-        tester.binding.mouseTracker.debugDeviceActiveCursor(1);
-    expect(cursor(), SystemMouseCursors.text);
-    final label = tester.getCenter(find.text('👍 2'));
-    await mouse.moveTo(label);
-    await tester.pump();
-    final expected = defaultTargetPlatform == TargetPlatform.macOS
-        ? SystemMouseCursors.basic
-        : SystemMouseCursors.click;
-    expect(cursor(), expected);
-    await mouse.down(label);
-    await mouse.up();
-    await tester.pumpAndSettle();
-    expect(backend.calls.single, ('react', firstRoom.id, 'one', '👍'));
-    await mouse.moveTo(body);
-    await tester.pump();
-    expect(cursor(), SystemMouseCursors.text);
-    await mouse.removePointer();
-    expect(tester.takeException(), isNull);
-  }, variant: TargetPlatformVariant.desktop());
+  genericTestWidgets(
+    'reaction labels use the button cursor and toggle their key',
+    (tester) async {
+      await showMessage(
+        tester,
+        actionMessage('one').copyWith(
+          reactions: const [
+            MessageReaction(
+              key: '👍',
+              count: 2,
+              senders: ['You', 'Peer'],
+              selected: true,
+            ),
+          ],
+        ),
+      );
+      final mouse = await tester.createGesture(
+        kind: PointerDeviceKind.mouse,
+        pointer: 1,
+      );
+      final body =
+          tester.getTopLeft(find.byKey(const ValueKey('message-body-one'))) +
+          const Offset(4, 5);
+      await mouse.addPointer(location: body);
+      await tester.pump();
+      MouseCursor? cursor() =>
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1);
+      expect(cursor(), SystemMouseCursors.text);
+      final label = tester.getCenter(find.text('👍 2'));
+      await mouse.moveTo(label);
+      await tester.pump();
+      final expected = defaultTargetPlatform == TargetPlatform.macOS
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.click;
+      expect(cursor(), expected);
+      await mouse.down(label);
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(backend.calls.single, ('react', firstRoom.id, 'one', '👍'));
+      await mouse.moveTo(body);
+      await tester.pump();
+      expect(cursor(), SystemMouseCursors.text);
+      await mouse.removePointer();
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'removed messages without queued work have no empty action button',
     (tester) async {
       await showMessage(
@@ -309,7 +314,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'actions are accessible before pointer hover and activate from the keyboard',
     (tester) async {
       final semantics = tester.ensureSemantics();
@@ -342,7 +347,7 @@ void main() {
     LogicalKeyboardKey.contextMenu,
     LogicalKeyboardKey.f10,
   ]) {
-    testWidgets('focused message actions accept ${key.keyLabel}', (
+    genericTestWidgets('focused message actions accept ${key.keyLabel}', (
       tester,
     ) async {
       await showMessage(tester, actionMessage('one'));
@@ -365,22 +370,23 @@ void main() {
     });
   }
 
-  testWidgets('modified Enter does not activate the focused row action', (
-    tester,
-  ) async {
-    await showMessage(tester, actionMessage('one'));
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.pumpAndSettle();
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    expect(find.text('Copy text'), findsNothing);
-    expect(controller.conversationObscured.value, isFalse);
-  });
+  genericTestWidgets(
+    'modified Enter does not activate the focused row action',
+    (tester) async {
+      await showMessage(tester, actionMessage('one'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Copy text'), findsNothing);
+      expect(controller.conversationObscured.value, isFalse);
+    },
+  );
 
-  testWidgets('the unhovered row action accepts an accessibility tap', (
+  genericTestWidgets('the unhovered row action accepts an accessibility tap', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();

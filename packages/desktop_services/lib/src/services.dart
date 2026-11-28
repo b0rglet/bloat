@@ -68,17 +68,25 @@ void _requireSupported() {
 Future<T?> _invoke<T>(String method, [Map<String, Object?>? args]) async {
   final mobileMethod =
       !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      const {
-        'capabilities',
-        'display.preferences',
-        'authentication.start',
-        'authentication.cancel',
-        'files.pick',
-        'files.pickPhotos',
-        'files.read',
-        'files.closeRead',
-      }.contains(method);
+      switch (defaultTargetPlatform) {
+        TargetPlatform.iOS => const {
+          'capabilities',
+          'display.preferences',
+          'authentication.start',
+          'authentication.cancel',
+          'files.pick',
+          'files.pickPhotos',
+          'files.read',
+          'files.closeRead',
+        }.contains(method),
+        // Android implements protected storage only so far.
+        TargetPlatform.android => const {
+          'storage.read',
+          'storage.write',
+          'storage.delete',
+        }.contains(method),
+        _ => false,
+      };
   if (!mobileMethod) _requireSupported();
   try {
     return await _channel.invokeMethod<T>(method, args);
@@ -183,7 +191,9 @@ class DesktopStorage {
   /// retains its existing application vault and accepts unscoped calls only.
   /// Linux keeps unscoped records in one Secret Service item per application,
   /// accessed off the GTK main thread, and imports the records left by
-  /// flutter_secure_storage once.
+  /// flutter_secure_storage once. Android keeps unscoped records in app-private
+  /// preferences, each encrypted with AES-GCM under a non-exportable Android
+  /// Keystore key.
   Map<String, Object?> _arguments(String key, String? scope) {
     if (scope != null &&
         (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS)) {

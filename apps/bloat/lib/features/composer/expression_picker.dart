@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:glass/glass.dart';
 
 import '../../app/glass_widgets.dart';
@@ -10,6 +9,7 @@ import '../../core/sticker_backend.dart';
 import '../timeline/reaction_picker.dart' show ReactionEmoji;
 import 'emoji_browser.dart';
 import 'sticker_picker.dart';
+import '../../platform/mobile_platform.dart';
 
 enum ExpressionTab { emoji, stickers }
 
@@ -182,7 +182,7 @@ class _ExpressionPickerState extends State<ExpressionPicker> {
   @override
   Widget build(BuildContext context) {
     final theme = BloatTheme.of(context);
-    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+    final mobile = mobilePlatform;
     final close = BloatTextButton(
       onPressed: _busy
           ? null

@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show firstRoom, secondRoom;
 import 'support/multi_account_backend.dart';
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/generic_platform.dart';
 
 class _Backend extends WorkspaceTestBackend {
   _Backend(this.userId, {String draft = ''})
@@ -139,8 +140,9 @@ Future<void> _advance(WidgetTester tester) async {
 }
 
 void main() {
+  useGenericPlatform();
   for (final sameAccount in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'automatic room restore preserves a saved Space filter (same account: $sameAccount)',
       (tester) async {
         _prepare(tester);
@@ -193,7 +195,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'Remove saved sign-in chooses local removal after a failed revocation',
     (tester) async {
       _prepare(tester);
@@ -251,7 +253,7 @@ void main() {
     },
   );
   for (final failRemoval in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'saved sign-in removal blocks concurrent restore and releases failed removal (failure: $failRemoval)',
       (tester) async {
         _prepare(tester);
@@ -336,7 +338,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'late preferred restore cannot override room navigation in first ready account',
     (tester) async {
       _prepare(tester);
@@ -381,51 +383,54 @@ void main() {
     },
   );
 
-  testWidgets('background Space creation dialog obscures active conversation', (
-    tester,
-  ) async {
-    _prepare(tester);
-    final first = MultiAccountBackend('@a:test'),
-        second = MultiAccountBackend('@b:test'),
-        third = MultiAccountBackend('@c:test');
-    await tester.pumpWidget(BloatApp(initialBackends: [first, second, third]));
-    await tester.pumpAndSettle();
-    final owner = _shell(tester).controller;
-    await _shell(tester).navigation!
-        .openRoom((accountId: first.userId, roomId: sharedRoom.id));
-    _shell(tester).navigation!
-        .selectSpace((accountId: second.userId, spaceId: sharedSpace.id));
-    await tester.pumpAndSettle();
-    expect(owner.conversationObscured.value, isFalse);
-    await tester.tap(find.byKey(const ValueKey('new-conversation')));
-    await tester.pump();
-    await tester.tap(find.text('New direct message…'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('room-target')), findsOneWidget);
-    expect(
-      owner.conversationObscured.value,
-      isTrue,
-      reason: 'Dialog covers the active account even though its operation targets another account',
-    );
-    final navigation = _shell(tester).navigation!;
-    navigation.selectAccount(third.userId, userInitiated: false);
-    await tester.pumpAndSettle();
-    expect(_shell(tester).controller.backend, same(third));
-    expect(
-      _shell(tester).controller.conversationObscured.value,
-      isTrue,
-      reason: 'A late account activation must remain covered by the existing dialog',
-    );
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(_shell(tester).controller.conversationObscured.value, isFalse);
-    expect(
-      owner.conversationObscured.value,
-      isTrue,
-      reason: 'The original account remains hidden after the dialog closes',
-    );
-  });
-  testWidgets('restored Space survives first online room publication', (
+  genericTestWidgets(
+    'background Space creation dialog obscures active conversation',
+    (tester) async {
+      _prepare(tester);
+      final first = MultiAccountBackend('@a:test'),
+          second = MultiAccountBackend('@b:test'),
+          third = MultiAccountBackend('@c:test');
+      await tester.pumpWidget(
+        BloatApp(initialBackends: [first, second, third]),
+      );
+      await tester.pumpAndSettle();
+      final owner = _shell(tester).controller;
+      await _shell(tester).navigation!
+          .openRoom((accountId: first.userId, roomId: sharedRoom.id));
+      _shell(tester).navigation!
+          .selectSpace((accountId: second.userId, spaceId: sharedSpace.id));
+      await tester.pumpAndSettle();
+      expect(owner.conversationObscured.value, isFalse);
+      await tester.tap(find.byKey(const ValueKey('new-conversation')));
+      await tester.pump();
+      await tester.tap(find.text('New direct message…'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('room-target')), findsOneWidget);
+      expect(
+        owner.conversationObscured.value,
+        isTrue,
+        reason: 'Dialog covers the active account even though its operation targets another account',
+      );
+      final navigation = _shell(tester).navigation!;
+      navigation.selectAccount(third.userId, userInitiated: false);
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.backend, same(third));
+      expect(
+        _shell(tester).controller.conversationObscured.value,
+        isTrue,
+        reason: 'A late account activation must remain covered by the existing dialog',
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller.conversationObscured.value, isFalse);
+      expect(
+        owner.conversationObscured.value,
+        isTrue,
+        reason: 'The original account remains hidden after the dialog closes',
+      );
+    },
+  );
+  genericTestWidgets('restored Space survives first online room publication', (
     tester,
   ) async {
     _prepare(tester);
@@ -467,7 +472,7 @@ void main() {
     );
   });
 
-  testWidgets(
+  genericTestWidgets(
     'cleanup retry attaches a late backend retained during committed reopen',
     (tester) async {
       _prepare(tester);
@@ -518,7 +523,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'preferred restore selects the saved account before user navigation',
     (tester) async {
       _prepare(tester);
@@ -582,7 +587,7 @@ void main() {
   );
 
   for (final intent in ['none', 'account', 'room', 'composer']) {
-    testWidgets(
+    genericTestWidgets(
       'quit saves $intent account intent without waiting for a preferred restore',
       (tester) async {
         _prepare(tester);
@@ -646,52 +651,53 @@ void main() {
   }
 
   for (final outcome in ['missing', 'null', 'failure']) {
-    testWidgets('a $outcome preferred account saves the ready fallback', (
-      tester,
-    ) async {
-      _prepare(tester);
-      final first = _Backend('@a:test');
-      const preferred = '@b:test';
-      final gate = Completer<ChatBackend?>();
-      addTearDown(() {
-        if (!gate.isCompleted) gate.complete(null);
-      });
-      final preferences = _Preferences(
-        const AppPreferences(selectedAccountId: preferred),
-      );
-      await tester.pumpWidget(
-        BloatApp(
-          preferencesStore: preferences,
-          loadAccounts: () async => [
-            AccountRestoreRequest(
-              id: first.userId,
-              userId: first.userId,
-              restore: () async => first,
-            ),
-            if (outcome != 'missing')
+    genericTestWidgets(
+      'a $outcome preferred account saves the ready fallback',
+      (tester) async {
+        _prepare(tester);
+        final first = _Backend('@a:test');
+        const preferred = '@b:test';
+        final gate = Completer<ChatBackend?>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete(null);
+        });
+        final preferences = _Preferences(
+          const AppPreferences(selectedAccountId: preferred),
+        );
+        await tester.pumpWidget(
+          BloatApp(
+            preferencesStore: preferences,
+            loadAccounts: () async => [
               AccountRestoreRequest(
-                id: preferred,
-                userId: preferred,
-                restore: () => gate.future,
+                id: first.userId,
+                userId: first.userId,
+                restore: () async => first,
               ),
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(_shell(tester).controller.backend, same(first));
-      if (outcome == 'failure') {
-        gate.completeError(const ChatFailure('Synthetic restore failure'));
-      } else {
-        gate.complete(null);
-      }
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(_shell(tester).controller.backend, same(first));
-      expect(preferences.saved.selectedAccountId, first.userId);
-    });
+              if (outcome != 'missing')
+                AccountRestoreRequest(
+                  id: preferred,
+                  userId: preferred,
+                  restore: () => gate.future,
+                ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(_shell(tester).controller.backend, same(first));
+        if (outcome == 'failure') {
+          gate.completeError(const ChatFailure('Synthetic restore failure'));
+        } else {
+          gate.complete(null);
+        }
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(_shell(tester).controller.backend, same(first));
+        expect(preferences.saved.selectedAccountId, first.userId);
+      },
+    );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'quit does not save a catalog choice while all restores are held',
     (tester) async {
       _prepare(tester);
@@ -734,7 +740,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'failed restores do not save a catalog choice before any chat is ready',
     (tester) async {
       _prepare(tester);
@@ -786,7 +792,7 @@ void main() {
   );
 
   for (final readFails in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'quit cannot overwrite preferences after a ${readFails ? 'failed' : 'held'} reopen read',
       (tester) async {
         _prepare(tester);
@@ -841,7 +847,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'a null preference read on reopen clears the previous preferred account',
     (tester) async {
       _prepare(tester);
@@ -899,7 +905,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'committed reopen restores the selected account despite earlier navigation',
     (tester) async {
       _prepare(tester);
@@ -956,7 +962,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'late preferred restore cannot replace an account while its composer is edited',
     (tester) async {
       _prepare(tester);

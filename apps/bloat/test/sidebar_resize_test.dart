@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart';
 import 'navigation_chrome_test.dart' show GroupedBackend;
 import 'thread_panes_test.dart' show settleController;
+import 'support/generic_platform.dart';
 
 class RestoredSidebarBackend extends GroupedBackend {
   RestoredSidebarBackend(this._initialWorkspace);
@@ -29,7 +30,8 @@ class RestoredSidebarBackend extends GroupedBackend {
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'left divider accepts real mouse drags, clamps width and restores it',
     (tester) async {
       tester.view.physicalSize = const Size(1320, 820);

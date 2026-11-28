@@ -16,6 +16,7 @@ import 'notification_coordinator_test.dart' show TestDesktop;
 import 'read_coordinator_test.dart' show ReadTestBackend;
 import 'read_state_test.dart' show ids, message, room;
 import 'support/glass_finders.dart';
+import 'support/generic_platform.dart';
 
 class _Backend extends ReadTestBackend {
   _Backend(this.userId)
@@ -55,6 +56,7 @@ DesktopShell _shell(WidgetTester tester) =>
     tester.widget<DesktopShell>(find.byType(DesktopShell, skipOffstage: false));
 
 void main() {
+  useGenericPlatform();
   void prepare(WidgetTester tester) {
     tester.view.physicalSize = const Size(1180, 900);
     tester.view.devicePixelRatio = 1;
@@ -66,37 +68,41 @@ void main() {
     });
   }
 
-  testWidgets('first catalog restore enables reads and attachment drops', (
-    tester,
-  ) async {
-    prepare(tester);
-    final backend = _Backend('@a:test');
-    final desktop = _Desktop()
-      ..current = const DesktopStatus(permission: 'denied', focused: true);
-    await tester.pumpWidget(
-      BloatApp(
-        desktopServices: desktop,
-        loadAccounts: () async => [
-          AccountRestoreRequest(
-            id: backend.userId,
-            userId: backend.userId,
-            restore: () async => backend,
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    final owner = _shell(tester).controller;
-    expect(owner.conversationObscured.value, isFalse);
-    expect(owner.attachmentDrops.current, isNotNull);
-    expect(desktop.drops.last.context, owner.attachmentDrops.current!.context);
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(backend.calls, isNotEmpty);
-    expect(backend.calls.last.$1, room().id);
-  });
+  genericTestWidgets(
+    'first catalog restore enables reads and attachment drops',
+    (tester) async {
+      prepare(tester);
+      final backend = _Backend('@a:test');
+      final desktop = _Desktop()
+        ..current = const DesktopStatus(permission: 'denied', focused: true);
+      await tester.pumpWidget(
+        BloatApp(
+          desktopServices: desktop,
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: backend.userId,
+              userId: backend.userId,
+              restore: () async => backend,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final owner = _shell(tester).controller;
+      expect(owner.conversationObscured.value, isFalse);
+      expect(owner.attachmentDrops.current, isNotNull);
+      expect(
+        desktop.drops.last.context,
+        owner.attachmentDrops.current!.context,
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(backend.calls, isNotEmpty);
+      expect(backend.calls.last.$1, room().id);
+    },
+  );
 
-  testWidgets('add account completion removes its route beneath About', (
+  genericTestWidgets('add account completion removes its route beneath About', (
     tester,
   ) async {
     prepare(tester);

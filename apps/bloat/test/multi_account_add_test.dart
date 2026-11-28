@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show firstRoom;
 import 'support/glass_finders.dart';
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/generic_platform.dart';
 
 class _Backend extends WorkspaceTestBackend {
   _Backend(this.userId, {BloatPalette palette = BloatPalette.dark})
@@ -96,6 +97,7 @@ Future<void> _submit(WidgetTester tester) async {
 }
 
 void main() {
+  useGenericPlatform();
   void prepare(WidgetTester tester) {
     tester.view.physicalSize = const Size(1180, 900);
     tester.view.devicePixelRatio = 1;
@@ -107,7 +109,7 @@ void main() {
     });
   }
 
-  testWidgets(
+  genericTestWidgets(
     'adding an account preserves the live owner and draft during sign-in',
     (tester) async {
       prepare(tester);
@@ -155,44 +157,45 @@ void main() {
     },
   );
 
-  testWidgets('back from add account leaves the existing conversation usable', (
-    tester,
-  ) async {
-    prepare(tester);
-    final backend = _Backend('@alice:test');
-    var attempts = 0;
-    await tester.pumpWidget(
-      BloatApp(
-        initialBackends: [backend],
-        signIn:
-            ({
-              required homeserver,
-              required username,
-              required password,
-            }) async {
-              attempts++;
-              throw StateError('Sign-in should not run');
-            },
-      ),
-    );
-    await tester.pumpAndSettle();
-    final owner = _shell(tester).controller;
-    await _openAdd(tester);
-    await tester.tap(findGlassTooltip('Back to conversations'));
-    await tester.pumpAndSettle();
-    expect(_shell(tester).controller, same(owner));
-    expect(owner.conversationObscured.value, isFalse);
-    await tester.enterText(
-      find.byKey(const ValueKey('message-input')),
-      'Still typing',
-    );
-    expect(owner.draftFor(firstRoom.id), 'Still typing');
-    expect(attempts, 0);
-    expect(backend.closes, 0);
-  });
+  genericTestWidgets(
+    'back from add account leaves the existing conversation usable',
+    (tester) async {
+      prepare(tester);
+      final backend = _Backend('@alice:test');
+      var attempts = 0;
+      await tester.pumpWidget(
+        BloatApp(
+          initialBackends: [backend],
+          signIn:
+              ({
+                required homeserver,
+                required username,
+                required password,
+              }) async {
+                attempts++;
+                throw StateError('Sign-in should not run');
+              },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final owner = _shell(tester).controller;
+      await _openAdd(tester);
+      await tester.tap(findGlassTooltip('Back to conversations'));
+      await tester.pumpAndSettle();
+      expect(_shell(tester).controller, same(owner));
+      expect(owner.conversationObscured.value, isFalse);
+      await tester.enterText(
+        find.byKey(const ValueKey('message-input')),
+        'Still typing',
+      );
+      expect(owner.draftFor(firstRoom.id), 'Still typing');
+      expect(attempts, 0);
+      expect(backend.closes, 0);
+    },
+  );
 
   for (final sameInstance in [true, false]) {
-    testWidgets(
+    genericTestWidgets(
       'duplicate account cannot replace the current owner (same instance: $sameInstance)',
       (tester) async {
         prepare(tester);
@@ -226,65 +229,69 @@ void main() {
     );
   }
 
-  testWidgets('root removes only the failed saved account after confirmation', (
-    tester,
-  ) async {
-    prepare(tester);
-    final first = _Backend('@alice:test');
-    var removals = 0;
-    var failRemoval = true;
-    await tester.pumpWidget(
-      BloatApp(
-        loadAccounts: () async => [
-          AccountRestoreRequest(
-            id: first.userId,
-            userId: first.userId,
-            restore: () async => first,
-          ),
-          AccountRestoreRequest(
-            id: '@expired:test',
-            userId: '@expired:test',
-            restore: () async => throw const ChatFailure('Session expired'),
-            removeSavedSignIn: () async {
-              removals++;
-              if (failRemoval) {
-                throw const ChatFailure('Credential storage unavailable');
-              }
-            },
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    final owner = _shell(tester).controller;
-    Future<void> remove() async {
-      await tester.tap(
-        find.byKey(const ValueKey(('account-menu', '@expired:test'))),
+  genericTestWidgets(
+    'root removes only the failed saved account after confirmation',
+    (tester) async {
+      prepare(tester);
+      final first = _Backend('@alice:test');
+      var removals = 0;
+      var failRemoval = true;
+      await tester.pumpWidget(
+        BloatApp(
+          loadAccounts: () async => [
+            AccountRestoreRequest(
+              id: first.userId,
+              userId: first.userId,
+              restore: () async => first,
+            ),
+            AccountRestoreRequest(
+              id: '@expired:test',
+              userId: '@expired:test',
+              restore: () async => throw const ChatFailure('Session expired'),
+              removeSavedSignIn: () async {
+                removals++;
+                if (failRemoval) {
+                  throw const ChatFailure('Credential storage unavailable');
+                }
+              },
+            ),
+          ],
+        ),
       );
-      await tester.pump();
-      await tester.tap(find.text('Remove saved sign-in'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove saved sign-in'));
-      await tester.pumpAndSettle();
-    }
+      final owner = _shell(tester).controller;
+      Future<void> remove() async {
+        await tester.tap(
+          find.byKey(const ValueKey(('account-menu', '@expired:test'))),
+        );
+        await tester.pump();
+        await tester.tap(find.text('Remove saved sign-in'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove saved sign-in'));
+        await tester.pumpAndSettle();
+      }
 
-    await remove();
-    expect(find.text('Credential storage unavailable'), findsOneWidget);
-    expect(_shell(tester).navigation!.accounts, hasLength(2));
-    failRemoval = false;
-    await remove();
-    expect(removals, 2);
-    expect(_shell(tester).navigation!.accounts.single.controller, same(owner));
-    expect(owner.draftFor(firstRoom.id), 'Draft for ${first.userId}');
-    expect(first.closes, 0);
-    await tester.enterText(
-      find.byKey(const ValueKey('message-input')),
-      'Typing after removal',
-    );
-    expect(owner.draftFor(firstRoom.id), 'Typing after removal');
-  });
+      await remove();
+      expect(find.text('Credential storage unavailable'), findsOneWidget);
+      expect(_shell(tester).navigation!.accounts, hasLength(2));
+      failRemoval = false;
+      await remove();
+      expect(removals, 2);
+      expect(
+        _shell(tester).navigation!.accounts.single.controller,
+        same(owner),
+      );
+      expect(owner.draftFor(firstRoom.id), 'Draft for ${first.userId}');
+      expect(first.closes, 0);
+      await tester.enterText(
+        find.byKey(const ValueKey('message-input')),
+        'Typing after removal',
+      );
+      expect(owner.draftFor(firstRoom.id), 'Typing after removal');
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'shared send shortcut applies after switching accounts',
     (tester) async {
       prepare(tester);
@@ -334,7 +341,7 @@ void main() {
     }),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'appearance and resized columns remain shared across account switches',
     (tester) async {
       prepare(tester);

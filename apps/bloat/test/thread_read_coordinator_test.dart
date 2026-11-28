@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'read_coordinator_test.dart' show ReadTestBackend;
+import 'support/generic_platform.dart';
 
 class ThreadReadsFixture extends ReadTestBackend implements ThreadBackend {
   ThreadReadsFixture({super.initialWorkspace});
@@ -46,6 +47,7 @@ class ConcurrentReadFixture extends ThreadReadsFixture
 }
 
 void main() {
+  useGenericPlatform();
   test('an observed departure releases only the departed room’s pending thread reads', () async {
     final backend = ThreadReadsFixture();
     final chat = ChatController(backend)..start();

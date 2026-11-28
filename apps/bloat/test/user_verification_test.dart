@@ -24,6 +24,7 @@ import 'message_warning_icon_test.dart' show message;
 import 'room_directory_widget_test.dart' show DirectoryFake;
 import 'thread_panes_test.dart' show settleController;
 import 'verification_dialog_test.dart' show TestVerification, code;
+import 'support/generic_platform.dart';
 
 class UserVerificationFixture extends DirectoryFake
     implements
@@ -152,12 +153,13 @@ class RestrictedVerificationView extends UserVerificationFixture {
 }
 
 void main() {
+  useGenericPlatform();
   late UserVerificationFixture backend;
   late ChatController controller;
   final cleanups = <Future<void> Function()>[];
 
   void verificationTest(String description, WidgetTesterCallback body) {
-    testWidgets(description, (tester) async {
+    genericTestWidgets(description, (tester) async {
       try {
         await body(tester);
       } finally {

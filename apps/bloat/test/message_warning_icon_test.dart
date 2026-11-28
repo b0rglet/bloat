@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/glass_finders.dart';
+import 'support/generic_platform.dart';
 
 ChatMessage message(String id, MessageAuthenticity authenticity) => ChatMessage(
   id: id,
@@ -20,7 +21,8 @@ ChatMessage message(String id, MessageAuthenticity authenticity) => ChatMessage(
 );
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'warning is a keyboard action with message-specific security details',
     (tester) async {
       final semantics = tester.ensureSemantics();
@@ -63,7 +65,7 @@ void main() {
       }
     },
   );
-  testWidgets('warning details appear on hover and remain accessible', (
+  genericTestWidgets('warning details appear on hover and remain accessible', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -115,7 +117,7 @@ void main() {
     }
   });
 
-  testWidgets('keyboard activation clears the hovered warning tooltip', (
+  genericTestWidgets('keyboard activation clears the hovered warning tooltip', (
     tester,
   ) async {
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -163,123 +165,127 @@ void main() {
     }
   });
 
-  testWidgets('authenticity warning keeps message height and body alignment', (
-    tester,
-  ) async {
-    for (final fontSize in [11.0, 14.0]) {
-      for (final width in [390.0, 700.0]) {
-        await tester.pumpWidget(
-          BloatApplication(
-            theme: bloatTheme(
-              Brightness.dark,
-              preferences: AppearancePreferences(messageTextSize: fontSize),
-            ),
-            home: CupertinoPageScaffold(
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: width,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final authenticity in [
-                        MessageAuthenticity.verified,
-                        MessageAuthenticity.verificationViolation,
-                      ])
-                        MessageRow(
-                          key: ValueKey(authenticity),
-                          message: message(authenticity.name, authenticity),
-                          usernameColumnWidth: 90,
-                        ),
-                    ],
+  genericTestWidgets(
+    'authenticity warning keeps message height and body alignment',
+    (tester) async {
+      for (final fontSize in [11.0, 14.0]) {
+        for (final width in [390.0, 700.0]) {
+          await tester.pumpWidget(
+            BloatApplication(
+              theme: bloatTheme(
+                Brightness.dark,
+                preferences: AppearancePreferences(messageTextSize: fontSize),
+              ),
+              home: CupertinoPageScaffold(
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: width,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final authenticity in [
+                          MessageAuthenticity.verified,
+                          MessageAuthenticity.verificationViolation,
+                        ])
+                          MessageRow(
+                            key: ValueKey(authenticity),
+                            message: message(authenticity.name, authenticity),
+                            usernameColumnWidth: 90,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final verified = tester.getRect(
-          find.byKey(const ValueKey(MessageAuthenticity.verified)),
-        );
-        final warning = tester.getRect(
-          find.byKey(const ValueKey(MessageAuthenticity.verificationViolation)),
-        );
-        expect(warning.size, verified.size);
-        final verifiedBody = tester.getRect(
-          find.byKey(const ValueKey('message-body-verified')),
-        );
-        final warningBody = tester.getRect(
-          find.byKey(const ValueKey('message-body-verificationViolation')),
-        );
-        expect(
-          warningBody.shift(-warning.topLeft),
-          verifiedBody.shift(-verified.topLeft),
-        );
-        Rect senderRect(MessageAuthenticity authenticity) => tester.getRect(
-          find.descendant(
-            of: find.byKey(ValueKey(authenticity)),
-            matching: find.text('Alice'),
-          ),
-        );
-        expect(
-          senderRect(MessageAuthenticity.verificationViolation).right,
-          senderRect(MessageAuthenticity.verified).right,
-        );
-        expect(tester.takeException(), isNull);
+          );
+          await tester.pumpAndSettle();
+          final verified = tester.getRect(
+            find.byKey(const ValueKey(MessageAuthenticity.verified)),
+          );
+          final warning = tester.getRect(
+            find.byKey(
+              const ValueKey(MessageAuthenticity.verificationViolation),
+            ),
+          );
+          expect(warning.size, verified.size);
+          final verifiedBody = tester.getRect(
+            find.byKey(const ValueKey('message-body-verified')),
+          );
+          final warningBody = tester.getRect(
+            find.byKey(const ValueKey('message-body-verificationViolation')),
+          );
+          expect(
+            warningBody.shift(-warning.topLeft),
+            verifiedBody.shift(-verified.topLeft),
+          );
+          Rect senderRect(MessageAuthenticity authenticity) => tester.getRect(
+            find.descendant(
+              of: find.byKey(ValueKey(authenticity)),
+              matching: find.text('Alice'),
+            ),
+          );
+          expect(
+            senderRect(MessageAuthenticity.verificationViolation).right,
+            senderRect(MessageAuthenticity.verified).right,
+          );
+          expect(tester.takeException(), isNull);
+        }
       }
-    }
-  });
+    },
+  );
 
-  testWidgets('quoted reply and current message retain their own warning', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      BloatApplication(
-        home: CupertinoPageScaffold(
-          child: Center(
-            child: SizedBox(
-              width: 700,
-              child: MessageRow(
-                message:
-                    message(
-                      'reply',
-                      MessageAuthenticity.verificationViolation,
-                    ).copyWith(
-                      reply: const ReplyPreview(
-                        eventId: r'$original',
-                        senderId: '@bob:test',
-                        senderName: 'Bob',
-                        body: 'Original message',
-                        unavailable: false,
-                        authenticity: MessageAuthenticity.sentInClear,
+  genericTestWidgets(
+    'quoted reply and current message retain their own warning',
+    (tester) async {
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: SizedBox(
+                width: 700,
+                child: MessageRow(
+                  message:
+                      message(
+                        'reply',
+                        MessageAuthenticity.verificationViolation,
+                      ).copyWith(
+                        reply: const ReplyPreview(
+                          eventId: r'$original',
+                          senderId: '@bob:test',
+                          senderName: 'Bob',
+                          body: 'Original message',
+                          unavailable: false,
+                          authenticity: MessageAuthenticity.sentInClear,
+                        ),
                       ),
-                    ),
-                usernameColumnWidth: 144,
+                  usernameColumnWidth: 144,
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(MessageWarningIcon), findsNWidgets(2));
-    expect(
-      findGlassTooltip('Previously verified sender identity has changed'),
-      findsOneWidget,
-    );
-    final quote = find.byKey(const ValueKey('reply-preview-reply'));
-    expect(
-      find.descendant(
-        of: quote,
-        matching: findGlassTooltip(
-          'Unencrypted message in an encrypted conversation',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MessageWarningIcon), findsNWidgets(2));
+      expect(
+        findGlassTooltip('Previously verified sender identity has changed'),
+        findsOneWidget,
+      );
+      final quote = find.byKey(const ValueKey('reply-preview-reply'));
+      expect(
+        find.descendant(
+          of: quote,
+          matching: findGlassTooltip(
+            'Unencrypted message in an encrypted conversation',
+          ),
         ),
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Original message'), findsOneWidget);
-    expect(find.text('A compact message'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+        findsOneWidget,
+      );
+      expect(find.text('Original message'), findsOneWidget);
+      expect(find.text('A compact message'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

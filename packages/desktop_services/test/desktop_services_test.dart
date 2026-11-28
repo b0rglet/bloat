@@ -793,12 +793,51 @@ void main() {
     },
   );
 
-  test('Android has no native services', () async {
+  test('Android has only unscoped protected storage', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     expect((await desktop.capabilities()).authentication, isFalse);
     expect(await desktop.events.isEmpty, isTrue);
-    await expectLater(desktop.files.pick(), throwsA(error(DesktopErrorCode.unsupported)));
+    await expectLater(
+      desktop.files.pick(),
+      throwsA(error(DesktopErrorCode.unsupported)),
+    );
+    await expectLater(
+      desktop.notifications.settings(),
+      throwsA(error(DesktopErrorCode.unsupported)),
+    );
+    await expectLater(
+      desktop.authentication.authenticate(
+        url: Uri.parse('https://example.org'),
+        callback: Uri.parse('demo:/callback'),
+      ),
+      throwsA(error(DesktopErrorCode.unsupported)),
+    );
+    expect(
+      () => desktop.storage.read('key', scope: 'account'),
+      throwsA(error(DesktopErrorCode.unsupported)),
+    );
     expect(calls, isEmpty);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return switch (call.method) {
+        'storage.read' => 'stored',
+        'storage.write' || 'storage.delete' => null,
+        _ => throw MissingPluginException(),
+      };
+    });
+    expect(await desktop.storage.read('key'), 'stored');
+    await desktop.storage.write('key', 'value');
+    await desktop.storage.delete('key');
+    expect(calls.map((call) => call.method), [
+      'storage.read',
+      'storage.write',
+      'storage.delete',
+    ]);
+    expect(calls.map((call) => call.arguments), [
+      {'key': 'key'},
+      {'key': 'key', 'value': 'value'},
+      {'key': 'key'},
+    ]);
   });
 
   test('iOS supports browser authentication and file intake', () async {
@@ -817,12 +856,19 @@ void main() {
     expect(capabilities.notifications, isFalse);
     expect(capabilities.window, isFalse);
     expect(capabilities.files, isFalse);
-    expect(await desktop.authentication.authenticate(
-      url: Uri.parse('https://example.org'), callback: Uri.parse('demo:/callback')),
-      Uri.parse('demo:/callback?code=fixture'));
+    expect(
+      await desktop.authentication.authenticate(
+        url: Uri.parse('https://example.org'),
+        callback: Uri.parse('demo:/callback'),
+      ),
+      Uri.parse('demo:/callback?code=fixture'),
+    );
     await desktop.authentication.cancel();
     expect(await desktop.files.pick(), isEmpty);
-    await expectLater(desktop.files.paste(), throwsA(error(DesktopErrorCode.unsupported)));
+    await expectLater(
+      desktop.files.paste(),
+      throwsA(error(DesktopErrorCode.unsupported)),
+    );
   });
   test(
     'missing implementation differs from a denied or failed native operation',

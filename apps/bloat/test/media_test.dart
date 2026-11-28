@@ -24,6 +24,7 @@ import 'concurrent_threads_test.dart' show PaneBackend;
 import 'thread_panes_test.dart' show settleController;
 
 import 'chat_controller_test.dart' show ControlledBackend, firstRoom;
+import 'support/generic_platform.dart';
 
 class _MediaBackend extends ControlledBackend implements MediaBackend {
   final sent = <String>[];
@@ -124,7 +125,8 @@ class ThreadMediaFixture extends PaneBackend
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'attachment paste uses the primary modifier and preserves IME/AltGr input',
     (tester) async {
       final backend = _MediaBackend(), desktop = _Desktop();
@@ -187,7 +189,7 @@ void main() {
       TargetPlatform.windows,
     }),
   );
-  testWidgets(
+  genericTestWidgets(
     'desktop stream errors preserve composition and later drops still work',
     (tester) async {
       const failureNotice =
@@ -265,7 +267,7 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets(
+  genericTestWidgets(
     'user quit skips a pending attachment and stops starting the rest of its batch',
     (tester) async {
       final backend = _MediaBackend()..uploadGate = Completer<void>();
@@ -318,7 +320,7 @@ void main() {
       await desktop.changes.close();
     },
   );
-  testWidgets(
+  genericTestWidgets(
     'a drop reaches only the focused thread composer and failed uploads retain review',
     (tester) async {
       final backend = ThreadMediaFixture(), desktop = _Desktop();
@@ -426,7 +428,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'picked files require review and keep selection after queue failure',
     (tester) async {
       final backend = _MediaBackend(), desktop = _Desktop();
@@ -468,7 +470,7 @@ void main() {
       await tester.runAsync(desktop.changes.close);
     },
   );
-  testWidgets(
+  genericTestWidgets(
     'an in-flight file keeps its submitted caption and leaves later typing in the composer',
     (tester) async {
       final backend = _MediaBackend()..uploadGate = Completer();
@@ -514,112 +516,117 @@ void main() {
     },
   );
 
-  testWidgets('partial queue failure retries only the files still staged', (
-    tester,
-  ) async {
-    final backend = _MediaBackend()..failName = 'Two.txt';
-    final desktop = _Desktop()
-      ..selection = [
-        DesktopFile(name: 'One.txt', mime: 'text/plain', bytes: Uint8List(1)),
-        DesktopFile(name: 'Two.txt', mime: 'text/plain', bytes: Uint8List(1)),
+  genericTestWidgets(
+    'partial queue failure retries only the files still staged',
+    (tester) async {
+      final backend = _MediaBackend()..failName = 'Two.txt';
+      final desktop = _Desktop()
+        ..selection = [
+          DesktopFile(name: 'One.txt', mime: 'text/plain', bytes: Uint8List(1)),
+          DesktopFile(name: 'Two.txt', mime: 'text/plain', bytes: Uint8List(1)),
+        ];
+      final controller = ChatController(backend)..start();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: MessageComposer(
+              controller: controller,
+              room: firstRoom,
+              desktop: desktop,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(findGlassTooltip('Attach files'));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('message-input'));
+      expect(
+        find.descendant(of: field, matching: find.text('Two.txt')),
+        findsOneWidget,
+      );
+      await tester.enterText(field, 'Both files for review');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(backend.sent, ['One.txt']);
+      expect(find.text('One.txt'), findsNothing);
+      expect(find.text('Two.txt'), findsOneWidget);
+      expect(controller.draftFor(firstRoom.id), 'Both files for review');
+      backend.failName = null;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(backend.sent, ['One.txt', 'Two.txt']);
+      expect(backend.captions, [null, 'Both files for review']);
+      expect(controller.draftFor(firstRoom.id), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(controller.dispose);
+      await tester.runAsync(desktop.changes.close);
+    },
+  );
+  genericTestWidgets(
+    'drop and standard Paste intent stage files without sending',
+    (tester) async {
+      final backend = _MediaBackend(), desktop = _Desktop();
+      final controller = ChatController(backend)..start();
+      await controller.selectRoom(firstRoom);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: MessageComposer(
+              controller: controller,
+              room: firstRoom,
+              desktop: desktop,
+            ),
+          ),
+        ),
+      );
+      final captured = controller.attachmentDrops.current!;
+      desktop.changes.add(
+        DesktopFilesDropped(
+          [
+            DesktopFile(
+              name: 'Dropped.txt',
+              mime: 'text/plain',
+              bytes: Uint8List(1),
+            ),
+          ],
+          context: DesktopDropContext(
+            context: captured.context,
+            epoch: captured.epoch,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Dropped.txt'), findsOneWidget);
+      // This clipboard contains only the image supplied by the native picker.
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (_) async => null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      desktop.selection = [
+        DesktopFile(name: 'Pasted.png', mime: 'image/png', bytes: Uint8List(1)),
       ];
-    final controller = ChatController(backend)..start();
-    await tester.pumpWidget(
-      BloatApplication(
-        home: CupertinoPageScaffold(
-          child: MessageComposer(
-            controller: controller,
-            room: firstRoom,
-            desktop: desktop,
-          ),
-        ),
-      ),
-    );
-    await tester.tap(findGlassTooltip('Attach files'));
-    await tester.pumpAndSettle();
-    final field = find.byKey(const ValueKey('message-input'));
-    expect(
-      find.descendant(of: field, matching: find.text('Two.txt')),
-      findsOneWidget,
-    );
-    await tester.enterText(field, 'Both files for review');
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(backend.sent, ['One.txt']);
-    expect(find.text('One.txt'), findsNothing);
-    expect(find.text('Two.txt'), findsOneWidget);
-    expect(controller.draftFor(firstRoom.id), 'Both files for review');
-    backend.failName = null;
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(backend.sent, ['One.txt', 'Two.txt']);
-    expect(backend.captions, [null, 'Both files for review']);
-    expect(controller.draftFor(firstRoom.id), isEmpty);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(controller.dispose);
-    await tester.runAsync(desktop.changes.close);
-  });
-  testWidgets('drop and standard Paste intent stage files without sending', (
-    tester,
-  ) async {
-    final backend = _MediaBackend(), desktop = _Desktop();
-    final controller = ChatController(backend)..start();
-    await controller.selectRoom(firstRoom);
-    await tester.pumpWidget(
-      BloatApplication(
-        home: CupertinoPageScaffold(
-          child: MessageComposer(
-            controller: controller,
-            room: firstRoom,
-            desktop: desktop,
-          ),
-        ),
-      ),
-    );
-    final captured = controller.attachmentDrops.current!;
-    desktop.changes.add(
-      DesktopFilesDropped(
-        [
-          DesktopFile(
-            name: 'Dropped.txt',
-            mime: 'text/plain',
-            bytes: Uint8List(1),
-          ),
-        ],
-        context: DesktopDropContext(
-          context: captured.context,
-          epoch: captured.epoch,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Dropped.txt'), findsOneWidget);
-    // This clipboard contains only the image supplied by the native picker.
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-    );
-    desktop.selection = [
-      DesktopFile(name: 'Pasted.png', mime: 'image/png', bytes: Uint8List(1)),
-    ];
-    await tester.tap(find.byKey(const ValueKey('message-input')));
-    await tester.pumpAndSettle();
-    final editable = tester.element(find.byType(EditableText));
-    Actions.invoke(
-      editable,
-      const PasteTextIntent(SelectionChangedCause.keyboard),
-    );
-    await tester.pumpAndSettle();
-    expect(desktop.pasted, isTrue);
-    expect(find.text('Pasted.png'), findsOneWidget);
-    expect(backend.sent, isEmpty);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(controller.dispose);
-    await tester.runAsync(desktop.changes.close);
-  });
-  testWidgets(
+      await tester.tap(find.byKey(const ValueKey('message-input')));
+      await tester.pumpAndSettle();
+      final editable = tester.element(find.byType(EditableText));
+      Actions.invoke(
+        editable,
+        const PasteTextIntent(SelectionChangedCause.keyboard),
+      );
+      await tester.pumpAndSettle();
+      expect(desktop.pasted, isTrue);
+      expect(find.text('Pasted.png'), findsOneWidget);
+      expect(backend.sent, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(controller.dispose);
+      await tester.runAsync(desktop.changes.close);
+    },
+  );
+  genericTestWidgets(
     'empty native paste keeps Flutter text paste working',
     (tester) async {
       addTearDown(() {
@@ -674,7 +681,7 @@ void main() {
       TargetPlatform.windows,
     }),
   );
-  testWidgets(
+  genericTestWidgets(
     'collapsed image loads on request and exports the original from its menu',
     (tester) async {
       const attachment = Attachment(
@@ -748,7 +755,7 @@ void main() {
       await tester.runAsync(desktop.changes.close);
     },
   );
-  testWidgets(
+  genericTestWidgets(
     'oversized image dimensions are rejected before an image widget is created',
     (tester) async {
       final bytes = base64Decode(
@@ -791,7 +798,7 @@ void main() {
       TargetPlatform.windows,
     }),
   );
-  testWidgets(
+  genericTestWidgets(
     'failed attachment download can be retried',
     (tester) async {
       var calls = 0;

@@ -22,6 +22,7 @@ import '../../core/models.dart';
 import '../../core/notification_coordinator.dart';
 import '../../core/mobile_push.dart';
 import '../../app/mobile_push_tile.dart';
+import '../../platform/mobile_platform.dart';
 
 class _AccountSecretDialog extends StatefulWidget {
   const _AccountSecretDialog({
@@ -714,7 +715,10 @@ class _AccountContentState extends State<AccountContent> {
               title: 'Notifications',
               children: [MobilePushTile(push: push)],
             ),
-        ] else if (notifications == null || account == null)
+        ] else if (mobilePlatform)
+          // Android has no notification transport yet; nothing to configure.
+          const SizedBox.shrink()
+        else if (notifications == null || account == null)
           BloatSettingsGroup(
             title: 'Desktop notifications',
             children: [

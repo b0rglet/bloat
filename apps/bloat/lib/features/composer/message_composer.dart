@@ -26,6 +26,7 @@ import 'expression_picker.dart';
 import 'markdown_editing.dart';
 import '../../platform/desktop_services.dart';
 import '../../platform/desktop_shortcuts.dart';
+import '../../platform/mobile_platform.dart';
 
 class MessageComposer extends StatefulWidget {
   const MessageComposer({
@@ -556,9 +557,7 @@ class _MessageComposerState extends State<MessageComposer> {
       widget.controller.focusAttachmentComposer(widget.room.id);
     }
     _focus.canRequestFocus = widget.active;
-    if (widget.active &&
-        request &&
-        defaultTargetPlatform != TargetPlatform.iOS) {
+    if (widget.active && request && !mobilePlatform) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.active) _focus.requestFocus();
       });
@@ -814,7 +813,7 @@ class _MessageComposerState extends State<MessageComposer> {
   Widget _buildComposer(BuildContext context, bool blocked) {
     final draftKey = _draftKey;
     final theme = BloatTheme.of(context);
-    final touch = defaultTargetPlatform == TargetPlatform.iOS;
+    final touch = mobilePlatform;
     final inputStyle = TextStyle(
       fontSize: touch ? 16 : 13,
       height: touch ? 1.25 : 1.5,
@@ -1332,7 +1331,9 @@ class _AttachmentPasteAction extends Action<PasteTextIntent> {
           final preferText =
               textOnly() ||
               files.every((file) => file.mime.startsWith('image/'));
-          final text = preferText ? clipboardText ?? await _readPasteText() : null;
+          final text = preferText
+              ? clipboardText ?? await _readPasteText()
+              : null;
           if (!alive()) return;
           if (text != null && text.isNotEmpty) {
             insertText(text);

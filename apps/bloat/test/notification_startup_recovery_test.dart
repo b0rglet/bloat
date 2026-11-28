@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show firstRoom;
 import 'notification_router_test.dart'
     show AccountNotificationsBackend, RouterDesktop;
+import 'support/generic_platform.dart';
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'app retries a notification failure before coordinator attachment',
     (tester) async {
       tester.view.physicalSize = const Size(1180, 900);
