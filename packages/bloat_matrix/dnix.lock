@@ -1,15 +1,15 @@
 {
-  "release": "d6f90be17284",
+  "release": "1799592ef169",
   "date": "2026-11-28",
   "files": {
-    "aarch64-apple-darwin/libbloat_core.dylib": "2ebf8a599dfc2f93d20d7dbd3318f3aedca9325499a77b48c3311461a527dbf1",
-    "x86_64-pc-windows-msvc/bloat_core.dll": "f4c5915db816657998306f1125e3d2d40f86068e054936ef51bec465e92f2eb8",
-    "aarch64-pc-windows-msvc/bloat_core.dll": "2557b03f3f52ef968f51d70decd4077327544f2a382974f377499b7da991d226",
-    "x86_64-unknown-linux-gnu/libbloat_core.so": "1b667c7033c9afbe7b6f73dac71ba317790e6866e58be59c3949873c291cbc60",
-    "aarch64-unknown-linux-gnu/libbloat_core.so": "83c0c069cfa790ea1e3a186740890edf4bf6b568af03ab6e0dcd4e98533e94eb",
-    "x86_64-apple-darwin/libbloat_core.dylib": "8726fe79d74bcfb058d2fd305012b82a6efee67e6926cbe9a3df92516ff4ad29",
-    "aarch64-apple-ios-sim/libbloat_core.dylib": "fd0734316f09848253a8c7d7542ff7f39e331f896022fa8dc0cabab8943c3898",
-    "aarch64-apple-ios/libbloat_core.dylib": "42aa917b8d5ccaa392d6812507934c71b1ed03dbde8749a24dc37211046ef47c",
-    "x86_64-apple-ios/libbloat_core.dylib": "62b877384d27548cab69fb25f1d1c43d6c6d43e799c34ec80923cd6e2a363440"
+    "aarch64-apple-darwin/libbloat_core.dylib": "76f82b1f5255fa1e18ce35470f26742e9ad0654c958591d458d6dd83cedc30d5",
+    "x86_64-pc-windows-msvc/bloat_core.dll": "4d7dcc3aa0b91c03aa5ebf65499c7b171c288195b312a53ee825030cc5c01cd1",
+    "aarch64-pc-windows-msvc/bloat_core.dll": "363d870acab1ad6bcf6180dc1bc400674b94b794736ee9c022f80e2a9f85dea8",
+    "x86_64-unknown-linux-gnu/libbloat_core.so": "c960a632fb72344557d117505db00b0f70997a1d621402ea3e7aee51fadb54db",
+    "aarch64-unknown-linux-gnu/libbloat_core.so": "6bc3ca0a300ef9114a13ddf0144a4d46865e41e1fd303bdaf635d1b0bf6a257b",
+    "x86_64-apple-darwin/libbloat_core.dylib": "cde280fe96aa89dd08dc41b6df9f73b198ce5dc85b23bf4a46f6e3a67d9dac02",
+    "aarch64-apple-ios-sim/libbloat_core.dylib": "6cd5b407c1b4c349ffc2425fbf62f8d24b8d9c958dd64f018a86535ed4a4e338",
+    "aarch64-apple-ios/libbloat_core.dylib": "7b14675e02ce9e36861e9b4d1b3cb1017a70683029784bf7de164469eedbfd56",
+    "x86_64-apple-ios/libbloat_core.dylib": "35a3bbb30fbe74ea09fd7f2b90d0fa64c2a56635a571d8079bad6e880ab306cf"
   }
 }
