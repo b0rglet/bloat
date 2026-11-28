@@ -51,15 +51,19 @@ String worstAcceptedSmall() {
   return '<p>${formatting}x${'<p>y' * 64}';
 }
 
-int nodeCount(html.Node root) {
-  var count = 0;
+/// The nodes of the parsed tree and the attributes its elements carry: the
+/// work the parser did, which rendering repeats.
+({int nodes, int attributes}) treeSize(html.Node root) {
+  var nodes = 0;
+  var attributes = 0;
   final pending = <html.Node>[root];
   while (pending.isNotEmpty) {
     final node = pending.removeLast();
-    count++;
+    nodes++;
+    attributes += node.attributes.length;
     pending.addAll(node.nodes);
   }
-  return count;
+  return (nodes: nodes, attributes: attributes);
 }
 
 void main() {
@@ -168,8 +172,13 @@ void main() {
     final stopwatch = Stopwatch()..start();
     final fragment = html.parseFragment(markup);
     stopwatch.stop();
-    // Each tag re-creates at most eight formatting elements.
-    expect(nodeCount(fragment), lessThanOrEqualTo(2048 * (8 + 2)));
+    // Each tag re-creates at most eight formatting elements, each with at most
+    // 32 attributes.
+    final size = treeSize(fragment);
+    expect(size.nodes, lessThanOrEqualTo(2048 * (8 + 2)));
+    expect(size.attributes, lessThanOrEqualTo(2048 * 8 * 32));
+    // About 11 ms in practice. The Rust test runs unoptimised and allows 5 s;
+    // the tree sizes are what bounds the work in both.
     expect(stopwatch.elapsedMilliseconds, lessThan(500));
 
     final small = worstAcceptedSmall();
@@ -178,8 +187,11 @@ void main() {
     final smallStopwatch = Stopwatch()..start();
     final smallFragment = html.parseFragment(small);
     smallStopwatch.stop();
-    // At most 128 tags: each of 64 blocks re-creates at most 63 elements.
-    expect(nodeCount(smallFragment), lessThanOrEqualTo(128 * 64 * 2));
+    // At most 128 tags: each of 64 blocks re-creates at most 63 elements, each
+    // with at most 32 attributes.
+    final smallSize = treeSize(smallFragment);
+    expect(smallSize.nodes, lessThanOrEqualTo(128 * 64 * 2));
+    expect(smallSize.attributes, lessThanOrEqualTo(128 * 64 * 32));
     expect(smallStopwatch.elapsedMilliseconds, lessThan(500));
   });
 }

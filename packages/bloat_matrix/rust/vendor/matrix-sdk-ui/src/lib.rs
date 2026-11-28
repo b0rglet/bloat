@@ -541,14 +541,19 @@ mod bloat_markup_tests {
         (first..first + count).map(|i| format!(" a{i}")).collect()
     }
 
-    fn node_count(html: &Html) -> usize {
+    /// The nodes of the parsed tree and the attributes its elements carry:
+    /// the work the parser did, which sanitizing and rendering repeat.
+    fn tree_size(html: &Html) -> (usize, usize) {
         let mut pending: Vec<_> = html.children().collect();
-        let mut count = 0;
+        let (mut nodes, mut attributes) = (0, 0);
         while let Some(node) = pending.pop() {
-            count += 1;
+            nodes += 1;
+            if let Some(element) = node.as_element() {
+                attributes += element.attrs.borrow().len();
+            }
             pending.extend(node.children());
         }
-        count
+        (nodes, attributes)
     }
 
     /// The formatted body a timeline item keeps, as `Message::from_event`
@@ -694,10 +699,12 @@ mod bloat_markup_tests {
         let started = Instant::now();
         let html = Html::parse(&markup);
         let elapsed = started.elapsed();
-        // Each tag re-creates at most eight formatting elements.
-        let nodes = node_count(&html);
+        // Each tag re-creates at most eight formatting elements, each with at
+        // most 32 attributes.
+        let (nodes, attributes) = tree_size(&html);
         assert!(nodes <= 2048 * (8 + 2), "{nodes} nodes");
-        assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
+        assert!(attributes <= 2048 * 8 * 32, "{attributes} attributes");
+        assert!(elapsed < SLOW_PARSE, "{elapsed:?}");
 
         let markup = worst_accepted_small();
         assert!(markup.len() <= 64_000, "{}", markup.len());
@@ -705,11 +712,20 @@ mod bloat_markup_tests {
         let started = Instant::now();
         let html = Html::parse(&markup);
         let elapsed = started.elapsed();
-        // At most 128 tags: each of 64 blocks re-creates at most 63 elements.
-        let nodes = node_count(&html);
+        // At most 128 tags: each of 64 blocks re-creates at most 63 elements,
+        // each with at most 32 attributes.
+        let (nodes, attributes) = tree_size(&html);
         assert!(nodes <= 128 * 64 * 2, "{nodes} nodes");
-        assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
+        assert!(attributes <= 128 * 64 * 32, "{attributes} attributes");
+        assert!(elapsed < SLOW_PARSE, "{elapsed:?}");
     }
+
+    /// The tree sizes above are what bounds the parser's work. This test runs
+    /// unoptimised, where the worst accepted input took 0.41 to 0.63 s on the
+    /// Windows x64 host (a release build sanitizes it in about 23 ms), so the
+    /// wall-clock bound only catches a parser that has become super-linear.
+    /// Dart's parser takes about 11 ms, and its test keeps a 500 ms bound.
+    const SLOW_PARSE: Duration = Duration::from_secs(5);
 
     #[test]
     fn over_budget_markup_keeps_plain_text_only_when_spoilers_are_absent() {
