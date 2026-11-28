@@ -1,13 +1,22 @@
 # Project review follow-up on the Apple platforms
 
-Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The Windows host fixed what that review found on its platform, and the Apple-host fix pass below finished the remaining work on 2026-11-28. The nine-target native lock for the current source is in `3112182a43e30662b0cfb38be9a7cec27850176d`. The Windows host then checked that pass at `c54e6d50ff363147a663b3ace0db6376d6858e59`. The [machine-readable tracker](findings.json) retains all 180 original IDs and adds F181 to F199.
+Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The Windows host fixed what that review found on its platform, and the Apple-host fix pass below finished the remaining work on 2026-11-28. The nine-target native lock for the current source is in `3112182a43e30662b0cfb38be9a7cec27850176d`. The Windows host then checked that pass at `c54e6d50ff363147a663b3ace0db6376d6858e59`. The [machine-readable tracker](findings.json) retains all 180 original IDs and adds F181 to F200.
 
 | Disposition | Findings |
 | --- | ---: |
-| Fixed | 193 |
+| Fixed | 194 |
 | Open | 0 |
 | Withdrawn | 3 |
 | Accepted (will not fix) | 3 |
+
+## Room search fix on slop/message-quick-actions (2026-11-28)
+
+This branch adds optional desktop hover buttons for message actions (3e7890b) to the review branch at dcc2674, and fixes F200, a user report from macOS: while a room search loaded older history, its results flickered and jumped back to the top (39dd4cb). Batches that store edits, redactions or late decryptions invalidate the open native search, and the dialog used to restart it from an empty list; each finished history load also inserted a progress row above the results. The dialog now refreshes behind the current rows, keeping the scroll position, and shows that row only while no results are shown. A widget test that follows the native stream reproduced both effects frame by frame and passes with the fix; the app suite passed 1,678 tests.
+
+### Still to test on this branch
+
+- **F200, in the running app:** on macOS, sign in to a homeserver account in a room with thousands of messages, including edits, redactions and messages whose keys arrive late. Search it, scroll down the results while older history loads, and check that no batch empties the list, moves it or resets the scroll position, that the matches from older history appear, and that a row opens the right message. Repeat on Windows, Linux and iOS, whose search dialog is the same code.
+- **Hover actions:** turn on each one under Appearance → Hover actions and use it in the running app on macOS, Windows and Linux: Reply, Reply in thread, React, Edit message, Copy text and Forward.
 
 ## Windows-host check of the Apple-host fix pass (c54e6d5)
 
@@ -379,7 +388,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F179 | A thread receipt test needs its real-time timers to fire within 150 ms of their deadline | Fixed | The positive thread receipt test now waits for its exact acknowledgement with a bounded timeout. Other assertions continue to check which receipt or room changed. The regression passed in the read coordinator suite. [thread_read_coordinator_test.dart](../apps/bloat/test/thread_read_coordinator_test.dart#L122) |
 | F180 | Save failures show a generic "Try again" instead of the platform's reason | Fixed | Attachment and history Save failures display the platform service's actionable reason. Unknown failures keep a safe generic message. Widget tests cover failure and retry. [desktop_services.dart](../apps/bloat/lib/platform/desktop_services.dart#L20) |
 
-### F181–F199
+### F181–F200
 
 | ID | Finding | Verdict | Current evidence |
 | --- | --- | --- | --- |
@@ -402,6 +411,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F197 | Guides gave stale fixture counts, native lock coverage and packager usage | Fixed | The statements match the tools and the lock. |
 | F198 | master's native lock did not match its Rust source | Fixed | The review branch merged master and carries a lock rebuilt for the merged source; master is fixed when the review branch is merged into it. |
 | F199 | The markup budget's parse-time tests failed on slower or busier test runs | Fixed | The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. Both keep only a coarse 5 s bound against a parser that turns super-linear (Rust in e14008c, Dart in 3e7eaa2). Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests and the app suite passes in the validator on Windows. |
+| F200 | Room search results flicker and jump to the top while older history loads | Fixed | An invalidation while the dialog loads room history refreshes behind the current rows and keeps the scroll position; those rows cannot be opened until the refreshed results replace them, and a failed refresh removes them. The progress row appears only while no results are shown. cached_search_history_refresh_test checks every frame while batches are indexed. Still to test in the running app (see the section on slop/message-quick-actions). [cached_search_dialog.dart](../apps/bloat/lib/features/search/cached_search_dialog.dart#L624) |
 
 ## How the older reviews relate
 
