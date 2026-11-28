@@ -1,7 +1,7 @@
 # Windows support
 
 Both **Windows 11 x86_64 and ARM64** are native targets. The implementation is
-merged into `master`. On Windows x64 the automated validator, its ten native
+merged into `master`. On Windows x64 the automated validator, its native
 fixtures and a synthetic toast activation have passed; the
 [November 21](windows-review-20261121.md#follow-up-from-the-windows-host) and
 [November 22](windows-review-20261122.md#windows-tooling-verification-on-x86-64)
@@ -222,7 +222,8 @@ accepts an unverified fallback. WSL is needed to build, not to run the packaged
 application. An installed distribution can be selected through the package's
 `wsl_distribution` hook user define.
 
-Current reference hashes for both Windows architectures and macOS ARM64 live in
+Current reference hashes for all nine native targets (macOS, iOS, Linux and
+both Windows architectures) live in
 [dnix.lock](../packages/bloat_matrix/dnix.lock). After native source or toolchain
 changes, rebuild and independently verify every locked target using the
 [native build workflow](native-ffi.md#source-only-dnix).
@@ -500,7 +501,7 @@ Visual Studio/SDK, CPU, application commit and artifact hashes.
 
 Part of this is already recorded for Windows x64, from the Windows branch
 before the desktop merge. All 18 stages of `tool/validate_windows.dart` passed,
-including the ten native fixtures, the independent WSL rebuild matching
+including the ten native fixtures it had then, the independent WSL rebuild matching
 `dnix.lock`, the installer tests, the Release build and the package audit, and
 a synthetic toast passed real COM activation, history, routing and cleanup. See
 the [November 21](windows-review-20261121.md#follow-up-from-the-windows-host)

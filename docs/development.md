@@ -402,6 +402,9 @@ certificate validation stays enabled. Setup checks the patch SHA-256 and records
 it with the upstream source and binary hashes. This modifies only the disposable
 homeserver build and does not change OS trust or Bloat's native library.
 
+These commands need macOS or Linux; the homeserver and Matrix fixture tools
+refuse Windows.
+
 ```sh
 flutter pub get
 dart tool/setup_tuwunel.dart
@@ -1111,7 +1114,7 @@ Additional suites have separate entry points and host requirements.
 
 | Check | Host and entry point |
 | --- | --- |
-| Installer transactions | Windows, `dart tool/test_windows_install.dart` |
+| Installer transactions | Windows PowerShell 5.1, run by `dart tool/validate_windows.dart` or `dart tool/test_windows_install.dart`; macOS or Linux with `pwsh` runs the same command, which is not equivalent (see the [Windows guide](windows-support.md#source-only-build-and-local-checks)) |
 | Encrypted roundtrip, restart and read receipts | macOS or Linux, `bash tool/test_matrix.sh core` |
 | Media queue recovery after a storage write failure | macOS or Linux with `sqlite3`, `dart tool/test_matrix_enqueue_failure.dart` |
 | Linux desktop and locked credential store | Linux desktop session, follow the [Linux acceptance instructions](linux-support.md) |
@@ -1332,7 +1335,10 @@ under ignored `.tools/local-matrix/bloat-server/` and
 credential namespace remain untouched. Client credentials have no plaintext
 fallback. Server-owned signing keys and database files remain in the private
 Tuwunel server directory. Restart reuses existing identities and
-refuses to overwrite an identity whose private keys are unavailable.
+refuses to overwrite an identity whose private keys are unavailable. On Linux,
+`serve`, `password` and `recovery-key` stop with an error when the Secret
+Service is locked or unavailable, including after a dismissed unlock prompt; a
+credential is created only when a search confirms that none is stored.
 
 Disposable Tuwunel fixtures set `client_sync_timeout_min = 0` to honor the core
 test's requested 50 ms sync wait and `bundle_edit_relations = true` so historical
