@@ -724,7 +724,7 @@ mod bloat_markup_tests {
     /// unoptimised, where the worst accepted input took 0.41 to 0.63 s on the
     /// Windows x64 host (a release build sanitizes it in about 23 ms), so the
     /// wall-clock bound only catches a parser that has become super-linear.
-    /// Dart's parser takes about 11 ms, and its test keeps a 500 ms bound.
+    /// The Dart test uses the same bound for the same reason.
     const SLOW_PARSE: Duration = Duration::from_secs(5);
 
     #[test]

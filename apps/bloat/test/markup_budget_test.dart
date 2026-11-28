@@ -66,6 +66,13 @@ String worstAcceptedSmall() {
   return (nodes: nodes, attributes: attributes);
 }
 
+/// The tree sizes are what bounds the parser's work. Under `flutter test` the
+/// worst accepted input parsed in 0.12 to 0.27 s alone and in 0.52 s with the
+/// whole suite running on the Windows x64 host, and the rejected F130 inputs
+/// in 0.5 to 1.5 s, so the wall-clock bound only catches a parser that has
+/// become super-linear. The Rust test uses the same bound.
+const slowParse = Duration(seconds: 5);
+
 void main() {
   test('ordinary rich messages keep their formatting', () {
     for (final markup in [
@@ -177,9 +184,7 @@ void main() {
     final size = treeSize(fragment);
     expect(size.nodes, lessThanOrEqualTo(2048 * (8 + 2)));
     expect(size.attributes, lessThanOrEqualTo(2048 * 8 * 32));
-    // About 11 ms in practice. The Rust test runs unoptimised and allows 5 s;
-    // the tree sizes are what bounds the work in both.
-    expect(stopwatch.elapsedMilliseconds, lessThan(500));
+    expect(stopwatch.elapsed, lessThan(slowParse));
 
     final small = worstAcceptedSmall();
     expect(small.length, lessThanOrEqualTo(64000));
@@ -192,6 +197,6 @@ void main() {
     final smallSize = treeSize(smallFragment);
     expect(smallSize.nodes, lessThanOrEqualTo(128 * 64 * 2));
     expect(smallSize.attributes, lessThanOrEqualTo(128 * 64 * 32));
-    expect(smallStopwatch.elapsedMilliseconds, lessThan(500));
+    expect(smallStopwatch.elapsed, lessThan(slowParse));
   });
 }
