@@ -82,9 +82,8 @@ void main() {
       '<ul>${'<li>item' * 200}</ul>',
       '<ol>${[for (var i = 0; i < 100; i++) '<li><a href="https://example.org/$i">$i</a>'].join()}</ol>',
       '<p>paragraph' * 300,
-      '<table>${'<tr><td>a<td>b<th>c' * 100}</table>',
       '<dl>${'<dt>term<dd>definition' * 150}</dl>',
-      '<div>${'<p>x' * 100}</div>${'<p>y</p>' * 20}',
+      '<table>${'<tr><td>a</td><td>b</td></tr>' * 100}</table>',
       '<b${attributes(32)}>x</b>',
     ]) {
       expect(withinMarkupBudget(markup), isTrue, reason: markup);
@@ -128,6 +127,24 @@ void main() {
       '<span><p>x</span>${'<p>y</p>' * 64}',
       '<b><p>x</b>${'<p>y</p>' * 64}',
       '<ul>${'<li><b>x' * 70}',
+      // End tags whose element the parser may already have closed or ignored
+      // close no implied element: a li or dd start tag closes an open p,
+      // table parts are ignored outside a table, and a heading start tag
+      // closes the heading on top. Each of these nested the parsed tree
+      // hundreds of levels deep.
+      '<p><li></p><p><dd></p>' * 340,
+      '<td><li><dd></td>' * 500,
+      '<p><li><dd></p>' * 500,
+      '<caption><dd><li></caption>' * 500,
+      '<h1><h2></h2><dd></h1>' * 300,
+      // A nested button closes the list around it, and a table closes the
+      // lists foster-parented into it.
+      '<button><ul><button></button><li><dd></ul></button>' * 150,
+      '<table><ul><tr></tr><li><dd></ul></table>' * 150,
+      // So long runs of paragraphs or cells without end tags keep their
+      // formatting only in lists or within 128 '<'.
+      '<div>${'<p>x' * 130}</div>',
+      '<table>${'<tr><td>a<td>b<th>c' * 100}</table>',
     ]) {
       expect(
         withinMarkupBudget(markup),

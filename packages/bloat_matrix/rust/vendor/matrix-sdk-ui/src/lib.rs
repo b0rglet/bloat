@@ -96,17 +96,24 @@ fn bound_message_html(message: &mut ruma::events::room::message::MessageType) {
 // parser copies all of them into each re-created element.
 //
 // Strictly nested markup has no comments, doctypes or processing
-// instructions, and every end tag closes the most recently opened element that
-// is still open. The scanner applies the parser's implied end tags where the
-// parser certainly applies them, and pops no formatting element doing so: a
-// start tag li, dd or dt, p, td or th closes an element of the same kind on top
-// of the stack, tr also closes the cells on top, and the end tag of a block,
-// list, heading or table element first closes the li, dd, dt, p, td, th and tr
-// elements above its element. The parser then never holds more open elements
-// than the scanner (apart from table sections it implies), and its list of
-// active formatting elements never exceeds the scanner's count. Each
-// re-creation therefore adds at most 8 nodes of at most 32 attributes, once
-// per tag at most.
+// instructions, no button inside a button, and every end tag closes the most
+// recently opened element that is still open. The scanner applies the parser's
+// implied end tags only where the parser certainly applies them, and pops no
+// formatting element doing so: a start tag li, dd or dt, p, td or th closes an
+// element of the same kind on top of the stack, and tr also closes the cells
+// on top. While no table is open, the end tag of a ul, ol or dl element first
+// closes the li, dd, dt, p, td, th and tr elements above its element: outside
+// tables the parser closes those lists only for end tags that the scanner
+// handles the same way or refuses, and a nested button, which would close
+// them, is refused. Other end tags never close implied elements, because the
+// parser may already have closed or ignored their element (a li start tag
+// closes an open p, a heading start tag closes a heading, and table parts are
+// ignored outside a table), and popping the elements above it would let the
+// parser keep more open elements than the scanner. The parser then never
+// holds more open elements than the scanner (apart from table sections it
+// implies), and its list of active formatting elements never exceeds the
+// scanner's count. Each re-creation therefore adds at most 8 nodes of at most
+// 32 attributes, once per tag at most.
 //
 // The same rule is implemented in Dart in
 // apps/bloat/lib/features/timeline/markup_budget.dart (withinMarkupBudget).
@@ -134,57 +141,9 @@ const FORMATTING_ELEMENTS: &[&str] = &[
 /// Elements that an end tag of an enclosing element closes implicitly.
 const IMPLIED_END_ELEMENTS: &[&str] = &["dd", "dt", "li", "p", "td", "th", "tr"];
 
-/// End tags for which the parser first closes the implied-end elements above
-/// their element. Other end tags, formatting elements' included, keep
-/// requiring their element on top: the parser ignores them or restructures
-/// the tree instead.
-const CLOSES_IMPLIED: &[&str] = &[
-    "address",
-    "article",
-    "aside",
-    "blockquote",
-    "button",
-    "caption",
-    "center",
-    "dd",
-    "details",
-    "dialog",
-    "dir",
-    "div",
-    "dl",
-    "dt",
-    "fieldset",
-    "figcaption",
-    "figure",
-    "footer",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "header",
-    "hgroup",
-    "li",
-    "listing",
-    "main",
-    "menu",
-    "nav",
-    "ol",
-    "p",
-    "pre",
-    "search",
-    "section",
-    "summary",
-    "table",
-    "tbody",
-    "td",
-    "tfoot",
-    "th",
-    "thead",
-    "tr",
-    "ul",
-];
+/// End tags that first close the implied-end elements above their element,
+/// while no table is open. Every other end tag requires its element on top.
+const CLOSES_IMPLIED: &[&str] = &["dl", "ol", "ul"];
 
 /// Elements whose content the scanner does not model.
 const REFUSED_ELEMENTS: &[&str] = &[
@@ -294,6 +253,9 @@ fn scan_markup(html: &[u8], strict: bool) -> bool {
                 && open
                     .iter()
                     .any(|element| element.eq_ignore_ascii_case(name))
+                && !open
+                    .iter()
+                    .any(|element| element.eq_ignore_ascii_case(b"table"))
             {
                 while open.last().is_some_and(|top| {
                     !top.eq_ignore_ascii_case(name) && is_one_of(top, IMPLIED_END_ELEMENTS)
@@ -312,6 +274,15 @@ fn scan_markup(html: &[u8], strict: bool) -> bool {
                 formatting -= 1;
             }
         } else if !is_one_of(name, VOID_ELEMENTS) {
+            // The parser closes an open button, and everything above it, for
+            // a nested button start tag.
+            if name.eq_ignore_ascii_case(b"button")
+                && open
+                    .iter()
+                    .any(|element| element.eq_ignore_ascii_case(b"button"))
+            {
+                return false;
+            }
             close_implied(&mut open, name);
             open.push(name);
             if open.len() > MAX_DEPTH {
@@ -622,9 +593,11 @@ mod bloat_markup_tests {
                     .collect::<String>()
             ),
             "<p>paragraph".repeat(300),
-            format!("<table>{}</table>", "<tr><td>a<td>b<th>c".repeat(100)),
             format!("<dl>{}</dl>", "<dt>term<dd>definition".repeat(150)),
-            format!("<div>{}</div>{}", "<p>x".repeat(100), "<p>y</p>".repeat(20)),
+            format!(
+                "<table>{}</table>",
+                "<tr><td>a</td><td>b</td></tr>".repeat(100)
+            ),
             format!("<b{}>x</b>", attributes(32)),
         ] {
             assert!(markup_within_budget(&markup), "{markup}");
@@ -677,6 +650,24 @@ mod bloat_markup_tests {
             format!("<span><p>x</span>{}", "<p>y</p>".repeat(64)),
             format!("<b><p>x</b>{}", "<p>y</p>".repeat(64)),
             format!("<ul>{}", "<li><b>x".repeat(70)),
+            // End tags whose element the parser may already have closed or
+            // ignored close no implied element: a li or dd start tag closes an
+            // open p, table parts are ignored outside a table, and a heading
+            // start tag closes the heading on top. Each of these nested the
+            // parsed tree hundreds of levels deep.
+            "<p><li></p><p><dd></p>".repeat(340),
+            "<td><li><dd></td>".repeat(500),
+            "<p><li><dd></p>".repeat(500),
+            "<caption><dd><li></caption>".repeat(500),
+            "<h1><h2></h2><dd></h1>".repeat(300),
+            // A nested button closes the list around it, and a table closes
+            // the lists foster-parented into it.
+            "<button><ul><button></button><li><dd></ul></button>".repeat(150),
+            "<table><ul><tr></tr><li><dd></ul></table>".repeat(150),
+            // So long runs of paragraphs or cells without end tags keep their
+            // formatting only in lists or within 128 '<'.
+            format!("<div>{}</div>", "<p>x".repeat(130)),
+            format!("<table>{}</table>", "<tr><td>a<td>b<th>c".repeat(100)),
         ] {
             assert!(
                 !markup_within_budget(&markup),

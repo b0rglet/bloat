@@ -18,17 +18,24 @@
 // parser copies all of them into each re-created element.
 //
 // Strictly nested markup has no comments, doctypes or processing
-// instructions, and every end tag closes the most recently opened element that
-// is still open. The scanner applies the parser's implied end tags where the
-// parser certainly applies them, and pops no formatting element doing so: a
-// start tag li, dd or dt, p, td or th closes an element of the same kind on top
-// of the stack, tr also closes the cells on top, and the end tag of a block,
-// list, heading or table element first closes the li, dd, dt, p, td, th and tr
-// elements above its element. The parser then never holds more open elements
-// than the scanner (apart from table sections it implies), and its list of
-// active formatting elements never exceeds the scanner's count. Each
-// re-creation therefore adds at most 8 nodes of at most 32 attributes, once
-// per tag at most.
+// instructions, no button inside a button, and every end tag closes the most
+// recently opened element that is still open. The scanner applies the parser's
+// implied end tags only where the parser certainly applies them, and pops no
+// formatting element doing so: a start tag li, dd or dt, p, td or th closes an
+// element of the same kind on top of the stack, and tr also closes the cells
+// on top. While no table is open, the end tag of a ul, ol or dl element first
+// closes the li, dd, dt, p, td, th and tr elements above its element: outside
+// tables the parser closes those lists only for end tags that the scanner
+// handles the same way or refuses, and a nested button, which would close
+// them, is refused. Other end tags never close implied elements, because the
+// parser may already have closed or ignored their element (a li start tag
+// closes an open p, a heading start tag closes a heading, and table parts are
+// ignored outside a table), and popping the elements above it would let the
+// parser keep more open elements than the scanner. The parser then never
+// holds more open elements than the scanner (apart from table sections it
+// implies), and its list of active formatting elements never exceeds the
+// scanner's count. Each re-creation therefore adds at most 8 nodes of at most
+// 32 attributes, once per tag at most.
 //
 // The same rule is implemented in Rust in
 // packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs
@@ -87,18 +94,9 @@ const _formattingElements = {
 /// Elements that an end tag of an enclosing element closes implicitly.
 const _impliedEndElements = {'dd', 'dt', 'li', 'p', 'td', 'th', 'tr'};
 
-/// End tags for which the parser first closes the implied-end elements above
-/// their element. Other end tags, formatting elements' included, keep
-/// requiring their element on top: the parser ignores them or restructures
-/// the tree instead.
-const _closesImplied = {
-  'address', 'article', 'aside', 'blockquote', 'button', 'caption', //
-  'center', 'dd', 'details', 'dialog', 'dir', 'div', 'dl', 'dt', //
-  'fieldset', 'figcaption', 'figure', 'footer', 'h1', 'h2', 'h3', 'h4', //
-  'h5', 'h6', 'header', 'hgroup', 'li', 'listing', 'main', 'menu', 'nav', //
-  'ol', 'p', 'pre', 'search', 'section', 'summary', 'table', 'tbody', 'td', //
-  'tfoot', 'th', 'thead', 'tr', 'ul',
-};
+/// End tags that first close the implied-end elements above their element,
+/// while no table is open. Every other end tag requires its element on top.
+const _closesImplied = {'dl', 'ol', 'ul'};
 
 /// Elements whose content the scanner does not model.
 const _refusedElements = {
@@ -226,7 +224,9 @@ bool _scanMarkup(String html, {required bool strict}) {
     cursor = end;
     if (!strict) continue;
     if (closing) {
-      if (_closesImplied.contains(name) && open.contains(name)) {
+      if (_closesImplied.contains(name) &&
+          open.contains(name) &&
+          !open.contains('table')) {
         while (open.isNotEmpty &&
             open.last != name &&
             _impliedEndElements.contains(open.last)) {
@@ -237,6 +237,9 @@ bool _scanMarkup(String html, {required bool strict}) {
       open.removeLast();
       if (_formattingElements.contains(name)) formatting--;
     } else if (!_voidElements.contains(name)) {
+      // The parser closes an open button, and everything above it, for a
+      // nested button start tag.
+      if (name == 'button' && open.contains('button')) return false;
       _closeImplied(open, name);
       open.add(name);
       if (open.length > _maxDepth) return false;

@@ -71,18 +71,21 @@ nested markup with at most 64 open elements, of which at most 8 are formatting
 elements. Tags, comments and doctypes are found as the HTML tokenizer finds
 them, so a comment or quoted value cannot hide a tag, and a tag the input ends
 inside still counts its attributes. Strictly nested markup has no comments,
-and every end tag closes the most recently opened element once the parser's
-certain implied end tags are applied: li, dd/dt, p, td/th and tr start tags
-close an element of their kind on top, and block, list and table end tags
-close the li, dd, dt, p, td, th and tr elements above their element. No
-formatting element is ever closed implicitly. The parser then holds no more
-open elements than the scanner, apart from table sections it implies, and
-re-creates at most 8 formatting elements of at most 32 attributes per tag. This
-bounds the nesting that overflowed the sanitizer's stack, the quadratic
-re-creation of formatting elements and the attribute copies it makes, while
-long lists, many paragraphs and tables keep their formatting, also when they
-omit optional end tags. The most expensive accepted input sanitizes in about
-25 ms in a release build. The Flutter app applies the identical rule
-before its own parser. If formatting exceeds the budget and contains a
-spoiler, the replacement keeps concealment in both plain previews and the
-timeline.
+doctypes, bogus comments such as `<?x>` or `<!x>`, or `</>`, no button inside a
+button, and every end tag closes the most recently opened element once the
+parser's certain implied end tags are applied: li, dd/dt, p and td/th start
+tags close an element of their kind on top, a tr start tag closes the cells on
+top and then a tr, and, while no table is open, a ul, ol or dl end tag closes
+the li, dd, dt, p, td, th and tr elements above its element. Other end tags
+close nothing implicitly, because the parser may already have closed or ignored
+their element, and no formatting element is ever closed implicitly. The parser
+then holds no more open elements than the scanner, apart from table sections it
+implies, and re-creates at most 8 formatting elements of at most 32 attributes
+per tag. This bounds the nesting that overflowed the sanitizer's stack, the
+quadratic re-creation of formatting elements and the attribute copies it makes,
+while long lists, many paragraphs and tables keep their formatting, also lists
+and paragraph runs that omit optional end tags. The most expensive accepted
+input sanitizes in under 25 ms in a release build. The Flutter app applies the
+identical rule before its own parser. If formatting exceeds the budget and
+contains a spoiler, the replacement keeps concealment in both plain previews
+and the timeline.

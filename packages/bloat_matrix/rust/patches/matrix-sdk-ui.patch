@@ -12,7 +12,7 @@ diff -ruN a/.cargo_vcs_info.json b/.cargo_vcs_info.json
 diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 --- a/BLOAT-PATCH.md
 +++ b/BLOAT-PATCH.md
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,91 @@
 +# Private timeline coherence patches
 +
 +Published matrix-sdk-ui 0.19.1 source snapshot, Cargo registry package SHA-256:
@@ -86,21 +86,24 @@ diff -ruN a/BLOAT-PATCH.md b/BLOAT-PATCH.md
 +elements. Tags, comments and doctypes are found as the HTML tokenizer finds
 +them, so a comment or quoted value cannot hide a tag, and a tag the input ends
 +inside still counts its attributes. Strictly nested markup has no comments,
-+and every end tag closes the most recently opened element once the parser's
-+certain implied end tags are applied: li, dd/dt, p, td/th and tr start tags
-+close an element of their kind on top, and block, list and table end tags
-+close the li, dd, dt, p, td, th and tr elements above their element. No
-+formatting element is ever closed implicitly. The parser then holds no more
-+open elements than the scanner, apart from table sections it implies, and
-+re-creates at most 8 formatting elements of at most 32 attributes per tag. This
-+bounds the nesting that overflowed the sanitizer's stack, the quadratic
-+re-creation of formatting elements and the attribute copies it makes, while
-+long lists, many paragraphs and tables keep their formatting, also when they
-+omit optional end tags. The most expensive accepted input sanitizes in about
-+25 ms in a release build. The Flutter app applies the identical rule
-+before its own parser. If formatting exceeds the budget and contains a
-+spoiler, the replacement keeps concealment in both plain previews and the
-+timeline.
++doctypes, bogus comments such as `<?x>` or `<!x>`, or `</>`, no button inside a
++button, and every end tag closes the most recently opened element once the
++parser's certain implied end tags are applied: li, dd/dt, p and td/th start
++tags close an element of their kind on top, a tr start tag closes the cells on
++top and then a tr, and, while no table is open, a ul, ol or dl end tag closes
++the li, dd, dt, p, td, th and tr elements above its element. Other end tags
++close nothing implicitly, because the parser may already have closed or ignored
++their element, and no formatting element is ever closed implicitly. The parser
++then holds no more open elements than the scanner, apart from table sections it
++implies, and re-creates at most 8 formatting elements of at most 32 attributes
++per tag. This bounds the nesting that overflowed the sanitizer's stack, the
++quadratic re-creation of formatting elements and the attribute copies it makes,
++while long lists, many paragraphs and tables keep their formatting, also lists
++and paragraph runs that omit optional end tags. The most expensive accepted
++input sanitizes in under 25 ms in a release build. The Flutter app applies the
++identical rule before its own parser. If formatting exceeds the budget and
++contains a spoiler, the replacement keeps concealment in both plain previews
++and the timeline.
 diff -ruN a/Cargo.lock b/Cargo.lock
 --- a/Cargo.lock
 +++ b/Cargo.lock
@@ -925,7 +928,7 @@ diff -ruN a/LICENSE b/LICENSE
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -27,6 +27,458 @@
+@@ -27,6 +27,429 @@
  pub mod spaces;
  pub mod sync_service;
  pub mod timeline;
@@ -998,17 +1001,24 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +// parser copies all of them into each re-created element.
 +//
 +// Strictly nested markup has no comments, doctypes or processing
-+// instructions, and every end tag closes the most recently opened element that
-+// is still open. The scanner applies the parser's implied end tags where the
-+// parser certainly applies them, and pops no formatting element doing so: a
-+// start tag li, dd or dt, p, td or th closes an element of the same kind on top
-+// of the stack, tr also closes the cells on top, and the end tag of a block,
-+// list, heading or table element first closes the li, dd, dt, p, td, th and tr
-+// elements above its element. The parser then never holds more open elements
-+// than the scanner (apart from table sections it implies), and its list of
-+// active formatting elements never exceeds the scanner's count. Each
-+// re-creation therefore adds at most 8 nodes of at most 32 attributes, once
-+// per tag at most.
++// instructions, no button inside a button, and every end tag closes the most
++// recently opened element that is still open. The scanner applies the parser's
++// implied end tags only where the parser certainly applies them, and pops no
++// formatting element doing so: a start tag li, dd or dt, p, td or th closes an
++// element of the same kind on top of the stack, and tr also closes the cells
++// on top. While no table is open, the end tag of a ul, ol or dl element first
++// closes the li, dd, dt, p, td, th and tr elements above its element: outside
++// tables the parser closes those lists only for end tags that the scanner
++// handles the same way or refuses, and a nested button, which would close
++// them, is refused. Other end tags never close implied elements, because the
++// parser may already have closed or ignored their element (a li start tag
++// closes an open p, a heading start tag closes a heading, and table parts are
++// ignored outside a table), and popping the elements above it would let the
++// parser keep more open elements than the scanner. The parser then never
++// holds more open elements than the scanner (apart from table sections it
++// implies), and its list of active formatting elements never exceeds the
++// scanner's count. Each re-creation therefore adds at most 8 nodes of at most
++// 32 attributes, once per tag at most.
 +//
 +// The same rule is implemented in Dart in
 +// apps/bloat/lib/features/timeline/markup_budget.dart (withinMarkupBudget).
@@ -1036,57 +1046,9 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +/// Elements that an end tag of an enclosing element closes implicitly.
 +const IMPLIED_END_ELEMENTS: &[&str] = &["dd", "dt", "li", "p", "td", "th", "tr"];
 +
-+/// End tags for which the parser first closes the implied-end elements above
-+/// their element. Other end tags, formatting elements' included, keep
-+/// requiring their element on top: the parser ignores them or restructures
-+/// the tree instead.
-+const CLOSES_IMPLIED: &[&str] = &[
-+    "address",
-+    "article",
-+    "aside",
-+    "blockquote",
-+    "button",
-+    "caption",
-+    "center",
-+    "dd",
-+    "details",
-+    "dialog",
-+    "dir",
-+    "div",
-+    "dl",
-+    "dt",
-+    "fieldset",
-+    "figcaption",
-+    "figure",
-+    "footer",
-+    "h1",
-+    "h2",
-+    "h3",
-+    "h4",
-+    "h5",
-+    "h6",
-+    "header",
-+    "hgroup",
-+    "li",
-+    "listing",
-+    "main",
-+    "menu",
-+    "nav",
-+    "ol",
-+    "p",
-+    "pre",
-+    "search",
-+    "section",
-+    "summary",
-+    "table",
-+    "tbody",
-+    "td",
-+    "tfoot",
-+    "th",
-+    "thead",
-+    "tr",
-+    "ul",
-+];
++/// End tags that first close the implied-end elements above their element,
++/// while no table is open. Every other end tag requires its element on top.
++const CLOSES_IMPLIED: &[&str] = &["dl", "ol", "ul"];
 +
 +/// Elements whose content the scanner does not model.
 +const REFUSED_ELEMENTS: &[&str] = &[
@@ -1196,6 +1158,9 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +                && open
 +                    .iter()
 +                    .any(|element| element.eq_ignore_ascii_case(name))
++                && !open
++                    .iter()
++                    .any(|element| element.eq_ignore_ascii_case(b"table"))
 +            {
 +                while open.last().is_some_and(|top| {
 +                    !top.eq_ignore_ascii_case(name) && is_one_of(top, IMPLIED_END_ELEMENTS)
@@ -1214,6 +1179,15 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +                formatting -= 1;
 +            }
 +        } else if !is_one_of(name, VOID_ELEMENTS) {
++            // The parser closes an open button, and everything above it, for
++            // a nested button start tag.
++            if name.eq_ignore_ascii_case(b"button")
++                && open
++                    .iter()
++                    .any(|element| element.eq_ignore_ascii_case(b"button"))
++            {
++                return false;
++            }
 +            close_implied(&mut open, name);
 +            open.push(name);
 +            if open.len() > MAX_DEPTH {
@@ -1384,7 +1358,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  pub mod unable_to_decrypt_hook;
  
  pub use self::{room_list_service::RoomListService, timeline::Timeline};
-@@ -39,3 +491,265 @@
+@@ -39,3 +462,285 @@
  
  #[cfg(feature = "uniffi")]
  uniffi::setup_scaffolding!();
@@ -1519,9 +1493,11 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +                    .collect::<String>()
 +            ),
 +            "<p>paragraph".repeat(300),
-+            format!("<table>{}</table>", "<tr><td>a<td>b<th>c".repeat(100)),
 +            format!("<dl>{}</dl>", "<dt>term<dd>definition".repeat(150)),
-+            format!("<div>{}</div>{}", "<p>x".repeat(100), "<p>y</p>".repeat(20)),
++            format!(
++                "<table>{}</table>",
++                "<tr><td>a</td><td>b</td></tr>".repeat(100)
++            ),
 +            format!("<b{}>x</b>", attributes(32)),
 +        ] {
 +            assert!(markup_within_budget(&markup), "{markup}");
@@ -1574,6 +1550,24 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +            format!("<span><p>x</span>{}", "<p>y</p>".repeat(64)),
 +            format!("<b><p>x</b>{}", "<p>y</p>".repeat(64)),
 +            format!("<ul>{}", "<li><b>x".repeat(70)),
++            // End tags whose element the parser may already have closed or
++            // ignored close no implied element: a li or dd start tag closes an
++            // open p, table parts are ignored outside a table, and a heading
++            // start tag closes the heading on top. Each of these nested the
++            // parsed tree hundreds of levels deep.
++            "<p><li></p><p><dd></p>".repeat(340),
++            "<td><li><dd></td>".repeat(500),
++            "<p><li><dd></p>".repeat(500),
++            "<caption><dd><li></caption>".repeat(500),
++            "<h1><h2></h2><dd></h1>".repeat(300),
++            // A nested button closes the list around it, and a table closes
++            // the lists foster-parented into it.
++            "<button><ul><button></button><li><dd></ul></button>".repeat(150),
++            "<table><ul><tr></tr><li><dd></ul></table>".repeat(150),
++            // So long runs of paragraphs or cells without end tags keep their
++            // formatting only in lists or within 128 '<'.
++            format!("<div>{}</div>", "<p>x".repeat(130)),
++            format!("<table>{}</table>", "<tr><td>a<td>b<th>c".repeat(100)),
 +        ] {
 +            assert!(
 +                !markup_within_budget(&markup),
