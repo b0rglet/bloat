@@ -75,7 +75,8 @@
       "Apple remediation and full-suite verification at 8abda4d89d5212b3d12f344c00b96aed1cb83f44. See status-audit-20261127.md for each disposition and runtime limits.",
       "Windows-host review of the Apple pass, at 4ab7e58 (2026-11-27, Windows 11 x86_64). Every entry the Apple pass marked fixed was checked against the code by reading; the Windows validator passed at 39a1cce with a locally rebuilt x86_64 hash that 4ab7e58 then committed unchanged (1,618 app tests, 11 native fixtures, all package, installer and interop suites, the release build through a subst drive, packaging and candidate checks), the aarch64 Windows hash was rebuilt independently and matched, and the Rust tests handed to a Windows host were run there. Of the 52 entries the pass newly marked fixed, 40 hold; 13 entries are reopened as partly fixed (F024, F036, F068, F076, F112, F114, F130, F146, F149, F152, F171, F172, F180), and F176 is fixed only by reasoning. New: F181 (Windows search cannot open, reproduced in two Rust tests and the packaged app), F182, F183 and F184 (stickers). Not fixed on macOS or iOS: F064, F068 and F076 (Apple-specific), F101 (Linux part), and the shared reopened entries; F006 has a possible macOS side effect and F066 lacks a device run.",
       "Windows fix pass on the reopened findings, on slop/project-review-ce2842 (2026-11-27/28, Windows 11 x86_64). Fixed every finding that affects Windows and was open or partly fixed: F181 (new P1: search could not open on Windows with an older or damaged index), F149, F036, F130, F146, F024, F152, F171, F172, F180, F182, F183, F184, F112 and F114. Work was split across three delegated branches merged here (interop, search checks and SDK notes; save feedback and stickers; markup budget) plus the search retirement fix. Checks on Windows: every Rust command in tool/check.sh passed natively (fmt, Clippy, the core suite 219, matrix-sdk-common, eyeball, ruma-common 266, matrix-sdk-search, every SQLite and matrix-sdk filter, matrix-sdk-ui 375); the full Windows validator passed on the final code (1,629 app tests, 11 native fixtures, the WSL rebuild matching the new x86_64 hash, every package, installer and interop suite, the release build through a subst drive, packaging and candidate); sdk_patches.dart --offline reconstructs all seven crates; the license inventory and the MPL source archive were regenerated; removal checks for each fix. F128 is reopened: the five Apple and two Linux native entries need rebuilding on their hosts. Still open for other teams: F064, F068, F076 (Apple), F072/F073 (Linux halves), F077, F078, F079, F096, F100, F101 (Linux).",
-      "Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Apple Silicon macOS), after a code review at xhigh effort of the Windows fixes 698700a..25ba5f2. One Rust pass changed the markup budget (attributes per tag, exact comments, implied end tags), sticker previews and the media fetcher, the verification inbox, streamed saves, index retirement logging and the C header, with an unreadable-row regression; all nine native targets were then rebuilt and verified here. App fixes: F006, F057, F068, F076, F159, F064 (token withdrawal; remainder wontfix), F103 (wontfix), the sticker and viewer feedback, room-switcher ranking and a phone layout overflow. Linux fixes F072, F073, F077, F078, F079, Windows fixes for F154 and reserved names, and tooling fixes F091, F096, F100 and F101 were made in separate worktrees and merged. New findings F185 to F198, all fixed. A second code review at xhigh effort of this pass found nine problems in its own changes, in F026, F057, F077, F154, F186, F187, F189 (two) and F195; all were fixed before the final rebuild. Checks on macOS: Rust core 222, every vendored SDK suite in tool/check.sh, app 1,646, Matrix package and wire interop, plugin, Glass, tooling 356, the headless macOS native suite, the Linux native suites under Nix, the Windows cross-compile for both CPUs, SDK patch reconstruction and the licence check; the Rust and app fixes, F096 and F154 had removal checks. Not run: anything on a Linux desktop or on Windows, physical iPhones and production APNs."
+      "Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Apple Silicon macOS), after a code review at xhigh effort of the Windows fixes 698700a..25ba5f2. One Rust pass changed the markup budget (attributes per tag, exact comments, implied end tags), sticker previews and the media fetcher, the verification inbox, streamed saves, index retirement logging and the C header, with an unreadable-row regression; all nine native targets were then rebuilt and verified here. App fixes: F006, F057, F068, F076, F159, F064 (token withdrawal; remainder wontfix), F103 (wontfix), the sticker and viewer feedback, room-switcher ranking and a phone layout overflow. Linux fixes F072, F073, F077, F078, F079, Windows fixes for F154 and reserved names, and tooling fixes F091, F096, F100 and F101 were made in separate worktrees and merged. New findings F185 to F198, all fixed. A second code review at xhigh effort of this pass found nine problems in its own changes, in F026, F057, F077, F154, F186, F187, F189 (two) and F195; all were fixed before the final rebuild. Checks on macOS: Rust core 222, every vendored SDK suite in tool/check.sh, app 1,646, Matrix package and wire interop, plugin, Glass, tooling 356, the headless macOS native suite, the Linux native suites under Nix, the Windows cross-compile for both CPUs, SDK patch reconstruction and the licence check; the Rust and app fixes, F096 and F154 had removal checks. Not run: anything on a Linux desktop or on Windows, physical iPhones and production APNs.",
+      "Windows-host check of the Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64) at c54e6d5. The full Windows validator passed (11 native fixtures, analysis, app, plugin, tooling, installer, Matrix package, wire interop, Glass, the Release build through a drive letter, packaging and the candidate), both Windows dnix.lock entries matched independent rebuilds, 23 of the 24 Rust commands in tool/check.sh passed natively, all seven SDK patches reconstruct and the licence check passes. F154 was saved through the plugin onto a volume without named streams (the WSL 9P share), and F193's names were checked against Windows 11 build 26300. Reopened F194: CMake's compiler check reaches MSBuild's limit 11 characters before the fixtures, so checkouts of about 82 to 92 characters still failed. New F199: the matrix-sdk-ui markup parse-time test failed on this host. Both were then fixed on this host: F199 in e14008c and F194 in 02594a3."
     ],
     "not_covered": [
       "Native Windows and Linux desktop runtime behavior on this Apple host.",
@@ -94,6 +95,18 @@
     },
     "latest_verification": {
       "date": "2026-11-28",
+      "source_commit": "c54e6d50ff363147a663b3ace0db6376d6858e59",
+      "host": "Windows 11 Pro x86_64 (build 26300) with WSL2; Windows ARM64 only through its native rebuild. macOS, Linux and iOS were not run.",
+      "notes": "status-audit-20261127.md",
+      "counts": {
+        "fixed": 193,
+        "invalid": 3,
+        "wontfix": 3
+      },
+      "native_lock_commit": "3112182a43e30662b0cfb38be9a7cec27850176d"
+    },
+    "previous_verification": {
+      "date": "2026-11-28",
       "source_commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
       "host": "Apple Silicon macOS; Linux and Windows code compiled and unit-tested here, not run on those hosts.",
       "notes": "status-audit-20261127.md",
@@ -103,22 +116,9 @@
         "wontfix": 3
       },
       "native_lock_commit": "3112182a43e30662b0cfb38be9a7cec27850176d"
-    },
-    "previous_verification": {
-      "date": "2026-11-27",
-      "source_commit": "8abda4d89d5212b3d12f344c00b96aed1cb83f44",
-      "host": "Apple Silicon macOS with an iPhone 17e simulator. See the dated status audit for the platform and notification limits.",
-      "notes": "status-audit-20261127.md",
-      "counts": {
-        "fixed": 167,
-        "invalid": 3,
-        "open": 9,
-        "wontfix": 1
-      },
-      "native_lock_commit": "021ebb04c2460887a24eddc26776b80fee9b8f95"
     }
   },
-  "next_id": "F199",
+  "next_id": "F200",
   "findings": [
     {
       "id": "F001",
@@ -8216,6 +8216,11 @@
           "date": "2026-11-28",
           "by": "Apple-host fix pass (2026-11-28)",
           "note": "All nine dnix.lock entries were rebuilt on the Apple Silicon host for the source at 3112182 with update_native_lock.dart and independently verified with verify_native.dart (a second Apple compilation, and nix build --rebuild for the Linux and Windows targets). The Windows hashes still need the usual WSL rebuild check on a Windows host."
+        },
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host check of the Apple-host fix pass (c54e6d5)",
+          "note": "Both Windows entries verified on Windows for c54e6d5: x86_64 by the validator's WSL rebuild and aarch64 by verify_native.dart. The other seven cannot be checked on this host."
         }
       ],
       "updated": "2026-11-28",
@@ -9691,11 +9696,11 @@
       "evidence": "reproduced",
       "evidence_note": "Win32 behaviour reproduced with MarkDownloaded's CreateFileW flags (LongPathsEnabled=0): files at 200 and 243 characters took a stream; at 244, 250 and 259 characters the file opened but the stream failed with error 3; a \"\\\\?\\\"-prefixed stream path opened at every length. Bloat's own save path was not run at those lengths.",
       "verification": {
-        "commit": "547e7717a16c8804c0671b2f3b60a8d021664055",
-        "date": "2026-11-26",
+        "commit": "c54e6d50ff363147a663b3ace0db6376d6858e59",
+        "date": "2026-11-28",
         "verdict": "fixed",
         "method": "Windows host",
-        "note": "Native fixture saves into a folder of about 215 characters and checks the mark; removal check: opening the plain stream path fails it. End to end in the installed release candidate: the attachment saved into a 215-character folder (staging path about 250 characters) has its Zone.Identifier stream (26 bytes) and no staging leftovers; before the fix that folder got only the data stream."
+        "note": "On Windows 11 x86_64 at c54e6d5 the native fixtures pass, including the unknown-volume cases. Saved through WindowsFiles::SaveToPath onto the WSL 9P share, which reports neither named streams nor ACLs, a new file, a replacement and a save under the system policy all succeeded unmarked, with no stray files or staging leftovers. Had that share not reported its capabilities, the attempted mark would have left a 26-byte file named with U+F03A in place of the colon, which the code comment accepts."
       },
       "status": "fixed",
       "fixed_in": "1ab48d461565c25b3354228544f3472bbd90c403",
@@ -11024,6 +11029,11 @@
           "date": "2026-11-28",
           "by": "Apple-host fix pass (2026-11-28)",
           "note": "Found and fixed in this pass."
+        },
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host check of the Apple-host fix pass (c54e6d5)",
+          "note": "The fix holds on Windows: the markup tests pass in Rust and Dart, and the worst accepted input parses with 10,199 nodes and 261,120 attributes. Its Rust parse-time test failed on this host (F199)."
         }
       ]
     },
@@ -11204,15 +11214,15 @@
       "evidence": "read",
       "evidence_note": "Found by the 2026-11-28 code review.",
       "verification": {
-        "commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
+        "commit": "c54e6d50ff363147a663b3ace0db6376d6858e59",
         "date": "2026-11-28",
         "verdict": "fixed",
-        "method": "Fixed and tested",
-        "note": "A directory left for later is logged with the OS error code, and a damaged current index that stays in use is logged instead of leaving only the original error. Not run on Windows: the sources were cross-compiled for x86_64 and aarch64 with Clang (warnings denied) and the fixtures were not executed."
+        "method": "Windows host",
+        "note": "On Windows 11 x86_64 at c54e6d5 the SQLite search tests (13) pass natively, with the rest of the Rust commands in tool/check.sh."
       },
       "status": "fixed",
       "fixed_in": "fb677b8928f243e0186fc16a0c20c521611055f7",
-      "resolution": "A directory left for later is logged with the OS error code, and a damaged current index that stays in use is logged instead of leaving only the original error. Not run on Windows: the sources were cross-compiled for x86_64 and aarch64 with Clang (warnings denied) and the fixtures were not executed.",
+      "resolution": "A directory left for later is logged with the OS error code, and a damaged current index that stays in use is logged instead of leaving only the original error. On Windows 11 x86_64 at c54e6d5 the SQLite search tests (13) pass natively, with the rest of the Rust commands in tool/check.sh.",
       "updated": "2026-11-28",
       "where_commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
       "notes": [
@@ -11321,15 +11331,15 @@
       "evidence": "read",
       "evidence_note": "Found by the 2026-11-27 Apple review.",
       "verification": {
-        "commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
+        "commit": "c54e6d50ff363147a663b3ace0db6376d6858e59",
         "date": "2026-11-28",
         "verdict": "fixed",
-        "method": "Fixed and tested",
-        "note": "The names are reserved, written as escapes so MSVC reads them correctly; SaveNames() covers them. Not run on Windows: the sources were cross-compiled for x86_64 and aarch64 with Clang (warnings denied) and the fixtures were not executed."
+        "method": "Windows host",
+        "note": "On Windows 11 x86_64 (build 26300) at c54e6d5 the services fixture's SaveNames cases pass. On that build CON, PRN, AUX, NUL, COM1 to COM9, COM¹²³, LPT1 to LPT9 and LPT¹²³ open a device when used bare, but only NUL inside a folder; COM0, LPT0, COM⁴ and COM10 are not devices. Reserving COM0 and LPT0 follows Microsoft's naming rules and is harmless. CONIN$ and CONOUT$ are devices only when bare, which a save path never is."
       },
       "status": "fixed",
       "fixed_in": "5a26c1f5132cb597dec4cde51791e38f6df2d637",
-      "resolution": "The names are reserved, written as escapes so MSVC reads them correctly; SaveNames() covers them. Not run on Windows: the sources were cross-compiled for x86_64 and aarch64 with Clang (warnings denied) and the fixtures were not executed.",
+      "resolution": "The names are reserved, written as escapes so MSVC reads them correctly; SaveNames() covers them. On Windows 11 x86_64 (build 26300) at c54e6d5 the services fixture's SaveNames cases pass. On that build CON, PRN, AUX, NUL, COM1 to COM9, COM¹²³, LPT1 to LPT9 and LPT¹²³ open a device when used bare, but only NUL inside a folder; COM0, LPT0, COM⁴ and COM10 are not devices. Reserving COM0 and LPT0 follows Microsoft's naming rules and is harmless. CONIN$ and CONOUT$ are devices only when bare, which a save path never is.",
       "updated": "2026-11-28",
       "where_commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
       "notes": [
@@ -11351,29 +11361,35 @@
       ],
       "windows_only": true,
       "where": [
-        "tool/validate_windows.dart:363"
+        "tool/validate_windows.dart:219",
+        "tool/validate_windows.dart:500"
       ],
-      "claim": "The native-tests stage built its fixtures under .tools without the drive letter the Release stage uses, and its deepest MSBuild file is the checkout path plus 167 characters.",
-      "scenario": "A checkout of about 93 characters fails the validator with MSB3491 before the release stage.",
-      "evidence": "traced",
-      "evidence_note": "Estimated from the fixture and MSBuild names, confirmed against a real Flutter log.",
+      "claim": "The native-tests stage built its fixtures under .tools without the drive letter the Release stage uses. Its deepest MSBuild path is not a fixture file (the checkout path plus 167 characters) but CMake's compiler check while the build directory is configured, at the checkout path plus about 178 characters.",
+      "scenario": "A checkout of about 82 characters or more fails the native-tests stage: CMake cannot configure the build directory (MSB6003, MSBuild's search of the compiler check's tracking folder), and longer checkouts also reach MSB3491 in the fixtures.",
+      "evidence": "reproduced",
+      "evidence_note": "First estimated from the fixture and MSBuild names. On the Windows x64 host at c54e6d5, CMake configured a native-tests build directory of 136 characters and failed at 137, and a 136-character directory built and ran all 11 fixtures in place.",
       "verification": {
-        "commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
+        "commit": "02594a3a3e572d08e4640f743467385d50558012",
         "date": "2026-11-28",
         "verdict": "fixed",
-        "method": "Fixed and tested",
-        "note": "Both stages share the drive-letter helper; the stage fails early with a message when no letter is free. test_windows_validation covers the estimate and the drive route. Not run on Windows."
+        "method": "Fixed and tested on the Windows x64 host",
+        "note": "The validator builds the fixtures through a free drive letter when the deeper of their build state (112 characters inside the build directory) and CMake's compiler check (123) would reach 260 characters, which is from a checkout of about 82 characters, and fails early when no letter is free (6ca5d4b, then 02594a3 for the compiler check). On Windows x64 a 136-character build directory configured, built and ran all 11 fixtures in place, and a 137-character one failed to configure. test_windows_validation checks the 82-character boundary for both CPUs, and the Windows guide explains the limit."
       },
       "status": "fixed",
-      "fixed_in": "6ca5d4bfa46e2767df799b84a3aa754e5ecd5c98",
-      "resolution": "Both stages share the drive-letter helper; the stage fails early with a message when no letter is free. test_windows_validation covers the estimate and the drive route. Not run on Windows.",
+      "fixed_in": "02594a3a3e572d08e4640f743467385d50558012",
+      "resolution": "The validator builds the fixtures through a free drive letter when the deeper of their build state (112 characters inside the build directory) and CMake's compiler check (123) would reach 260 characters, which is from a checkout of about 82 characters, and fails early when no letter is free (6ca5d4b, then 02594a3 for the compiler check). On Windows x64 a 136-character build directory configured, built and ran all 11 fixtures in place, and a 137-character one failed to configure. test_windows_validation checks the 82-character boundary for both CPUs, and the Windows guide explains the limit.",
       "updated": "2026-11-28",
-      "where_commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
+      "where_commit": "02594a3a3e572d08e4640f743467385d50558012",
       "notes": [
         {
           "date": "2026-11-28",
           "by": "Apple-host fix pass (2026-11-28)",
           "note": "Found and fixed in this pass."
+        },
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host check of the Apple-host fix pass (c54e6d5)",
+          "note": "Reopened: checkouts of about 82 to 92 characters still failed. The validator now takes the deeper of the fixtures' build state and CMake's compiler check (measured: 136 configures, 137 does not), test_windows_validation checks the 82-character boundary for both CPUs, and docs/windows-support.md explains the limit."
         }
       ]
     },
@@ -11536,6 +11552,48 @@
           "note": "Found and fixed in this pass."
         }
       ]
+    },
+    {
+      "id": "F199",
+      "title": "The markup budget's Rust parse-time test failed on slower unoptimised builds",
+      "severity": "P3",
+      "kind": "test-gap",
+      "area": "sdk-patch/matrix-sdk-ui",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "windows_only": false,
+      "platform_note": "Seen on the Windows x64 host; whether it fails depends on the machine's speed, not its platform. The Apple host passed.",
+      "where": [
+        "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs:706",
+        "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs:719",
+        "apps/bloat/test/markup_budget_test.dart:179"
+      ],
+      "claim": "the_most_expensive_accepted_markup_parses_quickly required the worst accepted input to parse within 500 ms in an unoptimised test build. F185 (e5dd84d) gave that input 32 attributes on each formatting element, which the parser copies into every element it re-creates (261,120 attributes in all), and kept the 500 ms bound that 0841e18 had set for the input without attributes.",
+      "scenario": "On the Windows x64 host, the matrix-sdk-ui tests that tool/check.sh runs failed in three of five idle runs, the parse taking 505 to 632 ms.",
+      "evidence": "reproduced",
+      "evidence_note": "Measured at c54e6d5 on Windows 11 x86_64. In the same debug build the rejected F130 inputs parse in 1.2 to 3.8 s, so no wall-clock bound separates accepted from rejected input reliably; their trees have 247,129 and 500,501 nodes against 10,199 for the worst accepted input.",
+      "verification": {
+        "commit": "02594a3a3e572d08e4640f743467385d50558012",
+        "date": "2026-11-28",
+        "verdict": "fixed",
+        "method": "Fixed and tested on the Windows x64 host",
+        "note": "The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. The unoptimised Rust test keeps a 5 s guard against a parser that turns super-linear, and Dart keeps its 500 ms bound. Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests on Windows."
+      },
+      "status": "fixed",
+      "fixed_in": "e14008cb6b2e687bd6eb311e5bbc6fc9ed2fcf67",
+      "resolution": "The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. The unoptimised Rust test keeps a 5 s guard against a parser that turns super-linear, and Dart keeps its 500 ms bound. Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests on Windows.",
+      "updated": "2026-11-28",
+      "notes": [
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host check of the Apple-host fix pass (c54e6d5)",
+          "note": "Found in this check."
+        }
+      ],
+      "where_commit": "02594a3a3e572d08e4640f743467385d50558012"
     }
   ]
 }

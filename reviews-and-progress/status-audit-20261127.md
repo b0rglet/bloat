@@ -1,13 +1,25 @@
 # Project review follow-up on the Apple platforms
 
-Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The Windows host fixed what that review found on its platform, and the Apple-host fix pass below finished the remaining work on 2026-11-28. The nine-target native lock for the current source is in `3112182a43e30662b0cfb38be9a7cec27850176d`. The [machine-readable tracker](findings.json) retains all 180 original IDs and adds F181 to F198.
+Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The Windows host fixed what that review found on its platform, and the Apple-host fix pass below finished the remaining work on 2026-11-28. The nine-target native lock for the current source is in `3112182a43e30662b0cfb38be9a7cec27850176d`. The Windows host then checked that pass at `c54e6d50ff363147a663b3ace0db6376d6858e59`. The [machine-readable tracker](findings.json) retains all 180 original IDs and adds F181 to F199.
 
 | Disposition | Findings |
 | --- | ---: |
-| Fixed | 192 |
+| Fixed | 193 |
 | Open | 0 |
 | Withdrawn | 3 |
 | Accepted (will not fix) | 3 |
+
+## Windows-host check of the Apple-host fix pass (c54e6d5)
+
+The checks the pass below asked of Windows were run on Windows 11 Pro x86_64 (build 26300) on 2026-11-28. Two problems were found and then fixed on this host: F194 was reopened and fixed in 02594a3, and F199 is new and fixed in e14008c.
+
+- **Validator:** `dart tool/validate_windows.dart` passed end to end: the 11 native fixtures, analysis, the app, plugin, tooling and installer tests, the Matrix package and wire interop, Glass and its showcase, the Release build through `Z:`, packaging and the candidate. Native GUI, account and installer acceptance is still pending.
+- **Native lock (F128):** both Windows entries match independent source rebuilds: x86_64 in the validator's WSL rebuild, aarch64 with `verify_native.dart`.
+- **Rust:** 23 of the 24 commands in `tool/check.sh` passed natively: core 222, matrix-sdk-common, eyeball, ruma-common 266, matrix-sdk-search, every SQLite and matrix-sdk filter, Clippy and fmt. The 24th, matrix-sdk-ui, failed its parse-time test (F199). All seven SDK patches reconstruct, and the licence check passes.
+- **F154:** saved through the plugin's `SaveToPath` onto the WSL 9P share, which reports neither named streams nor ACLs: a new file, a replacement and a save under the system policy all succeeded unmarked, with no stray files. Had the share not reported its capabilities, the attempted mark would have left a 26-byte file named with U+F03A in place of the colon; the code comment accepts that risk. The export fixture cannot run on such a volume, because it always checks the file's ACL.
+- **F193:** on build 26300 the reserved names open a device only when used bare, except NUL, which is a device in any folder. COM0 and LPT0 are not devices there, but reserving them follows Microsoft's naming rules. CONIN$ and CONOUT$ need no entry, because they are devices only when bare.
+- **F194, reopened:** 6ca5d4b counted the fixtures' deepest file, 112 characters inside the build directory, but CMake's compiler check goes deeper while it configures that directory: after linking a throwaway project, MSBuild searches the project's tracking folder, and the search fails with MSB6003 at 260 characters. A build directory of 136 characters configured, built and ran all 11 fixtures; one of 137 failed to configure. So checkouts of about 82 to 92 characters were built in place and failed. The validator now takes the deeper of the two depths (123 characters), its test checks the 82-character boundary for both CPUs, and the [Windows guide](../docs/windows-support.md) says about 82 instead of about 93.
+- **F199, new:** `the_most_expensive_accepted_markup_parses_quickly` required the worst accepted markup to parse within 500 ms in an unoptimised build. F185 gave that input 261,120 attributes in all and kept the bound; on this host, three of five idle runs took 505 to 632 ms. Wall-clock time cannot tell accepted from rejected input in that build: the rejected F130 inputs parse in 1.2 to 3.8 s, but their trees have 247,129 and 500,501 nodes against 10,199. The Rust and Dart tests now bound the tree's nodes and attributes, which the budget determines. The Rust test keeps a 5 s guard against a parser that turns super-linear; Dart, which takes about 11 ms, keeps its 500 ms bound. Only test code changes: the app's native build hook rebuilt the x86_64 library from the changed source, and it still matches its `dnix.lock` entry.
 
 ## Apple-host fix pass (2026-11-28)
 
@@ -61,7 +73,7 @@ Closed without a code change: the rest of F064 (while other accounts keep the sh
 ### What other hosts need to do now
 
 - **Linux desktop:** follow the acceptance list in the [Linux guide](../docs/linux-support.md) for F072, F073, F077 (logout on GNOME, KDE and Xfce), F078 (a launcher start with a refused data directory), F079 (a real FUSE or 9p mount), F096 and F100 (a real locked gnome-keyring) and F101 (the X11 dialog test).
-- **Windows:** run the full validator; rebuild the two Windows hashes under WSL as usual; check F154 on a FAT32 or network volume, F193's reserved names, and F194 with a long checkout path.
+- **Windows:** run the full validator; rebuild the two Windows hashes under WSL as usual; check F154 on a FAT32 or network volume, F193's reserved names, and F194 with a long checkout path. **Done on 2026-11-28; see the Windows-host check above (F194 reopened and fixed again, F199 new and fixed).**
 - **macOS and iOS:** paste an image file copied in Finder (F006), sign in through a real identity provider with the private session (F068), and check push removal with production APNs on a physical iPhone (F064, F066).
 
 ## Windows-host review of this pass (4ab7e58)
@@ -366,7 +378,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F179 | A thread receipt test needs its real-time timers to fire within 150 ms of their deadline | Fixed | The positive thread receipt test now waits for its exact acknowledgement with a bounded timeout. Other assertions continue to check which receipt or room changed. The regression passed in the read coordinator suite. [thread_read_coordinator_test.dart](../apps/bloat/test/thread_read_coordinator_test.dart#L122) |
 | F180 | Save failures show a generic "Try again" instead of the platform's reason | Fixed | Attachment and history Save failures display the platform service's actionable reason. Unknown failures keep a safe generic message. Widget tests cover failure and retry. [desktop_services.dart](../apps/bloat/lib/platform/desktop_services.dart#L20) |
 
-### F181–F198
+### F181–F199
 
 | ID | Finding | Verdict | Current evidence |
 | --- | --- | --- | --- |
@@ -379,15 +391,16 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F187 | A transient sticker preview failure was cached as "no preview" | Fixed | The bounded media fetcher keeps the homeserver's status. A thumbnail failure of any kind falls back to an original that its pack declares small; the sticker has no preview only when every request is refused lastingly (a client error other than a timeout or rate limit, or an over-limit response), and anything else is a retryable network error, which the picker does not cache. 79cc0e9 skipped the fallback after a transient thumbnail error, which the 2026-11-28 code review of this pass (xhigh) showed would leave stickers blank on servers that answer an impossible thumbnail with a server error. The sticker fixture uses the production fetcher and covers both cases. |
 | F188 | A video sticker showed the attachment row's playback notice | Fixed | Stickers never show the playback notice; image_viewer_test covers a video sticker. |
 | F189 | Saving a large sticker from the image viewer could fail without a message | Fixed | Those cases now raise a message the viewer shows (d1ec244); only a cancelled save dialog returns false. Since 378fab1 a row that the timeline dropped while its viewer stayed open says it is no longer shown instead of claiming that it changed, which the 2026-11-28 code review of this pass (xhigh) noted. image_viewer_test covers a sticker changed while its viewer is open and one whose row is gone. |
-| F190 | An index directory left for a later retirement was never logged | Fixed | A directory left for later is logged with the OS error code, and a damaged current index that stays in use is logged instead of leaving only the original error. Not run on Windows: the sources were cross-compiled for x86_64 and aarch64 with Clang (warnings denied) and the fixtures were not executed. |
+| F190 | An index directory left for a later retirement was never logged | Fixed | A directory left for later is logged with the OS error code, and a damaged current index that stays in use is logged instead of leaving only the original error. On Windows 11 x86_64 at c54e6d5 the SQLite search tests (13) pass natively, with the rest of the Rust commands in tool/check.sh. |
 | F191 | The room switcher matched random room-ID fragments and did not rank names first | Fixed | Name matches come first, and ID localparts match only from four characters or a leading "!". room_switcher_test covers ranking and short queries. |
 | F192 | A thread read test checked for a misdirected room receipt too early | Fixed | The test checks again after the timer. |
-| F193 | Windows save names missed some reserved device names | Fixed | The names are reserved, written as escapes so MSVC reads them correctly; SaveNames() covers them. Not run on Windows: the sources were cross-compiled for x86_64 and aarch64 with Clang (warnings denied) and the fixtures were not executed. |
-| F194 | The Windows validator's native-test build could exceed MAX_PATH for long checkouts | Fixed | Both stages share the drive-letter helper; the stage fails early with a message when no letter is free. test_windows_validation covers the estimate and the drive route. Not run on Windows. |
+| F193 | Windows save names missed some reserved device names | Fixed | The names are reserved, written as escapes so MSVC reads them correctly; SaveNames() covers them. On Windows 11 x86_64 (build 26300) at c54e6d5 the services fixture's SaveNames cases pass; there the names open a device only when used bare, except NUL, which is a device in any folder. |
+| F194 | The Windows validator's native-test build could exceed MAX_PATH for long checkouts | Fixed | The validator builds the fixtures through a free drive letter when the deeper of their build state (112 characters inside the build directory) and CMake's compiler check (123) would reach 260 characters, which is from a checkout of about 82 characters, and fails early when no letter is free (6ca5d4b, then 02594a3 for the compiler check). On Windows x64 a 136-character build directory configured, built and ran all 11 fixtures in place, and a 137-character one failed to configure. test_windows_validation checks the 82-character boundary for both CPUs, and the Windows guide explains the limit. |
 | F195 | A pack that understated a sticker's size could make each preview read 16 MiB | Fixed | The original is read with the 1 MiB preview limit and refused once it exceeds it; the sticker fixture serves an understated 2 MiB file. 79cc0e9 read it through a new fetcher per tile, outside the SDK media cache, which the 2026-11-28 code review of this pass (xhigh) found re-downloaded originals on every picker open and lost them offline. The client's own fetcher now reads a task-local file limit, so the original goes through the SDK media cache, the shared connection pool and its two download slots; the fixture checks that a second preview downloads nothing. |
 | F196 | The unavailable-accounts page overflowed on a phone | Fixed | The buttons wrap. |
 | F197 | Guides gave stale fixture counts, native lock coverage and packager usage | Fixed | The statements match the tools and the lock. |
 | F198 | master's native lock did not match its Rust source | Fixed | The review branch merged master and carries a lock rebuilt for the merged source; master is fixed when the review branch is merged into it. |
+| F199 | The markup budget's Rust parse-time test failed on slower unoptimised builds | Fixed | The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. The unoptimised Rust test keeps a 5 s guard against a parser that turns super-linear, and Dart keeps its 500 ms bound. Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests on Windows. |
 
 ## How the older reviews relate
 
