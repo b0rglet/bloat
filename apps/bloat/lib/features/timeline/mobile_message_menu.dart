@@ -6,6 +6,7 @@ import 'package:glass/glass.dart';
 import '../../app/mobile_layout.dart';
 import '../../app/native_widgets.dart';
 import '../../core/models.dart';
+import 'message_action_icons.dart';
 import 'reaction_picker.dart' show quickMessageReactions;
 
 /// The row stays in the timeline. Only the controls and the dimming layer
@@ -294,25 +295,6 @@ class _ActionListState extends State<_ActionList> {
     'edit',
     'retry',
   ];
-  static IconData icon(String? action) => switch (action) {
-    'copy' => CupertinoIcons.doc_on_doc,
-    'select' => CupertinoIcons.selection_pin_in_out,
-    'reply' => CupertinoIcons.arrowshape_turn_up_left,
-    'thread' => CupertinoIcons.bubble_left_bubble_right,
-    'edit' => CupertinoIcons.pencil,
-    'forward' => CupertinoIcons.arrowshape_turn_up_right,
-    'pins' => CupertinoIcons.pin,
-    'member-safety' || 'verify-user' => CupertinoIcons.person,
-    'security' => CupertinoIcons.lock,
-    'report' => CupertinoIcons.flag,
-    'redact' => CupertinoIcons.trash,
-    'more' => CupertinoIcons.ellipsis_circle,
-    'back' => CupertinoIcons.chevron_back,
-    _ =>
-      (action ?? '').startsWith('retry')
-          ? CupertinoIcons.refresh
-          : CupertinoIcons.info_circle,
-  };
   @override
   Widget build(BuildContext context) {
     final colors = BloatTheme.of(context).colors;
@@ -336,7 +318,7 @@ class _ActionListState extends State<_ActionList> {
         onPressed: onPressed,
         child: Row(
           children: [
-            Icon(icon(value), size: 19, color: color),
+            Icon(messageActionIcon(value), size: 19, color: color),
             const SizedBox(width: 12),
             Expanded(
               child: DefaultTextStyle(

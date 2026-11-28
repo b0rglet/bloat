@@ -574,6 +574,14 @@ Enter or ⌘/Ctrl Enter to send. Message timestamps use the local timezone and
 include the date and seconds in 24-hour time by default. Appearance can hide
 the date or seconds and select 12-hour or System time.
 
+On macOS, Windows and Linux, **Appearance → Hover actions** turns on icon
+buttons for Reply, Reply in thread, React, Edit message, Copy text and Forward.
+They are all off by default. The chosen buttons appear left of the message
+actions button while the pointer is over a message, in that order, and only
+where the message's menu offers the same action. React opens the menu's
+reaction row. The buttons are pointer-only: each row keeps a single keyboard
+focus stop, and its menu still holds every action. iOS has no hover actions.
+
 ## App icon
 
 The icon is a rounded diamond in two pieces; the channel between them draws a
@@ -1013,7 +1021,10 @@ and drafts exist only in memory.
   operation the SDK does not provide.
   Action controls expose their semantics before pointer hover and support
   Enter/Space and context-menu shortcuts. Their quiet state avoids constructing
-  a hidden animated Material button in every row.
+  a hidden animated Material button in every row. Optional desktop hover
+  buttons run the same actions as their menu items, are built only for the row
+  under the pointer, and pause reads only for React and Forward, which open UI
+  over the conversation.
 - Reply/edit composition is scoped per room. Editing preserves the ordinary
   draft, Escape restores it, and enqueue completion cannot clear newer typing or
   a newer target. SDK edits retain reply relations and local-echo identity. Queued
