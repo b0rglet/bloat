@@ -374,6 +374,51 @@ void Exports() {
     Require(SavedBytes(target) == replacement && unmarked(target) &&
                 probed.size() == 2,
             "a volume without streams or ACLs was inspected or marked");
+    // A volume that cannot report its capabilities is treated as one with
+    // named streams, as the destination's inspection treats it: the saved
+    // file is marked, or the save fails, but it is never published unmarked.
+    const auto unknown = root / L"unknown-volume.bin";
+    std::size_t asked = 0;
+    success(WindowsFilesTestAccess::Save(
+        unknown, original, alive, {}, {}, {}, true,
+        [&](void*) -> std::optional<std::uint32_t> {
+          ++asked;
+          return std::nullopt;
+        }));
+    Require(asked == 1 && SavedBytes(unknown) == original &&
+                !unmarked(unknown) && SavedBytes(mark_of(unknown)) == zone,
+            "a volume that cannot report named streams got an unmarked file");
+    Require(DeleteFileW(unknown.c_str()), "unknown volume fixture cleanup failed");
+    {
+      // There, a mark that cannot be written fails the save. The probe holds
+      // the staging file's mark stream open without sharing writes.
+      FixtureHandle held;
+      const auto result = WindowsFilesTestAccess::Save(
+          unknown, original, alive, {}, {}, {}, true,
+          [&](void* handle) -> std::optional<std::uint32_t> {
+            std::wstring staging(32768, L'\0');
+            const auto size = GetFinalPathNameByHandleW(
+                static_cast<HANDLE>(handle), staging.data(),
+                static_cast<DWORD>(staging.size()), VOLUME_NAME_DOS);
+            Require(size > 0 && size < staging.size(),
+                    "staging path fixture failed");
+            staging.resize(size);
+            held.value = CreateFileW((staging + L":Zone.Identifier").c_str(),
+                                     GENERIC_WRITE, FILE_SHARE_DELETE, nullptr,
+                                     CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                                     nullptr);
+            Require(held.value != INVALID_HANDLE_VALUE,
+                    "mark stream lock fixture failed");
+            return std::nullopt;
+          });
+      Require(!result.error.empty() && !result.cancelled &&
+                  result.error.find("could not be marked") != std::string::npos,
+              "an unwritable mark on an unknown volume did not fail the save");
+      Require(!std::filesystem::exists(unknown),
+              "a save that could not be marked published the file");
+    }
+    // Closing the held stream completes the staging file's deletion.
+    no_staging();
   }
   if (flags & FILE_PERSISTENT_ACLS) {
     FixtureHandle token;
@@ -671,8 +716,10 @@ void Selections() {
     const auto valid = mode == Mode::kStream || mode == Mode::kStreamOkEof ||
                        mode == Mode::kGlobal;
     if (valid) {
+      // A virtual file is a file, not clipboard image data.
       if (failed || files.size() != 1 || files[0].name != "virtual.txt" ||
-          files[0].bytes != payload || (mode == Mode::kStream && reads != 2) ||
+          files[0].bytes != payload || files[0].clipboard_image ||
+          (mode == Mode::kStream && reads != 2) ||
           (mode == Mode::kStreamOkEof && reads != 3))
         throw 1;
     } else if (mode == Mode::kAbsent) {
@@ -792,6 +839,10 @@ void ClipboardImages() {
     Require(!failed && files.size() == 1 && files[0].mime == "image/png" &&
                 !files[0].bytes.empty(),
             "a valid clipboard bitmap was not converted");
+    // A paste reports it as clipboard image data, which the app may replace
+    // with the clipboard's text.
+    Require(files[0].clipboard_image,
+            "a clipboard bitmap was not reported as clipboard image data");
     return Decode(files[0].bytes);
   };
   auto rejected = [&](const Offered& offered) {
@@ -979,8 +1030,9 @@ void ClipboardImages() {
        {kDib,Bitmap(plain, StoreBytes(bottom_up.size(), 7))}}, failed);
   Require(!failed && passed.size() == 1 && passed[0].bytes == original &&
               passed[0].name == "Clipboard image.png" &&
-              passed[0].mime == "image/png",
-          "clipboard PNG data was changed or not preferred");
+              passed[0].mime == "image/png" && passed[0].clipboard_image,
+          "clipboard PNG data was changed, not preferred or not reported as "
+          "clipboard image data");
   rejected({{png_format, StoreBytes(64, 0x41)}});
 
   // File lists: names, types and bounded reads of each listed file.
@@ -1011,6 +1063,10 @@ void ClipboardImages() {
               listed[1].name == "photo.JPG" && listed[1].mime == "image/jpeg" &&
               listed[1].source && listed[1].source->Size() == 3,
           "a dropped file list was not read as its files");
+  // Copied files, an image file among them, are files: the app attaches them
+  // rather than preferring the clipboard's text (their names).
+  Require(!listed[0].clipboard_image && !listed[1].clipboard_image,
+          "a copied file was reported as clipboard image data");
   const std::pair<std::uint64_t, std::uint32_t> outside[]{
       {5, 1}, {0, 6}, {0, 0}, {4, 2}};
   for (const auto& range : outside) {
@@ -1028,14 +1084,17 @@ void ClipboardImages() {
   rejected({{kFileList,list({root})}});
   rejected({{kFileList,list({root / L"missing.txt"})}});
   rejected({{kFileList,list({note, note, note, note, note})}});
-  // A file list wins over an image rendering of the same selection.
-  Require(Selected({{kFileList,list({note})},
-                    {kDib,Bitmap(plain, bottom_up)}}, failed).size() == 1 &&
-              !failed,
+  // A file list wins over an image rendering of the same selection, and the
+  // result is the file, not clipboard image data.
+  const auto preferred = Selected({{kFileList,list({picture})},
+                                   {kDib,Bitmap(plain, bottom_up)}}, failed);
+  Require(!failed && preferred.size() == 1 &&
+              preferred[0].name == "photo.JPG" && !preferred[0].clipboard_image,
           "a file list was not preferred over an image");
 }
 // A synchronous producer's bitmap or file list goes through the drop handler,
-// the background worker and the completion on the owner thread.
+// the background worker and the completion on the owner thread. A paste reads
+// the clipboard's data object through the same path.
 void SynchronousDrops(HWND window) {
   auto dropped = [&](const Offered& offered) {
     TransferResult state;
@@ -1081,12 +1140,21 @@ void SynchronousDrops(HWND window) {
   header.biBitCount = 32;
   const auto image = dropped({{kDib,Bitmap(header, StoreBytes{1, 2, 3, 0})}});
   Require(image.error.empty() && image.files.size() == 1 &&
-              image.files[0].name == "clipboard.png",
-          "a dropped bitmap was not delivered as a PNG");
+              image.files[0].name == "clipboard.png" &&
+              image.files[0].clipboard_image,
+          "a dropped bitmap was not delivered as a PNG of clipboard image data");
   const auto pixels = Decode(image.files[0].bytes);
   Require(pixels.width == 1 && pixels.height == 1 && pixels.bgra[0] == 1 &&
               pixels.bgra[1] == 2 && pixels.bgra[2] == 3,
           "a dropped bitmap changed its pixel");
+  const auto png = dropped(
+      {{static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"PNG")),
+        image.files[0].bytes}});
+  Require(png.error.empty() && png.files.size() == 1 &&
+              png.files[0].name == "Clipboard image.png" &&
+              png.files[0].bytes == image.files[0].bytes &&
+              png.files[0].clipboard_image,
+          "dropped PNG data was not delivered as clipboard image data");
   header.biPlanes = 0;
   Require(!dropped({{kDib,Bitmap(header, StoreBytes{1, 2, 3, 0})}})
                .error.empty(),
@@ -1108,7 +1176,8 @@ void SynchronousDrops(HWND window) {
   Require(listed.error.empty() && listed.files.size() == 1 &&
               listed.files[0].name == Utf8(file.filename().wstring()) &&
               listed.files[0].mime == "application/pdf" &&
-              listed.files[0].size == 4 && !listed.files[0].id.empty(),
+              listed.files[0].size == 4 && !listed.files[0].id.empty() &&
+              !listed.files[0].clipboard_image,
           "a dropped file list was not delivered as its file");
   Require(!dropped({{kFileList, FileList({file, file, file, file, file})}})
                .error.empty(),
@@ -1410,6 +1479,17 @@ void SaveNames() {
       {L"con.txt", L"_con.txt"},
       {L"Nul", L"_Nul"},
       {L"com1 .log", L"_com1 .log"},
+      {L"COM0", L"_COM0"},
+      {L"lpt0.tar.gz", L"_lpt0.tar.gz"},
+      {L"COM\u00b9", L"_COM\u00b9"},
+      {L"com\u00b2.txt", L"_com\u00b2.txt"},
+      {L"Com\u00b3 .log", L"_Com\u00b3 .log"},
+      {L"LPT\u00b9.pdf", L"_LPT\u00b9.pdf"},
+      {L"lpt\u00b2", L"_lpt\u00b2"},
+      {L"lPt\u00b3.doc", L"_lPt\u00b3.doc"},
+      {L"com10.txt", L"com10.txt"},
+      {L"lpt\u2074.txt", L"lpt\u2074.txt"},
+      {L"com\u00b9\u00b2", L"com\u00b9\u00b2"},
       {L"console.txt", L"console.txt"},
       {L"report. . ", L"report"},
       {L"...", L"_"},

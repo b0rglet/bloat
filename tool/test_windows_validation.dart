@@ -26,11 +26,25 @@ class FixtureTools extends BuildTools {
       failUnmap = false;
   int? wrongMachine;
 
-  /// Simulated subst drives, drive to target, and what the Release build saw.
+  /// Simulated subst drives, drive to target, and what the Release build and
+  /// the native fixture build saw.
   final drives = <String, String>{};
-  Map<String, String>? drivesAtBuild;
-  String? buildDirectory;
+  Map<String, String>? drivesAtBuild, drivesAtNativeTests;
+  String? buildDirectory, nativeTestsOutput;
   List<String>? stateAtBuild;
+
+  /// [path] as Windows resolves it through the simulated drives.
+  String resolve(String path) {
+    for (final MapEntry(key: drive, value: target) in drives.entries) {
+      if (path.startsWith('$drive\\')) {
+        return p.join(
+          target,
+          path.substring(drive.length + 1).replaceAll(r'\', '/'),
+        );
+      }
+    }
+    return path;
+  }
 
   @override
   Future<String> output(
@@ -99,12 +113,16 @@ class FixtureTools extends BuildTools {
         await file.writeAsString('Simulated build output');
       }
     }
+    if (name == 'native-tests') {
+      drivesAtNativeTests = {...drives};
+      nativeTestsOutput = command[command.indexOf('--output') + 1];
+    }
     if (name == failStage) {
       throw const ToolFailure('Simulated process failure.');
     }
     if (name == 'native-tests') {
-      final output = command[command.indexOf('--output') + 1];
-      final report = command[command.indexOf('--report') + 1];
+      final output = resolve(command[command.indexOf('--output') + 1]);
+      final report = resolve(command[command.indexOf('--report') + 1]);
       final names = [...windowsFixtures];
       if (badFixture == 'missing') names.removeLast();
       final cases = names
@@ -185,6 +203,7 @@ void main() {
         final tools = FixtureTools(root: root, machine: arm ? 0xaa64 : 0x8664);
         final output = await validateWindows(
           releaseCheckoutLimit: 4096,
+          msbuildPathLimit: 4096,
           tools: tools,
           host: host(arm: arm),
         );
@@ -242,6 +261,7 @@ void main() {
         await expectLater(
           validateWindows(
             releaseCheckoutLimit: 4096,
+            msbuildPathLimit: 4096,
             tools: tools,
             host: WindowsValidationHost(
               abi: abi,
@@ -260,7 +280,12 @@ void main() {
   test('missing WSL records a failed preflight and starts no build', () async {
     final tools = FixtureTools(root: root)..missingWsl = true;
     await expectLater(
-      validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
+      validateWindows(
+        releaseCheckoutLimit: 4096,
+        msbuildPathLimit: 4096,
+        tools: tools,
+        host: host(),
+      ),
       throwsA(isA<ToolFailure>()),
     );
     final value = await report();
@@ -273,7 +298,12 @@ void main() {
       final tools = FixtureTools(root: root)..badFixture = fault;
       if (fault == 'wrong-cpu') tools.wrongMachine = 0xaa64;
       await expectLater(
-        validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
+        validateWindows(
+          releaseCheckoutLimit: 4096,
+          msbuildPathLimit: 4096,
+          tools: tools,
+          host: host(),
+        ),
         throwsA(isA<ToolFailure>()),
       );
       final value = await report();
@@ -288,7 +318,12 @@ void main() {
     );
     final tools = FixtureTools(root: root)..failStage = 'wsl-rebuild';
     await expectLater(
-      validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
+      validateWindows(
+        releaseCheckoutLimit: 4096,
+        msbuildPathLimit: 4096,
+        tools: tools,
+        host: host(),
+      ),
       throwsA(isA<ToolFailure>()),
     );
     expect(tools.commands.last.sublist(tools.commands.last.length - 2), [
@@ -360,6 +395,7 @@ void main() {
       tools: tools,
       host: host(),
       releaseCheckoutLimit: 10,
+      msbuildPathLimit: 4096,
       driveLetters: () => {'C', 'Z'},
     );
     expect(tools.buildDirectory, r'Y:\apps\bloat');
@@ -394,6 +430,7 @@ void main() {
         tools: tools,
         host: host(),
         releaseCheckoutLimit: 10,
+        msbuildPathLimit: 4096,
         driveLetters: () => {'C'},
       ),
       throwsA(
@@ -422,6 +459,7 @@ void main() {
           tools: tools,
           host: host(),
           releaseCheckoutLimit: 10,
+          msbuildPathLimit: 4096,
           driveLetters: () => {'C'},
         ),
         throwsA(
@@ -445,6 +483,7 @@ void main() {
         tools: tools,
         host: host(),
         releaseCheckoutLimit: 10,
+        msbuildPathLimit: 4096,
         driveLetters: () => {
           for (var code = 0x41; code <= 0x5a; code++) String.fromCharCode(code),
         },
@@ -476,15 +515,158 @@ void main() {
       tools: tools,
       host: host(),
       releaseCheckoutLimit: 4096,
+      msbuildPathLimit: 4096,
       driveLetters: () => throw StateError('Drive letters were listed.'),
     );
     expect(tools.buildDirectory, '${root.path}/apps/bloat');
     expect(substs(tools), isEmpty);
     expect(tools.stateAtBuild, windowsPathBuildState);
     expect(files('.dart_tool/hooks_runner'), ['build-state', 'stale']);
+    expect(tools.nativeTestsOutput, startsWith(root.path));
     final value = await report();
     expect(value['status'], 'passed');
     expect(value.containsKey('release_build_drive'), isFalse);
+    expect(value.containsKey('native_tests_drive'), isFalse);
+  });
+  // The native fixtures build under .tools\windows-validation\<cpu>-<up to
+  // eight hex digits>\native-tests. F144's 70-character checkout built them in
+  // place; one of about 93 characters or more reaches MSBuild's limit there.
+  test('native fixture builds reach the MSBuild limit from a checkout of '
+      'about 93 characters', () {
+    int deepest(int checkout, String cpu) =>
+        [
+          'C:\\${'c' * (checkout - 3)}',
+          '.tools',
+          'windows-validation',
+          '$cpu-0123abcd',
+          'native-tests',
+        ].join(r'\').length +
+        windowsFixtureBuildDepth;
+    expect(
+      windowsFixtureBuildDepth,
+      r'\windows_activation_native_test.dir\Release\windows_.01234567.tlog'
+              r'\windows_activation_native_test.lastbuildstate'
+          .length,
+    );
+    expect(deepest(70, 'x86_64'), lessThan(windowsMsbuildPathLimit));
+    expect(deepest(92, 'x86_64'), lessThan(windowsMsbuildPathLimit));
+    expect(deepest(93, 'x86_64'), windowsMsbuildPathLimit);
+    expect(deepest(93, 'arm64'), lessThan(windowsMsbuildPathLimit));
+    expect(deepest(95, 'arm64'), greaterThan(windowsMsbuildPathLimit));
+  });
+  // A limit of 10 puts the fixtures' build paths past MSBuild's limit.
+  test('native fixtures whose build paths reach the MSBuild limit build '
+      'through a free drive letter and remove it afterwards', () async {
+    final tools = FixtureTools(root: root);
+    final output = await validateWindows(
+      tools: tools,
+      host: host(),
+      releaseCheckoutLimit: 4096,
+      msbuildPathLimit: 10,
+      driveLetters: () => {'C', 'Z'},
+    );
+    expect(tools.drivesAtNativeTests, {'Y:': checkout()});
+    expect(
+      tools.nativeTestsOutput,
+      'Y:\\${p.relative(output.path, from: checkout())}/native-tests',
+    );
+    expect(substs(tools), [
+      ['subst', 'Y:', checkout()],
+      ['subst', 'Y:', '/D'],
+    ]);
+    expect(tools.drives, isEmpty);
+    // The Release build, within its own limit, ran in place.
+    expect(tools.buildDirectory, '${root.path}/apps/bloat');
+    expect(tools.drivesAtBuild, isEmpty);
+    final value = await report();
+    expect(value['status'], 'passed');
+    // The fixtures built through the drive are found at the real path.
+    expect(value['native_fixtures_executed'], isTrue);
+    expect(value['native_fixtures'], hasLength(windowsFixtures.length));
+    expect(value['native_tests_drive'], 'Y:');
+    expect(value.containsKey('release_build_drive'), isFalse);
+  });
+  test('a failed drive-letter fixture build still removes the drive', () async {
+    final tools = FixtureTools(root: root)..failStage = 'native-tests';
+    await expectLater(
+      validateWindows(
+        tools: tools,
+        host: host(),
+        releaseCheckoutLimit: 4096,
+        msbuildPathLimit: 10,
+        driveLetters: () => {'C'},
+      ),
+      throwsA(
+        isA<ToolFailure>().having(
+          (error) => error.message,
+          'message',
+          contains('Simulated process failure.'),
+        ),
+      ),
+    );
+    expect(tools.drivesAtNativeTests, {'Z:': checkout()});
+    expect(substs(tools).last, ['subst', 'Z:', '/D']);
+    expect(tools.drives, isEmpty);
+    final value = await report();
+    expect((value['checks'] as Map)['native-tests']['status'], 'failed');
+    expect(value['native_fixtures_executed'], isFalse);
+    expect((value['checks'] as Map).containsKey('release-build'), isFalse);
+  });
+  test('a fixture build drive that cannot be removed is named with the '
+      'command to remove it', () async {
+    final tools = FixtureTools(root: root)..failUnmap = true;
+    await expectLater(
+      validateWindows(
+        tools: tools,
+        host: host(),
+        releaseCheckoutLimit: 4096,
+        msbuildPathLimit: 10,
+        driveLetters: () => {'C'},
+      ),
+      throwsA(
+        isA<ToolFailure>().having(
+          (error) => error.message,
+          'message',
+          contains(
+            'after the native fixture build. Remove it with: subst Z: /D',
+          ),
+        ),
+      ),
+    );
+    final value = await report();
+    expect((value['checks'] as Map)['native-tests']['status'], 'failed');
+    expect(value['native_fixtures_executed'], isFalse);
+  });
+  test('without a free drive letter, fixture build paths past the MSBuild '
+      'limit fail the stage before building', () async {
+    final tools = FixtureTools(root: root);
+    await expectLater(
+      validateWindows(
+        tools: tools,
+        host: host(),
+        releaseCheckoutLimit: 4096,
+        msbuildPathLimit: 10,
+        driveLetters: () => {
+          for (var code = 0x41; code <= 0x5a; code++) String.fromCharCode(code),
+        },
+      ),
+      throwsA(
+        isA<ToolFailure>().having(
+          (error) => error.message,
+          'message',
+          allOf(
+            contains('a path of 10 characters or more'),
+            contains('Free a drive letter'),
+            contains(r'C:\src\bloat'),
+          ),
+        ),
+      ),
+    );
+    expect(substs(tools), isEmpty);
+    expect(tools.nativeTestsOutput, isNull);
+    final value = await report();
+    expect((value['checks'] as Map)['native-tests']['status'], 'failed');
+    expect(value['native_fixtures_executed'], isFalse);
   });
   for (final failure in [
     'installer-tests',
@@ -495,7 +677,12 @@ void main() {
     test('$failure failure leaves an incomplete acceptance report', () async {
       final tools = FixtureTools(root: root)..failStage = failure;
       await expectLater(
-        validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
+        validateWindows(
+          releaseCheckoutLimit: 4096,
+          msbuildPathLimit: 4096,
+          tools: tools,
+          host: host(),
+        ),
         throwsA(isA<ToolFailure>()),
       );
       final value = await report();
@@ -512,6 +699,7 @@ void main() {
     final tools = FixtureTools(root: root);
     await validateWindows(
       releaseCheckoutLimit: 4096,
+      msbuildPathLimit: 4096,
       tools: tools,
       host: host(),
     );
@@ -530,7 +718,12 @@ void main() {
         ..corruptArchive = fault == 'corrupt archive'
         ..corruptSetup = fault == 'corrupt setup';
       await expectLater(
-        validateWindows(releaseCheckoutLimit: 4096, tools: tools, host: host()),
+        validateWindows(
+          releaseCheckoutLimit: 4096,
+          msbuildPathLimit: 4096,
+          tools: tools,
+          host: host(),
+        ),
         throwsA(isA<ToolFailure>()),
       );
       final value = await report();
