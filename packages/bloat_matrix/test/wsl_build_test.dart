@@ -16,7 +16,12 @@ void main() {
   });
   tearDown(() async => root.delete(recursive: true));
 
-  for (final target in ['x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc']) {
+  for (final (target, library) in [
+    ('x86_64-pc-windows-msvc', 'bloat_core.dll'),
+    ('aarch64-pc-windows-msvc', 'bloat_core.dll'),
+    ('aarch64-linux-android', 'libbloat_core.so'),
+    ('x86_64-linux-android', 'libbloat_core.so'),
+  ]) {
     test('$target passes paths and distribution as data', () async {
       final result = await buildWithWsl(
         source: source,
@@ -35,6 +40,7 @@ void main() {
             output.path,
             target,
             'rebuild',
+            library,
           ]);
           await output.writeAsBytes([77, 90, 0, 255]);
           return 0;
@@ -45,7 +51,7 @@ void main() {
   }
 
   test(
-    'invalid configuration and non-Windows targets never start WSL',
+    'invalid configuration and unsupported targets never start WSL',
     () async {
       for (final distribution in ['', ' ', 'bad\u0000name', 42]) {
         await expectLater(
@@ -60,16 +66,22 @@ void main() {
           throwsA(isA<NativeBuildFailure>()),
         );
       }
-      await expectLater(
-        buildWithWsl(
-          source: source,
-          target: 'aarch64-apple-darwin',
-          destination: output,
-          rebuild: false,
-          runCommand: (_, _) async => fail('unexpected process'),
-        ),
-        throwsA(isA<NativeBuildFailure>()),
-      );
+      for (final target in [
+        'aarch64-apple-darwin',
+        'x86_64-unknown-linux-gnu',
+        'armv7-linux-androideabi',
+      ]) {
+        await expectLater(
+          buildWithWsl(
+            source: source,
+            target: target,
+            destination: output,
+            rebuild: false,
+            runCommand: (_, _) async => fail('unexpected process'),
+          ),
+          throwsA(isA<NativeBuildFailure>()),
+        );
+      }
     },
   );
 
@@ -113,6 +125,8 @@ void main() {
       final argumentsLog = File('${root.path}/nix-args');
       await File('${store.path}/bloat_core.dll')
           .writeAsBytes([0, 10, 13, 127, 128, 255]);
+      await File('${store.path}/libbloat_core.so')
+          .writeAsBytes([127, 69, 76, 70, 2]);
       await File('${source.path}/flake.lock').writeAsString('locked');
       await File('${source.path}/executable').writeAsString('fixture');
       await File('${source.path}/.bloat-executables')
@@ -172,6 +186,19 @@ printf '%s\n' "$BLOAT_STORE"
       expect(args.where((a) => a == 'builders'), hasLength(2));
       expect(args, contains('--rebuild'));
       expect(await temporary.list().isEmpty, isTrue);
+      final android = File('${root.path}/android/libbloat_core.so');
+      await buildWithWsl(
+        source: source,
+        target: 'aarch64-linux-android',
+        destination: android,
+        rebuild: false,
+        runCommand: (_, args) => run(false, args),
+      );
+      expect(await android.readAsBytes(), [127, 69, 76, 70, 2]);
+      expect(
+        await argumentsLog.readAsLines(),
+        contains('path:.#aarch64-linux-android'),
+      );
       final rejected = File('${root.path}/rejected/bloat_core.dll');
       await expectLater(
         buildWithWsl(

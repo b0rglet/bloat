@@ -64,6 +64,8 @@ bloat_targets=(
   aarch64-unknown-linux-gnu
   x86_64-pc-windows-msvc
   aarch64-pc-windows-msvc
+  aarch64-linux-android
+  x86_64-linux-android
 )
 dart tool/update_native_lock.dart "${bloat_targets[@]}"
 for bloat_target in "${bloat_targets[@]}"; do
@@ -94,11 +96,23 @@ reference hashes. Windows x86_64 and ARM64 similarly use separate MSVC targets
 and DLL hashes. Neither architecture can reuse the other's library. Targets
 without a reference hash fail before compilation.
 
+Android ARM64 and x86_64 map to `aarch64-linux-android` and
+`x86_64-linux-android` `.so` hashes. dnix links them with its pinned NDK at the
+API level in `floors.android` of `dnix.json`, and the hook refuses an
+application whose `minSdkVersion` is lower. 32-bit Android ABIs are not
+targets, because the C ABI is 64-bit only. dnix builds Android on x86_64 Linux,
+WSL2 and Apple Silicon macOS, but not on ARM64 Linux, which has no NDK. The
+NDK's build accepts Google's Android SDK license inside dnix's Nix
+configuration. Android builds on Apple Silicon follow dnix's documentation
+and have not been run for Bloat.
+
 The custom Windows hook adapts dnix's source handoff and retains mandatory hash
-checks. It snapshots tracked native working files, preserving Git executable
-modes and source bytes, then builds from Linux storage inside WSL. The snapshot
-excludes `.git`, application files and build products, so Windows worktree
-pointers cannot escape into Linux. Native symlinks are rejected until explicit
+checks. Through WSL it builds the Windows and Android targets; Linux and Apple
+targets are built on their own hosts. It snapshots tracked native working
+files, preserving Git executable modes and source bytes, then builds from
+Linux storage inside WSL. The snapshot excludes `.git`, application files and
+build products, so Windows worktree pointers cannot escape into Linux. Native
+symlinks are rejected until explicit
 snapshot handling exists. A fresh output is atomically copied back, verified
 and placed in an architecture-specific cache. Remote builders and flake lock
 updates are disabled. `wsl_distribution` is an optional package hook setting;

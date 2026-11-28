@@ -32,8 +32,31 @@ String nativeTarget(String os, String arch, {String? iosSdk}) => switch ((
   ('linux', 'arm64') => 'aarch64-unknown-linux-gnu',
   ('windows', 'x64') => 'x86_64-pc-windows-msvc',
   ('windows', 'arm64') => 'aarch64-pc-windows-msvc',
+  // The C ABI is 64-bit only, so 32-bit Android ABIs stay unsupported.
+  ('android', 'arm64') => 'aarch64-linux-android',
+  ('android', 'x64') => 'x86_64-linux-android',
   _ => throw NativeBuildFailure('Unsupported native target: $os/$arch.'),
 };
+
+/// Android libraries link against the NDK at dnix.json's `floors.android` API
+/// level. An application with a lower minSdkVersion could load one on a device
+/// that lacks a symbol it uses, so such a build is refused.
+void requireAndroidApi(Directory root, int api) {
+  final floors = readNativeJson(File('${root.path}/dnix.json'))['floors'];
+  final floor = floors is Map ? floors['android'] : null;
+  if (floor is! int) {
+    throw const NativeBuildFailure(
+      'dnix.json must set floors.android for Android targets.',
+    );
+  }
+  if (api < floor) {
+    throw NativeBuildFailure(
+      'Bloat native libraries support Android API $floor and later; this '
+      "build targets API $api. Raise the application's minSdkVersion.",
+    );
+  }
+}
+
 String libraryName(String target) => target.contains('apple')
     ? 'libbloat_core.dylib'
     : target.contains('windows')

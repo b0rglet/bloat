@@ -4,8 +4,8 @@ A proposal for adding an Android client, written on 2026-11-27 on branch
 `slop/android-support` (cut from the review branch at `3046ed1`). Nothing in
 it is implemented yet. Facts were checked against that tree, the pinned dnix
 source and the Windows build host; anything not checked is marked
-**unverified**. The owner accepted every recommended decision at the end on
-2026-11-27.
+**unverified**. The owner accepted the first eight recommended decisions at
+the end on 2026-11-27.
 
 ## Goal
 
@@ -60,7 +60,12 @@ merge that rebuilt every native target ([iOS guide](ios.md),
   a JNI environment and application context, and its Kotlin component must be
   on the Gradle classpath, or certificate checks fail at runtime. This is the
   largest native risk and needs a small Android-only entry point next to the
-  manual C ABI.
+  manual C ABI. Its initialisation functions (`init_with_env` and others in
+  `rustls-platform-verifier` 0.7.1) take a JNI environment and an Android
+  `Context`, so Kotlin has to call into the library once at startup. The
+  Kotlin component itself is published only as a prebuilt AAR on a GitHub
+  `maven-archive` branch; the `rustls-platform-verifier-android` crate carries
+  its version but no source. Decision 9 below vendors that source.
 - **Hard-coded Apple and desktop names.** The pusher payload is APNs-shaped
   and named "Bloat for iOS"
   ([`notifications.rs:449-456`](../packages/bloat_matrix/rust/src/api/notifications.rs));
@@ -146,12 +151,14 @@ physical device is connected.
    `native_build_test.dart`.
 3. Generalise `wsl_build.dart` so the Windows host can build and verify the
    Android triples.
-4. Add the Android TLS initialisation entry point and make the pusher payload
-   and device names platform-aware. The initialisation and the verifier's
-   Kotlin component belong to `bloat_matrix`, so the app still never touches
-   the library directly; validate it like any other ABI change. These are
-   shared Rust changes, so every existing lock entry has to be rebuilt on its
-   own host.
+4. Add the Android TLS initialisation entry point. The initialisation and the
+   verifier's Kotlin component belong to `bloat_matrix`, so the app still
+   never touches the library directly; validate it like any other ABI change.
+   Kept in its own Android-only module, appended so no existing source line
+   moves, it is expected to leave the other targets' bytes unchanged, but each
+   host still has to rebuild and compare its entries. The platform-aware
+   pusher payload and device names change every target's library, so they
+   move to phase 4, where push changes shared Rust anyway.
 5. Build the Android entries with `update_native_lock.dart`, verify them
    independently on a second host (Linux, WSL or an Apple Silicon Mac),
    regenerate the licence files, and update
@@ -159,6 +166,28 @@ physical device is connected.
 
 Done when a debug APK for the emulator loads the verified library and passes
 the ABI check in the transport constructor.
+
+Status on 2026-11-27 (Windows 11 x86_64 host, WSL2 `bloat_nix`): steps 1, 2,
+3 and 5 are done; step 4 is next, and the APK waits for phase 2.
+- Both Android libraries were built from source and rebuilt from scratch
+  with matching bytes. The first build took about 61 minutes including the
+  toolchain downloads; the rebuilds took 31 minutes (arm64) and 20 minutes
+  (x86_64).
+- Both align every load segment to 16 KB, need only `libc`, `libm` and
+  `libdl`, and carry no debug sections. They keep their symbol tables, so
+  they are about 117 MB (arm64) and 122 MB (x86_64) uncompressed; Gradle
+  must not strip them after the hash check, or the packaging audit has to
+  check the stripped bytes. They have no `DT_SONAME`; whether Android's
+  loader warns about that when Kotlin loads the library by name is
+  **unverified**.
+- The licence generator now skips build-script dependencies that only the
+  generating host needs (on Windows, `winapi-util` under `jni`), and four
+  Android-only crates without a license file use the repository's pinned
+  Apache-2.0 text.
+- The base commit `3046ed1` changed vendored Rust without updating
+  `dnix.lock`. The Windows x64 entry was rebuilt for this source; the Apple,
+  Linux and Windows ARM64 entries still match the source before it and need
+  their own hosts.
 
 ### Phase 2: Android project and touch form factor
 
@@ -199,7 +228,10 @@ implementation and tests.
 None in the first release, as in iOS's default build: the app catches up
 when opened. Then UnifiedPush behind the existing
 `dev.slopbot.bloat/mobile_push` channel, with local notification display and
-the Android 13 notification permission.
+the Android 13 notification permission. The pusher payload (APNs-shaped today)
+and the device names ("Bloat desktop", "Bloat for iOS") become platform-aware
+in the same shared Rust change, followed by a rebuild of every lock entry on
+its host.
 
 ### Phase 5: validation, packaging and documentation
 
@@ -218,8 +250,9 @@ the Android 13 notification permission.
 
 ## Decisions
 
-The owner accepted each of these recommendations on 2026-11-27. The reasons
-and the alternatives that were turned down are kept for later review.
+The owner accepted recommendations 1 to 8 on 2026-11-27, and decision 9,
+which came up during phase 1, the same day. The reasons and the alternatives
+that were turned down are kept for later review.
 
 1. **CPU types:** `arm64-v8a` for devices and `x86_64` for the emulator, no
    32-bit. The ABI is 64-bit only, and supporting 32-bit would mean ABI work
@@ -246,6 +279,14 @@ and the alternatives that were turned down are kept for later review.
    bundle and its own signing setup.
 8. **Look:** the same Cupertino/Glass look as on other platforms, per
    AGENTS.md, rather than an Android-specific design.
+9. **TLS verifier's Kotlin component:** its source is vendored unchanged, as a
+   squashed git subtree of the upstream module at the commit both locked
+   crates were published from, and built with Gradle, so everything shipped
+   is built from reviewed source. Turned down: the upstream prebuilt AAR pinned
+   by Gradle dependency verification (a prebuilt binary), and bundled Mozilla
+   roots on Android instead of the system trust store (no JNI, but it ignores
+   user-installed certificate authorities and Android trust updates, and
+   changes shared Rust dependencies).
 
 ## Not covered by this plan
 

@@ -265,5 +265,37 @@
       "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/c6e77d27c605cb3cea1a933fa7d68632aeb7865e/AUTHORS",
       "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
     }
+  ],
+  "jni@0.22.4": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "provenance": "The crate manifest declares MIT OR Apache-2.0 and its crates.io archive contains no license file. Bloat uses it under Apache-2.0, whose text this is."
+    }
+  ],
+  "jni-macros@0.22.4": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "provenance": "The crate manifest declares MIT OR Apache-2.0 and its crates.io archive contains no license file. Bloat uses it under Apache-2.0, whose text this is."
+    }
+  ],
+  "jni-sys-macros@0.4.1": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "provenance": "The crate manifest declares MIT OR Apache-2.0 and its crates.io archive contains no license file. Bloat uses it under Apache-2.0, whose text this is."
+    }
+  ],
+  "rustls-platform-verifier-android@0.2.0": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "provenance": "The crate manifest declares MIT OR Apache-2.0 and its crates.io archive contains no license file. Bloat uses it under Apache-2.0, whose text this is."
+    }
   ]
 }
