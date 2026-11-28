@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
+
 import 'windows_job.dart' show WindowsJobProcess;
 
 final class ProcessInterrupted implements Exception {
@@ -164,8 +166,49 @@ final class _ProcessRow {
       started == other.started;
 }
 
+final _access = DynamicLibrary.process()
+    .lookupFunction<
+      Int32 Function(Pointer<Utf8>, Int32),
+      int Function(Pointer<Utf8>, int)
+    >('access');
+
+bool _executableFile(String path) {
+  if (FileSystemEntity.typeSync(path) != FileSystemEntityType.file) {
+    return false;
+  }
+  final native = path.toNativeUtf8();
+  try {
+    return _access(native, 1 /* X_OK */) == 0;
+  } finally {
+    malloc.free(native);
+  }
+}
+
+const _psFallbacks = ['/bin/ps', '/usr/bin/ps'];
+
+/// Finds ps as a shell would: the first executable file named ps in each PATH
+/// entry, in order, then [fallbacks]. Hosts such as NixOS keep it elsewhere
+/// (/run/current-system/sw/bin). Relative entries are skipped; they would
+/// resolve against whichever directory a tool happens to run in.
+String findPs({String? path, List<String> fallbacks = _psFallbacks}) {
+  final entries = (path ?? Platform.environment['PATH'] ?? '').split(':');
+  for (final candidate in [
+    for (final entry in entries)
+      if (entry.startsWith('/')) '$entry/ps',
+    ...fallbacks,
+  ]) {
+    if (_executableFile(candidate)) return candidate;
+  }
+  throw StateError(
+    'Could not find ps in PATH${[for (final path in fallbacks) ' or at $path'].join()}; '
+    'local tools need it to stop the processes they start.',
+  );
+}
+
+String? _ps;
+
 Future<Map<int, _ProcessRow>> _processTable() async {
-  final executable = await File('/bin/ps').exists() ? '/bin/ps' : '/usr/bin/ps';
+  final executable = _ps ??= findPs();
   final process = await Process.start(executable, [
     '-axo',
     'pid=,ppid=,pgid=,stat=,lstart=',
@@ -525,9 +568,10 @@ final class ManagedProcess {
       if (await remaining(includeLeader: false)) {
         throw StateError('Owned local processes did not finish termination.');
       }
-      if (inspectionFailure != null) {
+      if (inspectionFailure case final failure?) {
+        // A StateError explains itself, for example a missing ps.
         throw StateError(
-          'Could not verify the complete local process cleanup (${inspectionFailure.runtimeType}).',
+          'Could not verify the complete local process cleanup (${failure is StateError ? failure.message : failure.runtimeType}).',
         );
       }
     } finally {

@@ -318,9 +318,11 @@ Run app-level Secret Service checks with
 [`linux_private_session.dart`](../tool/linux_private_session.dart). It runs a
 command on a private session bus with a disposable gnome-keyring (unlocked, or
 locked with `--locked`) and temporary `XDG_DATA_HOME`/`XDG_RUNTIME_DIR`, so it
-never reaches the user's keyring or app data. The bus has no service
-directories; `--prompter` allows activating only the desktop's keyring
-prompter. The display stays reachable.
+never reaches the user's keyring or app data. `--locked` fails before running
+the command unless the Secret Service `Lock` call locked the login collection
+without asking for a prompt and the collection's `Locked` property then reads
+true. The bus has no service directories; `--prompter` allows activating only
+the desktop's keyring prompter. The display stays reachable.
 
 ```sh
 cd apps/bloat
@@ -331,8 +333,13 @@ BLOAT_LOCKED_KEYRING=1 dart ../../tool/linux_private_session.dart --locked --pro
 ```
 
 The second command leaves a real unlock prompt unanswered and requires other
-desktop calls to complete meanwhile. With the earlier synchronous storage
-plugin, the GTK main loop waited for the prompt and the test never finished.
+desktop calls to complete meanwhile. It also requires the vault read to still
+be waiting 5 s after those calls return: on an unlocked collection the read
+returns at once, and without `--prompter` no prompt can be shown and the read
+fails, so either case fails the test instead of passing without a pending
+prompt. With
+the earlier synchronous storage plugin, the GTK main loop waited for the prompt
+and the test never finished.
 
 `bash tool/test_matrix.sh desktop` runs the real application against a
 disposable Tuwunel server and trusted peer clients in the same kind of private

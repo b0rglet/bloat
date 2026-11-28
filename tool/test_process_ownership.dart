@@ -7,6 +7,7 @@ import 'package:test/test.dart';
 
 import 'lib/build_tools.dart';
 import 'lib/desktop_acceptance.dart' show OwnedProcess;
+import 'lib/managed_process.dart' show findPs;
 import 'lib/tool_runtime.dart';
 
 final _kill = DynamicLibrary.process()
@@ -27,12 +28,7 @@ Future<void> _until(bool Function() ready) async {
 }
 
 Future<bool> _running(int process) async {
-  final status = await Process.run('/bin/ps', [
-    '-p',
-    '$process',
-    '-o',
-    'stat=',
-  ]);
+  final status = await Process.run(findPs(), ['-p', '$process', '-o', 'stat=']);
   final value = (status.stdout as String).trim();
   return value.isNotEmpty && !value.startsWith('Z');
 }
@@ -352,5 +348,98 @@ void main() {
         'stdout': true,
       });
     }, skip: !Platform.isMacOS);
+  }, skip: Platform.isWindows);
+
+  group('ps lookup', () {
+    late Directory root, bin;
+    late File marker;
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('bloat-ps-lookup-');
+      addTearDown(() => root.delete(recursive: true));
+      bin = await Directory('${root.path}/bin').create();
+      marker = File('${root.path}/ps-calls');
+      // A PATH-only ps that records each inspection, as on NixOS.
+      final wrapper = File('${bin.path}/ps');
+      await wrapper.writeAsString(
+        '#!/bin/sh\n'
+        'printf "%s\\n" "\$*" >> ${_quote(marker.path)}\n'
+        'exec ${_quote(findPs())} "\$@"\n',
+      );
+      expect((await Process.run('chmod', ['755', wrapper.path])).exitCode, 0);
+    });
+
+    test('takes the first executable ps in PATH order', () async {
+      final plain = await Directory('${root.path}/plain').create();
+      await File('${plain.path}/ps').writeAsString('not executable');
+      final nested = await Directory('${root.path}/nested/ps')
+          .create(recursive: true);
+      final missing = '${root.path}/missing/ps';
+      expect(
+        findPs(
+          // The relative entry resolves to bin from any directory.
+          path:
+              '${'../' * 64}${bin.path.substring(1)}:${root.path}/none:'
+              '${plain.path}:'
+              '${nested.parent.path}:${bin.path}:/bin:/usr/bin',
+          fallbacks: [missing],
+        ),
+        '${bin.path}/ps',
+      );
+      expect(findPs(path: bin.path, fallbacks: const []), '${bin.path}/ps');
+      expect(
+        () => findPs(path: '${plain.path}:relative', fallbacks: [missing]),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('Could not find ps'), contains(missing)),
+          ),
+        ),
+      );
+    });
+
+    test('stops a live process group with ps found only on PATH', () async {
+      final script = File('${root.path}/stop.dart');
+      await script.writeAsString('''
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import ${jsonEncode(File('${repoRoot.path}/tool/lib/managed_process.dart').uri.toString())};
+Future<void> main() async {
+  final owned = await ManagedProcess.start(
+    ['/bin/sh', '-c', r'echo \$\$; exec sleep 30'],
+    directory: ${jsonEncode(root.path)},
+    groupWrapper: ${jsonEncode('${repoRoot.path}/tool/lib/process_group.dart')},
+  );
+  final lines = owned.process.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter());
+  final leaf = await lines.first;
+  unawaited(owned.process.stderr.drain<void>());
+  stdout.writeln('leaf \$leaf');
+  await owned.stop();
+  stdout.writeln('stopped');
+}
+''');
+      final path = Platform.environment['PATH'] ?? '';
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        [
+          '--packages=${repoRoot.path}/.dart_tool/package_config.json',
+          script.path,
+        ],
+        environment: {'PATH': '${bin.path}:$path'},
+      ).timeout(const Duration(seconds: 60));
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final output = const LineSplitter().convert(result.stdout as String);
+      expect(output.last, 'stopped', reason: '${result.stderr}');
+      final leaf = int.parse(output.first.substring('leaf '.length));
+      expect(await _running(leaf), isFalse);
+      expect(
+        await marker.exists() ? await marker.readAsLines() : <String>[],
+        isNotEmpty,
+        reason: 'Cleanup must inspect the group with the PATH ps.',
+      );
+    });
   }, skip: Platform.isWindows);
 }

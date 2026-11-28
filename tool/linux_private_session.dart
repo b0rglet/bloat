@@ -89,6 +89,24 @@ Future<void> main(List<String> arguments) => toolMain(() async {
   );
 });
 
+const _login = '/org/freedesktop/secrets/collection/login';
+
+/// Whether gdbus replies show [collection] locked: Secret Service Lock listed
+/// exactly that collection and returned no prompt ("/"), and the collection's
+/// Locked property now reads true.
+bool secretCollectionLocked(
+  String collection, {
+  required String lockReply,
+  required String lockedProperty,
+}) {
+  final reply = RegExp(r"^\((?:@ao )?\[(.*)\], objectpath '([^']*)'\)$")
+      .firstMatch(lockReply.trim());
+  return reply != null &&
+      reply[1] == "objectpath '$collection'" &&
+      reply[2] == '/' &&
+      lockedProperty.trim() == '(<true>,)';
+}
+
 Future<void> withPrivateLinuxSession(
   Future<void> Function(Map<String, String>) run, {
   bool keyring = true,
@@ -228,21 +246,7 @@ ${prompter || extraServices.isNotEmpty ? '  <servicedir>${services.path}</servic
         daemon.process.stdin.add(utf8.encode(secureHex(24)));
         await daemon.process.stdin.close();
         await _waitForKeyring(address, data, daemon);
-        if (locked) {
-          await capture([
-            'gdbus',
-            'call',
-            '--address',
-            address,
-            '--dest',
-            'org.freedesktop.secrets',
-            '--object-path',
-            '/org/freedesktop/secrets',
-            '--method',
-            'org.freedesktop.Secret.Service.Lock',
-            '[objectpath "/org/freedesktop/secrets/collection/login"]',
-          ]);
-        }
+        if (locked) await _lock(address);
       }
       if (keyring) {
         environment['GNOME_KEYRING_CONTROL'] = '${runtime.path}/keyring';
@@ -336,6 +340,45 @@ ${prompter || extraServices.isNotEmpty ? '  <servicedir>${services.path}</servic
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     throw ToolFailure('The private $name daemon did not become ready.');
+  }
+
+  // A lock that needed a prompt, or locked nothing, would leave the
+  // collection open and a locked-keyring test would pass vacuously.
+  static Future<void> _lock(String address) async {
+    List<String> call(String path, String method, List<String> arguments) => [
+      'gdbus',
+      'call',
+      '--address',
+      address,
+      '--dest',
+      'org.freedesktop.secrets',
+      '--object-path',
+      path,
+      '--method',
+      method,
+      ...arguments,
+    ];
+    final reply = await capture(
+      call('/org/freedesktop/secrets', 'org.freedesktop.Secret.Service.Lock', [
+        '[objectpath "$_login"]',
+      ]),
+    );
+    final property = await capture(
+      call(_login, 'org.freedesktop.DBus.Properties.Get', [
+        'org.freedesktop.Secret.Collection',
+        'Locked',
+      ]),
+    );
+    if (!secretCollectionLocked(
+      _login,
+      lockReply: reply,
+      lockedProperty: property,
+    )) {
+      throw ToolFailure(
+        'The disposable login keyring did not lock (Lock: $reply; Locked: '
+        '$property).',
+      );
+    }
   }
 
   static Future<void> _waitForKeyring(
