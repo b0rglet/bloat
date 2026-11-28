@@ -22,46 +22,6 @@
       "license_sha256": "89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9",
       "files": [
         {
-          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
-          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
-          "sha256": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313"
-        },
-        {
-          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png",
-          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png",
-          "sha256": "15591f03f31313af6fd644ed0512106cc04365130b8b73244f1cfa6dddfb4400"
-        },
-        {
-          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png",
-          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png",
-          "sha256": "cc6928b5adfc00dbf526192e2705dd9af641cdf20ab4c6c7ca7cd4936dca59f0"
-        },
-        {
-          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png",
-          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png",
-          "sha256": "416efd77cde932d42ef34168da24dd428a495b1f4f34bbbd125a18d2add186a2"
-        },
-        {
-          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png",
-          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png",
-          "sha256": "ae8c4458e41f1e28b1e851ed87d3268d4a0351ceea427fa2a84cc94ddfb6d4c5"
-        },
-        {
-          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png",
-          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png",
-          "sha256": "0a91c6c1bf242e54ee179e34629e9ef3e8a6d286c0fce01e302280a8be9277e6"
-        },
-        {
-          "path": "apps/bloat/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png",
-          "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png",
-          "sha256": "6ad229623498e5f1277800db3ab7cb11faf85eb2569e1213f7d8e55003c07b42"
-        },
-        {
-          "path": "apps/bloat/windows/runner/resources/app_icon.ico",
-          "upstream_path": "templates/app/windows.tmpl/runner/resources/app_icon.ico",
-          "sha256": "c098d3fc85cacff98b8e69811b48e9f0d852fcee278132d794411d978869cbf8"
-        },
-        {
           "path": "packages/glass/example/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
           "upstream_path": "templates/app/macos.tmpl/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
           "sha256": "6232e5815af17e25e0268b2fec7aea9e068cc92ec709e9605c2b31df4ff2a313"
