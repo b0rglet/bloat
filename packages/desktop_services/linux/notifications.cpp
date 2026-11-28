@@ -6,12 +6,13 @@
 #include <stdexcept>
 #include <utility>
 
+#include "desktop_codec.h"
+
 namespace desktop_services {
 namespace {
 constexpr const char* kName = "org.freedesktop.Notifications";
 constexpr const char* kPath = "/org/freedesktop/Notifications";
 constexpr int kCallTimeoutMs = 2000;
-constexpr std::size_t kTextLimit = 8192;
 constexpr std::size_t kFieldLimit = 4096;
 constexpr std::size_t kScopeLimit = 4096;
 constexpr std::size_t kTargetLimit = 1000;
@@ -457,10 +458,14 @@ struct LinuxNotifications::State : std::enable_shared_from_this<State> {
     if (disposed) { reply(LinuxNotificationError::kNotReady, false); return; }
     if (!ValidText(post.identifier) || !ValidText(post.scope) || !ValidText(post.target) ||
         !ValidText(post.marker) || !ValidText(post.visibility_target, kFieldLimit, true) ||
-        !ValidText(title, kTextLimit, true) || !ValidText(body, kTextLimit, true)) {
+        !ValidText(title, kInputLimit, true) || !ValidText(body, kInputLimit, true)) {
       reply(LinuxNotificationError::kInvalidInput, false);
       return;
     }
+    // One long room or display name must not stop every notification from
+    // that room or sender. Escaping, if any, applies to the shortened text.
+    title = ClipUtf8(title, kTextLimit);
+    body = ClipUtf8(body, kTextLimit);
     if (pending.size() + delivered.size() + closing.size() >= kPhysicalLimit) {
       reply(LinuxNotificationError::kNotReady, false);
       return;

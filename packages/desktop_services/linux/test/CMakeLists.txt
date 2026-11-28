@@ -8,9 +8,12 @@ pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1>=0.18.6)
 set(DESKTOP_SERVICES_STORE_SOURCES ../secret_store.cpp ../../windows/protected_store.cpp
   ../../windows/desktop_codec.cpp ../../windows/startup_router.cpp)
-add_executable(linux_notifications_test notifications_test.cpp ../notifications.cpp ../../common/notification_gate.cpp)
+# Notification text is shortened with the UTF-8 helper shared with Windows.
+add_executable(linux_notifications_test notifications_test.cpp ../notifications.cpp ../../common/notification_gate.cpp
+  ../../windows/desktop_codec.cpp ../../windows/protected_store.cpp ../../windows/startup_router.cpp)
 target_compile_features(linux_notifications_test PRIVATE cxx_std_20)
 target_compile_options(linux_notifications_test PRIVATE -Wall -Wextra -Werror -pedantic)
+target_include_directories(linux_notifications_test PRIVATE ../../windows)
 target_link_libraries(linux_notifications_test PRIVATE PkgConfig::GIO)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # A recording notification server that a private bus starts on demand; the

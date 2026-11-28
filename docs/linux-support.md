@@ -38,7 +38,10 @@ asks the bus to start it (`StartServiceByName`, bounded like other calls) and
 continues with the new daemon. After a failed start, a later request can retry
 once a one-second cooldown expires. An owner change clears the cooldown immediately. It handles daemon replacement, delayed replies, failed
 withdrawal/retry, account revocation, replacement cards and per-conversation focus
-suppression. Text is escaped when the server accepts markup. A card that may
+suppression. A title or body over 8192 UTF-8 bytes, such as a long room or
+display name, is shortened at a character boundary with an ellipsis rather than
+refused; one over 1 MiB is invalid input. Text is escaped when the server
+accepts markup. A card that may
 play a sound names `message-new-instant` from the sound theme
 (`sound-name`), which GNOME Shell requires before it plays anything; other
 cards set `suppress-sound`. Opaque routing
@@ -94,7 +97,9 @@ desktop settings are not offered for it.
 ## Files, clipboard and drops
 
 `desktop_services/linux/linux_files.*` implements the same file service as
-Windows. Requests run one at a time, in order; file I/O runs on GLib worker
+Windows. Dialogs, pastes and drops run one at a time, in order; source reads
+and export writes run one at a time in their own order, so a dialog left open
+does not pause an upload or a streamed save. File I/O runs on GLib worker
 threads and replies on the GTK thread.
 
 - **Attach** opens GTK's native file chooser (the desktop portal when GTK uses
@@ -105,7 +110,9 @@ threads and replies on the GTK thread.
   files may be open at once.
 - **Paste** takes files from `text/uri-list` or `x-special/gnome-copied-files`,
   then images: `image/png` as is, any other GdkPixbuf format converted to PNG
-  (`clipboard.png`). With neither, the composer pastes text as usual, and so it
+  (`clipboard.png`). Only these image entries are marked `clipboardImage`, so
+  the composer can tell copied image data from a copied file. With neither,
+  the composer pastes text as usual, and so it
   does for a URI list of only web links (`http`, `https`, `mailto`, `matrix`),
   as a browser's Copy Link offers. For those links, the composer prefers the offered
   text and otherwise inserts the URI list, one link per line. Scheme matching ignores case. Only local files can be attached: a file URI
@@ -126,7 +133,14 @@ threads and replies on the GTK thread.
   staging file behind. The original destination stays intact. Overwriting
   preserves the destination’s owner, group, permission bits and POSIX access
   ACL. If these cannot be preserved, the save fails. A file created after the
-  dialog is never replaced. Links and hard-linked destinations are refused.
+  dialog is never replaced: a new file is published with a no-replace rename
+  or a hard link, and on filesystems with neither (some FUSE and 9p mounts) by
+  reserving the name with an empty placeholder created with `O_EXCL` and
+  renaming the staged file over it. There, other programs can see the empty
+  placeholder until the rename, a crash in between can leave it behind, and a
+  file that another program puts in its place in the moment between the final
+  check and the rename would be replaced. Links and hard-linked destinations
+  are refused.
 
 Inline images use the same native save as other attachments.
 
@@ -270,16 +284,19 @@ It uses a private notification daemon and tests real GTK reveal on a fresh
 click, quiet duplicate/replayed actions and revoked-account rejection. It also
 pastes a link-only GTK clipboard through the channel: a request with
 `includeText` receives the links as text, and an ordinary paste receives no
-files. It fails
+files. A pasted PNG is marked `clipboardImage` and a copied file is not. It fails
 if no display is available; the ordinary headless suite does not claim this
 extra check.
 
 Likewise `linux_files_test --desktop` (for example
 `xvfb-run -a .../linux_files_test --desktop`, with `xdotool` installed) pastes
 real GTK clipboard files and images and performs a real X11 drag and drop onto
-a drop target. The headless `linux_files_test` covers selection sources,
-limits, atomic and streamed saves, ordering, disposal and drop destinations
-with scripted dialog selections.
+a drop target, and checks that only clipboard image data is marked as such.
+The headless `linux_files_test` covers selection sources, limits, atomic and
+streamed saves (including, through a test hook, a filesystem with neither
+no-replace renames nor hard links), ordering, reads and export writes while a
+dialog is left open, disposal and drop destinations with scripted dialog
+selections.
 
 The real application's GTK dialogs, clipboard and exports are exercised by
 [`linux_file_dialogs_test.dart`](../apps/bloat/integration_test/linux_file_dialogs_test.dart).
@@ -488,6 +505,8 @@ CPU, using disposable accounts and an isolated credential namespace:
   off, mute, daemon restart and sign-out while a post is pending.
 - Measure native close and Ctrl+Q, including a blocked UI and pending network
   work; verify no surviving Bloat process or hidden background helper.
+- Save new files and replacements to a FUSE or 9p mount without hard links or
+  rename flags.
 - Check second-launch activation, competing session buses and crash recovery.
 - Install the audited package on the intended desktop and check the launcher,
   icon, unread badge and browser sign-in from the installed entry.

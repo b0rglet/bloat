@@ -464,6 +464,62 @@ void TestStreamedSave() {
   assert(g_remove(Path("export.bin").c_str()) == 0);
 }
 
+// Where neither RENAME_NOREPLACE nor hard links exist, a new file is published
+// by reserving the destination with O_EXCL and renaming the staged file over
+// that placeholder; an entry created since the dialog is still never replaced.
+void TestLinklessSave() {
+  SimulateLinklessFilesystemForTesting(true);
+#ifdef __linux__
+  force_named = true;  // Unnamed O_TMPFILE files are published by linking.
+#endif
+  ScriptedChooser chooser;
+  LinuxFiles files(nullptr, nullptr, nullptr, chooser.Get());
+  const auto mask = umask(022);
+  Outcome saved;
+  assert(files.Save("fresh.txt", Of("fresh"), saved.Done()));
+  chooser.Answer(std::vector<std::string>{Path("fresh.txt")});
+  assert(saved.Wait().status == Status::kSucceeded);
+  // The staged file itself is published, not the 0600 placeholder.
+  assert(ReadFile(Path("fresh.txt")) == "fresh" && Mode(Path("fresh.txt")) == 0644);
+  assert(StagingFiles() == 0);
+
+  Outcome begun;
+  assert(files.BeginSave("streamed.bin", begun.Done()));
+  chooser.Answer(std::vector<std::string>{Path("streamed.bin")});
+  const auto transfer = begun.Wait().transfer;
+  assert(!transfer.empty());
+  Outcome written;
+  assert(files.UpdateSave(LinuxSaveOperation::kWrite, transfer, Of("streamed"), written.Done()));
+  assert(written.Wait().status == Status::kSucceeded);
+  Outcome committed;
+  assert(files.UpdateSave(LinuxSaveOperation::kCommit, transfer, {}, committed.Done()));
+  assert(committed.Wait().status == Status::kSucceeded);
+  assert(ReadFile(Path("streamed.bin")) == "streamed" && StagingFiles() == 0);
+
+  Outcome late;
+  assert(files.BeginSave("late.bin", late.Done()));
+  chooser.Answer(std::vector<std::string>{Path("late.bin")});
+  const auto handle = late.Wait().transfer;
+  WriteFile(Path("late.bin"), "keep", 0600);
+  Outcome refused;
+  assert(files.UpdateSave(LinuxSaveOperation::kCommit, handle, {}, refused.Done()));
+  assert(refused.Wait().error == "The completed file could not be saved at the selected destination.");
+  assert(ReadFile(Path("late.bin")) == "keep" && Mode(Path("late.bin")) == 0600 && StagingFiles() == 0);
+
+  // Replacing an existing file is unchanged.
+  Outcome replaced;
+  assert(files.Save("fresh.txt", Of("second"), replaced.Done()));
+  chooser.Answer(std::vector<std::string>{Path("fresh.txt")});
+  assert(replaced.Wait().status == Status::kSucceeded);
+  assert(ReadFile(Path("fresh.txt")) == "second" && StagingFiles() == 0);
+  umask(mask);
+#ifdef __linux__
+  force_named = false;
+#endif
+  SimulateLinklessFilesystemForTesting(false);
+  for (const auto* name : {"fresh.txt", "streamed.bin", "late.bin"}) assert(g_remove(Path(name).c_str()) == 0);
+}
+
 #ifdef __linux__
 // The child of the test above: begin an export, write part of it, then exit
 // the way an approved quit does.
@@ -561,6 +617,48 @@ void TestOrderingAndDisposal() {
   assert(g_remove(Path("a.txt").c_str()) == 0);
 }
 
+// A file dialog left open holds the interactive lane; source reads and export
+// updates in flight keep going meanwhile, and other dialogs still wait.
+void TestTransfersDuringDialog() {
+  ScriptedChooser chooser;
+  LinuxFiles files(nullptr, nullptr, nullptr, chooser.Get());
+  WriteFile(Path("source.txt"), "source");
+  Outcome picked;
+  assert(files.Pick(picked.Done()));
+  chooser.Answer(std::vector<std::string>{Path("source.txt")});
+  const auto source = picked.Wait().files.at(0);
+  Outcome begun;
+  assert(files.BeginSave("held.bin", begun.Done()));
+  chooser.Answer(std::vector<std::string>{Path("held.bin")});
+  const auto transfer = begun.Wait().transfer;
+  assert(!transfer.empty());
+
+  Outcome dialog, queued;
+  assert(files.Pick(dialog.Done()));
+  auto open = chooser.Next();  // Left unanswered.
+  assert(files.Pick(queued.Done()));
+  Outcome read;
+  assert(files.ReadSource(source.id, 0, 6, false, read.Done()));
+  const auto chunk = read.Wait();
+  assert(chunk.status == Status::kSucceeded && chunk.files.size() == 1);
+  assert(std::string(chunk.files[0].bytes.begin(), chunk.files[0].bytes.end()) == "source");
+  Outcome written;
+  assert(files.UpdateSave(LinuxSaveOperation::kWrite, transfer, Of("written"), written.Done()));
+  assert(written.Wait().status == Status::kSucceeded);
+  Outcome committed;
+  assert(files.UpdateSave(LinuxSaveOperation::kCommit, transfer, {}, committed.Done()));
+  assert(committed.Wait().status == Status::kSucceeded && ReadFile(Path("held.bin")) == "written");
+  Pump();
+  assert(!dialog.value && !queued.value && chooser.requests.empty());
+
+  open.reply(std::nullopt);
+  assert(dialog.Wait().status == Status::kCancelled);
+  chooser.Answer(std::nullopt);
+  assert(queued.Wait().status == Status::kCancelled);
+  Close(files, source.id);
+  for (const auto* name : {"source.txt", "held.bin"}) assert(g_remove(Path(name).c_str()) == 0);
+}
+
 void TestDrops() {
   ScriptedChooser chooser;
   std::vector<std::pair<LinuxFileResult, LinuxDropContext>> drops;
@@ -652,9 +750,12 @@ void TestClipboard() {
   auto result = Paste(files);
   assert(result.status == Status::kSucceeded && result.files.size() == 1);
   assert(result.files[0].name == "copied.txt" && ReadAll(files, result.files[0]) == "copied");
+  // Files copied in a file manager are not clipboard images.
+  assert(!result.files[0].clipboard_image);
   Offer({{"x-special/gnome-copied-files", Of(std::string("copy\n") + uri)}});
   result = Paste(files);
   assert(result.files.size() == 1 && ReadAll(files, result.files[0]) == "copied");
+  assert(!result.files[0].clipboard_image);
 
   g_autoptr(GdkPixbuf) image = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 3, 2);
   gdk_pixbuf_fill(image, 0x11223344);
@@ -663,10 +764,11 @@ void TestClipboard() {
   result = Paste(files);
   assert(result.files.size() == 1 && result.files[0].name == "clipboard.png");
   assert(result.files[0].mime == "image/png" && result.files[0].bytes == png && result.files[0].id.empty());
+  assert(result.files[0].clipboard_image);
   // Other image formats are converted to PNG.
   Offer({{"image/bmp", Encode(image, "bmp")}});
   result = Paste(files);
-  assert(result.status == Status::kSucceeded && result.files.size() == 1);
+  assert(result.status == Status::kSucceeded && result.files.size() == 1 && result.files[0].clipboard_image);
   g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new_with_type("png", nullptr);
   assert(gdk_pixbuf_loader_write(loader, result.files[0].bytes.data(), result.files[0].bytes.size(), nullptr));
   assert(gdk_pixbuf_loader_close(loader, nullptr));
@@ -801,6 +903,8 @@ int main(int argc, char** argv) {
 #endif
     std::puts("Streamed saves");
     TestStreamedSave();
+    std::puts("Saves without no-replace renames or hard links");
+    TestLinklessSave();
 #ifdef __linux__
     if (ExpectedStagingFiles() != 0) {
       // The primary test directory may be on NFS. Try a local tmpfs for the
@@ -822,6 +926,8 @@ int main(int argc, char** argv) {
 #endif
     std::puts("Ordering and disposal");
     TestOrderingAndDisposal();
+    std::puts("Transfers while a dialog is open");
+    TestTransfersDuringDialog();
     std::puts("Drops");
     TestDrops();
   }

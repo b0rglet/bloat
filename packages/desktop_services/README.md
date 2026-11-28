@@ -286,9 +286,9 @@ replaces the destination with it by handle. Where the volume cannot do that
 by name, so other writers are excluded only until that moment and the replace is
 only as atomic as that filesystem's rename. A process kill can
 leave the staging file behind. No app-owned persistent plaintext cache is created. An
-engine can have one file dialog at a time. On Windows, source reads and export
-writes run apart from dialogs, so an open dialog does not pause a transfer in
-progress. Linux implements file selection and export through GTK and opens browser sign-in in the default browser.
+engine can have one file dialog at a time. On Windows and Linux, source reads
+and export writes run apart from dialogs, so an open dialog does not pause a
+transfer in progress. Linux implements file selection and export through GTK and opens browser sign-in in the default browser.
 
 Drops remain disabled until `files.setDropContext` binds a
 `DesktopDropContext(context: opaqueOwner, epoch: destinationRevision)`. Change
