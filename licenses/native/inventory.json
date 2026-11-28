@@ -19,7 +19,7 @@
     "LICENSE": "7c4ed68afc6ca252a5b5e681087a97dd4b7dafc3521b297993fd78c29939d2a2",
     "apps/bloat/assets/emoji/emoji-test.txt": "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a",
     "licenses/native/supplement-provenance.json": "2ed7221548fc1404d4f332453d17411d680ecf1ac529b4272c51738b3b7c96b0",
-    "licenses/native/supplements.json": "44c5e2776a50bcd7048db5afefbbc0cda2a098a71b48321446dc104a44756045",
+    "licenses/native/supplements.json": "206b1b520e1ef7fa9c366c89529ab7caac3f8e18fb4e0689368d3b974243d298",
     "licenses/native/supplements/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "licenses/native/supplements/MPL-2.0.txt": "c73cc0c27b0f24d5612e76bf83b5845c4fbd0374a1a8483f3d16befe58a60c9a",
     "licenses/native/supplements/datasketches-NOTICE.txt": "624b424b930d7ce49f8856323c6aa5ffbcaa71a474d60bf8f60852f8aa20bcfa",
@@ -28,6 +28,8 @@
     "licenses/native/supplements/ownedbytes-AUTHORS.txt": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
     "licenses/native/supplements/ownedbytes-LICENSE.txt": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
     "licenses/native/supplements/ruma-LICENSE.txt": "89807acf2309bd285f033404ee78581602f3cd9b819a16ac2f0e5f60ff4a473e",
+    "licenses/native/supplements/rustls-platform-verifier-LICENSE-APACHE.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "licenses/native/supplements/rustls-platform-verifier-LICENSE-MIT.txt": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c",
     "licenses/native/supplements/tantivy-AUTHORS.txt": "141e25490cf9e0d3a05374171cb0a42c91a0cf0fb2041ba4c010f466e89b596d",
     "licenses/native/supplements/tantivy-LICENSE.txt": "acacd14bebbffdb30d62443c282fb4da3e81915a9f69c63d5d745a029f44de8a",
     "licenses/source-assets/flutter-sdk-template-assets.txt": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
@@ -9444,11 +9446,18 @@
       },
       "notices": [
         {
-          "path": "licenses/native/supplements/Apache-2.0.txt",
-          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "path": "licenses/native/supplements/rustls-platform-verifier-LICENSE-MIT.txt",
+          "sha256": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c",
           "origin": "supplement",
-          "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
-          "provenance": "The crate manifest declares MIT OR Apache-2.0 and its crates.io archive contains no license file. Bloat uses it under Apache-2.0, whose text this is."
+          "source_url": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-MIT",
+          "provenance": "Exact workspace LICENSE-MIT from the upstream commit identified by the published crate .cargo_vcs_info.json. It also covers the Kotlin component vendored from the same commit under packages/bloat_matrix/android/vendor."
+        },
+        {
+          "path": "licenses/native/supplements/rustls-platform-verifier-LICENSE-APACHE.txt",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "origin": "supplement",
+          "source_url": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-APACHE",
+          "provenance": "Exact workspace LICENSE-APACHE from the upstream commit identified by the published crate .cargo_vcs_info.json."
         }
       ]
     },

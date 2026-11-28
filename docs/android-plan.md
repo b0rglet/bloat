@@ -184,6 +184,11 @@ Status on 2026-11-27 (Windows 11 x86_64 host, WSL2 `bloat_nix`): steps 1, 2,
   generating host needs (on Windows, `winapi-util` under `jni`), and four
   Android-only crates without a license file use the repository's pinned
   Apache-2.0 text.
+- For step 4, the verifier's Kotlin module is vendored unchanged as a
+  squashed git subtree, after a review that found no network access of its
+  own, no file writes, no dynamic code loading and no data collection
+  ([provenance and notes](../packages/bloat_matrix/android/vendor/README.md)).
+  Its licence notice now uses upstream's exact licence files.
 - The base commit `3046ed1` changed vendored Rust without updating
   `dnix.lock`. The Windows x64 entry was rebuilt for this source; the Apple,
   Linux and Windows ARM64 entries still match the source before it and need
