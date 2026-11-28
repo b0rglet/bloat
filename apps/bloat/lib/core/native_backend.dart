@@ -319,15 +319,22 @@ class NativeBackend
   String get notificationAccountId => _account.storeId;
 
   @override
-  Future<void> configurePush(String appId, String key, String? gateway) =>
-      coreCall(
-        () => _session.configureMobilePush(
-          appId: appId,
-          pushkey: key,
-          accountScope: notificationAccountId,
-          gateway: gateway,
-        ),
-      );
+  Future<void> configurePush(
+    String appId,
+    String key,
+    String? gateway, {
+    String deviceName = 'Bloat',
+    Map<String, Object?> payload = const {},
+  }) => coreCall(
+    () => _session.configureMobilePush(
+      appId: appId,
+      pushkey: key,
+      accountScope: notificationAccountId,
+      gateway: gateway,
+      deviceName: deviceName,
+      payload: payload,
+    ),
+  );
 
   @override
   Stream<IncomingMessageNotification> watchNotifications() =>

@@ -1,9 +1,9 @@
 {
-  "release": "56ff925efb0d",
+  "release": "710deef040c2",
   "date": "2026-11-28",
   "files": {
     "aarch64-apple-darwin/libbloat_core.dylib": "76f82b1f5255fa1e18ce35470f26742e9ad0654c958591d458d6dd83cedc30d5",
-    "x86_64-pc-windows-msvc/bloat_core.dll": "4d7dcc3aa0b91c03aa5ebf65499c7b171c288195b312a53ee825030cc5c01cd1",
+    "x86_64-pc-windows-msvc/bloat_core.dll": "532427426237bcc982494bc61d60f824d538ecc9946dcbf127927eb710577b36",
     "aarch64-pc-windows-msvc/bloat_core.dll": "363d870acab1ad6bcf6180dc1bc400674b94b794736ee9c022f80e2a9f85dea8",
     "x86_64-unknown-linux-gnu/libbloat_core.so": "c960a632fb72344557d117505db00b0f70997a1d621402ea3e7aee51fadb54db",
     "aarch64-unknown-linux-gnu/libbloat_core.so": "6bc3ca0a300ef9114a13ddf0144a4d46865e41e1fd303bdaf635d1b0bf6a257b",
@@ -12,6 +12,6 @@
     "aarch64-apple-ios/libbloat_core.dylib": "7b14675e02ce9e36861e9b4d1b3cb1017a70683029784bf7de164469eedbfd56",
     "x86_64-apple-ios/libbloat_core.dylib": "35a3bbb30fbe74ea09fd7f2b90d0fa64c2a56635a571d8079bad6e880ab306cf",
     "aarch64-linux-android/libbloat_core.so": "95fbf573711a7304a6938f41c3b7f6580f64e5db7cc5473e83ba8a8c2a83e792",
-    "x86_64-linux-android/libbloat_core.so": "3a53450692268462d6ae60182842cc4ecb8bd51ff5a768425ad6b594a32a8045"
+    "x86_64-linux-android/libbloat_core.so": "d56281a039d6310a282a6015ed203dcf24ef99d81606d008a33844652af4b7cd"
   }
 }

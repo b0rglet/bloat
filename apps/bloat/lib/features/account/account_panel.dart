@@ -709,16 +709,13 @@ class _AccountContentState extends State<AccountContent> {
               ),
             ],
           ),
-        if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+        if (mobilePlatform) ...[
           if (widget.mobilePush case final push?)
             BloatSettingsGroup(
               title: 'Notifications',
               children: [MobilePushTile(push: push)],
             ),
-        ] else if (mobilePlatform)
-          // Android has no notification transport yet; nothing to configure.
-          const SizedBox.shrink()
-        else if (notifications == null || account == null)
+        ] else if (notifications == null || account == null)
           BloatSettingsGroup(
             title: 'Desktop notifications',
             children: [

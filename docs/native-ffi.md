@@ -376,6 +376,14 @@ Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
 
+ABI 38 appends the pusher's device name and `default_payload` (a JSON object
+of at most 2 KiB) to operation 217, so each app build chooses them: Apple's
+alert on iOS, nothing extra on Android, where the app posts its own alert.
+The library still adds the account scope as `bloat_account`. A plain-HTTP
+gateway is accepted only on the homeserver's loopback interface, for local
+tests. New sign-ins name the device after the platform the library was built
+for: "Bloat for Android", "Bloat for iOS" or "Bloat desktop".
+
 ABI 37 appends the membership room IDs to room-policy replies and adds a
 cancellable stream of the local SDK device verification state (operation 222).
 It emits the current state and subsequent updates.

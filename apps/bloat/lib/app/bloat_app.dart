@@ -703,9 +703,9 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       },
     );
     _navigation.addListener(_navigationChanged);
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    if (MobilePushTransport.current case final transport?) {
       _navigation.addListener(_routeMobilePush);
-      final service = _mobilePush = MobilePushService();
+      final service = _mobilePush = MobilePushService(transport: transport);
       unawaited(
         service
             .start(_refreshMobilePush, (target) {
