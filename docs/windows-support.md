@@ -350,6 +350,17 @@ such as `C:\src\bloat`. An interrupted run can leave its drive mapped; both
 print the letter, and `subst <letter>: /D` removes it. A directory
 junction does not help, because the build tools resolve it to the long path.
 
+The validator's native fixtures build in
+`.tools\windows-validation\<cpu>-<run>\native-tests`, and MSBuild's deepest
+file there sits about 167 characters inside the checkout. When that path would
+reach 260 characters, from a checkout of about 93 characters, the validator
+builds the fixtures through a temporary drive letter in the same way: only
+their build directory is reached through the letter, which is removed
+afterwards, also when the stage fails, and the report records it as
+`native_tests_drive`. That build directory is new for each run, so no build
+state needs removing. If every letter is in use, the stage fails before it
+builds, naming the limit.
+
 The complete local validation command, run from the repository root with the
 native Flutter SDK's Dart, is:
 
