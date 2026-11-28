@@ -183,18 +183,18 @@ class _MessageTextState extends State<MessageText> {
     if (!matrix && web != null) _previewTarget ??= web.removeFragment();
     // A named HTML link cannot conceal its host behind a trusted label, nor a
     // Matrix link the room it opens: a label such as #support:example.org
-    // could otherwise lead to any other room.
+    // could otherwise lead to any other room. A Matrix link whose room is not
+    // recognized here shows the link itself.
     final String shown;
     if (matrix) {
-      final room = matrixLinkRoom(permalink);
+      final destination = matrixLinkRoom(permalink) ?? permalink;
       final caption = label.trim();
       shown =
-          room == null ||
-              caption == room ||
+          caption == destination ||
               caption == target ||
               matrixPermalink(caption) == permalink
           ? label
-          : '$label ($room)';
+          : '$label ($destination)';
     } else {
       shown = label != target && label != web!.host
           ? '$label (${web.host})'

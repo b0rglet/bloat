@@ -134,7 +134,8 @@ String? matrixMentionUser(String permalink) {
 }
 
 /// The room alias or ID that a Matrix permalink opens, decoded, or null for a
-/// user link or a link this parser does not recognize.
+/// user link or a link this parser does not recognize. `matrix:` URIs name an
+/// alias with `r` or its long form `room`, as the backend's router reads them.
 String? matrixLinkRoom(String permalink) {
   final uri = Uri.tryParse(permalink);
   if (uri == null) return null;
@@ -143,7 +144,7 @@ String? matrixLinkRoom(String permalink) {
     final parts = uri.path.replaceFirst(RegExp(r'^/'), '').split('/');
     if (parts.length >= 2) {
       final sigil = switch (parts.first) {
-        'r' => '#',
+        'r' || 'room' => '#',
         'roomid' => '!',
         _ => null,
       };

@@ -297,13 +297,19 @@ void main() {
           '<a href="https://matrix.to/#/!XyZ:matrix.org?via=matrix.org">#official-support:matrix.org</a> '
           '<a href="https://matrix.to/#/%23rust:matrix.org">#rust:matrix.org</a> '
           '<a href="https://matrix.to/#/%23rust:matrix.org/\$event:matrix.org">this message</a> '
-          '<a href="matrix:r/rust:matrix.org">rust room</a>',
+          '<a href="matrix:r/rust:matrix.org">rust room</a> '
+          '<a href="matrix:room/evil:attacker.org">#help:matrix.org</a> '
+          '<a href="matrix:future/thing">#news:matrix.org</a>',
       matrix: (_) {},
     );
     final text = paragraph(tester).text.toPlainText();
     expect(text, contains('#official-support:matrix.org (!XyZ:matrix.org)'));
     expect(text, contains('this message (#rust:matrix.org)'));
     expect(text, contains('rust room (#rust:matrix.org)'));
+    // The long form of an alias URI, and a link whose room is not
+    // recognized, which shows the link itself.
+    expect(text, contains('#help:matrix.org (#evil:attacker.org)'));
+    expect(text, contains('#news:matrix.org (matrix:future/thing)'));
     // A label that already names the room needs no suffix.
     expect(text, isNot(contains('#rust:matrix.org (#rust:matrix.org)')));
   });
