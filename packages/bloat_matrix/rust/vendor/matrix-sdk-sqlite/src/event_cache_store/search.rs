@@ -1290,6 +1290,22 @@ mod generation_tests {
         assert!(other.is_dir() && future.is_dir());
     }
 
+    // An account upgraded from the v4 index opens search, and the old
+    // directory is retired (on Windows this failed and search never opened).
+    #[tokio::test]
+    async fn local_search_opens_and_retires_an_older_index() {
+        let account = tempfile::tempdir().unwrap();
+        let older = account.path().join("local-message-search-v4");
+        std::fs::create_dir(&older).unwrap();
+        std::fs::write(older.join("meta.json"), b"{}").unwrap();
+        let store = SqliteEventCacheStore::open(account.path(), Some("search secret"))
+            .await
+            .unwrap();
+        store.local_search_index(Vec::new()).catch_up_batch().await.unwrap();
+        assert!(!older.exists());
+        assert!(account.path().join("local-message-search-v5").is_dir());
+    }
+
     // Windows refuses to rename a directory while a file inside it is open.
     // Such an index is left for a later open instead of failing the cleanup.
     #[cfg(windows)]
