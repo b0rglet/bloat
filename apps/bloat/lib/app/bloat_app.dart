@@ -1102,6 +1102,24 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     }
   }
 
+  /// A sign-out that completes while its account restores never attached
+  /// notifications in this process. Publishing the remaining accounts lets the
+  /// platform forget the signed-out account's delivery records even when no
+  /// other account starts notifications, without touching other accounts'.
+  void _forgetNotificationScope(String id) {
+    if (_exitPending) return;
+    unawaited(
+      _notificationRouter
+          .registerAccounts(
+            {
+              ..._savedAccounts.keys,
+              ..._accounts.keys,
+            }.difference(_accountCleanups.keys.toSet()).difference({id}),
+          )
+          .catchError((Object _) {}),
+    );
+  }
+
   Future<void> _restoreAccount(AccountRestoreRequest request) async {
     if (_openingAccounts.contains(request.id) ||
         _signingOut.contains(request.id) ||
@@ -1118,6 +1136,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
         _accountCleanups.remove(request.id);
         await _refreshArchives();
         _savedAccounts.remove(request.id);
+        _forgetNotificationScope(request.id);
         return;
       }
       final backend = await request.restore();
@@ -1139,6 +1158,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       } else {
         await _refreshArchives();
         _savedAccounts.remove(request.id);
+        _forgetNotificationScope(request.id);
       }
     } catch (error) {
       if (error is LogoutCleanupFailure && error.retryCleanup != null) {
