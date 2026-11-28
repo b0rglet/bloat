@@ -27,16 +27,30 @@ class _RoomSwitcherState extends State<RoomSwitcher> {
   late List<AccountRoomEntry> _matches = widget.rooms;
 
   void _filter() {
-    _matches = _query.isEmpty
-        ? widget.rooms
-        : widget.rooms.where((entry) {
-            final room = entry.room;
-            if (room.name.toLowerCase().contains(_query)) return true;
-            final id = room.id.toLowerCase();
-            if (_query.startsWith('!')) return id.startsWith(_query);
-            final server = id.indexOf(':');
-            return (server < 0 ? id : id.substring(0, server)).contains(_query);
-          }).toList();
+    if (_query.isEmpty) {
+      _matches = widget.rooms;
+      return;
+    }
+    // Names come first, so Return opens a named match rather than a room
+    // whose random ID happens to contain the query.
+    final named = <AccountRoomEntry>[], identified = <AccountRoomEntry>[];
+    for (final entry in widget.rooms) {
+      if (entry.room.name.toLowerCase().contains(_query)) {
+        named.add(entry);
+      } else if (_identifies(entry.room.id.toLowerCase())) {
+        identified.add(entry);
+      }
+    }
+    _matches = [...named, ...identified];
+  }
+
+  /// Whether the query is part of a room ID's localpart. Localparts are
+  /// random, so queries shorter than four characters would match by chance.
+  bool _identifies(String id) {
+    if (_query.startsWith('!')) return id.startsWith(_query);
+    if (_query.length < 4) return false;
+    final server = id.indexOf(':');
+    return (server < 0 ? id : id.substring(0, server)).contains(_query);
   }
 
   int get _selected {
