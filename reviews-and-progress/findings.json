@@ -76,7 +76,7 @@
       "Windows-host review of the Apple pass, at 4ab7e58 (2026-11-27, Windows 11 x86_64). Every entry the Apple pass marked fixed was checked against the code by reading; the Windows validator passed at 39a1cce with a locally rebuilt x86_64 hash that 4ab7e58 then committed unchanged (1,618 app tests, 11 native fixtures, all package, installer and interop suites, the release build through a subst drive, packaging and candidate checks), the aarch64 Windows hash was rebuilt independently and matched, and the Rust tests handed to a Windows host were run there. Of the 52 entries the pass newly marked fixed, 40 hold; 13 entries are reopened as partly fixed (F024, F036, F068, F076, F112, F114, F130, F146, F149, F152, F171, F172, F180), and F176 is fixed only by reasoning. New: F181 (Windows search cannot open, reproduced in two Rust tests and the packaged app), F182, F183 and F184 (stickers). Not fixed on macOS or iOS: F064, F068 and F076 (Apple-specific), F101 (Linux part), and the shared reopened entries; F006 has a possible macOS side effect and F066 lacks a device run.",
       "Windows fix pass on the reopened findings, on slop/project-review-ce2842 (2026-11-27/28, Windows 11 x86_64). Fixed every finding that affects Windows and was open or partly fixed: F181 (new P1: search could not open on Windows with an older or damaged index), F149, F036, F130, F146, F024, F152, F171, F172, F180, F182, F183, F184, F112 and F114. Work was split across three delegated branches merged here (interop, search checks and SDK notes; save feedback and stickers; markup budget) plus the search retirement fix. Checks on Windows: every Rust command in tool/check.sh passed natively (fmt, Clippy, the core suite 219, matrix-sdk-common, eyeball, ruma-common 266, matrix-sdk-search, every SQLite and matrix-sdk filter, matrix-sdk-ui 375); the full Windows validator passed on the final code (1,629 app tests, 11 native fixtures, the WSL rebuild matching the new x86_64 hash, every package, installer and interop suite, the release build through a subst drive, packaging and candidate); sdk_patches.dart --offline reconstructs all seven crates; the license inventory and the MPL source archive were regenerated; removal checks for each fix. F128 is reopened: the five Apple and two Linux native entries need rebuilding on their hosts. Still open for other teams: F064, F068, F076 (Apple), F072/F073 (Linux halves), F077, F078, F079, F096, F100, F101 (Linux).",
       "Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Apple Silicon macOS), after a code review at xhigh effort of the Windows fixes 698700a..25ba5f2. One Rust pass changed the markup budget (attributes per tag, exact comments, implied end tags), sticker previews and the media fetcher, the verification inbox, streamed saves, index retirement logging and the C header, with an unreadable-row regression; all nine native targets were then rebuilt and verified here. App fixes: F006, F057, F068, F076, F159, F064 (token withdrawal; remainder wontfix), F103 (wontfix), the sticker and viewer feedback, room-switcher ranking and a phone layout overflow. Linux fixes F072, F073, F077, F078, F079, Windows fixes for F154 and reserved names, and tooling fixes F091, F096, F100 and F101 were made in separate worktrees and merged. New findings F185 to F198, all fixed. A second code review at xhigh effort of this pass found nine problems in its own changes, in F026, F057, F077, F154, F186, F187, F189 (two) and F195; all were fixed before the final rebuild. Checks on macOS: Rust core 222, every vendored SDK suite in tool/check.sh, app 1,646, Matrix package and wire interop, plugin, Glass, tooling 356, the headless macOS native suite, the Linux native suites under Nix, the Windows cross-compile for both CPUs, SDK patch reconstruction and the licence check; the Rust and app fixes, F096 and F154 had removal checks. Not run: anything on a Linux desktop or on Windows, physical iPhones and production APNs.",
-      "Windows-host check of the Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64) at c54e6d5. The full Windows validator passed (11 native fixtures, analysis, app, plugin, tooling, installer, Matrix package, wire interop, Glass, the Release build through a drive letter, packaging and the candidate), both Windows dnix.lock entries matched independent rebuilds, 23 of the 24 Rust commands in tool/check.sh passed natively, all seven SDK patches reconstruct and the licence check passes. F154 was saved through the plugin onto a volume without named streams (the WSL 9P share), and F193's names were checked against Windows 11 build 26300. Reopened F194: CMake's compiler check reaches MSBuild's limit 11 characters before the fixtures, so checkouts of about 82 to 92 characters still failed. New F199: the matrix-sdk-ui markup parse-time test failed on this host. Both were then fixed on this host: F199 in e14008c and F194 in 02594a3."
+      "Windows-host check of the Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64) at c54e6d5. The full Windows validator passed (11 native fixtures, analysis, app, plugin, tooling, installer, Matrix package, wire interop, Glass, the Release build through a drive letter, packaging and the candidate), both Windows dnix.lock entries matched independent rebuilds, 23 of the 24 Rust commands in tool/check.sh passed natively, all seven SDK patches reconstruct and the licence check passes. F154 was saved through the plugin onto a volume without named streams (the WSL 9P share), and F193's names were checked against Windows 11 build 26300. Reopened F194: CMake's compiler check reaches MSBuild's limit 11 characters before the fixtures, so checkouts of about 82 to 92 characters still failed. New F199: the matrix-sdk-ui markup parse-time test failed on this host. Both were then fixed on this host: F199 in e14008c and 3e7eaa2 (the Dart half failed in the validator's app suite) and F194 in 02594a3. The purple app icon from slop/app-icon was then merged (685f78d) and checked on Windows."
     ],
     "not_covered": [
       "Native Windows and Linux desktop runtime behavior on this Apple host.",
@@ -10630,7 +10630,7 @@
       },
       "status": "fixed",
       "fixed_in": "8abda4d89d5212b3d12f344c00b96aed1cb83f44",
-      "resolution": "The desktop packaging assets use Bloat's existing iOS artwork. Each resolution in the Windows ICO was checked against the matching PNG; the macOS asset catalog and the Linux package use the branded icon set as well. Native Windows shell rendering requires a Windows host.",
+      "resolution": "The desktop and iOS icons are the purple Bloat mark that tool/generate_app_icons.swift generates (slop/app-icon, merged in 685f78d; it replaced the iOS artwork 8abda4d first used). Windows uses app_icon.ico, with PNG entries from 16 to 256 px, for the executable and the installer; macOS and Linux use the asset catalog PNGs, and Xcode 26 builds the macOS and iOS icons from AppIcon.icon. On Windows 11 x86_64 at 3e7eaa2 the full validator passed; the Release bloat.exe and the NSIS setup embed all ten ICO images (16 to 256 px) byte for byte, and Windows decodes and extracts them at every size.",
       "updated": "2026-11-28",
       "notes": [
         {
@@ -10652,6 +10652,11 @@
           "date": "2026-11-28",
           "by": "Apple-host fix pass (2026-11-28)",
           "note": "Correction: the Linux runner does set a window icon (set_window_icon in apps/bloat/linux/runner/my_application.cc); Linux showed the Flutter logo through the macOS PNGs it installs. The Windows icon is apps/bloat/windows/runner/resources/app_icon.ico."
+        },
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host check of the app icon merge (685f78d)",
+          "note": "The new icon replaced the iOS artwork in the macOS PNGs and the Windows ICO; the merge conflicts were only in those generated files. On Windows 11 x86_64 at 3e7eaa2 the full validator passed; the Release bloat.exe and the NSIS setup embed all ten ICO images (16 to 256 px) byte for byte, and Windows decodes and extracts them at every size."
         }
       ],
       "platform_note": "Windows and macOS ship the Flutter logo from the project template; the Linux runner sets no window icon."
@@ -11555,7 +11560,7 @@
     },
     {
       "id": "F199",
-      "title": "The markup budget's Rust parse-time test failed on slower unoptimised builds",
+      "title": "The markup budget's parse-time tests failed on slower or busier test runs",
       "severity": "P3",
       "kind": "test-gap",
       "area": "sdk-patch/matrix-sdk-ui",
@@ -11568,32 +11573,38 @@
       "platform_note": "Seen on the Windows x64 host; whether it fails depends on the machine's speed, not its platform. The Apple host passed.",
       "where": [
         "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs:706",
-        "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs:719",
-        "apps/bloat/test/markup_budget_test.dart:179"
+        "packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs:728",
+        "apps/bloat/test/markup_budget_test.dart:74",
+        "apps/bloat/test/markup_budget_test.dart:186"
       ],
-      "claim": "the_most_expensive_accepted_markup_parses_quickly required the worst accepted input to parse within 500 ms in an unoptimised test build. F185 (e5dd84d) gave that input 32 attributes on each formatting element, which the parser copies into every element it re-creates (261,120 attributes in all), and kept the 500 ms bound that 0841e18 had set for the input without attributes.",
-      "scenario": "On the Windows x64 host, the matrix-sdk-ui tests that tool/check.sh runs failed in three of five idle runs, the parse taking 505 to 632 ms.",
+      "claim": "the_most_expensive_accepted_markup_parses_quickly required the worst accepted input to parse within 500 ms, in an unoptimised Rust test build and under flutter test. F185 (e5dd84d) gave that input 32 attributes on each formatting element, which the parser copies into every element it re-creates (261,120 attributes in all), and kept the 500 ms bounds that 0841e18 had set for the input without attributes.",
+      "scenario": "On the Windows x64 host, the matrix-sdk-ui tests that tool/check.sh runs failed in three of five idle runs, the parse taking 505 to 632 ms; the Dart test passed alone but failed at 524 ms in the validator's full app suite.",
       "evidence": "reproduced",
-      "evidence_note": "Measured at c54e6d5 on Windows 11 x86_64. In the same debug build the rejected F130 inputs parse in 1.2 to 3.8 s, so no wall-clock bound separates accepted from rejected input reliably; their trees have 247,129 and 500,501 nodes against 10,199 for the worst accepted input.",
+      "evidence_note": "Measured on Windows 11 x86_64. In the unoptimised Rust build the rejected F130 inputs parse in 1.2 to 3.8 s, and under flutter test in 0.5 to 1.5 s against 0.12 to 0.27 s for the worst accepted input run alone, so no wall-clock bound separates accepted from rejected input reliably; their trees have 247,129 and 500,501 nodes against 10,199.",
       "verification": {
-        "commit": "02594a3a3e572d08e4640f743467385d50558012",
+        "commit": "3e7eaa24df924c504724044714c029309914931e",
         "date": "2026-11-28",
         "verdict": "fixed",
         "method": "Fixed and tested on the Windows x64 host",
-        "note": "The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. The unoptimised Rust test keeps a 5 s guard against a parser that turns super-linear, and Dart keeps its 500 ms bound. Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests on Windows."
+        "note": "The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. Both keep only a coarse 5 s bound against a parser that turns super-linear (Rust in e14008c, Dart in 3e7eaa2). Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests and the app suite passes in the validator on Windows."
       },
       "status": "fixed",
-      "fixed_in": "e14008cb6b2e687bd6eb311e5bbc6fc9ed2fcf67",
-      "resolution": "The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. The unoptimised Rust test keeps a 5 s guard against a parser that turns super-linear, and Dart keeps its 500 ms bound. Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests on Windows.",
+      "fixed_in": "3e7eaa24df924c504724044714c029309914931e",
+      "resolution": "The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. Both keep only a coarse 5 s bound against a parser that turns super-linear (Rust in e14008c, Dart in 3e7eaa2). Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests and the app suite passes in the validator on Windows.",
       "updated": "2026-11-28",
       "notes": [
         {
           "date": "2026-11-28",
           "by": "Windows-host check of the Apple-host fix pass (c54e6d5)",
           "note": "Found in this check."
+        },
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host check of the app icon merge (685f78d)",
+          "note": "e14008c kept the Dart bound at 500 ms on the strength of an 11 ms AOT figure; the validator's app suite at 685f78d then failed it at 524 ms. 3e7eaa2 gives the Dart test the Rust test's 5 s bound."
         }
       ],
-      "where_commit": "02594a3a3e572d08e4640f743467385d50558012"
+      "where_commit": "3e7eaa24df924c504724044714c029309914931e"
     }
   ]
 }
