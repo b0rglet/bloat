@@ -35,6 +35,8 @@ fn sync_response() -> Value {
                 "unsized": {"url": "mxc://localhost/unsized"},
                 "flaky": {"url": "mxc://localhost/flaky"},
                 "flaky-small": {"url": "mxc://localhost/flaky-small", "info": {"size": 64}},
+                "busy-small": {"url": "mxc://localhost/busy-small", "info": {"size": 64}},
+                "busy-gone-small": {"url": "mxc://localhost/busy-gone-small", "info": {"size": 64}},
                 "gone-small": {"url": "mxc://localhost/gone-small", "info": {"size": 64}},
                 "understated": {"url": "mxc://localhost/understated", "info": {"size": 64}},
             }}
@@ -124,6 +126,8 @@ impl Server {
                     match media {
                         "localhost/thumbed" => (200, "image/png", PNG.to_vec()),
                         "localhost/flaky" => unavailable,
+                        "localhost/busy-small" => unavailable,
+                        "localhost/busy-gone-small" => unavailable,
                         "localhost/gone-small" => missing,
                         _ => unthumbnailable,
                     }
@@ -131,8 +135,9 @@ impl Server {
                     downloaded.lock().unwrap().push(media.to_owned());
                     match media {
                         "localhost/small" => (200, "image/png", PNG.to_vec()),
+                        "localhost/busy-small" => (200, "image/png", PNG.to_vec()),
                         "localhost/flaky-small" => unavailable,
-                        "localhost/gone-small" => missing,
+                        "localhost/gone-small" | "localhost/busy-gone-small" => missing,
                         // An undeclared or large original must never be read.
                         _ => (200, "application/octet-stream", vec![0; 2 * 1024 * 1024]),
                     }
@@ -249,13 +254,17 @@ async fn previews_read_an_original_only_when_its_pack_declares_it_small() {
     assert_eq!(preview(&session, "large").await, None);
     assert_eq!(preview(&session, "unsized").await, None);
     assert_eq!(preview(&session, "unlisted").await, None);
+    // The original is kept in the SDK's media cache, so opening the picker
+    // again does not download it again.
+    assert_eq!(preview(&session, "small").await.as_deref(), Some(PNG));
     assert_eq!(
         *server.thumbnails.lock().unwrap(),
         [
             "localhost/thumbed",
             "localhost/small",
             "localhost/large",
-            "localhost/unsized"
+            "localhost/unsized",
+            "localhost/small"
         ]
     );
     assert_eq!(*server.downloads.lock().unwrap(), ["localhost/small"]);
@@ -282,6 +291,14 @@ async fn a_transient_failure_is_reported_and_a_lasting_one_means_no_preview() {
         assert!(matches!(error.kind, CoreErrorKind::Network), "{name}");
         assert!(error.retryable, "{name}");
     }
+    // A server that answers a thumbnail it cannot make with a server error
+    // still shows an original that its pack declares small.
+    assert_eq!(preview(&session, "busy-small").await.as_deref(), Some(PNG));
+    // The thumbnail may still work later, so a missing original after a
+    // failed thumbnail is reported too.
+    let error = failure("busy-gone-small").await;
+    assert!(matches!(error.kind, CoreErrorKind::Network));
+    assert!(error.retryable);
     // Media the server says it does not have has no preview.
     assert_eq!(preview(&session, "gone-small").await, None);
     // A pack that understates an original's size cannot make the picker read
@@ -291,6 +308,8 @@ async fn a_transient_failure_is_reported_and_a_lasting_one_means_no_preview() {
         *server.downloads.lock().unwrap(),
         [
             "localhost/flaky-small",
+            "localhost/busy-small",
+            "localhost/busy-gone-small",
             "localhost/gone-small",
             "localhost/understated"
         ]

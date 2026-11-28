@@ -205,20 +205,35 @@ async fn bounded_bytes(response: reqwest::Response, maximum: usize) -> Result<Ve
     }
     Ok(bytes)
 }
+tokio::task_local! {
+    /// A lower whole-file limit for SDK media requests made in this task.
+    static FILE_LIMIT: usize;
+}
+
+/// Runs `future` with the whole files it requests through the SDK limited to
+/// `limit` bytes, so it keeps the SDK's media cache, this client's connection
+/// pool and its download slots.
+pub(super) async fn with_file_limit<F: std::future::Future>(limit: usize, future: F) -> F::Output {
+    FILE_LIMIT.scope(limit.min(MAX_MEDIA_BYTES), future).await
+}
+
 impl MediaFetcher for BoundedMediaFetcher {
     fn fetch_media_content<'a>(
         &'a self,
         client: &'a Client,
         request: &'a MediaRequestParameters,
     ) -> BoxFuture<'a, Result<Vec<u8>, Error>> {
-        Box::pin(self.fetch(client, request, MAX_MEDIA_BYTES))
+        let limit = FILE_LIMIT
+            .try_with(|limit| *limit)
+            .unwrap_or(MAX_MEDIA_BYTES);
+        Box::pin(self.fetch(client, request, limit))
     }
 }
 
 impl BoundedMediaFetcher {
     /// Reads a thumbnail of at most 1 MiB, or a whole file of at most
     /// `file_limit` bytes. A response that declares or sends more is refused.
-    pub(super) async fn fetch(
+    async fn fetch(
         &self,
         client: &Client,
         request: &MediaRequestParameters,

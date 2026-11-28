@@ -444,8 +444,11 @@ impl ChatSession {
                 128u32.into(),
             )),
         };
+        let preview = |bytes: Vec<u8>| {
+            (!bytes.is_empty() && bytes.len() <= MAX_THUMBNAIL_BYTES).then_some(bytes)
+        };
         // A transient failure is reported, not cached as "no preview", so the
-        // picker asks again; only a lasting refusal means there is none.
+        // picker asks again; only lasting refusals mean there is none.
         let unavailable = || {
             CoreError::new(
                 CoreErrorKind::Network,
@@ -453,35 +456,37 @@ impl ChatSession {
                 true,
             )
         };
-        let bytes = match media.get_media_content(&thumbnail, true).await {
-            Ok(bytes) => bytes,
-            Err(error) if !super::media::lasting_media_failure(&error) => {
-                return Err(unavailable());
-            }
-            // Some servers cannot thumbnail animated or vector images. Only a
-            // file that its pack declares small enough is fetched instead, and
-            // never more than the preview limit, whatever the pack declared.
-            Err(_) if !offer.whole_file_fits() => return Ok(None),
-            Err(_) => match super::media::BoundedMediaFetcher::new(
-                &self.client.homeserver(),
-                super::client_setup::configured_test_certificates(&self.client.homeserver())?,
-            )?
-            .fetch(
-                &self.client,
-                &MediaRequestParameters {
-                    source,
-                    format: MediaFormat::File,
-                },
-                MAX_THUMBNAIL_BYTES,
-            )
-            .await
-            {
-                Ok(bytes) => bytes,
-                Err(error) if super::media::lasting_media_failure(&error) => return Ok(None),
-                Err(_) => return Err(unavailable()),
-            },
+        let thumbnail_lasting = match media.get_media_content(&thumbnail, true).await {
+            Ok(bytes) => return Ok(preview(bytes)),
+            Err(error) => super::media::lasting_media_failure(&error),
         };
-        Ok((!bytes.is_empty() && bytes.len() <= MAX_THUMBNAIL_BYTES).then_some(bytes))
+        // Some servers cannot thumbnail animated or vector images, and some
+        // answer that with a server error. Only a file that its pack declares
+        // small enough is fetched instead, through the SDK's media cache and
+        // never more than the preview limit, whatever the pack declared.
+        if !offer.whole_file_fits() {
+            return if thumbnail_lasting {
+                Ok(None)
+            } else {
+                Err(unavailable())
+            };
+        }
+        let original = MediaRequestParameters {
+            source,
+            format: MediaFormat::File,
+        };
+        match super::media::with_file_limit(
+            MAX_THUMBNAIL_BYTES,
+            media.get_media_content(&original, true),
+        )
+        .await
+        {
+            Ok(bytes) => Ok(preview(bytes)),
+            Err(error) if thumbnail_lasting && super::media::lasting_media_failure(&error) => {
+                Ok(None)
+            }
+            Err(_) => Err(unavailable()),
+        }
     }
 
     /// Queue an `m.sticker` event, in a thread when `thread_root` is set.

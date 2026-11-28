@@ -390,12 +390,14 @@ size and count, and is cached for ten minutes. Each pack has an opaque ID, a
 name and stickers with a key, description and plain `mxc://` URI. Widget
 sticker keys derive from the media URI and label and survive pack reordering.
 Operation 219 also indexes the preview URIs for that room. Operation 220 checks
-this index before fetching a thumbnail. When the homeserver cannot make one, it
-reads the original only if every pack entry offering that URI declares a
-nonzero size within the 1 MiB preview limit, and reads at most 1 MiB whatever
-was declared; otherwise the sticker has no preview. A transport failure, server error,
-timeout or rate limit is a retryable network error instead, so the picker can
-ask again. Each timeline view retains up to two
+this index before fetching a thumbnail. When the thumbnail fails, it reads the
+original instead only if every pack entry offering that URI declares a nonzero
+size within the 1 MiB preview limit, through the SDK media cache and at most
+1 MiB whatever was declared. The sticker has no preview only when the
+homeserver refuses lastingly (a client error other than a timeout or rate
+limit, or an over-limit file) every request it was sent; a transport failure,
+server error, timeout or rate limit is a retryable network error instead, so
+the picker can ask again. Each timeline view retains up to two
 room indexes for ten minutes and shares a refresh across concurrent lookups.
 Reopening the picker refreshes the index. Operation 221 verifies the selected
 media URI and resolves the sticker again from its room, pack ID and key before
