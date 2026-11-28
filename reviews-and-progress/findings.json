@@ -32,7 +32,7 @@
       "tooling",
       "follow-up"
     ],
-    "platforms": "Platforms whose shipped product, build or developer workflow is affected: windows, macos, linux, ios. \"windows_only\" is true when the list is exactly [\"windows\"]. \"platform_note\" refines the scope where needed.",
+    "platforms": "Platforms whose shipped product, build or developer workflow is affected: windows, macos, linux, ios, android. \"windows_only\" is true when the list is exactly [\"windows\"]. \"platform_note\" refines the scope where needed.",
     "evidence": {
       "reproduced": "Observed by running something; \"evidence_note\" says what.",
       "read": "Established by reading the full code path.",
@@ -76,7 +76,8 @@
       "Windows-host review of the Apple pass, at 4ab7e58 (2026-11-27, Windows 11 x86_64). Every entry the Apple pass marked fixed was checked against the code by reading; the Windows validator passed at 39a1cce with a locally rebuilt x86_64 hash that 4ab7e58 then committed unchanged (1,618 app tests, 11 native fixtures, all package, installer and interop suites, the release build through a subst drive, packaging and candidate checks), the aarch64 Windows hash was rebuilt independently and matched, and the Rust tests handed to a Windows host were run there. Of the 52 entries the pass newly marked fixed, 40 hold; 13 entries are reopened as partly fixed (F024, F036, F068, F076, F112, F114, F130, F146, F149, F152, F171, F172, F180), and F176 is fixed only by reasoning. New: F181 (Windows search cannot open, reproduced in two Rust tests and the packaged app), F182, F183 and F184 (stickers). Not fixed on macOS or iOS: F064, F068 and F076 (Apple-specific), F101 (Linux part), and the shared reopened entries; F006 has a possible macOS side effect and F066 lacks a device run.",
       "Windows fix pass on the reopened findings, on slop/project-review-ce2842 (2026-11-27/28, Windows 11 x86_64). Fixed every finding that affects Windows and was open or partly fixed: F181 (new P1: search could not open on Windows with an older or damaged index), F149, F036, F130, F146, F024, F152, F171, F172, F180, F182, F183, F184, F112 and F114. Work was split across three delegated branches merged here (interop, search checks and SDK notes; save feedback and stickers; markup budget) plus the search retirement fix. Checks on Windows: every Rust command in tool/check.sh passed natively (fmt, Clippy, the core suite 219, matrix-sdk-common, eyeball, ruma-common 266, matrix-sdk-search, every SQLite and matrix-sdk filter, matrix-sdk-ui 375); the full Windows validator passed on the final code (1,629 app tests, 11 native fixtures, the WSL rebuild matching the new x86_64 hash, every package, installer and interop suite, the release build through a subst drive, packaging and candidate); sdk_patches.dart --offline reconstructs all seven crates; the license inventory and the MPL source archive were regenerated; removal checks for each fix. F128 is reopened: the five Apple and two Linux native entries need rebuilding on their hosts. Still open for other teams: F064, F068, F076 (Apple), F072/F073 (Linux halves), F077, F078, F079, F096, F100, F101 (Linux).",
       "Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Apple Silicon macOS), after a code review at xhigh effort of the Windows fixes 698700a..25ba5f2. One Rust pass changed the markup budget (attributes per tag, exact comments, implied end tags), sticker previews and the media fetcher, the verification inbox, streamed saves, index retirement logging and the C header, with an unreadable-row regression; all nine native targets were then rebuilt and verified here. App fixes: F006, F057, F068, F076, F159, F064 (token withdrawal; remainder wontfix), F103 (wontfix), the sticker and viewer feedback, room-switcher ranking and a phone layout overflow. Linux fixes F072, F073, F077, F078, F079, Windows fixes for F154 and reserved names, and tooling fixes F091, F096, F100 and F101 were made in separate worktrees and merged. New findings F185 to F198, all fixed. A second code review at xhigh effort of this pass found nine problems in its own changes, in F026, F057, F077, F154, F186, F187, F189 (two) and F195; all were fixed before the final rebuild. Checks on macOS: Rust core 222, every vendored SDK suite in tool/check.sh, app 1,646, Matrix package and wire interop, plugin, Glass, tooling 356, the headless macOS native suite, the Linux native suites under Nix, the Windows cross-compile for both CPUs, SDK patch reconstruction and the licence check; the Rust and app fixes, F096 and F154 had removal checks. Not run: anything on a Linux desktop or on Windows, physical iPhones and production APNs.",
-      "Windows-host check of the Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64) at c54e6d5. The full Windows validator passed (11 native fixtures, analysis, app, plugin, tooling, installer, Matrix package, wire interop, Glass, the Release build through a drive letter, packaging and the candidate), both Windows dnix.lock entries matched independent rebuilds, 23 of the 24 Rust commands in tool/check.sh passed natively, all seven SDK patches reconstruct and the licence check passes. F154 was saved through the plugin onto a volume without named streams (the WSL 9P share), and F193's names were checked against Windows 11 build 26300. Reopened F194: CMake's compiler check reaches MSBuild's limit 11 characters before the fixtures, so checkouts of about 82 to 92 characters still failed. New F199: the matrix-sdk-ui markup parse-time test failed on this host. Both were then fixed on this host: F199 in e14008c and 3e7eaa2 (the Dart half failed in the validator's app suite) and F194 in 02594a3. The purple app icon from slop/app-icon was then merged (685f78d) and checked on Windows."
+      "Windows-host check of the Apple-host fix pass on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64) at c54e6d5. The full Windows validator passed (11 native fixtures, analysis, app, plugin, tooling, installer, Matrix package, wire interop, Glass, the Release build through a drive letter, packaging and the candidate), both Windows dnix.lock entries matched independent rebuilds, 23 of the 24 Rust commands in tool/check.sh passed natively, all seven SDK patches reconstruct and the licence check passes. F154 was saved through the plugin onto a volume without named streams (the WSL 9P share), and F193's names were checked against Windows 11 build 26300. Reopened F194: CMake's compiler check reaches MSBuild's limit 11 characters before the fixtures, so checkouts of about 82 to 92 characters still failed. New F199: the matrix-sdk-ui markup parse-time test failed on this host. Both were then fixed on this host: F199 in e14008c and 3e7eaa2 (the Dart half failed in the validator's app suite) and F194 in 02594a3. The purple app icon from slop/app-icon was then merged (685f78d) and checked on Windows.",
+      "Android merge on slop/project-review-ce2842 (2026-11-28, Windows 11 x86_64): slop/android-support merged in db8583b before its lock was complete, as agreed, so each target is built once. 77b4a05 fixes the C header for ABI 38 (F201); 6e71561 builds the Windows x64, Windows ARM64, Android arm64 and Android x86_64 entries once, and F128 is reopened for the Apple and Linux entries and the verification. On Windows: every Rust command in tool/check.sh, analysis, the app suite (1,663), desktop_services, tooling, installer, the Matrix package with wire interop, Glass and its showcase, and the 11 native fixtures pass; the Windows Release build and packaging were not rerun. On Android: both release APKs build, the JVM tests pass, and on the Android 17 x86_64 emulator android_chat_test (with the notification permission granted, F203) and android_services_test pass; the push test was not run. New: F202 (release APKs ship stripped copies of the verified library) and F203."
     ],
     "not_covered": [
       "Native Windows and Linux desktop runtime behavior on this Apple host.",
@@ -95,6 +96,19 @@
     },
     "latest_verification": {
       "date": "2026-11-28",
+      "source_commit": "6e7156164199a9300075d6091c8e15df551581de",
+      "host": "Windows 11 Pro x86_64 (build 26300) with WSL2, and an Android 17 x86_64 emulator. macOS, Linux, iOS and Android arm64 were not run.",
+      "notes": "status-audit-20261127.md",
+      "counts": {
+        "fixed": 193,
+        "invalid": 3,
+        "open": 3,
+        "wontfix": 3
+      },
+      "native_lock_commit": "6e7156164199a9300075d6091c8e15df551581de"
+    },
+    "previous_verification": {
+      "date": "2026-11-28",
       "source_commit": "c54e6d50ff363147a663b3ace0db6376d6858e59",
       "host": "Windows 11 Pro x86_64 (build 26300) with WSL2; Windows ARM64 only through its native rebuild. macOS, Linux and iOS were not run.",
       "notes": "status-audit-20261127.md",
@@ -104,21 +118,9 @@
         "wontfix": 3
       },
       "native_lock_commit": "3112182a43e30662b0cfb38be9a7cec27850176d"
-    },
-    "previous_verification": {
-      "date": "2026-11-28",
-      "source_commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
-      "host": "Apple Silicon macOS; Linux and Windows code compiled and unit-tested here, not run on those hosts.",
-      "notes": "status-audit-20261127.md",
-      "counts": {
-        "fixed": 192,
-        "invalid": 3,
-        "wontfix": 3
-      },
-      "native_lock_commit": "3112182a43e30662b0cfb38be9a7cec27850176d"
     }
   },
-  "next_id": "F200",
+  "next_id": "F204",
   "findings": [
     {
       "id": "F001",
@@ -8143,12 +8145,14 @@
       "kind": "follow-up",
       "area": "build/native",
       "platforms": [
+        "windows",
         "macos",
         "linux",
-        "ios"
+        "ios",
+        "android"
       ],
       "windows_only": false,
-      "platform_note": "Blocks macOS, iOS and Linux builds and tests of this branch until those seven entries are rebuilt; an Apple Silicon Mac can rebuild all of them. The two Windows entries are updated in the working tree.",
+      "platform_note": "Blocks macOS, iOS and Linux builds and tests of this branch until the five Apple and two Linux entries are rebuilt; an Apple Silicon Mac can rebuild all of them. The Windows ARM64 and both Android entries build but were built only once.",
       "where": [
         "packages/bloat_matrix/dnix.lock:2"
       ],
@@ -8157,15 +8161,15 @@
       "evidence": "read",
       "evidence_note": "Follows from the documented rule that shared Rust input changes require every target to be rebuilt and verified. Third pass: read native_build.dart, wsl_build.dart, update_native_lock.dart and the build hook, and compared the working-tree lock with HEAD: only the two Windows hashes changed, and both differ from their previous values.",
       "verification": {
-        "commit": "3112182a43e30662b0cfb38be9a7cec27850176d",
+        "commit": "6e7156164199a9300075d6091c8e15df551581de",
         "date": "2026-11-28",
-        "verdict": "fixed",
-        "method": "Rebuild and verify",
-        "note": "verify_native.dart matched all nine targets; the app hook rebuilt aarch64-apple-darwin and accepted it."
+        "verdict": "corrected",
+        "method": "Windows host",
+        "note": "The Android merge (db8583b) changes shared bloat_core Rust (ABI 38), so every library changes. 6e71561 built the Windows x64, Windows ARM64, Android arm64 and Android x86_64 entries once in WSL; the Apple and Linux entries still match the source before the merge."
       },
-      "status": "fixed",
-      "fixed_in": "3112182a43e30662b0cfb38be9a7cec27850176d",
-      "resolution": "All nine dnix.lock entries were rebuilt on the Apple Silicon host for the source at 3112182 with update_native_lock.dart and independently verified with verify_native.dart (a second Apple compilation, and nix build --rebuild for the Linux and Windows targets). The Windows hashes still need the usual WSL rebuild check on a Windows host.",
+      "status": "open",
+      "fixed_in": null,
+      "resolution": "3112182 rebuilt and verified all nine entries. Reopened by the Android merge (db8583b). Remaining: rebuild the five Apple and two Linux entries on an Apple Silicon Mac, and verify the Windows ARM64 and both Android entries with verify_native.dart. The Windows x64 entry already matches two builds: the Android branch's and 6e71561's. The Android x86_64 entry differs from the Android branch's build although the two sources differ only in test code, comments and the C header, while Windows x64 did not change; check whether Android builds depend on such changes before verifying.",
       "notes": [
         {
           "date": "2026-11-26",
@@ -8221,6 +8225,11 @@
           "date": "2026-11-28",
           "by": "Windows-host check of the Apple-host fix pass (c54e6d5)",
           "note": "Both Windows entries verified on Windows for c54e6d5: x86_64 by the validator's WSL rebuild and aarch64 by verify_native.dart. The other seven cannot be checked on this host."
+        },
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host run after the Android merge (db8583b)",
+          "note": "Reopened as agreed: the Android branch was merged before its Apple, Linux, Windows ARM64 and Android arm64 entries were rebuilt, to build each target once. 6e71561 built the four Windows and Android entries once for the merged source so that it could be tested."
         }
       ],
       "updated": "2026-11-28",
@@ -11605,6 +11614,120 @@
         }
       ],
       "where_commit": "3e7eaa24df924c504724044714c029309914931e"
+    },
+    {
+      "id": "F201",
+      "title": "The C header still described ABI 37 after ABI 38",
+      "severity": "P3",
+      "kind": "docs",
+      "area": "docs",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "windows_only": false,
+      "where": [
+        "packages/bloat_matrix/rust/include/bloat_matrix.h:10"
+      ],
+      "claim": "7056e24 raised the ABI to 38 and appended the pusher's device name and default_payload to operation 217, but the C header still said \"Desktop ABI v37\" and listed the old arguments.",
+      "scenario": "cargo test for bloat_core, as tool/check.sh runs it, fails exported_abi_matches_the_current_header on the Android branch and after its merge.",
+      "evidence": "read",
+      "evidence_note": "The header test asserts the \"Desktop ABI v<version>;\" line; the Android branch notes that its Rust unit tests were not run.",
+      "verification": {
+        "commit": "77b4a05e63daf8e0ac1a24075680c724201444da",
+        "date": "2026-11-28",
+        "verdict": "fixed",
+        "method": "Fixed and tested on the Windows x64 host",
+        "note": "The header says v38 and lists the device name and default_payload JSON object; the 222 core tests and every other Rust command in tool/check.sh pass natively on Windows."
+      },
+      "status": "fixed",
+      "fixed_in": "77b4a05e63daf8e0ac1a24075680c724201444da",
+      "resolution": "The header says v38 and lists the device name and default_payload JSON object for operation 217. The core tests pass on Windows.",
+      "updated": "2026-11-28",
+      "notes": [
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host run after the Android merge (db8583b)",
+          "note": "Found and fixed after the merge."
+        }
+      ]
+    },
+    {
+      "id": "F202",
+      "title": "Android release APKs ship stripped copies of the hash-verified native library",
+      "severity": "P2",
+      "kind": "security",
+      "area": "android/packaging",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "where": [
+        "apps/bloat/android/app/build.gradle.kts:23",
+        "docs/android-plan.md:192"
+      ],
+      "claim": "The build hook checks libbloat_core.so against dnix.lock, but the Android Gradle plugin then strips it with the NDK's strip tool when packaging, so the APK contains bytes that were never checked. The Android plan says Gradle must not strip the library after the hash check, and nothing in the Gradle files keeps its symbols.",
+      "scenario": "In both release APKs built from 6e71561, lib/x86_64/libbloat_core.so is 86,182,256 bytes and lib/arm64-v8a/libbloat_core.so 74,783,984 bytes, and neither matches dnix.lock; the build hook's verified copies (121,657,040 and 117,585,744 bytes) do.",
+      "evidence": "reproduced",
+      "evidence_note": "flutter build apk --release for both flavours on Windows 11 x86_64; the APK entries and the hook's verified libraries were hashed and compared with dnix.lock.",
+      "verification": {
+        "commit": "6e7156164199a9300075d6091c8e15df551581de",
+        "date": "2026-11-28",
+        "verdict": "confirmed",
+        "method": "Reproduced on the Windows x64 host",
+        "note": "Both flavours, both ABIs."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": "Remaining: either keep the library's symbols in the APK (Gradle packaging keepDebugSymbols for libbloat_core.so) or strip it in the source build so that the locked bytes are the shipped bytes, and add a packaging check that the APK's libraries match dnix.lock.",
+      "updated": "2026-11-28",
+      "notes": [
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host run after the Android merge (db8583b)",
+          "note": "Found after the merge."
+        }
+      ]
+    },
+    {
+      "id": "F203",
+      "title": "The Android chat test fails at its read receipt since Bloat asks for notification permission",
+      "severity": "P3",
+      "kind": "test-gap",
+      "area": "tests/android",
+      "platforms": [
+        "android"
+      ],
+      "windows_only": false,
+      "where": [
+        "apps/bloat/integration_test/android_chat_test.dart:388",
+        "apps/bloat/lib/app/bloat_app.dart:97"
+      ],
+      "claim": "Since 69fddb7 Bloat asks for Android 13's notification permission when it resumes. In android_chat_test the system prompt covers the restored room, so no read receipt is sent. The test predates push and, unlike the push test, its procedure does not grant the permission.",
+      "scenario": "flutter test integration_test/android_chat_test.dart on an Android 13 or later emulator passes every step up to \"Read receipt for the missed message\", which fails after 40 s; a screenshot shows \"Allow Bloat to send you notifications?\" over the room.",
+      "evidence": "reproduced",
+      "evidence_note": "Failed four times on the Android 17 x86_64 emulator at 6e71561. With POST_NOTIFICATIONS granted by adb as soon as flutter test had installed the app, both tests passed. The review side of the merge changed no app code, so the Android branch behaves the same.",
+      "verification": {
+        "commit": "6e7156164199a9300075d6091c8e15df551581de",
+        "date": "2026-11-28",
+        "verdict": "confirmed",
+        "method": "Reproduced on the Android 17 x86_64 emulator",
+        "note": "Passes with the permission granted."
+      },
+      "status": "open",
+      "fixed_in": null,
+      "resolution": "Remaining: grant the permission in the test's procedure (and say so in docs/android.md and the test), or keep the prompt out of the test's account, so that the test checks read receipts again.",
+      "updated": "2026-11-28",
+      "notes": [
+        {
+          "date": "2026-11-28",
+          "by": "Windows-host run after the Android merge (db8583b)",
+          "note": "Found after the merge."
+        }
+      ]
     }
   ]
 }

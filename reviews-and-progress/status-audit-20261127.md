@@ -1,13 +1,24 @@
 # Project review follow-up on the Apple platforms
 
-Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The Windows host fixed what that review found on its platform, and the Apple-host fix pass below finished the remaining work on 2026-11-28. The nine-target native lock for the current source is in `3112182a43e30662b0cfb38be9a7cec27850176d`. The Windows host then checked that pass at `c54e6d50ff363147a663b3ace0db6376d6858e59`. The [machine-readable tracker](findings.json) retains all 180 original IDs and adds F181 to F199.
+Reviewed implementation `8abda4d89d5212b3d12f344c00b96aed1cb83f44` on 2026-11-27. The Windows host fixed what that review found on its platform, and the Apple-host fix pass below finished the remaining work on 2026-11-28. The nine-target native lock was last complete in `3112182a43e30662b0cfb38be9a7cec27850176d`. The Windows host then checked that pass at `c54e6d50ff363147a663b3ace0db6376d6858e59`, and Android support was merged in `db8583b3e1c99aef75c700828666868ab58582df`, before its lock entries were complete (F128). The [machine-readable tracker](findings.json) retains all 180 original IDs and adds F181 to F203.
 
 | Disposition | Findings |
 | --- | ---: |
 | Fixed | 193 |
-| Open | 0 |
+| Open | 3 |
 | Withdrawn | 3 |
 | Accepted (will not fix) | 3 |
+
+## Android merge (db8583b)
+
+`slop/android-support` was merged on 2026-11-28 before its lock was complete, so that each target is built once rather than once per branch. Its only conflict was the generated MPL source archive. The branch changes shared `bloat_core` Rust (ABI 38 adds the pusher's device name and payload to operation 217), so every library changes.
+
+- **Native lock (F128, reopened):** 6e71561 built the Windows x64, Windows ARM64, Android arm64 and Android x86_64 entries once in WSL. The Windows x64 library is byte for byte the Android branch's own build. The five Apple and two Linux entries still match the source before the merge, so macOS, iOS and Linux builds refuse until an Apple Silicon Mac rebuilds them; the Windows ARM64 and Android entries still need `verify_native.dart`. The Android x86_64 entry differs from the Android branch's build although the sources differ only in test code, comments and the C header, which should be explained before verifying.
+- **F201, fixed in 77b4a05:** the C header still said ABI 37, so `exported_abi_matches_the_current_header` failed; the Android branch had not run its Rust unit tests.
+- **Windows:** every Rust command in `tool/check.sh` passes natively (core 222, matrix-sdk-ui 375 and the rest), as do analysis, the app suite (1,663), desktop_services (68), tooling (95), the installer tests (47), the Matrix package (78) with wire interop, Glass (107) and its showcase, and the 11 native fixtures. The Windows Release build and packaging were not rerun; the merge does not touch the Windows runner.
+- **Android:** both release APKs (`fcm` and `unifiedpush`, arm64 and x86_64) build, and the JVM tests pass (push parsing and UnifiedPush state, and the plugin's browser route, pickers and Keystore store). On the Android 17 x86_64 emulator against the disposable homeserver in WSL, `android_chat_test` (TLS checks, sign-in, encrypted send, restore from the Keystore store, history and a private read receipt) and `android_services_test` (Custom Tab sign-in, cancellation, refused private and plain-HTTP sessions) pass. The push test, which needs a person to press Home and tap the alert, was not run; the FCM flavour has no Firebase project here.
+- **F202, new (P2):** the build hook checks `libbloat_core.so` against `dnix.lock`, but Gradle strips it when packaging, so neither release APK contains the verified bytes (86.2 MB and 74.8 MB against the verified 121.7 MB and 117.6 MB). The Android plan says Gradle must not strip them; nothing keeps their symbols.
+- **F203, new:** since push, Bloat asks for the notification permission when it resumes, and in `android_chat_test` the system prompt covers the restored room, so no read receipt is sent. The test passed once the permission was granted by `adb` after `flutter test` installed the app, as the push test's procedure already does.
 
 ## Windows-host check of the Apple-host fix pass (c54e6d5)
 
@@ -325,7 +336,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F125 | tantivy directory sync is a no-op on Windows | Fixed | The search patch notes now document that Windows directory sync is a no-op in the pinned Tantivy version. The resolution corrects the durability claim; it adds no native directory flush. [BLOAT-PATCH.md:25](../packages/bloat_matrix/rust/vendor/matrix-sdk-search/BLOAT-PATCH.md#L25) |
 | F126 | verify_native may not recompile on Apple targets | Withdrawn | The Apple build path creates fresh source and Cargo target directories. Independent invocations compile in different temporary directories. [native_build.dart:253](../packages/bloat_matrix/tool/native_build.dart#L253) |
 | F127 | Rows written by an earlier build that the SDK cannot read back still break loads and indexing | Fixed | The SDK store envelope retains the raw event representation. Search catch-up handles a retained row individually so incompatible historical rows no longer stop the whole batch. A regression stores an event as an earlier build did and checks that catch-up indexes its readable copy and the event behind it. [search.rs:427](../packages/bloat_matrix/rust/vendor/matrix-sdk-sqlite/src/event_cache_store/search.rs#L427) |
-| F128 | Native lock entries are stale for seven targets after the F002 fix | Fixed | All nine lock entries were rebuilt for the source in `3112182` and independently verified on the Apple host: the Apple targets by a second compilation, the Linux and Windows targets in Nix rebuild mode. [dnix.lock](../packages/bloat_matrix/dnix.lock#L2) |
+| F128 | Native lock entries are stale for seven targets after the F002 fix | Open | All nine lock entries were rebuilt for the source in `3112182` and independently verified on the Apple host. Reopened by the Android merge (db8583b): 6e71561 built the Windows and Android entries once; the five Apple and two Linux entries need an Apple Silicon Mac, and the Windows ARM64 and Android entries need verifying. [dnix.lock](../packages/bloat_matrix/dnix.lock#L2) |
 | F129 | A crafted formatted body overflows the stack in the SDK's HTML sanitizer and kills the app | Fixed | Timeline messages, replacements and notifications all apply the markup budget before their sanitizer calls. In pinned ruma-events 0.35.2 the sanitizer operates only on text, notice and emote, the exact three variants the guard covers. The original unbounded-input path is absent. [lib.rs](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs#L44) |
 | F130 | A crafted formatted body makes the SDK's HTML sanitizer run for tens of seconds | Fixed | The same three call sites discard formatting that exceeds either the byte or markup limit before parsing. Inputs of the scale in the original report cannot reach that parser on these paths. This establishes the fix for the reported mechanism, without making a frame-time guarantee. Each tag may also carry at most 32 attributes (F185), so the worst accepted input sanitizes in about 23 ms in a release build. [lib.rs](../packages/bloat_matrix/rust/vendor/matrix-sdk-ui/src/lib.rs#L44) |
 | F131 | Formatted-body HTML is parsed on the UI thread with no budget on the parse | Fixed | The Dart renderer gates parsing on a bounded formatted body and markup count. Over-budget formatting uses a fallback; F146 covers its presentation consequence. [message_text.dart:430](../apps/bloat/lib/features/timeline/message_text.dart#L430) |
@@ -379,7 +390,7 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F179 | A thread receipt test needs its real-time timers to fire within 150 ms of their deadline | Fixed | The positive thread receipt test now waits for its exact acknowledgement with a bounded timeout. Other assertions continue to check which receipt or room changed. The regression passed in the read coordinator suite. [thread_read_coordinator_test.dart](../apps/bloat/test/thread_read_coordinator_test.dart#L122) |
 | F180 | Save failures show a generic "Try again" instead of the platform's reason | Fixed | Attachment and history Save failures display the platform service's actionable reason. Unknown failures keep a safe generic message. Widget tests cover failure and retry. [desktop_services.dart](../apps/bloat/lib/platform/desktop_services.dart#L20) |
 
-### F181–F199
+### F181–F203
 
 | ID | Finding | Verdict | Current evidence |
 | --- | --- | --- | --- |
@@ -402,6 +413,9 @@ The issue titles preserve the original reports. Each row identifies the behavior
 | F197 | Guides gave stale fixture counts, native lock coverage and packager usage | Fixed | The statements match the tools and the lock. |
 | F198 | master's native lock did not match its Rust source | Fixed | The review branch merged master and carries a lock rebuilt for the merged source; master is fixed when the review branch is merged into it. |
 | F199 | The markup budget's parse-time tests failed on slower or busier test runs | Fixed | The Rust and Dart tests bound the parsed tree's nodes and attributes, which the budget determines; the worst accepted input has 10,199 nodes and 261,120 attributes. Both keep only a coarse 5 s bound against a parser that turns super-linear (Rust in e14008c, Dart in 3e7eaa2). Test code only: the x86_64 library rebuilt from this source still matches dnix.lock. matrix-sdk-ui passes its 375 tests and the app suite passes in the validator on Windows. |
+| F201 | The C header still described ABI 37 after ABI 38 | Fixed | The header says v38 and lists the device name and default_payload JSON object for operation 217. The core tests pass on Windows. |
+| F202 | Android release APKs ship stripped copies of the hash-verified native library | Open | Remaining: either keep the library's symbols in the APK (Gradle packaging keepDebugSymbols for libbloat_core.so) or strip it in the source build so that the locked bytes are the shipped bytes, and add a packaging check that the APK's libraries match dnix.lock. |
+| F203 | The Android chat test fails at its read receipt since Bloat asks for notification permission | Open | Remaining: grant the permission in the test's procedure (and say so in docs/android.md and the test), or keep the prompt out of the test's account, so that the test checks read receipts again. |
 
 ## How the older reviews relate
 
