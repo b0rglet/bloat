@@ -191,7 +191,10 @@ class _Fixture {
                     'user_ids': [_user],
                   },
                   if (threaded)
-                    'm.relates_to': {'rel_type': 'm.thread', 'event_id': _event},
+                    'm.relates_to': {
+                      'rel_type': 'm.thread',
+                      'event_id': _event,
+                    },
                 },
               },
           ],
@@ -415,14 +418,46 @@ void main() {
 
   test('SDK posts a privacy-preserving pusher, removes it and rejects insecure gateways', () async {
     fixture.status = HttpStatus.ok;
-    Future<void> configure(String? url) => fixture.session.configureMobilePush(
+    Future<void> configure(
+      String? url, {
+      String deviceName = 'Bloat for iOS',
+      Map<String, Object?> payload = const {
+        'aps': {'alert': 'New message', 'sound': 'default'},
+        // The account scope always comes from the session's caller.
+        'bloat_account': 'spoofed',
+      },
+    }) => fixture.session.configureMobilePush(
       appId: 'example.ios',
       pushkey: 'opaque',
       accountScope: 'fixture',
       gateway: url,
+      deviceName: deviceName,
+      payload: payload,
     );
+    for (final insecure in [
+      'http://push.example/_matrix/push/v1/notify',
+      'http://127.0.0.2/_matrix/push/v1/notify',
+      'https://user@push.example/_matrix/push/v1/notify',
+      'https://push.example/_matrix/push/v1/notify?key=value',
+    ]) {
+      await expectLater(
+        configure(insecure),
+        _error(CoreErrorKind.invalidInput, false),
+        reason: insecure,
+      );
+    }
+    for (final name in ['', ' ', 'line\nbreak', 'x' * 65]) {
+      await expectLater(
+        configure('https://push.example/notify', deviceName: name),
+        _error(CoreErrorKind.invalidInput, false),
+        reason: name,
+      );
+    }
     await expectLater(
-      configure('http://push.example/notify'),
+      configure(
+        'https://push.example/notify',
+        payload: {'padding': 'x' * 2048},
+      ),
       _error(CoreErrorKind.invalidInput, false),
     );
     expect(fixture.writes, isEmpty);
@@ -431,6 +466,8 @@ void main() {
     expect(write.path, endsWith('/pushers/set'));
     expect(write.body['append'], true);
     expect(write.body['pushkey'], 'opaque');
+    expect(write.body['app_display_name'], 'Bloat');
+    expect(write.body['device_display_name'], 'Bloat for iOS');
     expect(write.body['data'], {
       'url': 'https://push.example/_matrix/push/v1/notify',
       'format': 'event_id_only',
@@ -438,6 +475,22 @@ void main() {
         'bloat_account': 'fixture',
         'aps': {'alert': 'New message', 'sound': 'default'},
       },
+    });
+    // A gateway on the homeserver's own loopback interface may use HTTP, as
+    // local test setups do, and Android pushers carry their own payload.
+    await configure(
+      'http://127.0.0.1:8080/_matrix/push/v1/notify',
+      deviceName: 'Bloat for Android',
+      payload: const {},
+    );
+    expect(
+      fixture.writes.last.body['device_display_name'],
+      'Bloat for Android',
+    );
+    expect(fixture.writes.last.body['data'], {
+      'url': 'http://127.0.0.1:8080/_matrix/push/v1/notify',
+      'format': 'event_id_only',
+      'default_payload': {'bloat_account': 'fixture'},
     });
     await configure(null);
     expect(fixture.writes.last.body, {

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show firstRoom;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 import 'thread_panes_test.dart' show settleController;
+import 'support/generic_platform.dart';
 
 class _Presentation extends QuitPresentation {
   void Function()? onReopen;
@@ -83,9 +84,10 @@ Future<Object?> _exit(WidgetTester tester) async {
 }
 
 void main() {
+  useGenericPlatform();
   for (final stage in ['workspace', 'credentials']) {
     for (final reopen in [false, true]) {
-      testWidgets('withdraws before held $stage; reopen=$reopen', (
+      genericTestWidgets('withdraws before held $stage; reopen=$reopen', (
         tester,
       ) async {
         final backend = _Backend();
@@ -137,7 +139,7 @@ void main() {
     }
   }
 
-  testWidgets('save failure restores window; retry withdraws it again', (
+  genericTestWidgets('save failure restores window; retry withdraws it again', (
     tester,
   ) async {
     final backend = _Backend()..failed = true;
@@ -167,56 +169,57 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('reopen during commit waits for old owner before restoring', (
-    tester,
-  ) async {
-    final backend = _Backend()
-      ..commitGate = Completer<void>()
-      ..cleanupGate = Completer<void>();
-    final presentation = _Presentation();
-    var restores = 0;
-    int? closesAtRestore;
-    final restoredReady = Completer<void>();
-    await tester.pumpWidget(
-      BloatApp(
-        initialBackend: backend,
-        quitPresentation: presentation,
-        restoreSession: () async {
-          closesAtRestore = backend.closes;
-          restores++;
-          restoredReady.complete();
-          return WorkspaceTestBackend(backend.saved!);
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-    final controller = tester
-        .widget<DesktopShell>(find.byType(DesktopShell))
-        .controller;
-    controller.saveDraft(firstRoom.id, 'Survive committed reopen');
-    final exit = _exit(tester);
-    await tester.pump();
-    expect(backend.commits, 1);
-    presentation.reopen();
-    backend.commitGate!.complete();
-    await tester.pump();
-    expect(restores, 0);
-    expect(find.text('Finishing an earlier save…'), findsOneWidget);
-    backend.cleanupGate!.complete();
-    await tester.pump(const Duration(milliseconds: 20));
-    await settleController(tester, controller.dispose());
-    await settleController(tester, restoredReady.future);
-    await tester.pump();
-    expect(await exit, {'response': 'cancel'});
-    expect(restores, 1);
-    expect(closesAtRestore, 1);
-    final restored = tester
-        .widget<DesktopShell>(find.byType(DesktopShell))
-        .controller;
-    expect(restored.draftFor(firstRoom.id), 'Survive committed reopen');
-    expect(presentation.hidden, isFalse);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'reopen during commit waits for old owner before restoring',
+    (tester) async {
+      final backend = _Backend()
+        ..commitGate = Completer<void>()
+        ..cleanupGate = Completer<void>();
+      final presentation = _Presentation();
+      var restores = 0;
+      int? closesAtRestore;
+      final restoredReady = Completer<void>();
+      await tester.pumpWidget(
+        BloatApp(
+          initialBackend: backend,
+          quitPresentation: presentation,
+          restoreSession: () async {
+            closesAtRestore = backend.closes;
+            restores++;
+            restoredReady.complete();
+            return WorkspaceTestBackend(backend.saved!);
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final controller = tester
+          .widget<DesktopShell>(find.byType(DesktopShell))
+          .controller;
+      controller.saveDraft(firstRoom.id, 'Survive committed reopen');
+      final exit = _exit(tester);
+      await tester.pump();
+      expect(backend.commits, 1);
+      presentation.reopen();
+      backend.commitGate!.complete();
+      await tester.pump();
+      expect(restores, 0);
+      expect(find.text('Finishing an earlier save…'), findsOneWidget);
+      backend.cleanupGate!.complete();
+      await tester.pump(const Duration(milliseconds: 20));
+      await settleController(tester, controller.dispose());
+      await settleController(tester, restoredReady.future);
+      await tester.pump();
+      expect(await exit, {'response': 'cancel'});
+      expect(restores, 1);
+      expect(closesAtRestore, 1);
+      final restored = tester
+          .widget<DesktopShell>(find.byType(DesktopShell))
+          .controller;
+      expect(restored.draftFor(firstRoom.id), 'Survive committed reopen');
+      expect(presentation.hidden, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

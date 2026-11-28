@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 import 'thread_panes_test.dart' show settleController;
+import 'support/generic_platform.dart';
 
 StoredAccount saved(String session) => StoredAccount(
   storeId: 'a' * 32,
@@ -95,7 +96,8 @@ Future<void> requestExit(WidgetTester tester) =>
     );
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'late final-record save failure keeps quit retryable and controller live',
     (tester) async {
       final vault = _Vault();
@@ -133,7 +135,7 @@ void main() {
     },
   );
 
-  testWidgets('a delayed final secure write completes before teardown', (
+  genericTestWidgets('a delayed final secure write completes before teardown', (
     tester,
   ) async {
     final vault = _Vault()
@@ -159,7 +161,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets(
+  genericTestWidgets(
     'workspace changes during secure save are checked before commit',
     (tester) async {
       final vault = _Vault()

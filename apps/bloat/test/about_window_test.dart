@@ -22,6 +22,7 @@ import 'support/fake_app_windows.dart';
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'read_coordinator_test.dart' show ReadTestBackend;
 import 'read_state_test.dart' show ids, message;
+import 'support/generic_platform.dart';
 
 class _Licenses extends CachingAssetBundle {
   @override
@@ -135,7 +136,8 @@ Future<FakeAppWindows> _show(
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'native About has its own view and reuses selected license on menu fronting',
     (tester) async {
       final backend = _Backend();
@@ -191,42 +193,43 @@ void main() {
   );
 
   for (final close in ['Done', 'Escape', 'native']) {
-    testWidgets('About $close closes only its window while Settings remains', (
-      tester,
-    ) async {
-      final backend = _Backend();
-      final windows = await _show(tester, backend: backend);
-      expect(await _menu(tester, 'settings'), isTrue);
-      final settings = tester.state(find.byType(SettingsPanel));
-      expect(await _menu(tester, 'about'), isTrue);
-      expect(find.byType(BloatApplication), findsNWidgets(3));
-      if (close == 'Done') {
-        await tester.tap(_insideAbout(find.text('Done')));
-      } else if (close == 'Escape') {
-        // Focus this view before sending the process-wide keyboard event.
-        await tester.tap(_insideAbout(find.text('Bloat')));
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      } else {
-        await windows.onCloseAbout!();
-      }
-      await tester.pumpAndSettle();
-      expect(windows.aboutCloseCalls, 1);
-      expect(windows.aboutOpen, isFalse);
-      expect(find.byType(LicensesPanel), findsNothing);
-      expect(windows.settingsOpen, isTrue);
-      expect(tester.state(find.byType(SettingsPanel)), same(settings));
-      expect(windows.closeCalls, 0);
-      expect(backend.starts, 1);
-      expect(backend.shutdowns, 0);
-      expect(await _menu(tester, 'about'), isTrue);
-      expect(windows.aboutCreations, 2);
-      expect(find.text('About Bloat'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+    genericTestWidgets(
+      'About $close closes only its window while Settings remains',
+      (tester) async {
+        final backend = _Backend();
+        final windows = await _show(tester, backend: backend);
+        expect(await _menu(tester, 'settings'), isTrue);
+        final settings = tester.state(find.byType(SettingsPanel));
+        expect(await _menu(tester, 'about'), isTrue);
+        expect(find.byType(BloatApplication), findsNWidgets(3));
+        if (close == 'Done') {
+          await tester.tap(_insideAbout(find.text('Done')));
+        } else if (close == 'Escape') {
+          // Focus this view before sending the process-wide keyboard event.
+          await tester.tap(_insideAbout(find.text('Bloat')));
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        } else {
+          await windows.onCloseAbout!();
+        }
+        await tester.pumpAndSettle();
+        expect(windows.aboutCloseCalls, 1);
+        expect(windows.aboutOpen, isFalse);
+        expect(find.byType(LicensesPanel), findsNothing);
+        expect(windows.settingsOpen, isTrue);
+        expect(tester.state(find.byType(SettingsPanel)), same(settings));
+        expect(windows.closeCalls, 0);
+        expect(backend.starts, 1);
+        expect(backend.shutdowns, 0);
+        expect(await _menu(tester, 'about'), isTrue);
+        expect(windows.aboutCreations, 2);
+        expect(find.text('About Bloat'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'failed About close keeps its license selection and permits retry',
     (tester) async {
       final windows = await _show(tester);
@@ -267,41 +270,42 @@ void main() {
     },
   );
 
-  testWidgets('About remains available throughout saved-session restoration', (
-    tester,
-  ) async {
-    final restored = Completer<ChatBackend?>();
-    final windows = await _show(tester, restore: () => restored.future);
-    addTearDown(() {
-      if (!restored.isCompleted) restored.complete(null);
-    });
-    // A restoring main window animates, so send the menu request without
-    // waiting for every view to become idle.
-    ByteData? response;
-    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-      'dev.slopbot.bloat/about',
-      const StandardMethodCodec().encodeMethodCall(const MethodCall('show')),
-      (value) => response = value,
-    );
-    for (var i = 0; i < 5; i++) {
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    expect(const StandardMethodCodec().decodeEnvelope(response!), isTrue);
-    expect(find.byType(LicensesPanel), findsOneWidget);
-    final panel = tester.state(find.byType(LicensesPanel));
-    restored.complete(null);
-    await tester.pumpAndSettle();
-    expect(find.byType(LoginScreen), findsOneWidget);
-    expect(tester.state(find.byType(LicensesPanel)), same(panel));
-    expect(windows.aboutCreations, 1);
-    await tester.tap(_insideAbout(find.text('Done')));
-    await tester.pumpAndSettle();
-    expect(find.byType(LoginScreen), findsOneWidget);
-    expect(windows.mainShows, 0);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'About remains available throughout saved-session restoration',
+    (tester) async {
+      final restored = Completer<ChatBackend?>();
+      final windows = await _show(tester, restore: () => restored.future);
+      addTearDown(() {
+        if (!restored.isCompleted) restored.complete(null);
+      });
+      // A restoring main window animates, so send the menu request without
+      // waiting for every view to become idle.
+      ByteData? response;
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'dev.slopbot.bloat/about',
+        const StandardMethodCodec().encodeMethodCall(const MethodCall('show')),
+        (value) => response = value,
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(const StandardMethodCodec().decodeEnvelope(response!), isTrue);
+      expect(find.byType(LicensesPanel), findsOneWidget);
+      final panel = tester.state(find.byType(LicensesPanel));
+      restored.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(tester.state(find.byType(LicensesPanel)), same(panel));
+      expect(windows.aboutCreations, 1);
+      await tester.tap(_insideAbout(find.text('Done')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(windows.mainShows, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'About menu declines while quit is pending and after exit is approved',
     (tester) async {
       final quit = _Quit();
@@ -326,7 +330,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'About does not mark hidden main messages read until main focus returns',
     (tester) async {
       final backend = ReadTestBackend();
@@ -381,7 +385,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'minimum About window retains license navigation and direct Done',
     (tester) async {
       final windows = await _show(tester);
@@ -402,7 +406,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'failed About open can be retried without replacing the session',
     (tester) async {
       final backend = _Backend();
@@ -426,7 +430,7 @@ void main() {
   );
 
   for (final signedIn in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       '${signedIn ? 'sidebar' : 'login'} About button follows platform convention',
       (tester) async {
         final windows = await _show(

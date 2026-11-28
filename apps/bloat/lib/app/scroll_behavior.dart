@@ -13,6 +13,7 @@ class BloatScrollBehavior extends ScrollBehavior {
         TargetPlatform.linux => TargetPlatform.linux,
         TargetPlatform.windows => TargetPlatform.windows,
         TargetPlatform.iOS => TargetPlatform.iOS,
+        TargetPlatform.android => TargetPlatform.android,
         _ => TargetPlatform.macOS,
       };
 

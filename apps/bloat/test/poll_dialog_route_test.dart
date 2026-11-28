@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
 import 'polls_test.dart' show PollTestBackend;
+import 'support/generic_platform.dart';
 
 class _PollFixture {
   final gate = Completer<void>();
@@ -91,27 +92,29 @@ class _PollFixture {
 }
 
 void main() {
-  testWidgets('poll success closes its own route underneath native About', (
-    tester,
-  ) async {
-    final fixture = _PollFixture();
-    await fixture.open(tester);
-    await fixture.coverWithAbout(tester);
-    fixture.gate.complete();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(LicensesPanel), findsOneWidget);
-    expect(find.byType(PollDialog, skipOffstage: false), findsNothing);
-    expect(fixture.closed, isTrue);
-    await fixture.completion;
-    // About keeps its own visibility hold after the poll releases its hold.
-    expect(fixture.controller.conversationObscured.value, isTrue);
-    await fixture.closeAbout(tester);
-    expect(fixture.controller.conversationObscured.value, isFalse);
-    expect(tester.takeException(), isNull);
-  });
+  useGenericPlatform();
+  genericTestWidgets(
+    'poll success closes its own route underneath native About',
+    (tester) async {
+      final fixture = _PollFixture();
+      await fixture.open(tester);
+      await fixture.coverWithAbout(tester);
+      fixture.gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(LicensesPanel), findsOneWidget);
+      expect(find.byType(PollDialog, skipOffstage: false), findsNothing);
+      expect(fixture.closed, isTrue);
+      await fixture.completion;
+      // About keeps its own visibility hold after the poll releases its hold.
+      expect(fixture.controller.conversationObscured.value, isTrue);
+      await fixture.closeAbout(tester);
+      expect(fixture.controller.conversationObscured.value, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'uncovered poll success closes and releases its visibility hold',
     (tester) async {
       final fixture = _PollFixture();
@@ -126,60 +129,62 @@ void main() {
     },
   );
 
-  testWidgets('covered poll failure retains editable input for a retry', (
-    tester,
-  ) async {
-    final fixture = _PollFixture();
-    await fixture.open(tester);
-    await fixture.coverWithAbout(tester);
-    fixture.gate.completeError(const ChatFailure('Could not save the poll.'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(LicensesPanel), findsOneWidget);
-    expect(fixture.closed, isFalse);
-    await fixture.closeAbout(tester);
-    expect(find.byType(PollDialog), findsOneWidget);
-    expect(find.text('Could not save the poll.'), findsOneWidget);
-    expect(
-      tester.widget<EditableText>(fixture.field('Question')).controller.text,
-      'Lunch?',
-    );
-    expect(
-      tester.widget<EditableText>(fixture.field('Answer 1')).controller.text,
-      'Pizza',
-    );
-    expect(
-      tester.widget<EditableText>(fixture.field('Answer 2')).controller.text,
-      'Soup',
-    );
-    expect(fixture.controller.conversationObscured.value, isTrue);
-    fixture.backend.gate = null;
-    await fixture.enter(tester, 'Question', 'Brunch?');
-    await tester.tap(find.text('Create poll'));
-    await tester.pumpAndSettle();
-    expect(fixture.backend.created!.$1, 'Brunch?');
-    expect(find.byType(PollDialog, skipOffstage: false), findsNothing);
-    expect(fixture.closed, isTrue);
-    expect(fixture.controller.conversationObscured.value, isFalse);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'covered poll failure retains editable input for a retry',
+    (tester) async {
+      final fixture = _PollFixture();
+      await fixture.open(tester);
+      await fixture.coverWithAbout(tester);
+      fixture.gate.completeError(const ChatFailure('Could not save the poll.'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(LicensesPanel), findsOneWidget);
+      expect(fixture.closed, isFalse);
+      await fixture.closeAbout(tester);
+      expect(find.byType(PollDialog), findsOneWidget);
+      expect(find.text('Could not save the poll.'), findsOneWidget);
+      expect(
+        tester.widget<EditableText>(fixture.field('Question')).controller.text,
+        'Lunch?',
+      );
+      expect(
+        tester.widget<EditableText>(fixture.field('Answer 1')).controller.text,
+        'Pizza',
+      );
+      expect(
+        tester.widget<EditableText>(fixture.field('Answer 2')).controller.text,
+        'Soup',
+      );
+      expect(fixture.controller.conversationObscured.value, isTrue);
+      fixture.backend.gate = null;
+      await fixture.enter(tester, 'Question', 'Brunch?');
+      await tester.tap(find.text('Create poll'));
+      await tester.pumpAndSettle();
+      expect(fixture.backend.created!.$1, 'Brunch?');
+      expect(find.byType(PollDialog, skipOffstage: false), findsNothing);
+      expect(fixture.closed, isTrue);
+      expect(fixture.controller.conversationObscured.value, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('completion after poll route removal preserves native About', (
-    tester,
-  ) async {
-    final fixture = _PollFixture();
-    await fixture.open(tester);
-    await fixture.coverWithAbout(tester);
-    fixture.navigator.removeRoute(fixture.route);
-    fixture.gate.complete();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(LicensesPanel), findsOneWidget);
-    expect(find.byType(PollDialog, skipOffstage: false), findsNothing);
-    expect(fixture.closed, isTrue);
-    expect(fixture.controller.conversationObscured.value, isTrue);
-    await fixture.closeAbout(tester);
-    expect(fixture.controller.conversationObscured.value, isFalse);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'completion after poll route removal preserves native About',
+    (tester) async {
+      final fixture = _PollFixture();
+      await fixture.open(tester);
+      await fixture.coverWithAbout(tester);
+      fixture.navigator.removeRoute(fixture.route);
+      fixture.gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(LicensesPanel), findsOneWidget);
+      expect(find.byType(PollDialog, skipOffstage: false), findsNothing);
+      expect(fixture.closed, isTrue);
+      expect(fixture.controller.conversationObscured.value, isTrue);
+      await fixture.closeAbout(tester);
+      expect(fixture.controller.conversationObscured.value, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

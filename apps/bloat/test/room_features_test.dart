@@ -11,6 +11,7 @@ import 'package:bloat/features/rooms/room_discovery_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/room_backend.dart';
+import 'support/generic_platform.dart';
 
 const _member = RoomMemberActions(
   own: false,
@@ -156,8 +157,9 @@ Future<void> _open(
 }
 
 void main() {
+  useGenericPlatform();
   for (final scale in [1.5, 2.0]) {
-    testWidgets(
+    genericTestWidgets(
       'room discovery remains usable at minimum window and text scale $scale',
       (tester) async {
         final backend = _Backend()
@@ -209,7 +211,7 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
-    testWidgets(
+    genericTestWidgets(
       'Space directory remains usable at minimum window and text scale $scale',
       (tester) async {
         final backend = _Backend()
@@ -237,7 +239,7 @@ void main() {
         expect(find.text('Space child room'), findsNothing);
       },
     );
-    testWidgets(
+    genericTestWidgets(
       'member moderation remains reachable at minimum window and text scale $scale',
       (tester) async {
         final backend = _Backend()
@@ -276,7 +278,7 @@ void main() {
         expect(find.text('Member actions'), findsNothing);
       },
     );
-    testWidgets(
+    genericTestWidgets(
       'report reason and submission remain reachable at minimum window and text scale $scale',
       (tester) async {
         final backend = _Backend()..failReport = true;
@@ -376,7 +378,7 @@ void main() {
     expect(_member.canGrant(0), isFalse);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'ordinary members can ignore without receiving moderation controls',
     (tester) async {
       final backend = _Backend();
@@ -402,7 +404,7 @@ void main() {
     },
   );
 
-  testWidgets('a failed report keeps the reason and can be retried', (
+  genericTestWidgets('a failed report keeps the reason and can be retried', (
     tester,
   ) async {
     final backend = _Backend()..failReport = true;
@@ -438,65 +440,66 @@ void main() {
     ]);
   });
 
-  testWidgets('member actions can refresh changed moderation permissions', (
-    tester,
-  ) async {
-    final backend = _Backend();
-    await _open(
-      tester,
-      (_) => MemberSafetyDialog(
-        backend: backend,
-        roomId: '!room:test',
-        userId: '@peer:test',
-      ),
-      size: const Size(760, 560),
-      textScale: 2,
-    );
-    expect(find.text('Change role…'), findsNothing);
-    backend.member = const RoomMemberActions(
-      own: false,
-      ignored: false,
-      membership: 'invite',
-      powerLevel: '0',
-      ownPowerLevel: '100',
-      canKick: true,
-      canBan: true,
-      canUnban: false,
-      canSetPower: true,
-    );
-    await tester.tap(find.text('Refresh'));
-    await _frame(tester);
-    expect(find.text('Invited · Member'), findsOneWidget);
-    await tester.ensureVisible(find.text('Change role…'));
-    await tester.tap(find.text('Change role…'));
-    await _frame(tester);
-    await tester.tap(find.text('Administrator (100)'));
-    await _frame(tester);
-    expect(
-      find.textContaining('You may not be able to undo this promotion'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Cancel'));
-    await _frame(tester);
-    expect(backend.moderation, isEmpty);
-    expect(find.text('Member actions'), findsOneWidget);
-    backend.memberRequest = Completer();
-    await tester.tap(find.text('Refresh'));
-    await tester.pump();
-    backend.memberRequest!.completeError(
-      const ChatFailure('Permissions unavailable.'),
-    );
-    await _frame(tester);
-    expect(find.text('Permissions unavailable.'), findsOneWidget);
-    expect(find.text('Ban…'), findsNothing);
-    expect(find.text('Change role…'), findsNothing);
-    backend.memberRequest = null;
-    await tester.tap(find.text('Retry'));
-    await _frame(tester);
-    expect(find.text('Ban…'), findsOneWidget);
-  });
+  genericTestWidgets(
+    'member actions can refresh changed moderation permissions',
+    (tester) async {
+      final backend = _Backend();
+      await _open(
+        tester,
+        (_) => MemberSafetyDialog(
+          backend: backend,
+          roomId: '!room:test',
+          userId: '@peer:test',
+        ),
+        size: const Size(760, 560),
+        textScale: 2,
+      );
+      expect(find.text('Change role…'), findsNothing);
+      backend.member = const RoomMemberActions(
+        own: false,
+        ignored: false,
+        membership: 'invite',
+        powerLevel: '0',
+        ownPowerLevel: '100',
+        canKick: true,
+        canBan: true,
+        canUnban: false,
+        canSetPower: true,
+      );
+      await tester.tap(find.text('Refresh'));
+      await _frame(tester);
+      expect(find.text('Invited · Member'), findsOneWidget);
+      await tester.ensureVisible(find.text('Change role…'));
+      await tester.tap(find.text('Change role…'));
+      await _frame(tester);
+      await tester.tap(find.text('Administrator (100)'));
+      await _frame(tester);
+      expect(
+        find.textContaining('You may not be able to undo this promotion'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await _frame(tester);
+      expect(backend.moderation, isEmpty);
+      expect(find.text('Member actions'), findsOneWidget);
+      backend.memberRequest = Completer();
+      await tester.tap(find.text('Refresh'));
+      await tester.pump();
+      backend.memberRequest!.completeError(
+        const ChatFailure('Permissions unavailable.'),
+      );
+      await _frame(tester);
+      expect(find.text('Permissions unavailable.'), findsOneWidget);
+      expect(find.text('Ban…'), findsNothing);
+      expect(find.text('Change role…'), findsNothing);
+      backend.memberRequest = null;
+      await tester.tap(find.text('Retry'));
+      await _frame(tester);
+      expect(find.text('Ban…'), findsOneWidget);
+    },
+  );
 
-  testWidgets('closing a member dialog does not wait for its request', (
+  genericTestWidgets('closing a member dialog does not wait for its request', (
     tester,
   ) async {
     final backend = _Backend()..memberRequest = Completer();
@@ -516,7 +519,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'directory browsing does not join and rejects stale search replies',
     (tester) async {
       final backend = _Backend()
@@ -561,87 +564,95 @@ void main() {
     },
   );
 
-  testWidgets('ignored users can be restored without finding an old message', (
-    tester,
-  ) async {
-    final backend = _Backend()..ignored.add('@hidden:test');
-    await _open(tester, (_) => IgnoredUsersDialog(backend: backend));
-    await tester.tap(find.text('Stop ignoring'));
-    await _frame(tester);
-    expect(backend.ignored, isEmpty);
-    expect(find.text('No users are ignored by this account.'), findsOneWidget);
-  });
+  genericTestWidgets(
+    'ignored users can be restored without finding an old message',
+    (tester) async {
+      final backend = _Backend()..ignored.add('@hidden:test');
+      await _open(tester, (_) => IgnoredUsersDialog(backend: backend));
+      await tester.tap(find.text('Stop ignoring'));
+      await _frame(tester);
+      expect(backend.ignored, isEmpty);
+      expect(
+        find.text('No users are ignored by this account.'),
+        findsOneWidget,
+      );
+    },
+  );
 
-  testWidgets('directory retry keeps the failed page and submitted search', (
-    tester,
-  ) async {
-    final backend = _Backend()
-      ..initial = RoomDiscoveryPage(
+  genericTestWidgets(
+    'directory retry keeps the failed page and submitted search',
+    (tester) async {
+      final backend = _Backend()
+        ..initial = RoomDiscoveryPage(
+          rooms: [_room('First page')],
+          nextBatch: 'page-2',
+        );
+      final controller = ChatController(backend);
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(controller.dispose);
+      });
+      await _open(
+        tester,
+        (_) => RoomDiscoveryDialog(backend: backend, controller: controller),
+      );
+      final failure = backend.requests[''] = Completer();
+      await tester.tap(find.text('Next'));
+      await _frame(tester);
+      failure.completeError(const ChatFailure('The directory is offline.'));
+      await _frame(tester);
+      expect(find.text('First page'), findsOneWidget);
+      expect(find.text('Page 1'), findsOneWidget);
+      // Editing an unsubmitted query must not change what Retry retries.
+      await tester.enterText(
+        find.byKey(const ValueKey('directory-query')),
+        'draft search',
+      );
+      backend.requests.remove('');
+      backend.initial = RoomDiscoveryPage(rooms: [_room('Second page')]);
+      await tester.tap(find.text('Try again'));
+      await _frame(tester);
+      expect(backend.searches.last, ('', null, 'page-2'));
+      expect(find.text('Second page'), findsOneWidget);
+      expect(find.text('Page 2'), findsOneWidget);
+      expect(find.text('5 members · Public'), findsOneWidget);
+      backend.initial = RoomDiscoveryPage(
         rooms: [_room('First page')],
         nextBatch: 'page-2',
       );
-    final controller = ChatController(backend);
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(controller.dispose);
-    });
-    await _open(
-      tester,
-      (_) => RoomDiscoveryDialog(backend: backend, controller: controller),
-    );
-    final failure = backend.requests[''] = Completer();
-    await tester.tap(find.text('Next'));
-    await _frame(tester);
-    failure.completeError(const ChatFailure('The directory is offline.'));
-    await _frame(tester);
-    expect(find.text('First page'), findsOneWidget);
-    expect(find.text('Page 1'), findsOneWidget);
-    // Editing an unsubmitted query must not change what Retry retries.
-    await tester.enterText(
-      find.byKey(const ValueKey('directory-query')),
-      'draft search',
-    );
-    backend.requests.remove('');
-    backend.initial = RoomDiscoveryPage(rooms: [_room('Second page')]);
-    await tester.tap(find.text('Try again'));
-    await _frame(tester);
-    expect(backend.searches.last, ('', null, 'page-2'));
-    expect(find.text('Second page'), findsOneWidget);
-    expect(find.text('Page 2'), findsOneWidget);
-    expect(find.text('5 members · Public'), findsOneWidget);
-    backend.initial = RoomDiscoveryPage(
-      rooms: [_room('First page')],
-      nextBatch: 'page-2',
-    );
-    await tester.tap(find.text('Previous'));
-    await _frame(tester);
-    expect(backend.searches.last, ('', null, null));
-    expect(find.text('First page'), findsOneWidget);
-    expect(find.text('Page 1'), findsOneWidget);
-  });
+      await tester.tap(find.text('Previous'));
+      await _frame(tester);
+      expect(backend.searches.last, ('', null, null));
+      expect(find.text('First page'), findsOneWidget);
+      expect(find.text('Page 1'), findsOneWidget);
+    },
+  );
 
-  testWidgets('ignored user failures remain scrollable at large text sizes', (
-    tester,
-  ) async {
-    final backend = _Backend()..failIgnoredUsers = true;
-    await _open(
-      tester,
-      (_) => IgnoredUsersDialog(backend: backend),
-      size: const Size(760, 560),
-      textScale: 2,
-    );
-    expect(tester.takeException(), isNull);
-    expect(find.text('Refresh').hitTestable(), findsOneWidget);
-    backend.failIgnoredUsers = false;
-    backend.ignored.add('@a-person-with-a-long-name:a-long-homeserver.example');
-    await tester.tap(find.text('Refresh'));
-    await _frame(tester);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Stop ignoring'));
-    await _frame(tester);
-    expect(backend.ignored, isEmpty);
-    await tester.tap(find.text('Done'));
-    await _frame(tester);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'ignored user failures remain scrollable at large text sizes',
+    (tester) async {
+      final backend = _Backend()..failIgnoredUsers = true;
+      await _open(
+        tester,
+        (_) => IgnoredUsersDialog(backend: backend),
+        size: const Size(760, 560),
+        textScale: 2,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Refresh').hitTestable(), findsOneWidget);
+      backend.failIgnoredUsers = false;
+      backend.ignored.add(
+        '@a-person-with-a-long-name:a-long-homeserver.example',
+      );
+      await tester.tap(find.text('Refresh'));
+      await _frame(tester);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Stop ignoring'));
+      await _frame(tester);
+      expect(backend.ignored, isEmpty);
+      await tester.tap(find.text('Done'));
+      await _frame(tester);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

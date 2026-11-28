@@ -28,6 +28,16 @@ use super::timeline_cache::TimelineCache;
 use super::types::*;
 use crate::ffi::StreamSink;
 
+/// The name a new sign-in gives this device on the homeserver. Each native
+/// library is built for one platform, so the build target decides it.
+pub(crate) const DEVICE_DISPLAY_NAME: &str = if cfg!(target_os = "android") {
+    "Bloat for Android"
+} else if cfg!(target_os = "ios") {
+    "Bloat for iOS"
+} else {
+    "Bloat desktop"
+};
+
 #[cfg(test)]
 mod action_tests;
 #[cfg(test)]
@@ -151,7 +161,7 @@ impl ChatSession {
         client
             .matrix_auth()
             .login_username(username.trim(), &password)
-            .initial_device_display_name("Bloat desktop")
+            .initial_device_display_name(DEVICE_DISPLAY_NAME)
             .request_refresh_token()
             .send()
             .await

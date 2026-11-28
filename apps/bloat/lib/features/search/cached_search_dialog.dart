@@ -18,6 +18,7 @@ import '../account/user_verification.dart';
 import 'archived_message_dialog.dart';
 import 'combined_search_results.dart';
 import 'history_export_dialog.dart';
+import '../../platform/mobile_platform.dart';
 
 Future<void> showCachedSearch(
   BuildContext context,
@@ -50,7 +51,7 @@ Future<void> showCachedSearch(
       threadRoot: threadRoot,
     );
     result =
-        conversationOnly && GlassTheme.platformOf(context) == TargetPlatform.iOS
+        conversationOnly && isMobilePlatform(GlassTheme.platformOf(context))
         ? await showBloatActionSheet<Object>(context: context, builder: dialog)
         : await showBloatDialog<Object>(context: context, builder: dialog);
   } finally {
@@ -930,8 +931,7 @@ class _CachedSearchDialogState extends State<CachedSearchDialog> {
   @override
   Widget build(BuildContext context) {
     final compact = widget.conversationOnly;
-    final sheet =
-        compact && GlassTheme.platformOf(context) == TargetPlatform.iOS;
+    final sheet = compact && isMobilePlatform(GlassTheme.platformOf(context));
     const maxSheetHeight = 560.0;
     // Once even the minimum tap targets fill the sheet, use the ordinary
     // lazy viewport. Short result lists can size the sheet to their content.

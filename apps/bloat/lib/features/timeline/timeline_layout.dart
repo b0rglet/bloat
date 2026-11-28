@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import '../../app/theme.dart';
 import '../../app/timestamps.dart';
+import '../../platform/mobile_platform.dart';
 
 /// Shared by conversations so changing rooms does not reset the name column.
 class TimelineLayout extends ChangeNotifier {
@@ -132,7 +132,7 @@ class TimestampLayout {
         .map((time) => measure(dates ? '$dateLabel $time' : time).width)
         .reduce(math.max);
     const gap = 8.0;
-    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+    final mobile = mobilePlatform;
     final stacked =
         !mobile &&
         dates &&

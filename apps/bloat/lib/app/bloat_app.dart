@@ -49,6 +49,7 @@ import '../platform/quit_presentation.dart';
 import 'desktop_shell.dart';
 import 'mobile_shell.dart';
 import 'mobile_layout.dart';
+import '../platform/mobile_platform.dart';
 
 class BloatApp extends StatefulWidget {
   const BloatApp({
@@ -377,7 +378,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     ValueChanged<MobileDestination>? onMobileDestination,
   ) async {
     try {
-      final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+      final mobile = mobilePlatform;
       final panel = ValueListenableBuilder<bool>(
         valueListenable: _auxiliaryWindowsBlocked,
         builder: (_, blocked, child) => ExcludeFocus(
@@ -702,9 +703,9 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
       },
     );
     _navigation.addListener(_navigationChanged);
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    if (MobilePushTransport.current case final transport?) {
       _navigation.addListener(_routeMobilePush);
-      final service = _mobilePush = MobilePushService();
+      final service = _mobilePush = MobilePushService(transport: transport);
       unawaited(
         service
             .start(_refreshMobilePush, (target) {
@@ -753,8 +754,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
     final controller = ChatController(backend, cache: _conversationCache);
     final account = ConnectedAccount(id, controller, widget.desktopServices);
     _accounts[id] = account;
-    if (backend is NotificationBackend &&
-        defaultTargetPlatform != TargetPlatform.iOS) {
+    if (backend is NotificationBackend && !mobilePlatform) {
       _notificationRouterAccountIds.add(id);
     }
     _openingAccounts.remove(id);
@@ -812,7 +812,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
   }
 
   Future<void> _startNotifications(ConnectedAccount account) {
-    if (defaultTargetPlatform == TargetPlatform.iOS) return Future.value();
+    if (mobilePlatform) return Future.value();
     if (account.notifications != null) return Future.value();
     // Cancellation can retry a startup that yielded while quit owned the app.
     // Reuse any surviving attempt so only one coordinator attaches per owner.
@@ -1849,7 +1849,7 @@ class _BloatAppState extends State<BloatApp> with WidgetsBindingObserver {
                   ),
                 )
               : _controller != null
-              ? defaultTargetPlatform == TargetPlatform.iOS
+              ? mobilePlatform
                     ? MobileShell(
                         onSettings: (section, select) => _requestSettings(
                           section: section,

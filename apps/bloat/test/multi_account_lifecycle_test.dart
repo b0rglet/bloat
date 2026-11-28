@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show firstRoom;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/generic_platform.dart';
 
 class _Backend extends WorkspaceTestBackend implements ProcessExitBackend {
   _Backend(this.index)
@@ -108,6 +109,7 @@ Future<Object?> _exit(WidgetTester tester) async {
 }
 
 void main() {
+  useGenericPlatform();
   test(
     'a failed background save cancels every preparation before any commit',
     () async {
@@ -152,7 +154,7 @@ void main() {
   );
 
   for (final count in [1, 2, 3, 4]) {
-    testWidgets(
+    genericTestWidgets(
       '$count connected accounts retain their own chat and draft when switching',
       (tester) async {
         final backends = List.generate(count, _Backend.new);
@@ -200,7 +202,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'returning to Bloat reconnects a paused account while healthy accounts keep syncing',
     (tester) async {
       final paused = _Backend(0)..rejectSync = true;
@@ -231,7 +233,7 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'a stalled or failed account restore does not hold up a ready chat',
     (tester) async {
       final ready = _Backend(0), later = _Backend(1);
@@ -281,31 +283,35 @@ void main() {
     },
   );
 
-  testWidgets('signing out one account leaves the other accounts usable', (
-    tester,
-  ) async {
-    final backends = List.generate(4, _Backend.new);
-    await tester.pumpWidget(BloatApp(initialBackends: backends));
-    await tester.pumpAndSettle();
-    final navigation = _shell(tester).navigation!;
-    await tester.runAsync(
-      () => _shell(tester).onLogoutAccount!(backends.first.userId),
-    );
-    await tester.pumpAndSettle();
-    expect(backends.first.signedOut, isTrue);
-    expect(navigation.accounts.length, 3);
-    for (final backend in backends.skip(1)) {
-      expect(backend.signedOut, isFalse);
-      expect(backend.closes, 0);
-      navigation.selectAccount(backend.userId);
+  genericTestWidgets(
+    'signing out one account leaves the other accounts usable',
+    (tester) async {
+      final backends = List.generate(4, _Backend.new);
+      await tester.pumpWidget(BloatApp(initialBackends: backends));
       await tester.pumpAndSettle();
-      expect(find.text('Message for account ${backend.index}'), findsOneWidget);
-    }
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
+      final navigation = _shell(tester).navigation!;
+      await tester.runAsync(
+        () => _shell(tester).onLogoutAccount!(backends.first.userId),
+      );
+      await tester.pumpAndSettle();
+      expect(backends.first.signedOut, isTrue);
+      expect(navigation.accounts.length, 3);
+      for (final backend in backends.skip(1)) {
+        expect(backend.signedOut, isFalse);
+        expect(backend.closes, 0);
+        navigation.selectAccount(backend.userId);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Message for account ${backend.index}'),
+          findsOneWidget,
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'four account quit saves concurrently without waiting for teardown',
     (tester) async {
       final backends = List.generate(

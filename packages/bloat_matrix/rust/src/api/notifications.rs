@@ -401,12 +401,18 @@ mod tests {
 mod poll_tests;
 
 impl ChatSession {
+    /// Registers an event-ID-only HTTP pusher, or removes it when `gateway` is
+    /// absent. The app chooses the device name and the gateway-specific
+    /// `default_payload` (a JSON object, such as an APNs alert); the account
+    /// scope is always added to it as `bloat_account`.
     pub async fn configure_mobile_push(
         &self,
         app_id: String,
         pushkey: String,
         scope: String,
         gateway: Option<String>,
+        device_name: String,
+        payload: String,
     ) -> Result<(), CoreError> {
         use matrix_sdk::ruma::{
             api::client::push::{PusherIds, PusherInit, PusherKind},
@@ -425,6 +431,10 @@ impl ChatSession {
             || pushkey.len() > 512
             || scope.is_empty()
             || scope.len() > 128
+            || device_name.trim().is_empty()
+            || device_name.len() > 64
+            || device_name.chars().any(char::is_control)
+            || payload.len() > 2048
         {
             return Err(invalid());
         }
@@ -432,7 +442,15 @@ impl ChatSession {
         let pusher = self.client.pusher();
         let result = if let Some(endpoint) = gateway {
             let url = url::Url::parse(&endpoint).map_err(|_| invalid())?;
-            if url.scheme() != "https"
+            // Plain HTTP only reaches a gateway on the homeserver's own
+            // loopback interface, as in local test setups.
+            let loopback = matches!(
+                url.host(),
+                Some(url::Host::Domain("localhost"))
+                    | Some(url::Host::Ipv4(std::net::Ipv4Addr::LOCALHOST))
+                    | Some(url::Host::Ipv6(std::net::Ipv6Addr::LOCALHOST))
+            );
+            if !(url.scheme() == "https" || url.scheme() == "http" && loopback)
                 || url.host().is_none()
                 || !url.username().is_empty()
                 || url.password().is_some()
@@ -441,19 +459,21 @@ impl ChatSession {
             {
                 return Err(invalid());
             }
+            let serde_json::Value::Object(mut default_payload) =
+                serde_json::from_str(&payload).map_err(|_| invalid())?
+            else {
+                return Err(invalid());
+            };
+            default_payload.insert("bloat_account".into(), scope.into());
             let mut data = HttpPusherData::new(endpoint);
             data.format = Some(PushFormat::EventIdOnly);
-            data.data.insert(
-                "default_payload".into(),
-                serde_json::json!({
-                    "bloat_account": scope, "aps": {"alert": "New message", "sound": "default"}
-                }),
-            );
+            data.data
+                .insert("default_payload".into(), default_payload.into());
             let registration = PusherInit {
                 ids,
                 kind: PusherKind::Http(data),
                 app_display_name: "Bloat".into(),
-                device_display_name: "Bloat for iOS".into(),
+                device_display_name: device_name,
                 lang: "en".into(),
                 profile_tag: None,
             };

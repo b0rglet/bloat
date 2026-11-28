@@ -64,6 +64,8 @@ bloat_targets=(
   aarch64-unknown-linux-gnu
   x86_64-pc-windows-msvc
   aarch64-pc-windows-msvc
+  aarch64-linux-android
+  x86_64-linux-android
 )
 dart tool/update_native_lock.dart "${bloat_targets[@]}"
 for bloat_target in "${bloat_targets[@]}"; do
@@ -94,11 +96,31 @@ reference hashes. Windows x86_64 and ARM64 similarly use separate MSVC targets
 and DLL hashes. Neither architecture can reuse the other's library. Targets
 without a reference hash fail before compilation.
 
+Android ARM64 and x86_64 map to `aarch64-linux-android` and
+`x86_64-linux-android` `.so` hashes. dnix links them with its pinned NDK at the
+API level in `floors.android` of `dnix.json`, and the hook refuses an
+application whose `minSdkVersion` is lower. 32-bit Android ABIs are not
+targets, because the C ABI is 64-bit only. dnix builds Android on x86_64 Linux,
+WSL2 and Apple Silicon macOS, but not on ARM64 Linux, which has no NDK. The
+NDK's build accepts Google's Android SDK license inside dnix's Nix
+configuration. Android builds on Apple Silicon follow dnix's documentation
+and have not been run for Bloat. On Android the TLS verifier also needs its
+Kotlin component, which is vendored unchanged with provenance and
+verification steps in
+[`android/vendor`](../packages/bloat_matrix/android/vendor/README.md), and the
+Java VM and application context. bloat_matrix's Android plugin class loads
+the library and calls its one JNI entry point, `initTls`
+([`src/android.rs`](../packages/bloat_matrix/rust/src/android.rs)), when
+Flutter attaches it, before Dart starts. That module compiles only for
+Android; everything else still goes through the C ABI.
+
 The custom Windows hook adapts dnix's source handoff and retains mandatory hash
-checks. It snapshots tracked native working files, preserving Git executable
-modes and source bytes, then builds from Linux storage inside WSL. The snapshot
-excludes `.git`, application files and build products, so Windows worktree
-pointers cannot escape into Linux. Native symlinks are rejected until explicit
+checks. Through WSL it builds the Windows and Android targets; Linux and Apple
+targets are built on their own hosts. It snapshots tracked native working
+files, preserving Git executable modes and source bytes, then builds from
+Linux storage inside WSL. The snapshot excludes `.git`, application files and
+build products, so Windows worktree pointers cannot escape into Linux. Native
+symlinks are rejected until explicit
 snapshot handling exists. A fresh output is atomically copied back, verified
 and placed in an architecture-specific cache. Remote builders and flake lock
 updates are disabled. `wsl_distribution` is an optional package hook setting;
@@ -353,6 +375,14 @@ both implementations and the ABI compatibility check in agreement.
 Maintain the two small codecs together and validate real SDK operations whenever
 changing them. Handwritten bindings remove generator dependencies while making
 ownership and schema compatibility the package's responsibility.
+
+ABI 38 appends the pusher's device name and `default_payload` (a JSON object
+of at most 2 KiB) to operation 217, so each app build chooses them: Apple's
+alert on iOS, nothing extra on Android, where the app posts its own alert.
+The library still adds the account scope as `bloat_account`. A plain-HTTP
+gateway is accepted only on the homeserver's loopback interface, for local
+tests. New sign-ins name the device after the platform the library was built
+for: "Bloat for Android", "Bloat for iOS" or "Bloat desktop".
 
 ABI 37 appends the membership room IDs to room-policy replies and adds a
 cancellable stream of the local SDK device verification state (operation 222).

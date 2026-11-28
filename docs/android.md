@@ -1,0 +1,158 @@
+# Bloat for Android
+
+Android support is being built in phases; the
+[Android plan](android-plan.md) records the decisions, the status of each
+phase and what is still untested. This guide covers what exists so far.
+
+Bloat runs on Android 10 (API 29) and later, on arm64 phones and x86_64
+emulators. It uses the mobile shell, keeps its credentials under an Android
+Keystore key and opens browser sign-in in a Custom Tab.
+
+## Build flavours
+
+Every Android build names how background notifications arrive, so pass a
+flavour to each `flutter run`, `flutter build` and `flutter test` command:
+
+| Flavour | Notifications | Closed-source Google libraries |
+| --- | --- | --- |
+| `fcm` | Firebase Cloud Messaging through your Matrix push gateway, like iOS | Firebase Messaging and Google Play services |
+| `unifiedpush` | UnifiedPush, through the person's distributor app | None |
+
+Both builds also contain open-source libraries published by Google: the
+Flutter embedding's AndroidX libraries, and Tink, which
+`flutter_secure_storage` brings along although Bloat stores Android
+credentials through `desktop_services`.
+
+Bloat's native library is 64-bit only, so the APK contains `arm64-v8a` and
+`x86_64` libraries only. Name those CPU types when building, as
+`--target-platform android-arm64,android-x64`: Flutter's default list also
+includes 32-bit ARM, which the native build hook refuses as an unsupported
+target.
+
+```sh
+fvm flutter run --flavor unifiedpush
+```
+
+Both flavours use the application ID `dev.slopbot.bloat` and must be signed
+with the same key, so either can update the other and keep its accounts.
+
+Firebase's libraries are closed source. Gradle checks every file it
+downloads against the SHA-256 hashes in
+`apps/bloat/android/gradle/verification-metadata.xml`, and refuses a file
+that is missing or different. The Flutter engine's own artifacts (group
+`io.flutter`) are trusted by group instead, since they change with every
+Flutter version and CPU type and come with the pinned Flutter SDK. After
+changing a Gradle dependency, regenerate the file from `apps/bloat/android`
+and review the difference:
+
+```sh
+./gradlew --write-verification-metadata sha256 \
+  :app:assembleFcmDebug :app:assembleUnifiedpushDebug \
+  :app:assembleFcmRelease :app:assembleUnifiedpushRelease \
+  :app:testFcmDebugUnitTest :app:testUnifiedpushDebugUnitTest \
+  :desktop_services:testDebugUnitTest -Ptarget-platform=android-x64
+```
+
+## Background notifications
+
+Notifications work like iOS's. Each account registers an event-ID-only
+pusher with its homeserver, which applies the account's push rules, including
+room mutes. A push carries IDs only, so Bloat shows a generic "New message"
+alert, and no alert while it is in the foreground. Tapping an alert opens its
+account, room and event after sync. Alerts are withdrawn as the messages are
+read in Bloat, and an account's alerts are cleared when a push reports that
+nothing is unread. Android 13 and later ask for notification permission when
+an account first turns notifications on. **Account → Background
+notifications** shows the registration status and turns alerts off for that
+account.
+
+### FCM builds
+
+FCM needs a Firebase project and an HTTPS Matrix push gateway, such as
+[Sygnal](https://github.com/element-hq/sygnal), holding that project's
+service account. Neither is in the repository.
+
+1. Create `apps/bloat/android/firebase.properties` (ignored by Git) with the
+   Android app's values from the Firebase console:
+
+   ```properties
+   applicationId=1:123456789012:android:0123456789abcdef
+   apiKey=AIza...
+   projectId=your-project
+   ```
+
+   Without this file the build has no Firebase project: Bloat never contacts
+   Firebase and reports that no project is configured. Bloat sets Firebase up
+   from these values itself; the Google services Gradle plugin is not used,
+   and Firebase's automatic registration is off until an account turns
+   notifications on.
+2. Configure the gateway's app for FCM's v1 API, for example in Sygnal:
+
+   ```yaml
+   apps:
+     dev.slopbot.bloat.android:
+       type: gcm
+       api_version: v1
+       project_id: your-project
+       service_account_file: /path/to/service-account.json
+       send_badge_counts: false
+   ```
+
+   `send_badge_counts: false` stops pushes that only update unread counts.
+   Sygnal sends those at high priority, and Android lowers the priority of
+   apps whose high-priority messages show nothing. The cost is that alerts
+   read on another device stay until Bloat opens.
+3. Build with the gateway's notify endpoint and the app ID configured in it:
+
+   ```sh
+   fvm flutter build apk --flavor fcm --release \
+     --dart-define=BLOAT_ANDROID_PUSH_GATEWAY=https://push.example.org/_matrix/push/v1/notify \
+     --dart-define=BLOAT_ANDROID_PUSH_APP_ID=dev.slopbot.bloat.android
+   ```
+
+   Without a gateway the build reports that none is configured and never
+   asks for permission.
+
+FCM needs Google Play services on the device. Firebase is replacing FCM
+tokens with installation IDs; Sygnal does not support those yet, so Bloat
+still registers tokens.
+
+### UnifiedPush builds
+
+The person installs a UnifiedPush distributor, such as
+[ntfy](https://ntfy.sh). If several are installed, Bloat opens the
+distributor's own screen to choose one. The distributor's server must also
+relay Matrix notifications (ntfy does): Bloat asks the endpoint's server for
+its Matrix gateway and reports a server without one. It never falls back to a
+public gateway, which would learn which rooms get notifications.
+
+Bloat implements the UnifiedPush protocol itself instead of using the
+connector library, which would add Tink and protobuf for Web Push decryption
+that Matrix gateways do not use: they forward the homeserver's notification
+unencrypted. Delivery depends on the distributor keeping its connection, so
+battery management that stops the distributor also stops notifications.
+
+### Testing UnifiedPush on the emulator
+
+`integration_test/android_push_test.dart` follows a notification from the
+homeserver to a tapped alert. The host runs:
+
+- the disposable homeserver from `tool/matrix_fixture.dart` with
+  `ip_range_denylist: []`, so it may reach a gateway on loopback;
+- `tool/android_push_gateway.dart`, a test gateway that hands notifications
+  to the device through `adb`;
+- `tool/android/push_test_distributor`, a test distributor installed on the
+  device, built with
+  `apps/bloat/android/gradlew -p tool/android/push_test_distributor assembleDebug`
+  and configured with
+  `adb shell am broadcast -n dev.slopbot.bloat.pushtest/.DistributorReceiver -a dev.slopbot.bloat.pushtest.CONFIGURE --es base http://127.0.0.1:<gateway port>`.
+
+Forward both ports with `adb reverse`, then run the test with
+`--flavor unifiedpush` and the two ports as
+`BLOAT_ANDROID_FIXTURE_PORT` and `BLOAT_ANDROID_PUSH_GATEWAY_PORT`. Once
+Bloat is installed, grant the notification permission
+(`adb shell pm grant dev.slopbot.bloat android.permission.POST_NOTIFICATIONS`).
+The test asks the host for the two actions it cannot take itself through
+the gateway, which prints `STEP home` (press Home, since Bloat shows no alert
+in the foreground) and then `STEP tap` (tap the "New message" alert). Debug
+builds allow plain HTTP to loopback for this gateway; release builds do not.

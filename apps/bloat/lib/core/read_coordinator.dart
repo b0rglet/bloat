@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../platform/desktop_services.dart';
@@ -9,6 +8,7 @@ import 'chat_controller.dart';
 import 'read_state.dart';
 import 'models.dart';
 import 'thread_backend.dart';
+import '../platform/mobile_platform.dart';
 
 class _Exposure {
   _Exposure(this.slice);
@@ -127,7 +127,7 @@ class ReadCoordinator with WidgetsBindingObserver {
     controller.reads.addListener(_progressChanged);
     controller.threadReads.addListener(_threadProgressChanged);
     controller.connection.addListener(_connectionChanged);
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
+    if (mobilePlatform) {
       _observingAppFocus = true;
       WidgetsBinding.instance.addObserver(this);
       _focused =

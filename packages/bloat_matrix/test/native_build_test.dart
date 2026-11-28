@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 
 import '../tool/native_build.dart';
+import '../tool/wsl_build.dart';
 
 void main() {
   late Directory root;
@@ -88,6 +89,66 @@ void main() {
       () => nativeTarget('linux', 'arm'),
       throwsA(isA<NativeBuildFailure>()),
     );
+  });
+
+  test('Android builds 64-bit libraries only', () {
+    expect(nativeTarget('android', 'arm64'), 'aarch64-linux-android');
+    expect(nativeTarget('android', 'x64'), 'x86_64-linux-android');
+    expect(libraryName(nativeTarget('android', 'x64')), 'libbloat_core.so');
+    for (final arch in ['arm', 'ia32', 'riscv64']) {
+      expect(
+        () => nativeTarget('android', arch),
+        throwsA(isA<NativeBuildFailure>()),
+      );
+    }
+  });
+
+  test('Android applications must target the library API floor', () {
+    final config = File('${root.path}/dnix.json');
+    void configure(Object? floors) =>
+        config.writeAsStringSync(jsonEncode({'floors': ?floors}));
+    configure({'android': 29});
+    requireAndroidApi(root, 29);
+    requireAndroidApi(root, 36);
+    expect(
+      () => requireAndroidApi(root, 28),
+      throwsA(
+        isA<NativeBuildFailure>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('API 29'), contains('minSdkVersion')),
+        ),
+      ),
+    );
+    for (final floors in [
+      null,
+      <String, Object>{},
+      {'android': '29'},
+    ]) {
+      configure(floors);
+      expect(
+        () => requireAndroidApi(root, 36),
+        throwsA(isA<NativeBuildFailure>()),
+      );
+    }
+  });
+
+  test('the package ships both Android targets at its API floor', () {
+    final config = readNativeJson(File('dnix.json'));
+    expect(
+      config['targets'],
+      containsAll(['aarch64-linux-android', 'x86_64-linux-android']),
+    );
+    expect(
+      (config['targets'] as List).where((t) => '$t'.contains('androideabi')),
+      isEmpty,
+    );
+    expect(config['floors'], {'android': 29});
+    // WSL copies the library the build hook expects for each target it builds.
+    for (final MapEntry(key: target, value: library) in wslTargets.entries) {
+      expect(config['targets'], contains(target));
+      expect(library, libraryName(target), reason: target);
+    }
   });
 
   test('native relative names survive trailing separators and Unicode', () {
@@ -272,6 +333,8 @@ void main() {
     'aarch64-unknown-linux-gnu',
     'x86_64-pc-windows-msvc',
     'aarch64-pc-windows-msvc',
+    'aarch64-linux-android',
+    'x86_64-linux-android',
   ]) {
     test('$target needs its own verified hash', () async {
       final files = <String, String>{};

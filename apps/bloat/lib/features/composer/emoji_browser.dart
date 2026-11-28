@@ -3,6 +3,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 
 import '../../app/glass_widgets.dart';
 import '../../app/native_widgets.dart';
+import '../../platform/mobile_platform.dart';
 import '../timeline/reaction_picker.dart'
     show ReactionEmoji, loadShownEmoji, searchEmoji;
 
@@ -203,7 +204,7 @@ class _EmojiBrowserState extends State<EmojiBrowser> {
           final field = BloatTextField(
             key: const ValueKey('emoji-search'),
             controller: _search,
-            autofocus: defaultTargetPlatform != TargetPlatform.iOS,
+            autofocus: !mobilePlatform,
             autocorrect: false,
             enableSuggestions: false,
             label: 'Search emoji',

@@ -147,7 +147,17 @@ List<Map<String, dynamic>> nativeLicensePackages(
 
 /// Cargo metadata unifies features from development dependencies. Cargo tree's
 /// normal/build view resolves the actual selected feature graph for this target.
-Set<String> nativeTreePackageKeys(String tree, Map<String, dynamic> metadata) {
+///
+/// Tree resolves build scripts for the host that runs it, so on Windows it also
+/// lists Windows-only build dependencies of a non-Windows target (for example
+/// `winapi-util` under `jni`'s build script for Android). The target's metadata
+/// excludes them. [hostOnly] holds the locked packages that metadata excludes;
+/// tree lines for those are skipped, and any other unknown package still fails.
+Set<String> nativeTreePackageKeys(
+  String tree,
+  Map<String, dynamic> metadata, {
+  Set<String> hostOnly = const {},
+}) {
   final packages = (metadata['packages'] as List).cast<Map>();
   final result = <String>{};
   for (final line in const LineSplitter().convert(tree)) {
@@ -159,6 +169,7 @@ Set<String> nativeTreePackageKeys(String tree, Map<String, dynamic> metadata) {
     final matching = packages
         .where((package) => '${package['name']}@${package['version']}' == key)
         .toList();
+    if (matching.isEmpty && hostOnly.contains(key)) continue;
     _require(
       matching.length == 1,
       'Ambiguous Cargo tree package identity: $key',
@@ -716,6 +727,23 @@ Future<NativeLicenseSnapshot> _currentSnapshot(Directory root) async {
     ) as Map,
   );
   final targets = <String, NativeLicenseTargetGraph>{};
+  Set<String> keys(String metadata) => {
+    for (final package in (jsonDecode(metadata) as Map)['packages'] as List)
+      '${package['name']}@${package['version']}',
+  };
+  // Every locked package, for every platform.
+  final locked = keys(
+    await capture([
+      'cargo',
+      'metadata',
+      '--manifest-path',
+      '${root.path}/packages/bloat_matrix/rust/Cargo.toml',
+      '--locked',
+      '--offline',
+      '--format-version',
+      '1',
+    ], cwd: root),
+  );
   for (final target in nativeLicenseTargets(lock)) {
     final metadata = await capture([
       'cargo',
@@ -748,7 +776,11 @@ Future<NativeLicenseSnapshot> _currentSnapshot(Directory root) async {
     ], cwd: root);
     targets[target] = NativeLicenseTargetGraph(
       parsed,
-      packageKeys: nativeTreePackageKeys(tree, parsed),
+      packageKeys: nativeTreePackageKeys(
+        tree,
+        parsed,
+        hostOnly: locked.difference(keys(metadata)),
+      ),
     );
   }
   return buildNativeLicenseSnapshot(root: root, targets: targets);

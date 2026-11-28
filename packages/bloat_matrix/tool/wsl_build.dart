@@ -11,6 +11,16 @@ typedef WslCommandRunner = Future<int> Function(
   List<String> arguments,
 );
 
+/// Targets a WSL2 x86_64 Linux distribution builds, with the library each
+/// leaves in its Nix output. dnix builds Android from the pinned NDK in the
+/// same sandbox; Apple targets need a Mac.
+const wslTargets = {
+  'x86_64-pc-windows-msvc': 'bloat_core.dll',
+  'aarch64-pc-windows-msvc': 'bloat_core.dll',
+  'aarch64-linux-android': 'libbloat_core.so',
+  'x86_64-linux-android': 'libbloat_core.so',
+};
+
 String? wslDistribution(Object? value) {
   if (value == null) return null;
   if (value is! String || value.trim().isEmpty || value.contains('\u0000')) {
@@ -29,12 +39,11 @@ Future<File> buildWithWsl({
   Object? distribution,
   WslCommandRunner runCommand = _runCommand,
 }) async {
-  if (!const {
-    'x86_64-pc-windows-msvc',
-    'aarch64-pc-windows-msvc',
-  }.contains(target)) {
+  final library = wslTargets[target];
+  if (library == null) {
     throw const NativeBuildFailure(
-      'The Windows build host supports Windows x64 and ARM64 targets only.',
+      'The Windows build host supports Windows and Android x64 and ARM64 '
+      'targets only.',
     );
   }
   final selected = wslDistribution(distribution);
@@ -55,6 +64,7 @@ Future<File> buildWithWsl({
     destination.absolute.path,
     target,
     rebuild ? 'rebuild' : 'build',
+    library,
   ];
   final int code;
   try {
@@ -140,7 +150,7 @@ if [ "$4" = rebuild ]; then
     build "path:.#$3" --no-update-lock-file --no-link --rebuild
 fi
 temporary=$(mktemp "${destination}.pending-XXXXXX")
-cat -- "$store/lib/bloat_core.dll" > "$temporary"
+cat -- "$store/lib/$5" > "$temporary"
 mv -f -- "$temporary" "$destination"
 temporary=''
 ''';

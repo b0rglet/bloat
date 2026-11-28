@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:glass/glass.dart' show GlassTheme;
 
@@ -16,6 +15,7 @@ import '../rooms/member_safety_dialog.dart';
 import 'mobile_message_menu.dart';
 import 'mobile_message_selection.dart';
 import 'reaction_picker.dart';
+import '../../platform/mobile_platform.dart';
 
 /// Context actions stay outside the IRC columns. The button occupies the
 /// existing right gutter; pointer scrolling and text selection remain native.
@@ -85,7 +85,7 @@ class _MessageActionsState extends State<MessageActions> {
     final targetRoom = controller.rooms.value
         .where((r) => r.id == room)
         .firstOrNull;
-    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+    final mobile = mobilePlatform;
     final canAct = controller.canActOnMessages;
     final canReact = canAct && message.canReact;
     final sentEvent = targetRoom != null && message.eventId != null;
@@ -410,8 +410,7 @@ class _MessageActionsState extends State<MessageActions> {
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onSecondaryTapUp: (details) => unawaited(_menu(details.globalPosition)),
-        onLongPressStart:
-            defaultTargetPlatform == TargetPlatform.iOS && !_selecting
+        onLongPressStart: mobilePlatform && !_selecting
             ? (details) {
                 unawaited(HapticFeedback.selectionClick());
                 unawaited(_menu(details.globalPosition));
@@ -419,7 +418,7 @@ class _MessageActionsState extends State<MessageActions> {
             : null,
         child: Stack(
           children: [
-            if (defaultTargetPlatform == TargetPlatform.iOS)
+            if (mobilePlatform)
               MobileMessageSelection(
                 onFinished: _selecting
                     ? () => setState(() => _selecting = false)

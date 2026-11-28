@@ -11,3 +11,11 @@ dependencies:
   crypto: ^3.0.7
 dev_dependencies:
   test: ^1.29.0
+# Android only: the plugin class sets up the Rust TLS verifier at startup.
+# The library itself is a native asset on every platform.
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.slopbot.bloat_matrix
+        pluginClass: BloatMatrixPlugin

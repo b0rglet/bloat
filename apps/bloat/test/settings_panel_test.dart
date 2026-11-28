@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:glass/glass.dart';
 
 import 'chat_controller_test.dart' show ControlledBackend;
+import 'support/generic_platform.dart';
 
 class _Account extends ControlledBackend implements AccountBackend {
   _Account(this.name);
@@ -149,7 +150,8 @@ Future<void> _refresh(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'unavailable appearance removes controls and rejects a stale grouping callback',
     (tester) async {
       final fixture = _Fixture();
@@ -182,7 +184,7 @@ void main() {
   );
 
   for (final standalone in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'account removal clears child forms and preserves ${standalone ? 'standalone' : 'dialog'} Settings',
       (tester) async {
         final fixture = _Fixture();
@@ -211,7 +213,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'standalone Settings fills its window and keeps navigation visible',
     (tester) async {
       final fixture = _Fixture();
@@ -259,7 +261,7 @@ void main() {
     }),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'theme previews fit the default Mac Settings window and wrap when narrowed',
     (tester) async {
       await _Fixture().open(
@@ -282,14 +284,16 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
-  testWidgets('in-app Settings keeps its heading on macOS', (tester) async {
+  genericTestWidgets('in-app Settings keeps its heading on macOS', (
+    tester,
+  ) async {
     await _Fixture().open(tester);
     expect(find.byType(BloatDialog), findsOneWidget);
     expect(find.text('Settings').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant({TargetPlatform.macOS}));
 
-  testWidgets(
+  genericTestWidgets(
     'standalone requests preserve active chat and report busy changes after frames',
     (tester) async {
       final fixture = _Fixture();
@@ -349,42 +353,47 @@ void main() {
     },
   );
 
-  testWidgets('child routes close before the standalone Settings window', (
-    tester,
-  ) async {
-    final fixture = _Fixture();
-    var dismissed = 0;
-    await fixture.open(tester, standalone: true, onDismiss: () => dismissed++);
-    final state = fixture.panelKey.currentState!;
-    final staleDone = _done(tester).onPressed!;
-    final nested = showBloatDialog<void>(
-      context: tester.element(find.byType(SettingsPanel)),
-      barrierDismissible: false,
-      builder: (_) => const BloatDialog(
-        title: Text('Nested account operation'),
-        content: Text('This form owns its own route.'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    staleDone();
-    expect(state.requestSection(SettingsSection.appearance, null), isFalse);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(dismissed, 0);
-    expect(find.text('Nested account operation'), findsOneWidget);
-    expect(await fixture.navigatorKey.currentState!.maybePop(), isTrue);
-    await tester.pumpAndSettle();
-    await nested;
-    expect(find.text('Nested account operation'), findsNothing);
-    expect(dismissed, 0);
-    expect(state.canDismiss, isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    expect(dismissed, 1);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'child routes close before the standalone Settings window',
+    (tester) async {
+      final fixture = _Fixture();
+      var dismissed = 0;
+      await fixture.open(
+        tester,
+        standalone: true,
+        onDismiss: () => dismissed++,
+      );
+      final state = fixture.panelKey.currentState!;
+      final staleDone = _done(tester).onPressed!;
+      final nested = showBloatDialog<void>(
+        context: tester.element(find.byType(SettingsPanel)),
+        barrierDismissible: false,
+        builder: (_) => const BloatDialog(
+          title: Text('Nested account operation'),
+          content: Text('This form owns its own route.'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      staleDone();
+      expect(state.requestSection(SettingsSection.appearance, null), isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(dismissed, 0);
+      expect(find.text('Nested account operation'), findsOneWidget);
+      expect(await fixture.navigatorKey.currentState!.maybePop(), isTrue);
+      await tester.pumpAndSettle();
+      await nested;
+      expect(find.text('Nested account operation'), findsNothing);
+      expect(dismissed, 0);
+      expect(state.canDismiss, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(dismissed, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final section in SettingsSection.values) {
-    testWidgets(
+    genericTestWidgets(
       'idle Escape closes ${section.name} settings without background dismissal',
       (tester) async {
         final fixture = _Fixture();
@@ -400,7 +409,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'busy account work locks selection, dismissal and stale callbacks',
     (tester) async {
       final fixture = _Fixture();
@@ -443,26 +452,27 @@ void main() {
     },
   );
 
-  testWidgets('late security result cannot enter a different account pane', (
-    tester,
-  ) async {
-    final fixture = _Fixture();
-    final gate = Completer<SecurityInfo>();
-    fixture.first.replies.add(gate.future);
-    await fixture.open(tester);
-    expect(find.text('Checking this device…'), findsOneWidget);
-    await _select(tester, 'second');
-    expect(find.text('Device SECOND'), findsOneWidget);
-    expect(fixture.navigation.activeAccountId, 'first');
+  genericTestWidgets(
+    'late security result cannot enter a different account pane',
+    (tester) async {
+      final fixture = _Fixture();
+      final gate = Completer<SecurityInfo>();
+      fixture.first.replies.add(gate.future);
+      await fixture.open(tester);
+      expect(find.text('Checking this device…'), findsOneWidget);
+      await _select(tester, 'second');
+      expect(find.text('Device SECOND'), findsOneWidget);
+      expect(fixture.navigation.activeAccountId, 'first');
 
-    gate.complete(fixture.first.security);
-    await tester.pumpAndSettle();
-    expect(find.text('Device SECOND'), findsOneWidget);
-    expect(find.text('Device FIRST'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+      gate.complete(fixture.first.security);
+      await tester.pumpAndSettle();
+      expect(find.text('Device SECOND'), findsOneWidget);
+      expect(find.text('Device FIRST'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'removing a busy account releases settings for the surviving owner',
     (tester) async {
       final fixture = _Fixture();
@@ -485,7 +495,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'unavailable accounts expose their status without live controls',
     (tester) async {
       final fixture = _Fixture();
@@ -521,7 +531,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'appearance controls follow external preferences in a compact dialog',
     (tester) async {
       final fixture = _Fixture();

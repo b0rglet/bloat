@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show ControlledBackend;
+import 'support/generic_platform.dart';
 
 class _Account extends ControlledBackend
     implements AccountBackend, EncryptionSetupBackend, AccountProfileBackend {
@@ -175,50 +176,52 @@ Future<void> _showNarrowSettings(
 }
 
 void main() {
-  testWidgets('resizing profile rows preserves focused draft and selection', (
-    tester,
-  ) async {
-    final account = _Account();
-    await _showNarrowSettings(tester, account, 1);
-    tester.view.physicalSize = const Size(900, 720);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Profile and account…'));
-    await tester.pumpAndSettle();
-    final name = find.byKey(const ValueKey('profile-display-name'));
-    final editable = find.descendant(
-      of: name,
-      matching: find.byType(EditableText),
-    );
-    await tester.ensureVisible(name);
-    await tester.enterText(name, 'Alice revised');
-    final input = tester.widget<EditableText>(editable);
-    final focus = input.focusNode;
-    const selection = TextSelection(baseOffset: 1, extentOffset: 5);
-    input.controller.selection = selection;
-    await tester.pump();
-    expect(focus.hasFocus, isTrue);
-    for (final size in [
-      const Size(480, 620),
-      const Size(380, 620),
-      const Size(900, 720),
-    ]) {
-      tester.view.physicalSize = size;
+  useGenericPlatform();
+  genericTestWidgets(
+    'resizing profile rows preserves focused draft and selection',
+    (tester) async {
+      final account = _Account();
+      await _showNarrowSettings(tester, account, 1);
+      tester.view.physicalSize = const Size(900, 720);
       await tester.pumpAndSettle();
-      final resized = tester.widget<EditableText>(editable);
-      expect(resized.focusNode, same(focus));
+      await tester.tap(find.text('Profile and account…'));
+      await tester.pumpAndSettle();
+      final name = find.byKey(const ValueKey('profile-display-name'));
+      final editable = find.descendant(
+        of: name,
+        matching: find.byType(EditableText),
+      );
+      await tester.ensureVisible(name);
+      await tester.enterText(name, 'Alice revised');
+      final input = tester.widget<EditableText>(editable);
+      final focus = input.focusNode;
+      const selection = TextSelection(baseOffset: 1, extentOffset: 5);
+      input.controller.selection = selection;
+      await tester.pump();
       expect(focus.hasFocus, isTrue);
-      expect(resized.controller.text, 'Alice revised');
-      expect(resized.controller.selection, selection);
-      expect(tester.takeException(), isNull);
-    }
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
-    expect(account.name, 'Alice revised');
-    expect(account.profileNameWrites, 1);
-  });
+      for (final size in [
+        const Size(480, 620),
+        const Size(380, 620),
+        const Size(900, 720),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        final resized = tester.widget<EditableText>(editable);
+        expect(resized.focusNode, same(focus));
+        expect(focus.hasFocus, isTrue);
+        expect(resized.controller.text, 'Alice revised');
+        expect(resized.controller.selection, selection);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(account.name, 'Alice revised');
+      expect(account.profileNameWrites, 1);
+    },
+  );
 
   for (final scale in [1.0, 1.5, 2.0]) {
-    testWidgets(
+    genericTestWidgets(
       'account setup remains usable at minimum Settings size, ${scale}x text',
       (tester) async {
         final account = _Account()..passwordRequired = true;
@@ -278,56 +281,59 @@ void main() {
     );
   }
 
-  testWidgets('fresh account can establish identity and save recovery key', (
-    tester,
-  ) async {
-    final account = _Account();
-    await _show(tester, account);
-    expect(find.text('Verify with another device'), findsNothing);
-    await tester.tap(find.text('Set up encryption'));
-    await _pumpDialog(tester);
-    expect(account.submittedPasswords, [null]);
-    expect(account.recoveryCalls, 1);
-    expect(find.text('Save your recovery key'), findsOneWidget);
-    expect(find.text('disposable recovery key'), findsOneWidget);
-    final done = find.widgetWithText(BloatButton, 'Done');
-    expect(tester.widget<BloatButton>(done).onPressed, isNull);
-    await tester.tap(find.text('I saved my recovery key'));
-    await _pumpDialog(tester);
-    await tester.tap(done);
-    await tester.pumpAndSettle();
-    expect(find.text('This device is verified'), findsOneWidget);
-    expect(find.text('Set up encryption'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'fresh account can establish identity and save recovery key',
+    (tester) async {
+      final account = _Account();
+      await _show(tester, account);
+      expect(find.text('Verify with another device'), findsNothing);
+      await tester.tap(find.text('Set up encryption'));
+      await _pumpDialog(tester);
+      expect(account.submittedPasswords, [null]);
+      expect(account.recoveryCalls, 1);
+      expect(find.text('Save your recovery key'), findsOneWidget);
+      expect(find.text('disposable recovery key'), findsOneWidget);
+      final done = find.widgetWithText(BloatButton, 'Done');
+      expect(tester.widget<BloatButton>(done).onPressed, isNull);
+      await tester.tap(find.text('I saved my recovery key'));
+      await _pumpDialog(tester);
+      await tester.tap(done);
+      await tester.pumpAndSettle();
+      expect(find.text('This device is verified'), findsOneWidget);
+      expect(find.text('Set up encryption'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('existing identity offers verification instead of replacement', (
-    tester,
-  ) async {
-    final account = _Account()..identity = true;
-    await _show(tester, account);
-    expect(find.text('Set up encryption'), findsNothing);
-    expect(find.text('Verify with another device'), findsOneWidget);
-    expect(find.text('Restore existing keys'), findsOneWidget);
-    expect(account.submittedPasswords, isEmpty);
-  });
+  genericTestWidgets(
+    'existing identity offers verification instead of replacement',
+    (tester) async {
+      final account = _Account()..identity = true;
+      await _show(tester, account);
+      expect(find.text('Set up encryption'), findsNothing);
+      expect(find.text('Verify with another device'), findsOneWidget);
+      expect(find.text('Restore existing keys'), findsOneWidget);
+      expect(account.submittedPasswords, isEmpty);
+    },
+  );
 
-  testWidgets('an interrupted owned identity upload offers setup completion', (
-    tester,
-  ) async {
-    final account = _Account()
-      ..identity = true
-      ..canInitialize = true;
-    await _show(tester, account);
-    expect(find.text('Finish encryption setup'), findsOneWidget);
-    await tester.tap(find.text('Finish encryption setup'));
-    await _pumpDialog(tester);
-    expect(account.submittedPasswords, [null]);
-    expect(account.recoveryCalls, 1);
-    expect(find.text('Save your recovery key'), findsOneWidget);
-  });
+  genericTestWidgets(
+    'an interrupted owned identity upload offers setup completion',
+    (tester) async {
+      final account = _Account()
+        ..identity = true
+        ..canInitialize = true;
+      await _show(tester, account);
+      expect(find.text('Finish encryption setup'), findsOneWidget);
+      await tester.tap(find.text('Finish encryption setup'));
+      await _pumpDialog(tester);
+      expect(account.submittedPasswords, [null]);
+      expect(account.recoveryCalls, 1);
+      expect(find.text('Save your recovery key'), findsOneWidget);
+    },
+  );
 
-  testWidgets('cancelled password confirmation leaves setup retryable', (
+  genericTestWidgets('cancelled password confirmation leaves setup retryable', (
     tester,
   ) async {
     final account = _Account()..passwordRequired = true;
@@ -366,32 +372,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('setup failure preserves the action and exposes mapped failure', (
-    tester,
-  ) async {
-    final account = _Account()
-      ..setupFailure = const ChatFailure(
-        'Account setup is temporarily unavailable.',
+  genericTestWidgets(
+    'setup failure preserves the action and exposes mapped failure',
+    (tester) async {
+      final account = _Account()
+        ..setupFailure = const ChatFailure(
+          'Account setup is temporarily unavailable.',
+        );
+      await _show(tester, account);
+      await tester.tap(find.text('Set up encryption'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Account setup is temporarily unavailable.'),
+        findsOneWidget,
       );
-    await _show(tester, account);
-    await tester.tap(find.text('Set up encryption'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Account setup is temporarily unavailable.'),
-      findsOneWidget,
-    );
-    expect(account.recoveryCalls, 0);
-    expect(
-      tester
-          .widget<BloatButton>(
-            find.widgetWithText(BloatButton, 'Set up encryption'),
-          )
-          .onPressed,
-      isNotNull,
-    );
-  });
+      expect(account.recoveryCalls, 0);
+      expect(
+        tester
+            .widget<BloatButton>(
+              find.widgetWithText(BloatButton, 'Set up encryption'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
 
-  testWidgets('recovery rotation requires explicit confirmation', (
+  genericTestWidgets('recovery rotation requires explicit confirmation', (
     tester,
   ) async {
     final account = _Account()
@@ -412,7 +419,7 @@ void main() {
     expect(find.text('replacement recovery key'), findsOneWidget);
   });
 
-  testWidgets('profile failure does not hide encryption controls', (
+  genericTestWidgets('profile failure does not hide encryption controls', (
     tester,
   ) async {
     final account = _Account()
@@ -429,7 +436,7 @@ void main() {
     expect(find.text('Alice'), findsOneWidget);
   });
 
-  testWidgets('pending profile update prevents hiding its busy owner', (
+  genericTestWidgets('pending profile update prevents hiding its busy owner', (
     tester,
   ) async {
     final account = _Account()..renameGate = Completer<void>();
@@ -469,7 +476,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('saving display name preserves an unsaved device name', (
+  genericTestWidgets('saving display name preserves an unsaved device name', (
     tester,
   ) async {
     final account = _Account();
@@ -497,7 +504,7 @@ void main() {
     );
   });
 
-  testWidgets(
+  genericTestWidgets(
     'failed refresh after saving can retry without losing another edit',
     (tester) async {
       final account = _Account();
@@ -553,7 +560,7 @@ void main() {
     },
   );
 
-  testWidgets('profile only saves valid changes and accepts Enter', (
+  genericTestWidgets('profile only saves valid changes and accepts Enter', (
     tester,
   ) async {
     final account = _Account();
@@ -587,37 +594,38 @@ void main() {
     expect(find.text('Display name saved.'), findsOneWidget);
   });
 
-  testWidgets('recovery dialog scrolls and rejects blank input at large text', (
-    tester,
-  ) async {
-    final account = _Account()..identity = true;
-    await _showNarrowSettings(tester, account, 2);
-    final restore = find.text('Restore existing keys');
-    await tester.ensureVisible(restore);
-    await tester.tap(restore);
-    await _pumpDialog(tester);
-    final action = find.widgetWithText(BloatButton, 'Restore keys');
-    expect(tester.widget<BloatButton>(action).onPressed, isNull);
-    expect(find.text('Cancel').hitTestable(), findsOneWidget);
-    final field = find.byWidgetPredicate(
-      (widget) =>
-          widget is BloatTextField &&
-          widget.label == 'Recovery key or passphrase',
-    );
-    await tester.ensureVisible(field);
-    await tester.enterText(field, '   ');
-    await tester.pump();
-    expect(tester.widget<BloatButton>(action).onPressed, isNull);
-    await tester.enterText(field, 'disposable recovery key');
-    await tester.pump();
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-    expect(account.restoredKeys, ['disposable recovery key']);
-    expect(find.text('Restore encryption keys'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'recovery dialog scrolls and rejects blank input at large text',
+    (tester) async {
+      final account = _Account()..identity = true;
+      await _showNarrowSettings(tester, account, 2);
+      final restore = find.text('Restore existing keys');
+      await tester.ensureVisible(restore);
+      await tester.tap(restore);
+      await _pumpDialog(tester);
+      final action = find.widgetWithText(BloatButton, 'Restore keys');
+      expect(tester.widget<BloatButton>(action).onPressed, isNull);
+      expect(find.text('Cancel').hitTestable(), findsOneWidget);
+      final field = find.byWidgetPredicate(
+        (widget) =>
+            widget is BloatTextField &&
+            widget.label == 'Recovery key or passphrase',
+      );
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '   ');
+      await tester.pump();
+      expect(tester.widget<BloatButton>(action).onPressed, isNull);
+      await tester.enterText(field, 'disposable recovery key');
+      await tester.pump();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(account.restoredKeys, ['disposable recovery key']);
+      expect(find.text('Restore encryption keys'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'profile image picker reads and closes files from the current macOS window',
     (tester) async {
       const methods = MethodChannel('dev.slopbot.desktop_services/methods');

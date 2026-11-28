@@ -809,6 +809,34 @@ void main() {
       () => nativeTreePackageKeys('covered v9.0.0\n', fixture.metadata),
       throwsA(isA<ToolFailure>()),
     );
+    // Tree resolves build scripts for the generating host, so Windows can list
+    // a Windows-only build dependency that the target's metadata excludes.
+    expect(
+      nativeTreePackageKeys(
+        '${tree}host-only v1.0.0\n',
+        fixture.metadata,
+        hostOnly: {'host-only@1.0.0'},
+      ),
+      {
+        'bloat_core@1.0.0',
+        'covered@1.0.0',
+        'covered@2.0.0',
+        'build-tool@1.0.0',
+      },
+    );
+    expect(
+      () =>
+          nativeTreePackageKeys('${tree}host-only v1.0.0\n', fixture.metadata),
+      throwsA(isA<ToolFailure>()),
+    );
+    expect(
+      () => nativeTreePackageKeys(
+        'covered v9.0.0\n',
+        fixture.metadata,
+        hostOnly: {'host-only@1.0.0'},
+      ),
+      throwsA(isA<ToolFailure>()),
+    );
     expect(
       nativeLicensePackages(
         fixture.metadata,

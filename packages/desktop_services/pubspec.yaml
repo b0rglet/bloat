@@ -1,5 +1,5 @@
 name: desktop_services
-description: Private typed OS services for desktop and iOS.
+description: Private typed OS services for desktop, iOS and Android.
 version: 0.1.0
 publish_to: none
 resolution: workspace
@@ -15,6 +15,9 @@ dev_dependencies:
 flutter:
   plugin:
     platforms:
+      android:
+        package: dev.slopbot.desktop_services
+        pluginClass: DesktopServicesPlugin
       ios:
         pluginClass: MobileServicesPlugin
       macos:

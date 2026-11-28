@@ -1,9 +1,10 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import 'theme.dart';
 
 import 'package:glass/glass.dart';
+
+import '../platform/mobile_platform.dart';
 
 export 'timestamps.dart';
 
@@ -347,7 +348,7 @@ class _BloatSelectionAreaState extends State<BloatSelectionArea> {
   @override
   Widget build(BuildContext context) => SelectableRegion(
     focusNode: _focus,
-    selectionControls: defaultTargetPlatform == TargetPlatform.iOS
+    selectionControls: mobilePlatform
         ? cupertinoTextSelectionHandleControls
         : cupertinoDesktopTextSelectionControls,
     contextMenuBuilder: (context, state) =>

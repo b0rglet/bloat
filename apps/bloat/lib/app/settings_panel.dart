@@ -17,6 +17,7 @@ import 'glass_widgets.dart';
 import 'native_widgets.dart';
 import 'mobile_layout.dart';
 import 'mobile_side_navigation.dart';
+import '../platform/mobile_platform.dart';
 
 part 'mobile_settings.dart';
 
@@ -231,8 +232,7 @@ class SettingsPanelState extends State<SettingsPanel> {
         child: Focus(
           autofocus: true,
           skipTraversal: true,
-          child:
-              widget.standalone && defaultTargetPlatform == TargetPlatform.iOS
+          child: widget.standalone && mobilePlatform
               ? _mobilePage(accounts, selected)
               : widget.standalone
               ? CupertinoPageScaffold(
@@ -397,8 +397,7 @@ class SettingsPanelState extends State<SettingsPanel> {
                             onChanged: widget.onAppearanceChanged,
                             groupedConversations: widget.navigation.grouped,
                             onGroupingChanged:
-                                defaultTargetPlatform != TargetPlatform.iOS &&
-                                    widget.navigation.multiple
+                                !mobilePlatform && widget.navigation.multiple
                                 ? (value) {
                                     if (widget.appearanceUnavailable.value ==
                                         null) {

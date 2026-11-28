@@ -20,6 +20,7 @@ import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart';
+import 'support/generic_platform.dart';
 
 class _RecoveryBackend extends PreviewBackend
     implements RoomSendRecoveryBackend {
@@ -207,7 +208,8 @@ class _Backend extends ControlledBackend
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'saving an invite power level names the permission before writing',
     (tester) async {
       final backend = _Backend();
@@ -264,7 +266,7 @@ void main() {
     expect(controller.canForwardMessage(sticker(null)), isFalse);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'Room details recovers off-screen sends by room and transaction',
     (tester) async {
       final backend = _RecoveryBackend();
@@ -305,7 +307,7 @@ void main() {
     },
   );
   for (final restricted in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'room access changes require confirmation, restricted = $restricted',
       (tester) async {
         final backend = _Backend()
@@ -372,7 +374,7 @@ void main() {
       },
     );
   }
-  testWidgets(
+  genericTestWidgets(
     'a preview message can be forwarded, pinned and unpinned from its menu',
     (tester) async {
       final backend = ThreadedPreviewBackend();
@@ -445,44 +447,45 @@ void main() {
     },
   );
 
-  testWidgets('room pins stay readable when a member cannot change them', (
-    tester,
-  ) async {
-    final backend = _Backend()..allowPin = false;
-    final controller = ChatController(backend)..start();
-    final target = ChatMessage(
-      id: 'row',
-      eventId: r'$earlier',
-      senderId: '@member:test',
-      senderName: 'Member',
-      body: 'Poll',
-      kind: MessageKind.poll,
-      timestamp: DateTime(2026),
-    );
-    await controller.selectRoom(firstRoom);
-    await tester.pumpWidget(
-      BloatApplication(
-        home: Center(
-          child: MessageActions(
-            controller: controller,
-            roomId: firstRoom.id,
-            message: target,
-            child: const Text('Poll'),
+  genericTestWidgets(
+    'room pins stay readable when a member cannot change them',
+    (tester) async {
+      final backend = _Backend()..allowPin = false;
+      final controller = ChatController(backend)..start();
+      final target = ChatMessage(
+        id: 'row',
+        eventId: r'$earlier',
+        senderId: '@member:test',
+        senderName: 'Member',
+        body: 'Poll',
+        kind: MessageKind.poll,
+        timestamp: DateTime(2026),
+      );
+      await controller.selectRoom(firstRoom);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Center(
+            child: MessageActions(
+              controller: controller,
+              roomId: firstRoom.id,
+              message: target,
+              child: const Text('Poll'),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Poll'), buttons: kSecondaryMouseButton);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pinned messages…'));
-    await tester.pumpAndSettle();
-    expect(find.text('Alex · Earlier decision'), findsOneWidget);
-    expect(find.text('Unpin this message'), findsNothing);
-    expect(find.byIcon(CupertinoIcons.pin_slash), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(controller.dispose);
-  });
-  testWidgets(
+      );
+      await tester.tap(find.text('Poll'), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pinned messages…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alex · Earlier decision'), findsOneWidget);
+      expect(find.text('Unpin this message'), findsNothing);
+      expect(find.byIcon(CupertinoIcons.pin_slash), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    },
+  );
+  genericTestWidgets(
     'create a public Space and select it without opening a message timeline',
     (tester) async {
       final backend = _Backend(), controller = ChatController(backend)..start();
@@ -520,7 +523,7 @@ void main() {
       await tester.runAsync(controller.dispose);
     },
   );
-  testWidgets(
+  genericTestWidgets(
     'composer typing has separate send and receive preferences and expires on idle',
     (tester) async {
       final backend = _Backend(), controller = ChatController(backend)..start();
@@ -583,7 +586,7 @@ void main() {
     expect(controller.draftFor(room), isEmpty);
     await controller.dispose();
   });
-  testWidgets(
+  genericTestWidgets(
     'continuous typing renews between the SDK resend gate and server expiry',
     (tester) async {
       final activity = TypingActivity();
@@ -610,36 +613,37 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(backend.typing, [(firstRoom.id, true), (firstRoom.id, false)]);
   });
-  testWidgets('text previews require an explicit load and reset with the URL', (
-    tester,
-  ) async {
-    final backend = _Backend();
-    Future<void> show(String body) => tester.pumpWidget(
-      BloatApplication(
-        home: CupertinoPageScaffold(
-          child: MessageText(
-            body: body,
-            style: const TextStyle(),
-            previewBackend: backend,
+  genericTestWidgets(
+    'text previews require an explicit load and reset with the URL',
+    (tester) async {
+      final backend = _Backend();
+      Future<void> show(String body) => tester.pumpWidget(
+        BloatApplication(
+          home: CupertinoPageScaffold(
+            child: MessageText(
+              body: body,
+              style: const TextStyle(),
+              previewBackend: backend,
+            ),
           ),
         ),
-      ),
-    );
-    await show('See https://example.test/notes?version=2#private-section');
-    expect(backend.calls, isEmpty);
-    await tester.tap(find.textContaining('Load preview from homeserver'));
-    await tester.pumpAndSettle();
-    expect(find.text('Release notes'), findsOneWidget);
-    expect(backend.calls, [
-      ('preview', 'https://example.test/notes?version=2', ''),
-    ]);
-    await show('See https://example.test/notes?version=2#other-section');
-    expect(find.text('Release notes'), findsOneWidget);
-    await show('See https://example.test/other');
-    expect(find.text('Release notes'), findsNothing);
-    expect(backend.calls, hasLength(1));
-  });
-  testWidgets(
+      );
+      await show('See https://example.test/notes?version=2#private-section');
+      expect(backend.calls, isEmpty);
+      await tester.tap(find.textContaining('Load preview from homeserver'));
+      await tester.pumpAndSettle();
+      expect(find.text('Release notes'), findsOneWidget);
+      expect(backend.calls, [
+        ('preview', 'https://example.test/notes?version=2', ''),
+      ]);
+      await show('See https://example.test/notes?version=2#other-section');
+      expect(find.text('Release notes'), findsOneWidget);
+      await show('See https://example.test/other');
+      expect(find.text('Release notes'), findsNothing);
+      expect(backend.calls, hasLength(1));
+    },
+  );
+  genericTestWidgets(
     'account settings retain the acknowledged keyword while sync catches up',
     (tester) async {
       final backend = _Backend()
@@ -680,7 +684,7 @@ void main() {
     },
   );
   for (final tool in [RoomTool.forwarding, RoomTool.pins]) {
-    testWidgets(
+    genericTestWidgets(
       'room dialog ${tool.name} uses the selected event and destination',
       (tester) async {
         final backend = _Backend(),
@@ -780,63 +784,64 @@ void main() {
       },
     );
   }
-  testWidgets('unpinning keeps each preview and navigation on its own event', (
-    tester,
-  ) async {
-    const remaining = r'$remaining';
-    final backend = _Backend()..delayUnpinSync = true;
-    backend.pins.add(remaining);
-    backend.pendingPreviews[remaining] = Completer();
-    final controller = ChatController(backend)..start();
-    await controller.selectRoom(firstRoom);
-    await tester.pumpWidget(
-      BloatApplication(
-        home: Builder(
-          builder: (context) => BloatButton(
-            onPressed: () => showRoomDetails(context, controller, firstRoom),
-            child: const Text('Open details'),
+  genericTestWidgets(
+    'unpinning keeps each preview and navigation on its own event',
+    (tester) async {
+      const remaining = r'$remaining';
+      final backend = _Backend()..delayUnpinSync = true;
+      backend.pins.add(remaining);
+      backend.pendingPreviews[remaining] = Completer();
+      final controller = ChatController(backend)..start();
+      await controller.selectRoom(firstRoom);
+      await tester.pumpWidget(
+        BloatApplication(
+          home: Builder(
+            builder: (context) => BloatButton(
+              onPressed: () => showRoomDetails(context, controller, firstRoom),
+              child: const Text('Open details'),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Open details'));
-    await tester.pumpAndSettle();
-    final pins = find.byKey(const ValueKey('room-info-pins'));
-    await tester.ensureVisible(pins);
-    await tester.tap(pins);
-    await tester.pumpAndSettle();
-    expect(find.text('Alex · Earlier decision'), findsOneWidget);
-    await tester.tap(find.byIcon(CupertinoIcons.pin_slash).first);
-    await tester.pumpAndSettle();
-    expect(find.text('Alex · Earlier decision'), findsNothing);
-    expect(find.text('Loading message…'), findsOneWidget);
-    backend.pendingPreviews[remaining]!.complete('Remaining pin');
-    backend.timelines[controller.timelineGeneration]!.add(
-      TimelineBatch(
-        subscriptionId: controller.timelineGeneration,
-        sequence: 1,
-        messages: [
-          ChatMessage(
-            id: 'row',
-            eventId: remaining,
-            senderId: '@peer:test',
-            senderName: 'Peer',
-            body: 'Still pinned',
-            timestamp: DateTime(2026),
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Remaining pin'));
-    await tester.pumpAndSettle();
-    expect(controller.messageReveal.value?.eventId, remaining);
-    expect(find.text('Open details'), findsOneWidget);
-    expect(pins, findsNothing);
-    await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(controller.dispose);
-  });
-  testWidgets(
+      );
+      await tester.tap(find.text('Open details'));
+      await tester.pumpAndSettle();
+      final pins = find.byKey(const ValueKey('room-info-pins'));
+      await tester.ensureVisible(pins);
+      await tester.tap(pins);
+      await tester.pumpAndSettle();
+      expect(find.text('Alex · Earlier decision'), findsOneWidget);
+      await tester.tap(find.byIcon(CupertinoIcons.pin_slash).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Alex · Earlier decision'), findsNothing);
+      expect(find.text('Loading message…'), findsOneWidget);
+      backend.pendingPreviews[remaining]!.complete('Remaining pin');
+      backend.timelines[controller.timelineGeneration]!.add(
+        TimelineBatch(
+          subscriptionId: controller.timelineGeneration,
+          sequence: 1,
+          messages: [
+            ChatMessage(
+              id: 'row',
+              eventId: remaining,
+              senderId: '@peer:test',
+              senderName: 'Peer',
+              body: 'Still pinned',
+              timestamp: DateTime(2026),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remaining pin'));
+      await tester.pumpAndSettle();
+      expect(controller.messageReveal.value?.eventId, remaining);
+      expect(find.text('Open details'), findsOneWidget);
+      expect(pins, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(controller.dispose);
+    },
+  );
+  genericTestWidgets(
     'Space membership follows sync while keeping a pending sync echo',
     (tester) async {
       final backend = _Backend()..manageChildren = true;

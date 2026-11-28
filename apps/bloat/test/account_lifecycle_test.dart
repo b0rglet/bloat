@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show ControlledBackend;
 import 'support/glass_finders.dart';
 import 'session_persistence_test.dart' show account;
+import 'support/generic_platform.dart';
 
 class RevokedVault extends SessionVault {
   bool locked = true;
@@ -125,7 +126,8 @@ class IntentLogoutBackend extends LogoutBackend
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'manual sign-out is recorded before a stalled or failed credential write',
     (tester) async {
       final backend = IntentLogoutBackend();
@@ -199,7 +201,7 @@ void main() {
     expect(opened, isTrue);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'browser Cancel remains disabled while secure saving is pending',
     (tester) async {
       final attempt = GatedBrowserAttempt();
@@ -246,11 +248,12 @@ void main() {
     variant: TargetPlatformVariant({
       TargetPlatform.windows,
       TargetPlatform.iOS,
+      TargetPlatform.android,
       TargetPlatform.macOS,
     }),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'the private browser session can be turned off on Apple platforms',
     (tester) async {
       final attempt = GatedBrowserAttempt();
@@ -286,76 +289,124 @@ void main() {
     variant: TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.macOS}),
   );
 
-  testWidgets('browser Cancel is disabled during the token exchange too', (
-    tester,
-  ) async {
-    final attempt = GatedBrowserAttempt();
-    final signedIn = <ChatBackend>[];
-    await tester.pumpWidget(
-      BloatApplication(
-        home: LoginScreen(
-          signIn: ({
-            required homeserver,
-            required username,
-            required password,
-          }) async => LoginResult(),
-          browserAttempt: () => attempt,
-          onSignedIn: signedIn.add,
+  genericTestWidgets(
+    'Android offers no private browser session it cannot guarantee',
+    (tester) async {
+      final attempt = GatedBrowserAttempt();
+      await tester.pumpWidget(
+        BloatApplication(
+          home: LoginScreen(
+            signIn: ({
+              required homeserver,
+              required username,
+              required password,
+            }) async => LoginResult(),
+            browserAttempt: () => attempt,
+            onSignedIn: (_) {},
+          ),
         ),
-      ),
-    );
-    await tester.ensureVisible(find.text('Continue in browser'));
-    await tester.tap(find.text('Continue in browser'));
-    await tester.pump();
-    attempt.authenticated.complete();
-    await tester.pump();
-    final cancel = find.widgetWithText(
-      BloatTextButton,
-      'Cancel browser sign-in',
-    );
-    expect(tester.widget<BloatTextButton>(cancel).onPressed, isNull);
-    expect(attempt.writes, 0);
-    await attempt.cancel();
-    expect(attempt.cancelled, 0);
-    attempt.exchanged.complete();
-    attempt.stored.complete();
-    await tester.pumpAndSettle();
-    expect(signedIn, [attempt.result]);
-    await tester.pumpWidget(const SizedBox());
-  }, variant: TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.iOS}));
+      );
+      final advanced = findGlassTooltip('Advanced browser settings');
+      await tester.ensureVisible(advanced);
+      await tester.tap(advanced);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Registered OAuth client ID (optional)'),
+        findsOneWidget,
+      );
+      expect(find.byType(BloatSwitchTile), findsNothing);
+      await tester.ensureVisible(find.text('Continue in browser'));
+      await tester.tap(find.text('Continue in browser'));
+      await tester.pump();
+      expect(attempt.privateSession, isFalse);
+      await attempt.cancel();
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
-  testWidgets('browser cancellation before commit never opens an account', (
-    tester,
-  ) async {
-    final attempt = GatedBrowserAttempt();
-    final signedIn = <ChatBackend>[];
-    await tester.pumpWidget(
-      BloatApplication(
-        home: LoginScreen(
-          signIn: ({
-            required homeserver,
-            required username,
-            required password,
-          }) async => LoginResult(),
-          browserAttempt: () => attempt,
-          onSignedIn: signedIn.add,
+  genericTestWidgets(
+    'browser Cancel is disabled during the token exchange too',
+    (tester) async {
+      final attempt = GatedBrowserAttempt();
+      final signedIn = <ChatBackend>[];
+      await tester.pumpWidget(
+        BloatApplication(
+          home: LoginScreen(
+            signIn: ({
+              required homeserver,
+              required username,
+              required password,
+            }) async => LoginResult(),
+            browserAttempt: () => attempt,
+            onSignedIn: signedIn.add,
+          ),
         ),
-      ),
-    );
-    await tester.ensureVisible(find.text('Continue in browser'));
-    await tester.tap(find.text('Continue in browser'));
-    await tester.pump();
-    await tester.ensureVisible(find.text('Cancel browser sign-in'));
-    await tester.tap(find.text('Cancel browser sign-in'));
-    await tester.pump();
-    attempt.authenticated.complete();
-    await tester.pumpAndSettle();
-    expect(attempt.cancelled, 1);
-    expect(attempt.writes, 0);
-    expect(signedIn, isEmpty);
-    expect(find.text('Browser sign-in was cancelled.'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  }, variant: TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.iOS}));
+      );
+      await tester.ensureVisible(find.text('Continue in browser'));
+      await tester.tap(find.text('Continue in browser'));
+      await tester.pump();
+      attempt.authenticated.complete();
+      await tester.pump();
+      final cancel = find.widgetWithText(
+        BloatTextButton,
+        'Cancel browser sign-in',
+      );
+      expect(tester.widget<BloatTextButton>(cancel).onPressed, isNull);
+      expect(attempt.writes, 0);
+      await attempt.cancel();
+      expect(attempt.cancelled, 0);
+      attempt.exchanged.complete();
+      attempt.stored.complete();
+      await tester.pumpAndSettle();
+      expect(signedIn, [attempt.result]);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
+  genericTestWidgets(
+    'browser cancellation before commit never opens an account',
+    (tester) async {
+      final attempt = GatedBrowserAttempt();
+      final signedIn = <ChatBackend>[];
+      await tester.pumpWidget(
+        BloatApplication(
+          home: LoginScreen(
+            signIn: ({
+              required homeserver,
+              required username,
+              required password,
+            }) async => LoginResult(),
+            browserAttempt: () => attempt,
+            onSignedIn: signedIn.add,
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('Continue in browser'));
+      await tester.tap(find.text('Continue in browser'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Cancel browser sign-in'));
+      await tester.tap(find.text('Cancel browser sign-in'));
+      await tester.pump();
+      attempt.authenticated.complete();
+      await tester.pumpAndSettle();
+      expect(attempt.cancelled, 1);
+      expect(attempt.writes, 0);
+      expect(signedIn, isEmpty);
+      expect(find.text('Browser sign-in was cancelled.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
 
   test(
     'revoked-account cleanup tries every owner and retries only failures',
@@ -546,7 +597,7 @@ void main() {
     },
   );
 
-  testWidgets('a cold cleanup failure retries without restoring chat', (
+  genericTestWidgets('a cold cleanup failure retries without restoring chat', (
     tester,
   ) async {
     var retries = 0;
@@ -569,7 +620,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets(
+  genericTestWidgets(
     'post-revocation failure leaves chat and retries cleanup before login',
     (tester) async {
       final backend = LogoutBackend();
@@ -600,7 +651,7 @@ void main() {
     },
   );
 
-  testWidgets('pre-revocation failure retains the live chat owner', (
+  genericTestWidgets('pre-revocation failure retains the live chat owner', (
     tester,
   ) async {
     final backend = LogoutBackend(failBeforeRevocation: true);

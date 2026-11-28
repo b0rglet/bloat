@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart';
 import 'concurrent_threads_test.dart';
 import 'thread_panes_test.dart' show settleController;
+import 'support/generic_platform.dart';
 
 ChatMessage message(
   String id,
@@ -43,6 +44,7 @@ class _PausedHistory extends PaneBackend {
 }
 
 void main() {
+  useGenericPlatform();
   test('one budget evicts the least recently used window across accounts', () {
     final cache = ConversationCache();
     final alice = Object(), bob = Object();
@@ -112,7 +114,7 @@ void main() {
     }
   });
 
-  testWidgets(
+  genericTestWidgets(
     'cached history opens at the saved message and declines unrelated targets',
     (tester) async {
       final backend = PaneBackend();
@@ -164,7 +166,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'return paints the room and thread before either live timeline is ready',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 900);

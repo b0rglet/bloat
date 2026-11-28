@@ -12,13 +12,16 @@ void main(List<String> args) async {
     if (code.linkModePreference == LinkModePreference.static) {
       throw BuildError(message: 'Bloat provides dynamic native libraries.');
     }
-    final target = nativeTarget(
-      code.targetOS.name,
-      code.targetArchitecture.name,
-      iosSdk: code.targetOS == OS.iOS ? code.iOS.targetSdk.type : null,
-    );
     final root = Directory.fromUri(input.packageRoot);
     try {
+      final target = nativeTarget(
+        code.targetOS.name,
+        code.targetArchitecture.name,
+        iosSdk: code.targetOS == OS.iOS ? code.iOS.targetSdk.type : null,
+      );
+      if (code.targetOS == OS.android) {
+        requireAndroidApi(root, code.android.targetNdkApi);
+      }
       final library = await buildVerified(
         root,
         target,

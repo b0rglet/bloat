@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The Matrix library connects to homeservers from Rust. The vendored
+         verifier's network security config is not applied here: whether the
+         application adopts it is the application's decision. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

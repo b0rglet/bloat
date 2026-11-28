@@ -270,7 +270,7 @@ impl BrowserSignIn {
                 .matrix_auth()
                 .login_with_sso_callback(callback.into())
                 .map_err(|_| auth_error())?
-                .initial_device_display_name("Bloat desktop")
+                .initial_device_display_name(super::session::DEVICE_DISPLAY_NAME)
                 .request_refresh_token()
                 .send()
                 .await

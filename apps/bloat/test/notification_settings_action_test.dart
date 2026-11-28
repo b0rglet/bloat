@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show ControlledBackend;
 import 'device_verification_notice_test.dart' show status;
 import 'notification_coordinator_test.dart' show TestDesktop;
+import 'support/generic_platform.dart';
 
 const _buttonLabel = 'Open notification settings';
 const _failureMessage =
@@ -110,27 +111,30 @@ BloatTextButton _button(WidgetTester tester) => tester.widget<BloatTextButton>(
 );
 
 void main() {
-  testWidgets('first opt-in asks macOS and enables delivery for the account', (
-    tester,
-  ) async {
-    final desktop = await _showPanel(
-      tester,
-      permission: 'notDetermined',
-      enabled: false,
-    );
-    final toggle = tester.widget<BloatSwitchTile>(
-      find.widgetWithText(BloatSwitchTile, 'Enable notifications'),
-    );
-    expect(toggle.value, isFalse);
-    toggle.onChanged!(true);
-    await tester.pumpAndSettle();
-    expect(desktop.permissionRequests, 1);
-    expect(desktop.current.preferences.enabled, isTrue);
-    expect(desktop.current.authorized, isTrue);
-    expect(find.text('Request notification permission'), findsNothing);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  useGenericPlatform();
+  genericTestWidgets(
+    'first opt-in asks macOS and enables delivery for the account',
+    (tester) async {
+      final desktop = await _showPanel(
+        tester,
+        permission: 'notDetermined',
+        enabled: false,
+      );
+      final toggle = tester.widget<BloatSwitchTile>(
+        find.widgetWithText(BloatSwitchTile, 'Enable notifications'),
+      );
+      expect(toggle.value, isFalse);
+      toggle.onChanged!(true);
+      await tester.pumpAndSettle();
+      expect(desktop.permissionRequests, 1);
+      expect(desktop.current.preferences.enabled, isTrue);
+      expect(desktop.current.authorized, isTrue);
+      expect(find.text('Request notification permission'), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'an enabled account on a new device can request system permission directly',
     (tester) async {
       final desktop = await _showPanel(tester, permission: 'notDetermined');
@@ -149,7 +153,7 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'Linux explains a missing service without offering desktop settings',
     (tester) async {
       await _showPanel(tester, permission: 'unsupported');
@@ -169,7 +173,7 @@ void main() {
     variant: TargetPlatformVariant({TargetPlatform.linux}),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'Linux offers the desktop notification settings while delivering',
     (tester) async {
       final desktop = await _showPanel(tester, permission: 'authorized');
@@ -189,7 +193,7 @@ void main() {
     variant: TargetPlatformVariant({TargetPlatform.linux}),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'Linux hides desktop notification settings while notifications are off',
     (tester) async {
       await _showPanel(tester, permission: 'authorized', enabled: false);
@@ -199,7 +203,7 @@ void main() {
     variant: TargetPlatformVariant({TargetPlatform.linux}),
   );
 
-  testWidgets(
+  genericTestWidgets(
     'settings failure is explained without leaking platform details and can be retried',
     (tester) async {
       final desktop = await _showPanel(tester)
@@ -231,26 +235,27 @@ void main() {
     },
   );
 
-  testWidgets('settings request rejects duplicate clicks until it finishes', (
-    tester,
-  ) async {
-    final desktop = await _showPanel(tester)
-      ..gate = Completer<void>();
-    final press = _button(tester).onPressed!;
-    press();
-    press(); // The same rendered callback can run before the busy rebuild.
-    expect(desktop.requests, 1);
-    await tester.pump();
-    expect(_button(tester).onPressed, isNull);
-    desktop.gate!.complete();
-    await tester.pumpAndSettle();
-    expect(_button(tester).onPressed, isNotNull);
-    expect(find.text(_failureMessage), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'settings request rejects duplicate clicks until it finishes',
+    (tester) async {
+      final desktop = await _showPanel(tester)
+        ..gate = Completer<void>();
+      final press = _button(tester).onPressed!;
+      press();
+      press(); // The same rendered callback can run before the busy rebuild.
+      expect(desktop.requests, 1);
+      await tester.pump();
+      expect(_button(tester).onPressed, isNull);
+      desktop.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(_button(tester).onPressed, isNotNull);
+      expect(find.text(_failureMessage), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final fail in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'settings ${fail ? 'failure' : 'success'} after panel disposal is safe',
       (tester) async {
         final desktop = await _showPanel(tester)

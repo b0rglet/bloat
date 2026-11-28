@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-
 import '../../app/native_widgets.dart';
 import '../../core/avatar_image.dart';
 import '../../core/chat_controller.dart';
 import '../../core/models.dart';
 import '../../core/picker_recents.dart';
 import '../../core/sticker_backend.dart';
+import '../../platform/mobile_platform.dart';
 
 /// Shares in-flight thumbnails and retains a bounded amount of encoded image
 /// data while the picker is open. The SDK owns the disk cache.
@@ -305,7 +304,7 @@ class _StickerBrowserState extends State<StickerBrowser> {
             BloatTextField(
               key: const ValueKey('sticker-search'),
               controller: _search,
-              autofocus: defaultTargetPlatform != TargetPlatform.iOS,
+              autofocus: !mobilePlatform,
               enabled: !widget.busy,
               onChanged: (_) => setState(() {}),
               label: 'Search stickers',

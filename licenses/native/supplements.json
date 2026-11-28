@@ -265,5 +265,43 @@
       "source_url": "https://raw.githubusercontent.com/quickwit-oss/tantivy/c6e77d27c605cb3cea1a933fa7d68632aeb7865e/AUTHORS",
       "provenance": "Copyright holders referenced by the exact upstream workspace LICENSE."
     }
+  ],
+  "jni@0.22.4": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "provenance": "The crate manifest declares MIT OR Apache-2.0 and its crates.io archive contains no license file. Bloat uses it under Apache-2.0, whose text this is."
+    }
+  ],
+  "jni-macros@0.22.4": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "provenance": "The crate manifest declares MIT OR Apache-2.0 and its crates.io archive contains no license file. Bloat uses it under Apache-2.0, whose text this is."
+    }
+  ],
+  "jni-sys-macros@0.4.1": [
+    {
+      "path": "licenses/native/supplements/Apache-2.0.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "provenance": "The crate manifest declares MIT OR Apache-2.0 and its crates.io archive contains no license file. Bloat uses it under Apache-2.0, whose text this is."
+    }
+  ],
+  "rustls-platform-verifier-android@0.2.0": [
+    {
+      "path": "licenses/native/supplements/rustls-platform-verifier-LICENSE-MIT.txt",
+      "sha256": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c",
+      "source_url": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-MIT",
+      "provenance": "Exact workspace LICENSE-MIT from the upstream commit identified by the published crate .cargo_vcs_info.json. It also covers the Kotlin component vendored from the same commit under packages/bloat_matrix/android/vendor."
+    },
+    {
+      "path": "licenses/native/supplements/rustls-platform-verifier-LICENSE-APACHE.txt",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source_url": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-APACHE",
+      "provenance": "Exact workspace LICENSE-APACHE from the upstream commit identified by the published crate .cargo_vcs_info.json."
+    }
   ]
 }

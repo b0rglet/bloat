@@ -12,8 +12,10 @@ import 'chat_controller_test.dart' show firstRoom, secondRoom;
 import 'composition_restore_test.dart' show PersistentActions;
 import 'message_actions_controller_test.dart' show actionMessage;
 import 'message_identity_test.dart' show ActionPane;
+import 'support/generic_platform.dart';
 
 void main() {
+  useGenericPlatform();
   for (final thread in [false, true]) {
     for (final change in ['reply', 'cancel reply', 'edit', 'retype']) {
       test(
@@ -92,7 +94,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'context-menu reply retains its body after plain intake succeeds',
     (tester) async {
       final backend = PersistentActions()..sendGate = Completer<void>();

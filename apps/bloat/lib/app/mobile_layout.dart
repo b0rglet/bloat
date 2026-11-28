@@ -4,11 +4,10 @@ import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:duo_ui/duo_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart' show SystemChrome, DeviceOrientation;
 
 import 'theme.dart';
+import '../platform/mobile_platform.dart';
 
 /// Flutter's popup routes select a sub-screen from the root MediaQuery.
 /// Supply UIKit's regions to those routes as well as to the chat layout.
@@ -82,7 +81,7 @@ class BloatCenteredPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+    final mobile = mobilePlatform;
     return CupertinoPageScaffold(
       resizeToAvoidBottomInset: !mobile,
       child: BloatOverlayAlignment(child: child),
@@ -103,8 +102,7 @@ class BloatOverlayAlignment extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) =>
-      defaultTargetPlatform == TargetPlatform.iOS
+  Widget build(BuildContext context) => mobilePlatform
       ? DuoSafeAlign(
           alignment: alignment,
           anchorPoint: anchorPoint,

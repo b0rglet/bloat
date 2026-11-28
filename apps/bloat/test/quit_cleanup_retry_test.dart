@@ -19,6 +19,7 @@ import 'chat_controller_test.dart' show firstRoom;
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'concurrent_threads_test.dart' show PaneBackend;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
+import 'support/generic_platform.dart';
 
 const _cleanupFailure = ChatFailure('Synthetic final secure save failure');
 
@@ -165,6 +166,7 @@ Future<void> _advance(WidgetTester tester) async {
 }
 
 void main() {
+  useGenericPlatform();
   test(
     'cleanup retries failed owners without repeating successful steps',
     () async {
@@ -249,7 +251,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'committed reopen retries native notification scopes before restore',
     (tester) async {
       final backend = _NotifyingBackend()..commitGate = Completer<void>();
@@ -288,71 +290,72 @@ void main() {
     },
   );
 
-  testWidgets('committed reopen retries cleanup before restoring one account', (
-    tester,
-  ) async {
-    final backend = _Backend()
-      ..commitGate = Completer<void>()
-      ..failures = 2;
-    final presentation = _Presentation();
-    var restores = 0;
-    int? closesAtRestore;
-    await tester.pumpWidget(
-      BloatApp(
-        initialBackend: backend,
-        quitPresentation: presentation,
-        restoreSession: () async {
-          closesAtRestore = backend.closes;
-          restores++;
-          return WorkspaceTestBackend();
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-    final exit = tester.binding.handleRequestAppExit();
-    await tester.pump();
-    expect(backend.commits, 1);
-    presentation.reopen();
-    backend.commitGate!.complete();
-    await _advance(tester);
-    expect(await exit, AppExitResponse.cancel);
-    expect(find.text(_cleanupFailure.message), findsOneWidget);
-    expect(find.byType(DesktopShell), findsNothing);
-    expect(restores, 0);
+  genericTestWidgets(
+    'committed reopen retries cleanup before restoring one account',
+    (tester) async {
+      final backend = _Backend()
+        ..commitGate = Completer<void>()
+        ..failures = 2;
+      final presentation = _Presentation();
+      var restores = 0;
+      int? closesAtRestore;
+      await tester.pumpWidget(
+        BloatApp(
+          initialBackend: backend,
+          quitPresentation: presentation,
+          restoreSession: () async {
+            closesAtRestore = backend.closes;
+            restores++;
+            return WorkspaceTestBackend();
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pump();
+      expect(backend.commits, 1);
+      presentation.reopen();
+      backend.commitGate!.complete();
+      await _advance(tester);
+      expect(await exit, AppExitResponse.cancel);
+      expect(find.text(_cleanupFailure.message), findsOneWidget);
+      expect(find.byType(DesktopShell), findsNothing);
+      expect(restores, 0);
 
-    await tester.tap(find.text('Retry'));
-    await _advance(tester);
-    expect(find.text(_cleanupFailure.message), findsOneWidget);
-    expect(backend.shutdownAttempts, 2);
-    expect(restores, 0);
+      await tester.tap(find.text('Retry'));
+      await _advance(tester);
+      expect(find.text(_cleanupFailure.message), findsOneWidget);
+      expect(backend.shutdownAttempts, 2);
+      expect(restores, 0);
 
-    backend.cleanupGate = Completer<void>();
-    final retry = tester
-        .widget<BloatButton>(
-          find.ancestor(
-            of: find.text('Retry'),
-            matching: find.byType(BloatButton),
-          ),
-        )
-        .onPressed!;
-    retry();
-    retry();
-    await tester.pump();
-    expect(backend.shutdownAttempts, 3);
-    expect(restores, 0);
-    backend.cleanupGate!.complete();
-    await _advance(tester);
-    expect(backend.closes, 1);
-    expect(restores, 1);
-    expect(closesAtRestore, 1);
-    expect(find.byType(DesktopShell), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
+      backend.cleanupGate = Completer<void>();
+      final retry = tester
+          .widget<BloatButton>(
+            find.ancestor(
+              of: find.text('Retry'),
+              matching: find.byType(BloatButton),
+            ),
+          )
+          .onPressed!;
+      retry();
+      retry();
+      await tester.pump();
+      expect(backend.shutdownAttempts, 3);
+      expect(restores, 0);
+      backend.cleanupGate!.complete();
+      await _advance(tester);
+      expect(backend.closes, 1);
+      expect(restores, 1);
+      expect(closesAtRestore, 1);
+      expect(find.byType(DesktopShell), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
 
   for (final userInitiated in [false, true]) {
-    testWidgets('save failure policy for userInitiated=$userInitiated', (
+    genericTestWidgets('save failure policy for userInitiated=$userInitiated', (
       tester,
     ) async {
       final backend = _Backend()..failPreparation = true;
@@ -382,68 +385,70 @@ void main() {
     });
   }
 
-  testWidgets('explicit reopen cancels user quit even when preparation fails', (
-    tester,
-  ) async {
-    final backend = _Backend()
-      ..prepareGate = Completer<void>()
-      ..failPreparation = true;
-    final presentation = _Presentation()..userInitiated = true;
-    await tester.pumpWidget(
-      BloatApp(initialBackend: backend, quitPresentation: presentation),
-    );
-    await tester.pumpAndSettle();
-    final exit = tester.binding.handleRequestAppExit();
-    await tester.pump();
-    presentation.reopen();
-    backend.prepareGate!.complete();
-    await _advance(tester);
-    expect(await exit, AppExitResponse.cancel);
-    expect(backend.shutdownAttempts, 0);
-    expect(find.text('Changes could not be saved'), findsNothing);
-    expect(find.byType(DesktopShell), findsOneWidget);
-    backend.failPreparation = false;
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
+  genericTestWidgets(
+    'explicit reopen cancels user quit even when preparation fails',
+    (tester) async {
+      final backend = _Backend()
+        ..prepareGate = Completer<void>()
+        ..failPreparation = true;
+      final presentation = _Presentation()..userInitiated = true;
+      await tester.pumpWidget(
+        BloatApp(initialBackend: backend, quitPresentation: presentation),
+      );
+      await tester.pumpAndSettle();
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pump();
+      presentation.reopen();
+      backend.prepareGate!.complete();
+      await _advance(tester);
+      expect(await exit, AppExitResponse.cancel);
+      expect(backend.shutdownAttempts, 0);
+      expect(find.text('Changes could not be saved'), findsNothing);
+      expect(find.byType(DesktopShell), findsOneWidget);
+      backend.failPreparation = false;
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
 
-  testWidgets('fresh user quit exits while committed reopen cleanup is held', (
-    tester,
-  ) async {
-    final backend = _Backend()
-      ..commitGate = Completer<void>()
-      ..cleanupGate = Completer<void>();
-    final presentation = _Presentation();
-    var restores = 0;
-    await tester.pumpWidget(
-      BloatApp(
-        initialBackend: backend,
-        quitPresentation: presentation,
-        restoreSession: () async {
-          restores++;
-          return WorkspaceTestBackend();
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-    final firstExit = tester.binding.handleRequestAppExit();
-    await tester.pump();
-    presentation.reopen();
-    backend.commitGate!.complete();
-    await _advance(tester);
-    expect(await firstExit, AppExitResponse.cancel);
-    expect(restores, 0);
-    expect(presentation.finishes, 1);
+  genericTestWidgets(
+    'fresh user quit exits while committed reopen cleanup is held',
+    (tester) async {
+      final backend = _Backend()
+        ..commitGate = Completer<void>()
+        ..cleanupGate = Completer<void>();
+      final presentation = _Presentation();
+      var restores = 0;
+      await tester.pumpWidget(
+        BloatApp(
+          initialBackend: backend,
+          quitPresentation: presentation,
+          restoreSession: () async {
+            restores++;
+            return WorkspaceTestBackend();
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final firstExit = tester.binding.handleRequestAppExit();
+      await tester.pump();
+      presentation.reopen();
+      backend.commitGate!.complete();
+      await _advance(tester);
+      expect(await firstExit, AppExitResponse.cancel);
+      expect(restores, 0);
+      expect(presentation.finishes, 1);
 
-    presentation.userInitiated = true;
-    expect(await tester.binding.handleRequestAppExit(), AppExitResponse.exit);
-    expect(presentation.finishes, 1);
-    backend.cleanupGate!.complete();
-    await _advance(tester);
-    expect(restores, 0);
-    expect(backend.closes, 1);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-  });
+      presentation.userInitiated = true;
+      expect(await tester.binding.handleRequestAppExit(), AppExitResponse.exit);
+      expect(presentation.finishes, 1);
+      backend.cleanupGate!.complete();
+      await _advance(tester);
+      expect(restores, 0);
+      expect(backend.closes, 1);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

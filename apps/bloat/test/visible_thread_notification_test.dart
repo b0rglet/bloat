@@ -19,6 +19,7 @@ import 'concurrent_threads_test.dart' show PaneBackend;
 import 'notification_coordinator_test.dart'
     show NotificationTestBackend, TestDesktop;
 import 'thread_panes_test.dart' show settleController;
+import 'support/generic_platform.dart';
 
 class _NotificationPaneBackend extends PaneBackend
     implements NotificationBackend, ReadStateBackend {
@@ -78,6 +79,7 @@ class _SingleThreadBackend extends NotificationTestBackend
 }
 
 void main() {
+  useGenericPlatform();
   late _NotificationPaneBackend backend;
   late ChatController controller;
   late TestDesktop desktop;
@@ -164,7 +166,7 @@ void main() {
   }
 
   void notificationTest(String name, Future<void> Function(WidgetTester) body) {
-    testWidgets(name, (tester) async {
+    genericTestWidgets(name, (tester) async {
       // Construct the controller in this test's clock. Its queued open/close
       // futures must share the same async zone as the interactions below.
       backend = _NotificationPaneBackend();

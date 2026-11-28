@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'ffi/transport.dart';
@@ -77,18 +78,24 @@ class ChatSession extends NativeHandle {
   }
 
   /// Registers an event-ID-only HTTP pusher, or removes it when gateway is null.
+  /// [payload] becomes the gateway's `default_payload`, with [accountScope]
+  /// added as `bloat_account`; [deviceName] labels the pusher on the server.
   Future<void> configureMobilePush({
     required String appId,
     required String pushkey,
     required String accountScope,
     String? gateway,
+    required String deviceName,
+    Map<String, Object?> payload = const {},
   }) => _call(
     217,
     WireWriter()
       ..string(appId)
       ..string(pushkey)
       ..string(accountScope)
-      ..optionalString(gateway),
+      ..optionalString(gateway)
+      ..string(deviceName)
+      ..string(jsonEncode(payload)),
     (_) {},
   );
 

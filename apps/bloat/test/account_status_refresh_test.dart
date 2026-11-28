@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'chat_controller_test.dart' show ControlledBackend;
 import 'notification_coordinator_test.dart' show TestDesktop;
+import 'support/generic_platform.dart';
 
 const _genericFailure =
     'Could not complete this action. Check your connection and try again.';
@@ -111,7 +112,8 @@ void _expectSecurity(String device) {
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'notification failure preserves security and permits refresh retry',
     (tester) async {
       final fixture = _Fixture('SECURE')..desktop.failure = _nativeFailure;
@@ -139,25 +141,26 @@ void main() {
     },
   );
 
-  testWidgets('security is usable while notification status is still pending', (
-    tester,
-  ) async {
-    final fixture = _Fixture('READY');
-    final pending = Completer<DesktopStatus>();
-    fixture.desktop.reply = pending.future;
-    await fixture.show(tester);
-    expect(fixture.desktop.requests, 1);
-    _expectSecurity('READY');
-    pending.completeError(_nativeFailure);
-    await tester.pumpAndSettle();
-    _expectSecurity('READY');
-    expect(find.text(_genericFailure), findsOneWidget);
-    expect(find.textContaining('private-native'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'security is usable while notification status is still pending',
+    (tester) async {
+      final fixture = _Fixture('READY');
+      final pending = Completer<DesktopStatus>();
+      fixture.desktop.reply = pending.future;
+      await fixture.show(tester);
+      expect(fixture.desktop.requests, 1);
+      _expectSecurity('READY');
+      pending.completeError(_nativeFailure);
+      await tester.pumpAndSettle();
+      _expectSecurity('READY');
+      expect(find.text(_genericFailure), findsOneWidget);
+      expect(find.textContaining('private-native'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final notificationsFail in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'security failure still refreshes notifications when they ${notificationsFail ? 'fail' : 'succeed'}',
       (tester) async {
         final fixture = _Fixture('FAILED')
@@ -192,7 +195,7 @@ void main() {
   }
 
   for (final fail in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'replaced account ignores late notification ${fail ? 'failure' : 'success'}',
       (tester) async {
         final first = _Fixture('FIRST');
@@ -218,7 +221,7 @@ void main() {
     );
   }
 
-  testWidgets('disposed account does not start another status request', (
+  genericTestWidgets('disposed account does not start another status request', (
     tester,
   ) async {
     final first = _Fixture('OLD');

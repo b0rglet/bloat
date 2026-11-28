@@ -9,6 +9,7 @@ import 'chrome.dart';
 import 'mobile_layout.dart';
 import 'theme.dart';
 import 'scroll_behavior.dart';
+import '../platform/mobile_platform.dart';
 
 /// The desktop application root uses Cupertino editing, routes and localization.
 class BloatApplication extends StatelessWidget {
@@ -185,7 +186,7 @@ Future<T?> showBloatDialog<T>({
   bool barrierDismissible = true,
 }) {
   final reduced = GlassTheme.reduceMotionOf(context);
-  final mobile = defaultTargetPlatform == TargetPlatform.iOS;
+  final mobile = mobilePlatform;
   final anchor = mobile ? mobilePopupAnchor(context) : null;
   return Navigator.of(context, rootNavigator: true).push<T>(
     RawDialogRoute<T>(

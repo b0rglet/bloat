@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'read_coordinator_test.dart' show ReadTestBackend;
 import 'read_state_test.dart' show ids, message;
+import 'support/generic_platform.dart';
 
 class _Backend extends ReadTestBackend {
   @override
@@ -21,6 +22,7 @@ class _Backend extends ReadTestBackend {
 }
 
 void main() {
+  useGenericPlatform();
   late _Backend backend;
   late ChatController controller;
   late TestDesktop desktop;
@@ -99,7 +101,7 @@ void main() {
     );
   }
 
-  testWidgets('sign-out confirmation interrupts reads until Cancel', (
+  genericTestWidgets('sign-out confirmation interrupts reads until Cancel', (
     tester,
   ) async {
     var logouts = 0;
@@ -129,7 +131,7 @@ void main() {
   });
 
   for (final fails in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       'confirmation releases its hold before logout ${fails ? 'failure' : 'success'}',
       (tester) async {
         var logouts = 0;
@@ -166,7 +168,7 @@ void main() {
     );
   }
 
-  testWidgets('failed dialog setup releases only the sign-out hold', (
+  genericTestWidgets('failed dialog setup releases only the sign-out hold', (
     tester,
   ) async {
     var logouts = 0;

@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'notification_coordinator_test.dart' show TestDesktop;
 import 'thread_read_coordinator_test.dart' show ThreadReadsFixture;
+import 'support/generic_platform.dart';
 
 const _pendingRoom = ChatRoom(id: '!pending:test', name: 'Pending receipts');
 
@@ -141,6 +142,7 @@ class _VisibleFixture {
 }
 
 void main() {
+  useGenericPlatform();
   test('count exhaustion preserves every accepted entry and permits retry', () {
     final state = ChatAccountState();
     addTearDown(state.dispose);
@@ -294,7 +296,7 @@ void main() {
   );
 
   for (final side in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       '${side ? 'side' : 'inline'} pane retries unchanged completed visibility when capacity frees',
       (tester) async {
         final fixture = (await tester.runAsync(
@@ -315,40 +317,44 @@ void main() {
   }
 
   for (final interruption in ['blur', 'obscure', 'pause']) {
-    testWidgets('declined local observation retries after $interruption ends', (
-      tester,
-    ) async {
-      final fixture = (await tester.runAsync(
-        () => _VisibleFixture.create(true),
-      ))!;
-      addTearDown(() => tester.runAsync(fixture.dispose));
-      await fixture.decline(tester);
-      void Function()? reveal;
-      switch (interruption) {
-        case 'blur':
-          fixture.desktop.eventStream.add(const DesktopFocusChanged(false));
-        case 'obscure':
-          reveal = fixture.main.obscureConversation();
-        case 'pause':
-          fixture.coordinator.pause();
-      }
-      fixture.freeOne();
-      expect(fixture.main.threadReads.value.containsKey(fixture.key), isFalse);
-      switch (interruption) {
-        case 'blur':
-          fixture.desktop.eventStream.add(const DesktopFocusChanged(true));
-        case 'obscure':
-          reveal!();
-        case 'pause':
-          fixture.coordinator.resume();
-      }
-      await tester.pump();
-      expect(fixture.main.threadReads.value[fixture.key]!.eventId, _seen);
-      await fixture.main.flushLocalState();
-    });
+    genericTestWidgets(
+      'declined local observation retries after $interruption ends',
+      (tester) async {
+        final fixture = (await tester.runAsync(
+          () => _VisibleFixture.create(true),
+        ))!;
+        addTearDown(() => tester.runAsync(fixture.dispose));
+        await fixture.decline(tester);
+        void Function()? reveal;
+        switch (interruption) {
+          case 'blur':
+            fixture.desktop.eventStream.add(const DesktopFocusChanged(false));
+          case 'obscure':
+            reveal = fixture.main.obscureConversation();
+          case 'pause':
+            fixture.coordinator.pause();
+        }
+        fixture.freeOne();
+        expect(
+          fixture.main.threadReads.value.containsKey(fixture.key),
+          isFalse,
+        );
+        switch (interruption) {
+          case 'blur':
+            fixture.desktop.eventStream.add(const DesktopFocusChanged(true));
+          case 'obscure':
+            reveal!();
+          case 'pause':
+            fixture.coordinator.resume();
+        }
+        await tester.pump();
+        expect(fixture.main.threadReads.value[fixture.key]!.eventId, _seen);
+        await fixture.main.flushLocalState();
+      },
+    );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'later declined observations replace the candidate without an older read rewinding it',
     (tester) async {
       final fixture = (await tester.runAsync(
@@ -367,22 +373,23 @@ void main() {
     },
   );
 
-  testWidgets('changed content cannot reuse a declined completed observation', (
-    tester,
-  ) async {
-    final fixture = (await tester.runAsync(
-      () => _VisibleFixture.create(true),
-    ))!;
-    addTearDown(() => tester.runAsync(fixture.dispose));
-    await fixture.decline(tester);
-    fixture.publish(changedBody: 'Changed after dwell');
-    await tester.pump();
-    fixture.freeOne();
-    expect(fixture.main.threadReads.value.containsKey(fixture.key), isFalse);
-    await fixture.main.flushLocalState();
-  });
+  genericTestWidgets(
+    'changed content cannot reuse a declined completed observation',
+    (tester) async {
+      final fixture = (await tester.runAsync(
+        () => _VisibleFixture.create(true),
+      ))!;
+      addTearDown(() => tester.runAsync(fixture.dispose));
+      await fixture.decline(tester);
+      fixture.publish(changedBody: 'Changed after dwell');
+      await tester.pump();
+      fixture.freeOne();
+      expect(fixture.main.threadReads.value.containsKey(fixture.key), isFalse);
+      await fixture.main.flushLocalState();
+    },
+  );
 
-  testWidgets(
+  genericTestWidgets(
     'stale visibility cannot retry until the current generation is visible again',
     (tester) async {
       final fixture = (await tester.runAsync(
@@ -403,7 +410,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'navigation cannot retarget a declined observation to another thread',
     (tester) async {
       final fixture = (await tester.runAsync(
@@ -438,7 +445,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'disposal prevents a declined observation from being queued later',
     (tester) async {
       final fixture = (await tester.runAsync(
@@ -453,7 +460,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'an inline thread cannot replay another device private room marker',
     (tester) async {
       final backend =
@@ -540,7 +547,7 @@ void main() {
     },
   );
 
-  testWidgets(
+  genericTestWidgets(
     'capacity warning survives a failed receipt sync instead of claiming every read is saved',
     (tester) async {
       final backend = ThreadReadsFixture(

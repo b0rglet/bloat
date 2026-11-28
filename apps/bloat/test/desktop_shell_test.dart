@@ -13,7 +13,10 @@ import 'package:bloat/app/bloat_app.dart';
 import 'package:bloat/core/preview_backend.dart';
 import 'package:bloat/features/timeline/conversation_view.dart';
 
+import 'support/generic_platform.dart';
+
 void main() {
+  useGenericPlatform();
   Future<void> showApp(WidgetTester tester, {PreviewBackend? backend}) async {
     tester.view.physicalSize = const Size(1180, 780);
     tester.view.devicePixelRatio = 1;
@@ -27,7 +30,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('Enter queues one message and clears the composer', (
+  genericTestWidgets('Enter queues one message and clears the composer', (
     tester,
   ) async {
     await showApp(tester);
@@ -40,27 +43,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Shift Enter does not send, and drafts survive room switching', (
+  genericTestWidgets(
+    'Shift Enter does not send, and drafts survive room switching',
+    (tester) async {
+      await showApp(tester);
+      final input = find.byKey(const ValueKey('message-input'));
+      await tester.enterText(input, 'A draft in General');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(MessageRow, 'A draft in General'),
+        findsNothing,
+      );
+      final saved = tester.widget<BloatTextField>(input).controller!.text;
+      await tester.tap(find.text('Design studio'));
+      await tester.pumpAndSettle();
+      await tester.enterText(input, 'A different draft');
+      await tester.tap(find.text('General').first);
+      await tester.pumpAndSettle();
+      expect(tester.widget<BloatTextField>(input).controller!.text, saved);
+    },
+  );
+
+  genericTestWidgets('macOS Control F moves the caret while typing', (
     tester,
   ) async {
-    await showApp(tester);
-    final input = find.byKey(const ValueKey('message-input'));
-    await tester.enterText(input, 'A draft in General');
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(MessageRow, 'A draft in General'), findsNothing);
-    final saved = tester.widget<BloatTextField>(input).controller!.text;
-    await tester.tap(find.text('Design studio'));
-    await tester.pumpAndSettle();
-    await tester.enterText(input, 'A different draft');
-    await tester.tap(find.text('General').first);
-    await tester.pumpAndSettle();
-    expect(tester.widget<BloatTextField>(input).controller!.text, saved);
-  });
-
-  testWidgets('macOS Control F moves the caret while typing', (tester) async {
     await showApp(tester);
     final input = find.byKey(const ValueKey('message-input'));
     await tester.enterText(input, 'native editing');
@@ -75,19 +84,20 @@ void main() {
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  testWidgets('large fixtures keep message widgets limited to the viewport', (
-    tester,
-  ) async {
-    await showApp(
-      tester,
-      backend: PreviewBackend(roomCount: 1000, historySize: 100000),
-    );
-    expect(find.byType(MessageRow).evaluate().length, lessThan(40));
-    expect(find.text('1000'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+  genericTestWidgets(
+    'large fixtures keep message widgets limited to the viewport',
+    (tester) async {
+      await showApp(
+        tester,
+        backend: PreviewBackend(roomCount: 1000, historySize: 100000),
+      );
+      expect(find.byType(MessageRow).evaluate().length, lessThan(40));
+      expect(find.text('1000'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-  testWidgets('preview can be rendered for local visual review', (
+  genericTestWidgets('preview can be rendered for local visual review', (
     tester,
   ) async {
     const captureEnabled = bool.fromEnvironment('BLOAT_CAPTURE_PREVIEW');

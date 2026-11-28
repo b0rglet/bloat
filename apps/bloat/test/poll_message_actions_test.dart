@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'chat_controller_test.dart' show ControlledBackend, firstRoom;
 import 'message_actions_controller_test.dart' show ActionBackend, actionMessage;
 import 'polls_test.dart' show PollTestBackend, pollMessage;
+import 'support/generic_platform.dart';
 
 class _ThreadOnlyBackend extends ControlledBackend implements ThreadBackend {
   final openedThreads = <String>[];
@@ -108,7 +109,8 @@ Future<void> dismissMenu(WidgetTester tester, ChatController controller) async {
 }
 
 void main() {
-  testWidgets(
+  useGenericPlatform();
+  genericTestWidgets(
     'the emoji picker searches all categories and sends the selected sequence',
     (tester) async {
       final backend = ActionBackend();
@@ -158,7 +160,7 @@ void main() {
   );
 
   for (final closed in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       '${closed ? 'closed' : 'open'} sent own poll can be removed after confirmation',
       (tester) async {
         final backend = PollTestBackend();
@@ -194,29 +196,30 @@ void main() {
     );
   }
 
-  testWidgets('an actionable poll retains its ordinary primary-click voting', (
-    tester,
-  ) async {
-    final backend = PollTestBackend();
-    final controller = await showMessage(tester, backend, ownPoll());
-    expect(find.bySemanticsLabel('Message actions'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('poll-answer-pizza')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Vote'));
-    await tester.pumpAndSettle();
-    expect(backend.votes, [
-      ['pizza'],
-    ]);
-    expect(backend.calls, isEmpty);
-    expect(controller.conversationObscured.value, isFalse);
-  });
+  genericTestWidgets(
+    'an actionable poll retains its ordinary primary-click voting',
+    (tester) async {
+      final backend = PollTestBackend();
+      final controller = await showMessage(tester, backend, ownPoll());
+      expect(find.bySemanticsLabel('Message actions'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('poll-answer-pizza')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Vote'));
+      await tester.pumpAndSettle();
+      expect(backend.votes, [
+        ['pizza'],
+      ]);
+      expect(backend.calls, isEmpty);
+      expect(controller.conversationObscured.value, isFalse);
+    },
+  );
 
   for (final (name, message) in [
     ('Reply', ownPoll().copyWith(canRedact: false, canReply: true)),
     ('Edit message', ownPoll().copyWith(canRedact: false, canEdit: true)),
     ('Choose emoji…', ownPoll().copyWith(canRedact: false, canReact: true)),
   ]) {
-    testWidgets('a non-text message exposes its sole $name capability', (
+    genericTestWidgets('a non-text message exposes its sole $name capability', (
       tester,
     ) async {
       final controller = await showMessage(tester, ActionBackend(), message);
@@ -228,7 +231,7 @@ void main() {
   }
 
   for (final readOnly in [false, true]) {
-    testWidgets(
+    genericTestWidgets(
       '${readOnly ? 'read-only' : 'actionless'} poll has no empty menu or action focus target',
       (tester) async {
         final controller = await showMessage(
@@ -245,7 +248,7 @@ void main() {
     );
   }
 
-  testWidgets('read-only text retains Copy without mutation actions', (
+  genericTestWidgets('read-only text retains Copy without mutation actions', (
     tester,
   ) async {
     final controller = await showMessage(
@@ -261,7 +264,7 @@ void main() {
     await dismissMenu(tester, controller);
   });
 
-  testWidgets('a non-text thread-only action opens its original event', (
+  genericTestWidgets('a non-text thread-only action opens its original event', (
     tester,
   ) async {
     final backend = _ThreadOnlyBackend();
@@ -278,7 +281,7 @@ void main() {
     expect(controller.conversationObscured.value, isFalse);
   });
 
-  testWidgets('thread-only menus are absent inside an existing thread', (
+  genericTestWidgets('thread-only menus are absent inside an existing thread', (
     tester,
   ) async {
     final controller = await showMessage(
@@ -291,7 +294,7 @@ void main() {
     expect(controller.conversationObscured.value, isFalse);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'a row without an event identity cannot expose an empty thread menu',
     (tester) async {
       await showMessage(
@@ -311,7 +314,7 @@ void main() {
   );
 
   for (final status in [SendStatus.pending, SendStatus.failed]) {
-    testWidgets(
+    genericTestWidgets(
       'pending non-text ${status.name} send keeps its queue controls',
       (tester) async {
         final backend = ActionBackend();
@@ -345,7 +348,7 @@ void main() {
     );
   }
 
-  testWidgets(
+  genericTestWidgets(
     'non-text pending changes remain actionable without row mutation capabilities',
     (tester) async {
       final backend = ActionBackend();

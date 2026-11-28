@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Bloat push test distributor">
+        <!-- Exported: Bloat sends the distributor actions, and the host's test
+             gateway sends CONFIGURE and DELIVER through `adb shell`. -->
+        <receiver
+            android:name=".DistributorReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+                <action android:name="org.unifiedpush.android.distributor.UNREGISTER" />
+                <action android:name="org.unifiedpush.android.distributor.MESSAGE_ACK" />
+                <action android:name="dev.slopbot.bloat.pushtest.CONFIGURE" />
+                <action android:name="dev.slopbot.bloat.pushtest.DELIVER" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

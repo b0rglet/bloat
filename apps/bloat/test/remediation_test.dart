@@ -25,6 +25,7 @@ import 'package:bloat/app/desktop_shell.dart';
 import 'concurrent_threads_test.dart' show PaneBackend;
 import 'workspace_controller_test.dart' show WorkspaceTestBackend;
 import 'support/glass_finders.dart';
+import 'support/generic_platform.dart';
 
 class UnusedVault extends SessionVault {
   @override
@@ -86,6 +87,7 @@ class RejectingBackend extends PaneBackend {
 }
 
 void main() {
+  useGenericPlatform();
   test(
     'a real native sign-in failure leaves no uncommitted account directory',
     () async {
@@ -297,7 +299,7 @@ void main() {
     expect(error, -1);
   });
 
-  testWidgets(
+  genericTestWidgets(
     'hostile timestamps and authenticity failures remain visible per message',
     (tester) async {
       expect(isKnownMatrixTimestamp(9007199254740991), isFalse);
@@ -338,30 +340,32 @@ void main() {
     },
   );
 
-  testWidgets('failed persistence cancels quit until an explicit choice', (
-    tester,
-  ) async {
-    final backend = QuitBackend();
-    await tester.pumpWidget(BloatApp(initialBackend: backend));
-    await tester.pumpAndSettle();
-    final shell = tester.widget<DesktopShell>(find.byType(DesktopShell));
-    shell.controller.saveDraft(firstRoom.id, 'unsaved');
-    final request = tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-      'flutter/platform',
-      const JSONMethodCodec().encodeMethodCall(
-        const MethodCall('System.requestAppExit'),
-      ),
-      (_) {},
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Changes could not be saved'), findsOneWidget);
-    await tester.tap(find.text('Keep open'));
-    await tester.pumpAndSettle();
-    await request;
-    expect(shell.controller.draftFor(firstRoom.id), 'unsaved');
-    backend.fail = false;
-    await shell.controller.flushLocalStateChecked();
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
+  genericTestWidgets(
+    'failed persistence cancels quit until an explicit choice',
+    (tester) async {
+      final backend = QuitBackend();
+      await tester.pumpWidget(BloatApp(initialBackend: backend));
+      await tester.pumpAndSettle();
+      final shell = tester.widget<DesktopShell>(find.byType(DesktopShell));
+      shell.controller.saveDraft(firstRoom.id, 'unsaved');
+      final request = tester.binding.defaultBinaryMessenger
+          .handlePlatformMessage(
+            'flutter/platform',
+            const JSONMethodCodec().encodeMethodCall(
+              const MethodCall('System.requestAppExit'),
+            ),
+            (_) {},
+          );
+      await tester.pumpAndSettle();
+      expect(find.text('Changes could not be saved'), findsOneWidget);
+      await tester.tap(find.text('Keep open'));
+      await tester.pumpAndSettle();
+      await request;
+      expect(shell.controller.draftFor(firstRoom.id), 'unsaved');
+      backend.fail = false;
+      await shell.controller.flushLocalStateChecked();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
 }
