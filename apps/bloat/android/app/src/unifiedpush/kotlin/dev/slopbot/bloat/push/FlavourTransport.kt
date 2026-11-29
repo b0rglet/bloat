@@ -111,7 +111,7 @@ internal object FlavourTransport : PushTransport {
         if (requestCode != LINK_REQUEST) return false
         val linked = if (resultCode == Activity.RESULT_OK) pendingIntent(data)?.creatorPackage else null
         val chosen = linked != null && linked in distributors(context)
-        if (chosen) state(context).useDistributor(linked!!)
+        if (chosen) state(context).useDistributor(linked)
         linkDeclined = !chosen
         val waiting = linkWaiters.isNotEmpty()
         finishLink()
