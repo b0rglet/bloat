@@ -121,7 +121,7 @@
       "native_lock_commit": "3112182a43e30662b0cfb38be9a7cec27850176d"
     }
   },
-  "next_id": "F217",
+  "next_id": "F218",
   "findings": [
     {
       "id": "F001",
@@ -11910,11 +11910,11 @@
       "evidence": "read",
       "evidence_note": "getResult() throws RuntimeExecutionException for a failed task and CancellationException for a cancelled one; takeIf runs after its receiver is evaluated.",
       "verification": {
-        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
         "date": "2026-11-29",
         "verdict": "fixed",
-        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
-        "note": "The listener checks isSuccessful before reading the result, so a failed fetch replies `failed` and Dart retries with its backoff."
+        "method": "Compiled; Kotlin unit tests passed on macOS (Gradle 9.5.0); not run on a device",
+        "note": "The fcm flavour compiles, and its JVM tests (push parsing) pass. The token listener has no unit test, so the fix is checked by reading and compiling."
       },
       "status": "fixed",
       "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
@@ -11925,6 +11925,11 @@
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review and confirmed by reading the code path."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Compiled and tested with Gradle 9.5.0 after F217 made dependency verification pass on macOS: The fcm flavour compiles, and its JVM tests (push parsing) pass. The token listener has no unit test, so the fix is checked by reading and compiling."
         }
       ]
     },
@@ -11949,21 +11954,26 @@
       "evidence": "read",
       "evidence_note": "Traced from discover() through MobilePush.registrationChanged, bloat_app.dart's _refreshMobilePush and MobilePushAccount.refresh back to registration().",
       "verification": {
-        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
         "date": "2026-11-29",
         "verdict": "fixed",
-        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
-        "note": "One lookup runs at a time. After a failed lookup, registration starts another only for a request, which Dart makes when its retry timer fires (15 s doubling to 5 min) or the person taps (UnifiedPushState.shouldDiscover). The change reported after a failure therefore refreshes without looking again. Kotlin unit tests cover the rule but were not run."
+        "method": "Compiled; Kotlin unit tests passed on macOS (Gradle 9.5.0); not run on a device",
+        "note": "UnifiedPushStateTest.afterAFailedLookupOnlyARequestLooksAgain passes with the rest of the unifiedpush JVM tests (12)."
       },
       "status": "fixed",
       "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
-      "resolution": "One lookup runs at a time. After a failed lookup, registration starts another only for a request, which Dart makes when its retry timer fires (15 s doubling to 5 min) or the person taps (UnifiedPushState.shouldDiscover). The change reported after a failure therefore refreshes without looking again. Kotlin unit tests cover the rule but were not run.",
+      "resolution": "One lookup runs at a time. After a failed lookup, registration starts another only for a request, which Dart makes when its retry timer fires (15 s doubling to 5 min) or the person taps (UnifiedPushState.shouldDiscover). The change reported after a failure therefore refreshes without looking again. A Kotlin unit test covers the rule.",
       "updated": "2026-11-29",
       "notes": [
         {
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review and confirmed by reading the code path."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Compiled and tested with Gradle 9.5.0 after F217 made dependency verification pass on macOS: UnifiedPushStateTest.afterAFailedLookupOnlyARequestLooksAgain passes with the rest of the unifiedpush JVM tests (12)."
         }
       ]
     },
@@ -11987,11 +11997,11 @@
       "evidence": "read",
       "evidence_note": "Activity results are delivered before onResume, and didChangeAppLifecycleState(resumed) calls refresh(request: true) for each account.",
       "verification": {
-        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
         "date": "2026-11-29",
         "verdict": "fixed",
-        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
-        "note": "One link screen at a time: later registrations wait for its result. If the person leaves it without choosing, only an interactive request opens it again; Dart sends `interactive` with Android registrations when the person taps or switches on Background notifications, and the status asks them to tap to choose. iOS still receives a bool. A registration waiting for a screen whose activity was destroyed is answered when MobilePush unbinds."
+        "method": "Compiled; Kotlin unit tests passed on macOS (Gradle 9.5.0); not run on a device",
+        "note": "The unifiedpush flavour compiles and its JVM tests pass. The link screen has no unit test, so the fix is checked by reading and compiling."
       },
       "status": "fixed",
       "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
@@ -12002,6 +12012,11 @@
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review and confirmed by reading the code path."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Compiled and tested with Gradle 9.5.0 after F217 made dependency verification pass on macOS: The unifiedpush flavour compiles and its JVM tests pass. The link screen has no unit test, so the fix is checked by reading and compiling."
         }
       ]
     },
@@ -12026,21 +12041,26 @@
       "evidence": "read",
       "evidence_note": "Compared the Kotlin limit with the native validation.",
       "verification": {
-        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
         "date": "2026-11-29",
         "verdict": "fixed",
-        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
-        "note": "An endpoint over 512 UTF-8 bytes replaces the current one with a too-long marker, which Dart reports as `unavailable: endpoint` with its own status; a later endpoint that fits clears it. Kotlin unit tests cover the boundary but were not run."
+        "method": "Compiled; Kotlin unit tests passed on macOS (Gradle 9.5.0); not run on a device",
+        "note": "UnifiedPushStateTest.anEndpointTooLongForMatrixIsReportedInsteadOfUsed passes with the rest of the unifiedpush JVM tests (12)."
       },
       "status": "fixed",
       "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
-      "resolution": "An endpoint over 512 UTF-8 bytes replaces the current one with a too-long marker, which Dart reports as `unavailable: endpoint` with its own status; a later endpoint that fits clears it. Kotlin unit tests cover the boundary but were not run.",
+      "resolution": "An endpoint over 512 UTF-8 bytes replaces the current one with a too-long marker, which Dart reports as `unavailable: endpoint` with its own status; a later endpoint that fits clears it. A Kotlin unit test covers the boundary.",
       "updated": "2026-11-29",
       "notes": [
         {
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review and confirmed by reading the code path."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Compiled and tested with Gradle 9.5.0 after F217 made dependency verification pass on macOS: UnifiedPushStateTest.anEndpointTooLongForMatrixIsReportedInsteadOfUsed passes with the rest of the unifiedpush JVM tests (12)."
         }
       ]
     },
@@ -12063,21 +12083,26 @@
       "evidence": "read",
       "evidence_note": "Read the picker's open() and PickedFile.snapshot.",
       "verification": {
-        "commit": "b6184f4ff3065057c8c27244ab2b2e2239ebe2e1",
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
         "date": "2026-11-29",
         "verdict": "fixed",
-        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
-        "note": "The copy stops at 4 GiB, the most Bloat saves of an attachment, or earlier where it would leave less than 512 MiB free, and fails with invalidInput and a message saying which; the partial copy is deleted. Kotlin unit tests cover both limits but were not run."
+        "method": "Compiled; Kotlin unit tests passed on macOS (Gradle 9.5.0); not run on a device",
+        "note": "PickedFilesTest.longStreamsStopAtTheLimitWithoutLeavingACopy and aCopyMustLeaveTheReserveFree pass with the rest of the desktop_services JVM tests (11)."
       },
       "status": "fixed",
       "fixed_in": "b6184f4ff3065057c8c27244ab2b2e2239ebe2e1",
-      "resolution": "The copy stops at 4 GiB, the most Bloat saves of an attachment, or earlier where it would leave less than 512 MiB free, and fails with invalidInput and a message saying which; the partial copy is deleted. Kotlin unit tests cover both limits but were not run.",
+      "resolution": "The copy stops at 4 GiB, the most Bloat saves of an attachment, or earlier where it would leave less than 512 MiB free, and fails with invalidInput and a message saying which; the partial copy is deleted. Kotlin unit tests cover both limits.",
       "updated": "2026-11-29",
       "notes": [
         {
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review and confirmed by reading the code path."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Compiled and tested with Gradle 9.5.0 after F217 made dependency verification pass on macOS: PickedFilesTest.longStreamsStopAtTheLimitWithoutLeavingACopy and aCopyMustLeaveTheReserveFree pass with the rest of the desktop_services JVM tests (11)."
         }
       ]
     },
@@ -12144,11 +12169,11 @@
       "evidence": "traced",
       "evidence_note": "Firebase serves getToken from its token store while a deletion is in flight; not reproduced.",
       "verification": {
-        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
         "date": "2026-11-29",
         "verdict": "fixed",
-        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
-        "note": "unregister() keeps the deletion's Task, and registration waits for it to complete before asking for a token."
+        "method": "Compiled; Kotlin unit tests passed on macOS (Gradle 9.5.0); not run on a device",
+        "note": "The fcm flavour compiles. The token deletion has no unit test, so the fix is checked by reading and compiling."
       },
       "status": "fixed",
       "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
@@ -12159,6 +12184,11 @@
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review; the race was traced, not reproduced."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Compiled and tested with Gradle 9.5.0 after F217 made dependency verification pass on macOS: The fcm flavour compiles. The token deletion has no unit test, so the fix is checked by reading and compiling."
         }
       ]
     },
@@ -12182,11 +12212,11 @@
       "evidence": "read",
       "evidence_note": "Read UnifiedPushState.snapshot and MobilePushAccount._status.",
       "verification": {
-        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
         "date": "2026-11-29",
         "verdict": "fixed",
-        "method": "Dart tests passed; Kotlin read only",
-        "note": "The snapshot adds `noGateway` when the server answered without one, and only that (or a gateway Dart rejects) shows the message; otherwise the status says it is waiting or that registration failed."
+        "method": "Compiled; Kotlin unit tests passed on macOS (Gradle 9.5.0); not run on a device",
+        "note": "The unifiedpush state test checks the noGateway snapshot, and the Dart push tests check the status texts."
       },
       "status": "fixed",
       "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
@@ -12197,6 +12227,11 @@
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review and confirmed by reading the code path."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Compiled and tested with Gradle 9.5.0 after F217 made dependency verification pass on macOS: The unifiedpush state test checks the noGateway snapshot, and the Dart push tests check the status texts."
         }
       ]
     },
@@ -12258,11 +12293,11 @@
       "evidence": "traced",
       "evidence_note": "Follows Android's documented relaunch of a task's base intent with FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY; not reproduced on a device.",
       "verification": {
-        "commit": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
         "date": "2026-11-29",
         "verdict": "fixed",
-        "method": "Read; the Kotlin was not compiled or run on this host (Gradle was not permitted to run) and no Android device was used",
-        "note": "The launch intent is handled only when the activity was not restored from saved state and was not launched from history. Taps while Bloat runs still arrive through onNewIntent."
+        "method": "Compiled; Kotlin unit tests passed on macOS (Gradle 9.5.0); not run on a device",
+        "note": "The app compiles. Relaunching from Recents was not run on a device."
       },
       "status": "fixed",
       "fixed_in": "27b4e9bc65960ef857036f5ee732f93d8ab26125",
@@ -12273,6 +12308,11 @@
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review; traced, not reproduced on a device."
+        },
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Compiled and tested with Gradle 9.5.0 after F217 made dependency verification pass on macOS: The app compiles. Relaunching from Recents was not run on a device."
         }
       ]
     },
@@ -12314,6 +12354,47 @@
           "date": "2026-11-29",
           "by": "Review of 8abda4d..3566e82 at xhigh (Apple Silicon host)",
           "note": "Found by the review and confirmed by reading the code path."
+        }
+      ]
+    },
+    {
+      "id": "F217",
+      "title": "Android Gradle builds fail dependency verification on macOS and Linux",
+      "severity": "P2",
+      "kind": "tooling",
+      "area": "android/packaging",
+      "platforms": [
+        "macos",
+        "linux",
+        "android"
+      ],
+      "windows_only": false,
+      "platform_note": "Android builds on macOS and Linux hosts; Windows hosts were unaffected.",
+      "where": [
+        "apps/bloat/android/gradle/verification-metadata.xml:1203",
+        "apps/bloat/android/gradle/verification-metadata.xml:2711"
+      ],
+      "where_commit": "3125c7c7a21d2f739bbaef107cc1213f6849b4aa",
+      "claim": "verification-metadata.xml was generated on the Windows host, and Gradle records only what that host downloads. aapt2 is a separate jar per host system, so only aapt2-9.3.1-15703166-windows.jar was listed; macOS also resolves guava-parent-33.4.0-jre.pom, which the Windows runs never needed.",
+      "scenario": "On macOS, any Android Gradle task fails: first the build classpath refuses guava-parent-33.4.0-jre.pom, then compiling resources refuses aapt2-9.3.1-15703166-osx.jar, both with \"Checksums are missing from verification metadata\". Linux would refuse aapt2-9.3.1-15703166-linux.jar.",
+      "evidence": "reproduced",
+      "evidence_note": "Gradle 9.5.0 (the wrapper's version, its SHA-256 checked against Gradle's published value) on Apple Silicon macOS refused both files in turn. The Linux jar was not tried on a Linux host; its entry was missing in the same way.",
+      "verification": {
+        "commit": "8341f97782e17faa69bcb0280449b868d11d6903",
+        "date": "2026-11-29",
+        "verdict": "fixed",
+        "method": "Fixed and tested on the Apple Silicon host",
+        "note": "With the three entries, :app:testUnifiedpushDebugUnitTest, :app:testFcmDebugUnitTest and :desktop_services:testDebugUnitTest compile and pass on macOS."
+      },
+      "status": "fixed",
+      "fixed_in": "37236f76d05c55d9da794b00c3df05ed73ae1471",
+      "resolution": "The aapt2 -osx and -linux jars and guava-parent-33.4.0-jre.pom are added; each matches the SHA-1 that its repository publishes, and the Linux jar was downloaded separately to check it. docs/android.md says to keep all three aapt2 entries when regenerating the file and to check other hosts' additions the same way.",
+      "updated": "2026-11-29",
+      "notes": [
+        {
+          "date": "2026-11-29",
+          "by": "Kotlin unit tests on the Apple Silicon host",
+          "note": "Found when running the Kotlin unit tests for F206 to F215 on macOS."
         }
       ]
     }
