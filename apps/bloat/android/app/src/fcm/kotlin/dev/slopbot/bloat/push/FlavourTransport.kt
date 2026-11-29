@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -40,21 +41,35 @@ internal object FlavourTransport : PushTransport {
         )
     }
 
+    /** The last unregistration's token deletion, until it completes. */
+    private var deleting: Task<Void>? = null
+
     override fun registration(
         context: Context,
         activity: Activity?,
         request: Boolean,
+        interactive: Boolean,
         reply: (Map<String, Any>) -> Unit,
     ) {
         if (!configured) return reply(mapOf("unavailable" to "firebase"))
         val services = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
         if (services != ConnectionResult.SUCCESS) return reply(mapOf("unavailable" to "playServices"))
+        // Until a deletion completes, Firebase can still return the cached
+        // token it is withdrawing, and a pusher registered with it gets nothing.
+        deleting?.let { pending ->
+            if (!pending.isComplete) {
+                pending.addOnCompleteListener { registration(context, activity, request, interactive, reply) }
+                return
+            }
+            deleting = null
+        }
         initialize(context)
         val messaging = FirebaseMessaging.getInstance()
         // Lets Firebase refresh the token from now on; onNewToken reports it.
         messaging.isAutoInitEnabled = true
         messaging.token.addOnCompleteListener { task ->
-            val token = task.result.takeIf { task.isSuccessful }
+            // A failed or cancelled task throws from getResult, so check first.
+            val token = if (task.isSuccessful) task.result else null
             reply(if (token.isNullOrEmpty()) mapOf("failed" to true) else mapOf("token" to token))
         }
     }
@@ -63,7 +78,7 @@ internal object FlavourTransport : PushTransport {
         if (!configured || FirebaseApp.getApps(context).isEmpty()) return
         FirebaseMessaging.getInstance().apply {
             isAutoInitEnabled = false
-            deleteToken()
+            deleting = deleteToken()
         }
     }
 

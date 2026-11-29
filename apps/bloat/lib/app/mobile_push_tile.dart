@@ -13,13 +13,13 @@ class MobilePushTile extends StatelessWidget {
       trailing: CupertinoSwitch(
         value: push.enabled && push.service.configured,
         onChanged: push.service.configured
-            ? (v) => push.refresh(request: v, enable: v)
+            ? (v) => push.refresh(request: v, enable: v, interactive: v)
             : null,
       ),
       onTap: push.denied
           ? push.service.settings
           : push.service.configured
-          ? () => push.refresh(request: true)
+          ? () => push.refresh(request: true, interactive: true)
           : null,
     ),
   );

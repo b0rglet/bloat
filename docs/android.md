@@ -134,10 +134,15 @@ still registers tokens.
 
 The person installs a UnifiedPush distributor, such as
 [ntfy](https://ntfy.sh). If several are installed, Bloat opens the
-distributor's own screen to choose one. The distributor's server must also
+distributor's own screen to choose one, once for all accounts. If the person
+leaves that screen without choosing, it opens again only when they tap
+**Background notifications**. The distributor's server must also
 relay Matrix notifications (ntfy does): Bloat asks the endpoint's server for
 its Matrix gateway and reports a server without one. It never falls back to a
-public gateway, which would learn which rooms get notifications.
+public gateway, which would learn which rooms get notifications. A lookup
+that fails is retried with the account's backoff, from 15 seconds up to five
+minutes, or when the person taps. An endpoint longer than Matrix's 512-byte
+push key limit is reported instead of registered.
 
 Bloat implements the UnifiedPush protocol itself instead of using the
 connector library, which would add Tink and protobuf for Web Push decryption

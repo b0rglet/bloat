@@ -1,17 +1,28 @@
 package dev.slopbot.bloat
 
 import android.content.Intent
+import android.os.Bundle
 import dev.slopbot.bloat.push.MobilePush
 import dev.slopbot.bloat.push.PushAlerts
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
+    private var restored = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        restored = savedInstanceState != null
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MobilePush.bind(flutterEngine.dartExecutor.binaryMessenger, this)
-        // Started by tapping an alert while Bloat was not running.
-        MobilePush.opened(intent)
+        // Started by tapping an alert while Bloat was not running. A recreated
+        // activity, or one reopened from Recents after its process ended, gets
+        // the intent that first started it again; that alert was handled then.
+        val replayed = restored || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!replayed) MobilePush.opened(intent)
     }
 
     override fun onNewIntent(intent: Intent) {

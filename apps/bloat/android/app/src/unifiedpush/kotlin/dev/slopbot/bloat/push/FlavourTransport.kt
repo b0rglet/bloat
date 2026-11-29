@@ -25,6 +25,19 @@ internal object FlavourTransport : PushTransport {
     private val main = Handler(Looper.getMainLooper())
     private val linkWaiters = mutableListOf<() -> Unit>()
 
+    /** A distributor link screen is open; later registrations wait for it. */
+    private var linking = false
+
+    /**
+     * The person left the link screen without choosing. Only their own
+     * request opens it again: resuming Bloat, which leaving the screen does,
+     * must not reopen it.
+     */
+    private var linkDeclined = false
+
+    /** The endpoint whose gateway is being looked up. */
+    private var discovering: String? = null
+
     fun state(context: Context): UnifiedPushState {
         val preferences = context.getSharedPreferences("dev.slopbot.bloat.unifiedpush", Context.MODE_PRIVATE)
         return UnifiedPushState(
@@ -51,28 +64,38 @@ internal object FlavourTransport : PushTransport {
         context: Context,
         activity: Activity?,
         request: Boolean,
+        interactive: Boolean,
         reply: (Map<String, Any>) -> Unit,
     ) {
         val state = state(context)
         val installed = distributors(context)
         state.distributor?.let { if (it !in installed) state.forgetDistributor() }
         if (state.distributor == null) {
+            val retry = { registration(context, null, false, false, reply) }
             when {
                 installed.isEmpty() -> return reply(mapOf("unavailable" to "distributor"))
                 installed.size == 1 -> state.useDistributor(installed.single())
-                // Several distributors: the person picks one in the distributor's
-                // own link screen, which answers with a PendingIntent it created.
-                request && activity != null && link(activity) -> {
-                    linkWaiters += { registration(context, null, false, reply) }
+                // Each account asks; they all wait for the one link screen.
+                linking -> {
+                    linkWaiters += retry
                     return
                 }
-                else -> return reply(mapOf("unavailable" to "distributor"))
+                // Several distributors: the person picks one in the distributor's
+                // own link screen, which answers with a PendingIntent it created.
+                request && activity != null && (interactive || !linkDeclined) -> {
+                    if (!link(activity)) return reply(mapOf("unavailable" to "distributor"))
+                    linking = true
+                    linkWaiters += retry
+                    return
+                }
+                else -> return reply(mapOf("unavailable" to "distributorChoice"))
             }
         }
-        if (state.endpoint == null) {
+        val endpoint = state.endpoint
+        if (endpoint == null) {
             register(context, state, request)
-        } else if (state.needsDiscovery) {
-            discover(context, state.endpoint!!)
+        } else if (state.shouldDiscover(request)) {
+            discover(context, endpoint)
         }
         reply(state.snapshot())
     }
@@ -87,9 +110,24 @@ internal object FlavourTransport : PushTransport {
     override fun activityResult(context: Context, requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != LINK_REQUEST) return false
         val linked = if (resultCode == Activity.RESULT_OK) pendingIntent(data)?.creatorPackage else null
-        if (linked != null && linked in distributors(context)) state(context).useDistributor(linked)
-        linkWaiters.toList().also { linkWaiters.clear() }.forEach { it() }
+        val chosen = linked != null && linked in distributors(context)
+        if (chosen) state(context).useDistributor(linked!!)
+        linkDeclined = !chosen
+        val waiting = linkWaiters.isNotEmpty()
+        finishLink()
+        // The waiters report the choice. With none (the activity that opened
+        // the screen was replaced meanwhile), Dart is told to ask again.
+        if (chosen && !waiting) MobilePush.registrationChanged()
         return true
+    }
+
+    override fun detached() {
+        if (linking) finishLink()
+    }
+
+    private fun finishLink() {
+        linking = false
+        linkWaiters.toList().also { linkWaiters.clear() }.forEach { it() }
     }
 
     @Suppress("DEPRECATION")
@@ -160,14 +198,22 @@ internal object FlavourTransport : PushTransport {
         }
     }
 
-    /** Asks the endpoint's server for its Matrix gateway, then tells Dart. */
+    /**
+     * Asks the endpoint's server for its Matrix gateway, then tells Dart. One
+     * lookup runs at a time. After a failed one, only Dart's retry or the
+     * person's request starts another (see [UnifiedPushState.shouldDiscover]),
+     * so the change it reports cannot start the next lookup itself.
+     */
     fun discover(context: Context, endpoint: String, done: () -> Unit = {}) {
+        if (discovering == endpoint) return done()
+        discovering = endpoint
         val application = context.applicationContext
         worker.execute {
             val url = GatewayDiscovery.url(endpoint)
             val result = if (url == null) Discovery.None else fetch(url)
             state(application).discovered(endpoint, result)
             main.post {
+                if (discovering == endpoint) discovering = null
                 MobilePush.registrationChanged()
                 done()
             }

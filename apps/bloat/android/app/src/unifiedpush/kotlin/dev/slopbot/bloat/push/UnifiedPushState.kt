@@ -94,12 +94,19 @@ internal interface PushStore {
  * spec requires, since distributors need not identify themselves.
  */
 internal class UnifiedPushState(private val store: PushStore) {
+    companion object {
+        /** Matrix limits a pusher's pushkey, which is the endpoint, to 512 bytes. */
+        const val MAX_ENDPOINT_BYTES = 512
+    }
+
     val distributor: String? get() = store.get("distributor")
     val token: String? get() = store.get("token")
     val endpoint: String? get() = store.get("endpoint")
 
     private fun reset(extra: Map<String, String?> = emptyMap()) =
-        store.put(mapOf("token" to null, "endpoint" to null, "gateway" to null, "failed" to null) + extra)
+        store.put(
+            mapOf("token" to null, "endpoint" to null, "gateway" to null, "failed" to null, "tooLong" to null) + extra,
+        )
 
     /** Switches distributor; any registration with the previous one is dropped. */
     fun useDistributor(name: String) {
@@ -114,13 +121,22 @@ internal class UnifiedPushState(private val store: PushStore) {
 
     fun owns(token: String?) = token != null && token == this.token
 
+    /**
+     * Records the distributor's endpoint. One too long to be a Matrix pushkey
+     * replaces the current endpoint with [tooLongEndpoint], which Dart reports.
+     */
     fun newEndpoint(token: String?, endpoint: String?): Boolean {
-        if (!owns(token) || endpoint.isNullOrEmpty() || endpoint.toByteArray().size > 1000) return false
-        if (endpoint != this.endpoint) {
-            store.put(mapOf("endpoint" to endpoint, "gateway" to null, "failed" to null))
+        if (!owns(token) || endpoint.isNullOrEmpty()) return false
+        if (endpoint.toByteArray().size > MAX_ENDPOINT_BYTES) {
+            store.put(mapOf("endpoint" to null, "gateway" to null, "failed" to null, "tooLong" to "true"))
+        } else if (endpoint != this.endpoint || tooLongEndpoint) {
+            store.put(mapOf("endpoint" to endpoint, "gateway" to null, "failed" to null, "tooLong" to null))
         }
         return true
     }
+
+    /** The distributor's last endpoint was longer than [MAX_ENDPOINT_BYTES]. */
+    val tooLongEndpoint: Boolean get() = store.get("tooLong") == "true"
 
     /** A failed registration uses a new token next time, unless it already has an endpoint. */
     fun registrationFailed(token: String?): Boolean {
@@ -154,10 +170,26 @@ internal class UnifiedPushState(private val store: PushStore) {
     /** True when the endpoint's gateway is still unknown. */
     val needsDiscovery: Boolean get() = endpoint != null && store.get("gateway") == null
 
-    /** The state Dart reads: `token` is the endpoint, which Matrix uses as the push key. */
+    /**
+     * Whether a registration should look the gateway up now. After a failed
+     * lookup only a [request] does, which Dart makes when it retries with
+     * backoff or the person taps, so failures cannot retry each other at once.
+     */
+    fun shouldDiscover(request: Boolean): Boolean =
+        needsDiscovery && (request || store.get("failed") != "true")
+
+    /**
+     * The state Dart reads: `token` is the endpoint, which Matrix uses as the
+     * push key; `noGateway` means its server answered without a Matrix gateway.
+     */
     fun snapshot(): Map<String, Any> = buildMap {
         endpoint?.let { put("token", it) }
-        store.get("gateway")?.takeIf { it.isNotEmpty() }?.let { put("gateway", it) }
+        when (val gateway = store.get("gateway")) {
+            null -> {}
+            "" -> put("noGateway", true)
+            else -> put("gateway", gateway)
+        }
         if (store.get("failed") == "true") put("failed", true)
+        if (tooLongEndpoint) put("unavailable", "endpoint")
     }
 }

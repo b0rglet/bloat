@@ -153,10 +153,17 @@ class MobilePushService {
     await takeAction();
   }
 
-  Future<Map<Object?, Object?>> registration(bool request) async =>
+  /// [interactive] is true when the person asked, for example with a tap.
+  /// Android may then show a chooser again that was dismissed before.
+  Future<Map<Object?, Object?>> registration(
+    bool request, {
+    bool interactive = false,
+  }) async =>
       await channel.invokeMapMethod<Object?, Object?>(
         'registration',
-        request,
+        transport == MobilePushTransport.apns
+            ? request
+            : {'request': request, 'interactive': interactive},
       ) ??
       {};
   Future<void> settings() async {
@@ -263,7 +270,13 @@ class MobilePushAccount extends ChangeNotifier {
   Future<void> _tail = Future.value();
   ({String appId, String key})? _confirmed;
 
-  Future<void> refresh({bool request = false, bool? enable}) {
+  /// With [request] the platform may ask the person, for example for
+  /// permission. [interactive] says the person asked, as with a tap.
+  Future<void> refresh({
+    bool request = false,
+    bool? enable,
+    bool interactive = false,
+  }) {
     _tail = _tail.then((_) async {
       if (_closed || _loggingOut) return;
       try {
@@ -286,7 +299,7 @@ class MobilePushAccount extends ChangeNotifier {
         final configured = service.configured;
         _readsChanged();
         final state = enabled && configured
-            ? await service.registration(request)
+            ? await service.registration(request, interactive: interactive)
             : const {};
         if (_closed || _loggingOut) return;
         denied = state['permission'] == 'denied';
@@ -371,8 +384,14 @@ class MobilePushAccount extends ChangeNotifier {
       case 'distributor':
         return 'Install a UnifiedPush distributor, such as ntfy, then tap to '
             'retry.';
+      case 'distributorChoice':
+        return 'Tap to choose a UnifiedPush distributor.';
+      case 'endpoint':
+        return 'Your UnifiedPush distributor gave an address too long for '
+            'Matrix. Tap to retry.';
     }
-    if (state['token'] != null && gateway == null) {
+    if (state['noGateway'] == true ||
+        state['gateway'] != null && gateway == null) {
       // Bloat never falls back to a public gateway that would learn which
       // rooms get notifications.
       return 'Your UnifiedPush server does not relay Matrix notifications.';

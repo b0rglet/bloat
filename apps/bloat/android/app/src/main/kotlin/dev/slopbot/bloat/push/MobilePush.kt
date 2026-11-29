@@ -43,6 +43,7 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
         channel = null
         this.activity = null
         permissionWaiters.toList().also { permissionWaiters.clear() }.forEach { it() }
+        FlavourTransport.detached()
     }
 
     /** A tapped alert, delivered to Dart when it asks with `takeAction`. */
@@ -71,7 +72,12 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val context = context ?: return result.success(null)
         when (call.method) {
-            "registration" -> registration(context, call.arguments == true, result)
+            // A bool, as on iOS, or `request` and `interactive` from Android's Dart side.
+            "registration" -> {
+                val options = call.arguments as? Map<*, *>
+                val request = call.arguments == true || options?.get("request") == true
+                registration(context, request, options?.get("interactive") == true, result)
+            }
             "takeAction" -> {
                 result.success(pending?.toMap())
                 pending = null
@@ -114,7 +120,7 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
         }
     }
 
-    private fun registration(context: Context, request: Boolean, result: MethodChannel.Result) {
+    private fun registration(context: Context, request: Boolean, interactive: Boolean, result: MethodChannel.Result) {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val asked = preferences.getBoolean("permissionRequested", false)
         val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -125,7 +131,7 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         ) {
             preferences.edit().putBoolean("permissionRequested", true).apply()
-            permissionWaiters += { registration(context, false, result) }
+            permissionWaiters += { registration(context, false, interactive, result) }
             activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERMISSION_REQUEST)
             return
         }
@@ -136,7 +142,7 @@ internal object MobilePush : MethodChannel.MethodCallHandler {
             else -> "undecided"
         }
         if (permission != "allowed") return result.success(mapOf("permission" to permission))
-        FlavourTransport.registration(context, activity, request) { state ->
+        FlavourTransport.registration(context, activity, request, interactive) { state ->
             result.success(state + ("permission" to permission))
         }
     }

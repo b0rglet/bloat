@@ -17,12 +17,17 @@ class _Push extends MobilePushService {
   });
   var state = <Object?, Object?>{'permission': 'allowed', 'token': 'first'};
   final requests = <bool>[];
+  final interactive = <bool>[];
   final clears = <String>[];
   @override
   Future<void> clear(String id) async => clears.add(id);
   @override
-  Future<Map<Object?, Object?>> registration(bool request) async {
+  Future<Map<Object?, Object?>> registration(
+    bool request, {
+    bool interactive = false,
+  }) async {
     requests.add(request);
+    this.interactive.add(interactive);
     return state;
   }
 }
@@ -48,6 +53,29 @@ class _Backend implements MobilePushBackend {
 void main() {
   const id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('iOS gets a bool and Android whether the person asked', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final arguments = <Object?>[];
+    messenger.setMockMethodCallHandler(MobilePushService.channel, (call) async {
+      if (call.method == 'registration') arguments.add(call.arguments);
+      return {'permission': 'allowed'};
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(MobilePushService.channel, null),
+    );
+    await MobilePushService().registration(true, interactive: true);
+    await MobilePushService(transport: MobilePushTransport.unifiedPush)
+        .registration(true, interactive: true);
+    await MobilePushService(transport: MobilePushTransport.fcm)
+        .registration(false);
+    expect(arguments, [
+      true,
+      {'request': true, 'interactive': true},
+      {'request': false, 'interactive': false},
+    ]);
+  });
+
   test('withdraws only delivered event identifiers that were read', () async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -311,6 +339,36 @@ void main() {
         service.state = {'permission': 'allowed', 'unavailable': 'distributor'};
         await account.refresh(request: true);
         expect(account.status, contains('Install a UnifiedPush distributor'));
+        expect(service.interactive.last, isFalse);
+        // Several distributors and the link screen was left without a choice:
+        // only a tap opens it again.
+        service.state = {
+          'permission': 'allowed',
+          'unavailable': 'distributorChoice',
+        };
+        await account.refresh(request: true);
+        expect(account.status, 'Tap to choose a UnifiedPush distributor.');
+        await account.refresh(request: true, interactive: true);
+        expect(service.interactive.last, isTrue);
+        service.state = {'permission': 'allowed', 'unavailable': 'endpoint'};
+        await account.refresh();
+        expect(account.status, contains('too long for Matrix'));
+        // The gateway lookup is still running, or failed and will be retried.
+        service.state = {
+          'permission': 'allowed',
+          'token': 'https://push.example/up/endpoint',
+        };
+        await account.refresh();
+        expect(
+          account.status,
+          'Waiting for UnifiedPush notification registration.',
+        );
+        service.state['failed'] = true;
+        await account.refresh();
+        expect(
+          account.status,
+          'UnifiedPush registration failed. Tap to retry.',
+        );
         // No Matrix gateway on the distributor's server: Bloat never falls back
         // to a public one.
         for (final gateway in [
@@ -322,6 +380,7 @@ void main() {
             'permission': 'allowed',
             'token': 'https://push.example/up/endpoint',
             'gateway': ?gateway,
+            if (gateway == null) 'noGateway': true,
           };
           await account.refresh();
           expect(account.status, contains('does not relay Matrix'));

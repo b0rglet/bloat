@@ -29,7 +29,6 @@ class UnifiedPushStateTest {
         assertEquals(token, token())
         assertFalse(state.newEndpoint("forged", "https://push.example/up/a"))
         assertFalse(state.newEndpoint(null, "https://push.example/up/a"))
-        assertFalse(state.newEndpoint(token, "https://push.example/" + "x".repeat(1000)))
         assertTrue(state.newEndpoint(token, "https://push.example/up/a"))
         assertTrue(state.needsDiscovery)
         assertEquals(mapOf<String, Any>("token" to "https://push.example/up/a"), state.snapshot())
@@ -57,7 +56,50 @@ class UnifiedPushStateTest {
         assertTrue(state.needsDiscovery)
         state.discovered("https://push.example/up/a", Discovery.None)
         assertFalse(state.needsDiscovery)
-        assertEquals(mapOf<String, Any>("token" to "https://push.example/up/a"), state.snapshot())
+        assertEquals(
+            mapOf<String, Any>("token" to "https://push.example/up/a", "noGateway" to true),
+            state.snapshot(),
+        )
+    }
+
+    @Test
+    fun afterAFailedLookupOnlyARequestLooksAgain() {
+        state.useDistributor("io.heckel.ntfy")
+        val token = token()
+        assertFalse(state.shouldDiscover(request = true))
+        state.newEndpoint(token, "https://push.example/up/a")
+        assertTrue(state.shouldDiscover(request = false))
+        state.discovered("https://push.example/up/a", Discovery.Failed)
+        // The change reported after a failure refreshes without a request.
+        assertFalse(state.shouldDiscover(request = false))
+        assertTrue(state.shouldDiscover(request = true))
+        // A new endpoint is looked up straight away.
+        state.newEndpoint(token, "https://push.example/up/b")
+        assertTrue(state.shouldDiscover(request = false))
+        state.discovered("https://push.example/up/b", Discovery.Gateway("https://push.example/_matrix/push/v1/notify"))
+        assertFalse(state.shouldDiscover(request = true))
+    }
+
+    @Test
+    fun anEndpointTooLongForMatrixIsReportedInsteadOfUsed() {
+        state.useDistributor("io.heckel.ntfy")
+        val token = token()
+        state.newEndpoint(token, "https://push.example/up/a")
+        val base = "https://push.example/up/"
+        val longest = base + "x".repeat(UnifiedPushState.MAX_ENDPOINT_BYTES - base.length)
+        assertTrue(state.newEndpoint(token, longest))
+        assertEquals(longest, state.endpoint)
+        assertTrue(state.newEndpoint(token, longest + "x"))
+        assertTrue(state.tooLongEndpoint)
+        assertNull(state.endpoint)
+        assertFalse(state.needsDiscovery)
+        assertEquals(mapOf<String, Any>("unavailable" to "endpoint"), state.snapshot())
+        // Multi-byte characters count as their UTF-8 bytes.
+        assertTrue(state.newEndpoint(token, base + "é".repeat(250)))
+        assertTrue(state.tooLongEndpoint)
+        assertTrue(state.newEndpoint(token, "https://push.example/up/b"))
+        assertFalse(state.tooLongEndpoint)
+        assertEquals(mapOf<String, Any>("token" to "https://push.example/up/b"), state.snapshot())
     }
 
     @Test
