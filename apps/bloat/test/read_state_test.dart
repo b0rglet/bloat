@@ -300,6 +300,39 @@ void main() {
   });
 
   test(
+    'a count that arrives after the timeline moved ahead keeps its range',
+    () {
+      ChatRoom summary(int unread) => ChatRoom(
+        id: '!room:test',
+        name: 'Room',
+        unreadCount: unread,
+        notificationCount: unread,
+        latestEventId: r'$z',
+      );
+      void show(List<String> events) => tracker.timelineUpdate(
+        TimelineState(
+          room: summary(1),
+          messages: events.map(message).toList(),
+          fullyReadEventId: r'$create',
+        ),
+      );
+      tracker.roomUpdate(summary(1));
+      show([r'$z']);
+      // $y reaches the timeline before the summary counts it, and the summary's
+      // latest event stays at $z.
+      show([r'$z', r'$y']);
+      tracker.roomUpdate(summary(2));
+      expect(tracker.project(summary(2)).unreadCount, 2);
+      expect(tracker.forRoom('!room:test')!.unreadFrom, r'$z');
+      expect(tracker.forRoom('!room:test')!.olderUnread, 0);
+      viewed(tracker, r'$z');
+      expect(tracker.project(summary(2)).unreadCount, 1);
+      viewed(tracker, r'$y');
+      expect(tracker.project(summary(2)).unreadCount, 0);
+    },
+  );
+
+  test(
     'a coalesced SDK receipt and arrival cannot hide a closed room badge',
     () {
       final old = room();
