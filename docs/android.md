@@ -66,6 +66,15 @@ and review the difference:
   :desktop_services:testDebugUnitTest -Ptarget-platform=android-x64
 ```
 
+Gradle records only what the host it runs on downloads. The Android resource
+compiler, `com.android.tools.build:aapt2`, comes as a separate jar for each
+host system (`-linux`, `-osx` and `-windows`), so keep all three entries:
+after regenerating, add the other two hosts' jars, checking each against the
+SHA-1 that Google's Maven repository publishes next to it, or the build fails
+verification on those hosts. A host can also resolve other files the
+generating host did not, such as `guava-parent-33.4.0-jre.pom`, which only
+macOS needed; check such additions the same way.
+
 ## Background notifications
 
 Notifications work like iOS's. Each account registers an event-ID-only
