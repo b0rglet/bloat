@@ -220,6 +220,85 @@ void main() {
     expect(tracker.project(old).unreadCount, 0);
   });
 
+  // F204. The SDK raises the count and moves the room's latest event in two
+  // separate updates, and a summary can be published between them. A new
+  // message counted before the preview moved must not also be booked as older
+  // than the window, or it is counted twice once it reaches the timeline.
+  for (final previewFirst in [false, true]) {
+    test(
+      'a count published before the preview moves never counts a message '
+      'twice (${previewFirst ? 'preview, then timeline' : 'timeline, then preview'})',
+      () {
+        ChatRoom summary(int unread, String latest) => ChatRoom(
+          id: '!room:test',
+          name: 'Room',
+          unreadCount: unread,
+          notificationCount: unread,
+          latestEventId: latest,
+        );
+        void show(
+          ChatRoom value,
+          List<String> events,
+        ) => tracker.timelineUpdate(
+          TimelineState(
+            room: value,
+            messages: events.map(message).toList(),
+            // The native timeline seeds room creation when nothing was read.
+            fullyReadEventId: r'$create',
+          ),
+        );
+        final opened = summary(1, r'$z');
+        tracker.roomUpdate(opened);
+        show(opened, [r'$z']);
+        expect(tracker.project(opened).unreadCount, 1);
+        final counted = summary(2, r'$z');
+        tracker.roomUpdate(counted);
+        expect(tracker.project(counted).unreadCount, 2);
+        final caughtUp = summary(2, r'$y');
+        if (previewFirst) {
+          tracker.roomUpdate(caughtUp);
+          show(caughtUp, [r'$z', r'$y']);
+        } else {
+          show(counted, [r'$z', r'$y']);
+          tracker.roomUpdate(caughtUp);
+        }
+        expect(tracker.project(caughtUp).unreadCount, 2);
+        viewed(tracker, r'$z');
+        viewed(tracker, r'$y');
+        expect(tracker.project(caughtUp).unreadCount, 0);
+      },
+    );
+  }
+
+  test('a timeline ahead of the room preview never counts a message twice', () {
+    ChatRoom summary(int unread) => ChatRoom(
+      id: '!room:test',
+      name: 'Room',
+      unreadCount: unread,
+      notificationCount: unread,
+      latestEventId: r'$z',
+    );
+    void show(List<String> events) => tracker.timelineUpdate(
+      TimelineState(
+        room: summary(2),
+        messages: events.map(message).toList(),
+        fullyReadEventId: r'$create',
+      ),
+    );
+    tracker.roomUpdate(summary(1));
+    show([r'$z']);
+    tracker.roomUpdate(summary(2));
+    // The preview never moves to $y, but the timeline shows it after $z.
+    show([r'$z', r'$y']);
+    expect(tracker.project(summary(2)).unreadCount, 2);
+    expect(tracker.forRoom('!room:test')!.olderUnread, 0);
+    // Reading both sends a receipt; the SDK count then follows.
+    viewed(tracker, r'$z');
+    viewed(tracker, r'$y');
+    tracker.roomUpdate(summary(0));
+    expect(tracker.project(summary(0)).unreadCount, 0);
+  });
+
   test(
     'a coalesced SDK receipt and arrival cannot hide a closed room badge',
     () {

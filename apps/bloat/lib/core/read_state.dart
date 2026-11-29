@@ -283,16 +283,20 @@ class ReadTracker extends ChangeNotifier {
           prior != null &&
           full != prior.fullyReadEventId &&
           progress.fullyRead == prior.fullyReadEventId;
+      final estimated = _estimated(room, progress);
       final estimateChanged =
+          prior != null && room.unreadCount != prior.unreadCount && estimated;
+      // The SDK raises the count and moves the latest event in separate
+      // updates, so a count can arrive while the window still ends at the old
+      // latest event. Its new message then looks older than the window; once
+      // the latest event reaches the window, the estimate is exact again.
+      final tailReached =
           prior != null &&
-          room.unreadCount != prior.unreadCount &&
-          room.readEventId == room.fullyReadEventId &&
-          (progress.seen == null || progress.seen == progress.fullyRead);
-      if ((fullChanged || estimateChanged) &&
-          !w.readStartKnown &&
-          w.index(progress.fullyRead) < 0 &&
-          w.index(full) < 0 &&
-          w.index(w.fullyRead) < 0) {
+          room.latestEventId != prior.latestEventId &&
+          w.containsTail(room) &&
+          estimated;
+      if ((fullChanged || estimateChanged || tailReached) &&
+          _unplaced(w, room, progress)) {
         // Rebase an unplaced range on new SDK evidence. A seen-only receipt
         // can jump over messages and must preserve the intervening gaps.
         final rebased = _copy(
@@ -305,6 +309,40 @@ class ReadTracker extends ChangeNotifier {
       _reconcile(room.id);
     }
   }
+
+  /// The SDK count is this device's estimate of the range: no seen-only
+  /// receipt has jumped over messages that the count would then omit.
+  bool _estimated(ChatRoom room, RoomReadProgress progress) =>
+      room.readEventId == room.fullyReadEventId &&
+      (progress.seen == null || progress.seen == progress.fullyRead);
+
+  ChatRoom _withLatest(ChatRoom room, String latest) => ChatRoom(
+    id: room.id,
+    name: room.name,
+    topic: room.topic,
+    encrypted: room.encrypted,
+    unreadCount: room.unreadCount,
+    notificationCount: room.notificationCount,
+    mentionCount: room.mentionCount,
+    unreadThreads: room.unreadThreads,
+    markedUnread: room.markedUnread,
+    latestEventId: latest,
+    latestActivityMs: room.latestActivityMs,
+    avatar: room.avatar,
+    readEventId: room.readEventId,
+    fullyReadEventId: room.fullyReadEventId,
+    isSpace: room.isSpace,
+    spaceChildren: room.spaceChildren,
+    notificationMode: room.notificationMode,
+    favourite: room.favourite,
+  );
+
+  /// No fully-read anchor in this window places the unread range.
+  bool _unplaced(_Window w, ChatRoom room, RoomReadProgress progress) =>
+      !w.readStartKnown &&
+      w.index(progress.fullyRead) < 0 &&
+      w.index(persistableTimelineIdentity(room.fullyReadEventId)) < 0 &&
+      w.index(w.fullyRead) < 0;
 
   void timelineUpdate(TimelineState state) {
     final room = state.room;
@@ -335,8 +373,25 @@ class ReadTracker extends ChangeNotifier {
         window.index(before.clearedLatest) < 0) {
       return;
     }
-    final p = before ?? _initialProgress(window, raw);
-    final ranged = _placeUnreadRange(window, previous, raw, p);
+    // The timeline can be ahead of the room summary, whose latest event the
+    // SDK moves separately. When this window continues past that event, its
+    // own last message is the room's latest.
+    final latest = window.index(raw.latestEventId);
+    final tail = latest >= 0 && latest < window.items.length - 1
+        ? _withLatest(raw, window.items.last.id)
+        : raw;
+    var p = before ?? _initialProgress(window, raw);
+    if (before != null &&
+        previous != null &&
+        !previous.containsTail(tail) &&
+        window.containsTail(tail) &&
+        _estimated(raw, p) &&
+        _unplaced(window, raw, p)) {
+      // The window has reached the room's latest event, so the SDK count is
+      // an exact estimate again (see roomUpdate).
+      p = _copy(p, range: (older: 0, from: null));
+    }
+    final ranged = _placeUnreadRange(window, previous, tail, p);
     _windows.remove(room.id);
     _windows[room.id] = window;
     while (_windows.length > 8) {
