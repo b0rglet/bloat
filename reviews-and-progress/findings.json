@@ -8153,7 +8153,7 @@
         "android"
       ],
       "windows_only": false,
-      "platform_note": "Blocks macOS, iOS and Linux builds and tests of this branch until the five Apple and two Linux entries are rebuilt; an Apple Silicon Mac can rebuild all of them. The Windows ARM64 and both Android entries build but were built only once.",
+      "platform_note": "Blocks macOS, iOS and Linux builds and tests until the five Apple and two Linux entries are rebuilt; an Apple Silicon Mac can rebuild all of them. The two Windows and two Android entries, with the Android unstripped entries, are reproduced (e43998c).",
       "where": [
         "packages/bloat_matrix/dnix.lock:2"
       ],
